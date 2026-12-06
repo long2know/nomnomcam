@@ -30,7 +30,7 @@ const html = /^text\/html\b/;
 const index = await (await request(`${basePath}/`, { contentType: html })).text();
 assert.match(index, /<!doctype html>/i);
 assert.match(index, /id=["']root["']/, 'Expo index should contain its React mount');
-for (const route of ['/history', '/add-meal', '/sample', '/account', ...(basePath ? [''] : [])]) {
+for (const route of ['/history', '/add-meal', '/sample', '/account', '/meal/00000000-0000-0000-0000-000000000001', ...(basePath ? [''] : [])]) {
   const direct = await request(`${basePath}${route}`, { contentType: html });
   assert.equal(await direct.text(), index, `${route} must serve the exported SPA entry`);
 }
@@ -73,6 +73,8 @@ for (const [path, status, code, method] of [
 
 const missing = [
   `${basePath}/no-such-screen`,
+  `${basePath}/meal/not-a-meal-id`,
+  `${basePath}/meal/00000000-0000-0000-0000-000000000001/extra`,
   `${basePath}/_expo/static/js/web/missing.js`,
   `${basePath}/assets/missing-with-no-extension`,
 ];

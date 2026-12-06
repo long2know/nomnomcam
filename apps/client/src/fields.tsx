@@ -67,8 +67,8 @@ export function decimalValue(text: string) {
   return Number.isFinite(result) ? result : undefined;
 }
 
-export function PortionControl({ value, onChange, unit, step = 0.5 }: {
-  value: string; onChange: (value: string) => void; unit: string; step?: number;
+export function PortionControl({ value, onChange, unit, step = 0.5, disabled }: {
+  value: string; onChange: (value: string) => void; unit: string; step?: number; disabled?: boolean;
 }) {
   const quantity = decimalValue(value);
   const valid = quantity !== undefined && quantity > 0;
@@ -86,12 +86,13 @@ export function PortionControl({ value, onChange, unit, step = 0.5 }: {
           value={value}
           onChangeText={onChange}
           inputMode="decimal"
+          editable={!disabled}
           error={valid ? undefined : "Enter a quantity greater than zero."}
         />
       </View>
       <View style={styles.stepButtons}>
-        <Action variant="secondary" label={`Decrease quantity by ${step}`} onPress={() => nudge(-step)} disabled={!valid || quantity <= step}>−</Action>
-        <Action variant="secondary" label={`Increase quantity by ${step}`} onPress={() => nudge(step)} disabled={!valid}>+</Action>
+        <Action variant="secondary" label={`Decrease quantity by ${step}`} onPress={() => nudge(-step)} disabled={disabled || !valid || quantity <= step}>−</Action>
+        <Action variant="secondary" label={`Increase quantity by ${step}`} onPress={() => nudge(step)} disabled={disabled || !valid}>+</Action>
       </View>
     </View>
   );

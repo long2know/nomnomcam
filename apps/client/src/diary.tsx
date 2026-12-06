@@ -33,8 +33,8 @@ export function NutritionSummary({ title, nutrition, announce, testID }: {
   );
 }
 
-export function MealRow({ title, detail, nutrition, testID }: {
-  title: string; detail?: string; nutrition?: DisplayNutrition; testID?: string;
+export function MealRow({ title, detail, nutrition, testID, action }: {
+  title: string; detail?: string; nutrition?: DisplayNutrition; testID?: string; action?: ReactNode;
 }) {
   return (
     <View style={styles.mealRow} testID={testID}>
@@ -47,6 +47,7 @@ export function MealRow({ title, detail, nutrition, testID }: {
           ))}
         </View>
       )}
+      {action}
     </View>
   );
 }

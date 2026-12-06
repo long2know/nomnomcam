@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { AccountCode, useAccountTask } from "../src/account-code";
+import { diaryHref } from "../src/diary-routes";
 import { Field } from "../src/fields";
 import { useSession } from "../src/session";
 import { Action, ActionGroup, Body, Callout, Card, Heading, Message, NotebookGrid, Page } from "../src/ui";
@@ -67,6 +68,7 @@ function AccountSettings({ timeZone, canSendCode }: { timeZone: string; canSendC
         <Card>
           <Heading level={2}>Signed in</Heading>
           <Body>Your account details belong to this session.</Body>
+          <Action href={diaryHref("/")}>Open diary</Action>
           <Action variant="secondary" onPress={() => void run(signOut)} disabled={pending || deleting}>Sign out</Action>
         </Card>
       )}

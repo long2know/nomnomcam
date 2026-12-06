@@ -85,7 +85,7 @@ jobs:
           export W0_URL=http://127.0.0.1:8920/nomnomcam
           node tools/w0-smoke.mjs "$W0_URL"
           npm --prefix apps/client run test:web
-      - name: Smoke test passwordless identity with local Mailpit
+      - name: Smoke test passwordless identity and the private browser diary with local Mailpit
         run: |
           compose=(docker compose --env-file .env.example -f compose.yaml -f compose.mailpit.yaml --profile mailpit)
           "${compose[@]}" run --rm --no-deps --entrypoint sh nomnomcam -eu -c \

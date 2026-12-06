@@ -12,11 +12,13 @@ or verified deletion, the app discards private screen state and checks the new
 session.
 
 The sample bundles the versioned example in `../../contracts/examples/` and
-calculates the rice-only correction locally. The editor’s food lookup is limited
-to that example. The reusable `NutritionSummary` and `MealRow` display values
-they receive; a real diary will pass authoritative server totals, not recalculate
-them here. The controlled meal editor fields and confirmation dialog do not
-perform requests or persist drafts.
+calculates the rice-only correction locally. The signed-in diary uses the
+[versioned server contract](../../src/NomNomCam.Api/Diary/README.md) for catalog
+food, drafts and confirmed totals. Open it from Account or use a private diary
+link (`?diary=1`); the bare guest routes do not need a session check. A saved
+draft is not a logged meal. Confirming retries the same draft revision with the
+same idempotency key; corrections and deletions never overwrite a stale version.
+An entry keeps its original time zone, and repeated local times require a choice.
 
 ## Build and verify
 
@@ -44,14 +46,16 @@ To test an already-running image, set `W0_URL` to its full mounted URL, such as
 no local export. Set `W0_BROWSER` or `CHROMIUM_PATH` to use an installed Chromium.
 
 With the optional loopback Mailpit setup in the identity guide, test real sign-in,
-time zone changes, sign-out, and verified deletion in Chromium:
+time zone changes, sign-out, verified deletion, and the private diary in Chromium:
 
 ```sh
 W3_URL=http://127.0.0.1:8920/nomnomcam W3_MAILPIT_URL=http://127.0.0.1:8025 npm run test:e2e
 ```
 
 The test uses synthetic `example.test` addresses. It skips unless configured and
-requires both services to be reachable at `127.0.0.1`.
+requires both services to be reachable at `127.0.0.1`. It saves and reloads an
+unlogged draft, retries confirmation after a dropped response, then verifies
+history, rice correction, discard and removal against the actual API.
 
 Run `npm run typegen` to regenerate the checked-in TypeScript API types after
 editing `../../contracts/openapi.v1.json`.
@@ -61,8 +65,9 @@ editing `../../contracts/openapi.v1.json`.
 `npm run export:web` writes `dist/index.html`, Expo's assets, and
 `dist/build-base.json` (`{"baseUrl":"/nomnomcam"}` by default). Serve the assets
 from the build’s base path and serve `index.html` for the Today, Add Meal,
-History, Account and guest sample SPA routes. Serve the API under the same base
-path. No Expo server or SSR runs in production.
+History, Account and guest sample SPA routes, plus `/meal/<guid>` for private
+meal details. Serve the API under the same base path. No Expo server or SSR runs
+in production.
 
 Set `BASE_URL=/` to build for an origin root, or set a path such as
 `BASE_URL=/preview/nutrition`. Each segment allows only ASCII letters, digits,

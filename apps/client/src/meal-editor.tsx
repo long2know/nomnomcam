@@ -14,20 +14,20 @@ const nutrientFields = [
   { field: "fat", label: "Fat (g)" },
 ] as const;
 
-export function EatenAtEditor({ value, onChange }: { value: EatenAtFields; onChange: (value: EatenAtFields) => void }) {
+export function EatenAtEditor({ value, onChange, disabled }: { value: EatenAtFields; onChange: (value: EatenAtFields) => void; disabled?: boolean }) {
   return (
     <View style={styles.group}>
-      <DateTimeField kind="date" label="Eaten date" value={value.date} onChange={(date) => onChange({ ...value, date })} />
-      <DateTimeField kind="time" label="Eaten time" value={value.time} onChange={(time) => onChange({ ...value, time })} />
+      <DateTimeField kind="date" label="Eaten date" value={value.date} onChange={(date) => onChange({ ...value, date })} disabled={disabled} />
+      <DateTimeField kind="time" label="Eaten time" value={value.time} onChange={(time) => onChange({ ...value, time })} disabled={disabled} />
     </View>
   );
 }
 
-export function ManualItemEditor({ value, onChange }: { value: ManualItemFields; onChange: (value: ManualItemFields) => void }) {
+export function ManualItemEditor({ value, onChange, disabled }: { value: ManualItemFields; onChange: (value: ManualItemFields) => void; disabled?: boolean }) {
   const wide = useWindowDimensions().width >= 420;
   return (
     <View style={styles.group}>
-      <Field label="Food name" value={value.name} onChangeText={(name) => onChange({ ...value, name })} />
+      <Field label="Food name" value={value.name} onChangeText={(name) => onChange({ ...value, name })} editable={!disabled} maxLength={160} />
       <Caption>Leave a value blank if it’s unknown. Enter 0 only if it’s zero.</Caption>
       <View style={styles.fieldsGrid}>
         {nutrientFields.map(({ field, label }) => (
@@ -37,6 +37,7 @@ export function ManualItemEditor({ value, onChange }: { value: ManualItemFields;
               value={value[field]}
               placeholder="Unknown"
               inputMode="decimal"
+              editable={!disabled}
               error={value[field].trim() && decimalValue(value[field]) === undefined ? "Enter zero or a positive number." : undefined}
               onChangeText={(next) => onChange({ ...value, [field]: next })}
             />

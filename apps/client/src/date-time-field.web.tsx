@@ -3,7 +3,7 @@ import type { DateTimeFieldProps } from "./date-time-field";
 import { FieldLayout } from "./fields";
 import { color, radius, space } from "./tokens";
 
-export function DateTimeField({ kind, label, value, onChange }: DateTimeFieldProps) {
+export function DateTimeField({ kind, label, value, onChange, disabled }: DateTimeFieldProps) {
   return (
     <FieldLayout label={label}>
       {({ labelId }) => (
@@ -11,6 +11,7 @@ export function DateTimeField({ kind, label, value, onChange }: DateTimeFieldPro
           type={kind}
           aria-labelledby={labelId}
           autoComplete="off"
+          disabled={disabled}
           style={inputStyle}
           value={value}
           onChange={(event) => onChange(event.currentTarget.value)}

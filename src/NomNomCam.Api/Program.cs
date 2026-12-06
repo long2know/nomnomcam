@@ -114,6 +114,11 @@ foreach (var route in new[] { "/", "/history", "/add-meal", "/sample", "/account
     app.MapMethods(route, [HttpMethods.Get, HttpMethods.Head], () => Results.File(web.IndexFile, "text/html; charset=utf-8"));
 }
 
+app.MapMethods("/meal/{mealId:guid}", [HttpMethods.Get, HttpMethods.Head], (string mealId) =>
+    Guid.TryParseExact(mealId, "D", out var id) && mealId == id.ToString("D")
+        ? Results.File(web.IndexFile, "text/html; charset=utf-8")
+        : Results.NotFound());
+
 await app.RunAsync();
 return 0;
 

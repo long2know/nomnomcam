@@ -359,6 +359,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     minHeight: 44,
     minWidth: 44,
+    maxWidth: "100%",
     borderWidth: 2,
     borderColor: "transparent",
     borderRadius: radius.medium,

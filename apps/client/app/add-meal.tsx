@@ -1,14 +1,20 @@
+import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { ConfirmationDialog } from "../src/confirmation-dialog";
 import { localDateAndTime } from "../src/date-time";
 import { MealRow } from "../src/diary";
+import { DiaryEditor } from "../src/diary-editor";
+import { useDiaryRead } from "../src/diary-requests";
+import { historyRange, isResourceId, type HistoryRange } from "../src/diary-routes";
 import { Field, PortionControl } from "../src/fields";
+import type { GetDiaryDraftResponse } from "../src/generated/types.gen";
 import { EatenAtEditor, ManualItemEditor, type ManualItemFields } from "../src/meal-editor";
 import { fixture } from "../src/meal-sample";
 import { formatPortion } from "../src/nutrition";
+import { DiaryReadNotice, PrivateDiary } from "../src/private-diary";
 import { color, space } from "../src/tokens";
-import { Action, ActionGroup, Caption, Card, Heading, Kicker, NotebookGrid, Page, accountHref } from "../src/ui";
+import { Action, ActionGroup, Caption, Card, Heading, Kicker, Message, NotebookGrid, Page, accountHref } from "../src/ui";
 
 type PreviewDraft = {
   eatenAt: ReturnType<typeof localDateAndTime>;
@@ -31,6 +37,26 @@ function blankDraft(): PreviewDraft {
 }
 
 export default function AddMeal() {
+  const params = useLocalSearchParams<{ diary?: string; draft?: string; from?: string; to?: string }>();
+  if (params.diary === "1") {
+    return (
+      <PrivateDiary title="Add Meal">
+        {(timeZone) => <PrivateEditor timeZone={timeZone} draftId={params.draft} range={historyRange(params)} />}
+      </PrivateDiary>
+    );
+  }
+  return <GuestAddMeal />;
+}
+
+function PrivateEditor({ timeZone, draftId, range }: { timeZone: string; draftId?: string; range: HistoryRange }) {
+  const read = useDiaryRead<GetDiaryDraftResponse>(isResourceId(draftId) ? `/api/v1/drafts/${draftId}` : null);
+  if (!draftId) return <DiaryEditor key="new" timeZone={timeZone} range={range} />;
+  if (!isResourceId(draftId)) return <Page title="Draft"><Message error>This draft link isn’t valid.</Message></Page>;
+  if (read.value) return <DiaryEditor key={draftId} timeZone={timeZone} range={range} startingDraft={read.value} />;
+  return <Page title="Draft"><DiaryReadNotice loading={read.loading} error={read.error} retry={read.reload} /></Page>;
+}
+
+function GuestAddMeal() {
   const [draft, setDraft] = useState(blankDraft);
   const [discardOpen, setDiscardOpen] = useState(false);
   const update = <Key extends keyof PreviewDraft>(key: Key, value: PreviewDraft[Key]) => {
