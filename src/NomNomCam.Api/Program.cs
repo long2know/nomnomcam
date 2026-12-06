@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using NomNomCam.Api;
+using NomNomCam.Api.Diary;
 using NomNomCam.Api.Identity;
+using NomNomCam.Api.Storage;
 using NomNomCam.Core;
 
 if (args is ["--health-probe"])
@@ -28,6 +30,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.Warning);
 builder.Services.AddIdentityFoundation();
+builder.Services.AddDiary(services => services.GetRequiredService<NomNomCamDatabase>().ConnectionString);
 var app = builder.Build();
 var web = WebBundle.Load(
     Path.Combine(app.Environment.ContentRootPath, "wwwroot"), app.Configuration["BASE_URL"]);
@@ -46,6 +49,7 @@ SampleNutrition.Validate(fixture);
 var openApi = File.ReadAllBytes(Path.Combine(contractsDirectory, "openapi.v1.json"));
 JsonDocument.Parse(openApi).Dispose();
 await IdentityStorage.InitializeAsync(app.Services, app.Lifetime.ApplicationStopping);
+await app.Services.MigrateDiaryAsync(app.Lifetime.ApplicationStopping);
 
 app.UseConfiguredProxy();
 app.Use(async (context, next) =>
@@ -103,6 +107,7 @@ app.MapGet("/health/ready", async (IdentityDbContext db, CancellationToken cance
 app.MapGet("/api/v1/sample", () => Results.Json(fixture));
 app.MapGet("/api/v1/openapi.json", () => Results.Bytes(openApi, "application/json"));
 app.MapIdentity();
+app.MapDiaryEndpoints();
 
 foreach (var route in new[] { "/", "/history", "/add-meal", "/sample" })
 {

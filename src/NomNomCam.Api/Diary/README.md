@@ -2,7 +2,9 @@
 
 The paths below are relative to the application mount, e.g. `/nomnomcam`. Every
 route requires an authenticated account. Writes use W1's same-Origin and
-`X-CSRF-Token` rules when hosted in the application. No request selects an owner.
+`X-CSRF-Token` rules. No request selects an owner. The [OpenAPI v1 document](../../../contracts/openapi.v1.json)
+generates [`apps/client/src/generated/types.gen.ts`](../../../apps/client/src/generated/types.gen.ts)
+with `npm --prefix apps/client run typegen`.
 
 | Method and path (under `/api/v1`) | Input | Success |
 |---|---|---|
@@ -125,16 +127,15 @@ The diary response includes totals/count for the chosen day, not just the page.
 Use its `nextCursor` with `/meals?from=<diaryDate>&to=<diaryDate>` for the
 remaining summaries. Newer inserts don't shift the continuation; a correction
 that changes its ordering fields can move a row across pages. Private responses
-from the module are `Cache-Control: no-store`.
+are `Cache-Control: private, no-store`.
 
 ### Hosting and storage
 
-Register `services.AddDiary(sp => sp.GetRequiredService<NomNomCamDatabase>().ConnectionString)`,
-await `app.Services.MigrateDiaryAsync()` after W1 enables WAL and migrates
-identity, then `app.MapDiaryEndpoints()` with W1's authentication,
+The host registers `services.AddDiary(sp => sp.GetRequiredService<NomNomCamDatabase>().ConnectionString)`,
+awaits `app.Services.MigrateDiaryAsync()` after W1 enables WAL and migrates
+identity, then calls `app.MapDiaryEndpoints()` with W1's authentication,
 authorization and CSRF middleware in place. The route module uses
-`ClaimTypes.NameIdentifier` and `nomnomcam:time_zone`. Nothing is mapped from
-the W0 startup.
+`ClaimTypes.NameIdentifier` and `IdentityClaims.TimeZone` (`nomnomcam:time_zone`).
 
 One file (`nomnomcam.db`), separate EF history (`__diary_migrations`), foreign
 keys enabled per diary connection and a five-second maximum SQLite timeout.
@@ -150,6 +151,6 @@ backups or forensic copies of the SQLite files.
 
 Abandoned drafts become inaccessible exactly seven days after the last save;
 an hourly indexed cleanup physically removes expired rows. The cleanup logs
-SQLite error codes, not draft contents. File-backed route tests exercise the
-real migration with a test-only identity schema and principal. W1 integration
-must also exercise those routes with the real account session and CSRF stack.
+SQLite error codes, not draft contents. File-backed route tests isolate diary
+behavior, while production-host tests use real W1 sessions, account deletion
+and antiforgery with a synthetic mailbox.

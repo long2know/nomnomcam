@@ -793,7 +793,7 @@
           "foodVersion": { "type": ["integer", "null"], "minimum": 1 },
           "manualPerUnit": { "oneOf": [{ "$ref": "#/components/schemas/DiaryManualNutritionInputV1" }, { "type": "null" }] },
           "groupId": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9._-]{1,64}$" },
-          "groupRole": { "enum": ["whole", "component", null] }
+          "groupRole": { "oneOf": [{ "type": "string", "enum": ["whole", "component"] }, { "type": "null" }] }
         },
         "oneOf": [
           {
@@ -860,7 +860,7 @@
           "portion": { "$ref": "#/components/schemas/DiaryPortionV1" },
           "weightMg": { "type": ["integer", "null"], "minimum": 1 },
           "groupId": { "type": ["string", "null"] },
-          "groupRole": { "enum": ["whole", "component", null] },
+          "groupRole": { "oneOf": [{ "type": "string", "enum": ["whole", "component"] }, { "type": "null" }] },
           "food": { "oneOf": [{ "$ref": "#/components/schemas/FoodV1" }, { "type": "null" }] },
           "manualPerUnit": { "oneOf": [{ "$ref": "#/components/schemas/DiaryNutritionFieldsV1" }, { "type": "null" }] },
           "nutrition": { "$ref": "#/components/schemas/DiaryNutritionFieldsV1" },

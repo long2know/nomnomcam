@@ -169,7 +169,7 @@ export type DiaryItemInputV1 = ({
     foodVersion?: number | null;
     manualPerUnit?: DiaryManualNutritionInputV1 | null;
     groupId?: string | null;
-    groupRole?: 'whole' | 'component';
+    groupRole?: 'whole' | 'component' | null;
 };
 
 export type DiaryDocumentInputV1 = {
@@ -210,7 +210,7 @@ export type DiaryItemV1 = {
     portion: DiaryPortionV1;
     weightMg: number | null;
     groupId: string | null;
-    groupRole: 'whole' | 'component';
+    groupRole: 'whole' | 'component' | null;
     food: FoodV1 | null;
     manualPerUnit: DiaryNutritionFieldsV1 | null;
     nutrition: DiaryNutritionFieldsV1;

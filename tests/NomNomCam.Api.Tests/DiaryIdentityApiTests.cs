@@ -1,0 +1,229 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using NomNomCam.Api.Identity;
+using NomNomCam.Core.Diary;
+using Xunit;
+using static NomNomCam.Api.Tests.IdentityApiTests;
+
+namespace NomNomCam.Api.Tests;
+
+public sealed class DiaryIdentityApiTests
+{
+    private const string Alice = "alice-diary@example.test";
+    private const string Bob = "bob-diary@example.test";
+    private static readonly DiaryDocumentInput Lunch = new("Synthetic lunch", "2026-12-05T00:00:00Z",
+        new(2026, 12, 5), [new(true, new Portion(1, "portion"), Name: "Beans",
+            ManualPerUnit: new(100000, 18000, 7000, 1000))]);
+
+    [Fact]
+    public async Task ProductionDiaryUsesW1SessionOwnershipOriginAndAntiforgery()
+    {
+        using var site = new IdentityTestSite();
+        using var app = site.Start();
+        using var alice = IdentityTestSite.Browser(app);
+        using var bob = IdentityTestSite.Browser(app);
+        using var guest = IdentityTestSite.Browser(app);
+        Assert.False((await guest.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
+        foreach (var path in new[] { "/foods?query=rice", "/diary", "/meals" })
+        {
+            await ProblemAsync(guest.SendAsync(HttpMethod.Get, path), HttpStatusCode.Unauthorized, "authentication_required");
+        }
+        await ProblemAsync(guest.SendAsync(HttpMethod.Post, "/drafts", Lunch), HttpStatusCode.Unauthorized,
+            "authentication_required");
+
+        await SignInAsync(alice, site.Mail, Alice);
+        await SignInAsync(bob, site.Mail, Bob);
+        await JsonAsync(alice.SendAsync(HttpMethod.Patch, "/account/preferences", new { timeZone = "America/Los_Angeles" }));
+        var catalog = await JsonAsync(alice.SendAsync(HttpMethod.Get, "/foods?query=cooked%20rice"));
+        Assert.Equal("fdc-168878", Text(Assert.Single(catalog.GetProperty("foods").EnumerateArray()), "foodId"));
+
+        var localLunch = Lunch with { DiaryDate = new(2026, 12, 4) };
+        await ProblemAsync(alice.SendAsync(HttpMethod.Post, "/drafts", localLunch,
+            request => request.Headers.Remove("X-CSRF-Token")), HttpStatusCode.Forbidden, "invalid_csrf");
+        var draft = await CreateDraftAsync(alice, localLunch);
+        var draftId = Text(draft, "draftId");
+        var patch = new { expectedRevision = 1, document = localLunch with { Title = "Unauthorized edit" } };
+        await ProblemAsync(alice.SendAsync(HttpMethod.Patch, $"/drafts/{draftId}", patch, request =>
+        {
+            request.Headers.Remove("Origin");
+            request.Headers.Add("Origin", "https://unrelated.test");
+        }), HttpStatusCode.Forbidden, "invalid_origin");
+        await ProblemAsync(bob.SendAsync(HttpMethod.Get, $"/drafts/{draftId}"), HttpStatusCode.NotFound, "not_found");
+        await ProblemAsync(bob.SendAsync(HttpMethod.Patch, $"/drafts/{draftId}", patch), HttpStatusCode.NotFound, "not_found");
+        await ProblemAsync(bob.SendAsync(HttpMethod.Delete, $"/drafts/{draftId}?expectedRevision=1"),
+            HttpStatusCode.NotFound, "not_found");
+        await ProblemAsync(RequestConfirm(bob, draftId, "session-test"), HttpStatusCode.NotFound, "not_found");
+
+        var empty = await JsonAsync(alice.SendAsync(HttpMethod.Get, "/diary"));
+        Assert.Equal("2026-12-04", Text(empty, "diaryDate"));
+        Assert.Equal(0L, empty.GetProperty("mealCount").GetInt64());
+        var receipt = await ConfirmAsync(alice, draftId, "session-test");
+        var mealId = Text(receipt, "mealId");
+        await ProblemAsync(RequestConfirm(bob, draftId, "session-test"), HttpStatusCode.NotFound, "not_found");
+        await ProblemAsync(bob.SendAsync(HttpMethod.Get, $"/meals/{mealId}"), HttpStatusCode.NotFound, "not_found");
+        await ProblemAsync(bob.SendAsync(HttpMethod.Post, $"/meals/{mealId}/edit-draft", new { expectedVersion = 1 }),
+            HttpStatusCode.NotFound, "not_found");
+        await ProblemAsync(bob.SendAsync(HttpMethod.Delete, $"/meals/{mealId}?expectedVersion=1"),
+            HttpStatusCode.NotFound, "not_found");
+        var bobsHistory = await JsonAsync(bob.SendAsync(HttpMethod.Get, "/meals?from=2026-12-04&to=2026-12-05"));
+        Assert.Empty(bobsHistory.GetProperty("meals").EnumerateArray());
+        var owned = await JsonAsync(alice.SendAsync(HttpMethod.Get, $"/meals/{mealId}"));
+        Assert.Equal("Synthetic lunch", Text(owned.GetProperty("document"), "title"));
+        Assert.Equal("America/Los_Angeles", Text(owned.GetProperty("document"), "entryTimeZone"));
+        Assert.Equal(receipt.GetRawText(), (await ConfirmAsync(alice, draftId, "session-test")).GetRawText());
+
+        await JsonAsync(alice.SendAsync(HttpMethod.Patch, "/account/preferences", new { timeZone = "Asia/Tokyo" }));
+        Assert.Equal("2026-12-05", Text(await JsonAsync(alice.SendAsync(HttpMethod.Get, "/diary")), "diaryDate"));
+        var selected = await JsonAsync(alice.SendAsync(HttpMethod.Get, "/diary?date=2026-12-04"));
+        Assert.Equal("Asia/Tokyo", Text(selected, "timeZone"));
+        Assert.Equal(1L, selected.GetProperty("mealCount").GetInt64());
+        Assert.Equal(100000, selected.GetProperty("totals").GetProperty("kcalMilli").GetInt64());
+        Assert.Equal(mealId, Text(Assert.Single(selected.GetProperty("meals").EnumerateArray()), "mealId"));
+    }
+
+    [Fact]
+    public async Task DeletingThroughW1CascadesTheRealDiarySchemaAndRevokesTheSession()
+    {
+        using var site = new IdentityTestSite();
+        using var app = site.Start();
+        using var alice = IdentityTestSite.Browser(app);
+        using var bob = IdentityTestSite.Browser(app);
+        await SignInAsync(alice, site.Mail, Alice);
+        await SignInAsync(bob, site.Mail, Bob);
+        var aliceDraft = Text(await CreateDraftAsync(alice, Lunch), "draftId");
+        var bobDraft = Text(await CreateDraftAsync(bob, Lunch), "draftId");
+        var aliceMeal = Text(await ConfirmAsync(alice, aliceDraft, "same-key"), "mealId");
+        var bobMeal = Text(await ConfirmAsync(bob, bobDraft, "same-key"), "mealId");
+        Assert.NotEqual(aliceMeal, bobMeal);
+        await JsonAsync(alice.SendAsync(HttpMethod.Post, $"/meals/{aliceMeal}/edit-draft",
+            new { expectedVersion = 1 }), HttpStatusCode.Created);
+        await CreateDraftAsync(bob, Lunch);
+
+        await using var database = IdentityTestSite.OpenDatabase(app);
+        var aliceOwner = Assert.IsType<string>(await ScalarAsync(database, "SELECT owner_id FROM diary_meals WHERE id = $id", aliceMeal));
+        var bobOwner = Assert.IsType<string>(await ScalarAsync(database, "SELECT owner_id FROM diary_meals WHERE id = $id", bobMeal));
+        Assert.Equal("wal", await ScalarAsync(database, "PRAGMA journal_mode"));
+        Assert.Equal(1L, await ScalarAsync(database, "PRAGMA foreign_keys"));
+        Assert.Equal(1L, await ScalarAsync(database, "SELECT count(*) FROM __diary_migrations"));
+        Assert.Equal(1L, await ScalarAsync(database, "SELECT count(*) FROM __identity_migrations"));
+        string[] tables = ["diary_drafts", "diary_meals", "diary_confirmations", "diary_confirmation_receipts"];
+        foreach (var table in tables)
+        {
+            Assert.Equal(1L, await ScalarAsync(database, $"SELECT count(*) FROM {table} WHERE owner_id = $id", aliceOwner));
+        }
+
+        site.Clock.Advance(TimeSpan.FromMinutes(1));
+        var challenge = await RequestCodeAsync(alice, site.Mail, Alice, ChallengePurpose.DeleteAccount);
+        using var deleted = await alice.SendAsync(HttpMethod.Delete, "/account", challenge);
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        AssertPrivate(deleted);
+        Assert.Equal(0L, await ScalarAsync(database, "SELECT count(*) FROM accounts WHERE id = $id", aliceOwner));
+        foreach (var table in tables)
+        {
+            Assert.Equal(0L, await ScalarAsync(database, $"SELECT count(*) FROM {table} WHERE owner_id = $id", aliceOwner));
+            Assert.Equal(1L, await ScalarAsync(database, $"SELECT count(*) FROM {table} WHERE owner_id = $id", bobOwner));
+        }
+        Assert.Equal(0L, await ScalarAsync(database, "SELECT count(*) FROM pragma_foreign_key_check"));
+        await ProblemAsync(alice.SendAsync(HttpMethod.Get, "/diary"), HttpStatusCode.Unauthorized, "authentication_required");
+        Assert.False((await alice.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
+        await ProblemAsync(RequestConfirm(alice, aliceDraft, "same-key"), HttpStatusCode.Unauthorized, "authentication_required");
+        Assert.Equal(bobMeal, Text(await JsonAsync(bob.SendAsync(HttpMethod.Get, $"/meals/{bobMeal}")), "mealId"));
+    }
+
+    [Fact]
+    public async Task PublishedV1ContractMatchesTheMountedApiAndDeclaresLeanConfirmation()
+    {
+        using var site = new IdentityTestSite();
+        using var app = site.Start();
+        using var browser = IdentityTestSite.Browser(app);
+        var spec = await JsonAsync(browser.SendAsync(HttpMethod.Get, "/openapi.json"));
+        string[] methods = ["get", "post", "patch", "delete"];
+        var paths = spec.GetProperty("paths");
+        var documented = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()
+            .Where(operation => methods.Contains(operation.Name)).Select(operation => $"{operation.Name} {path.Name}"));
+        var actual = app.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(endpoint => endpoint.RoutePattern.RawText?.StartsWith("/api/v1/", StringComparison.Ordinal) == true)
+            .SelectMany(endpoint => endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods
+                .Select(method => $"{method.ToLowerInvariant()} {endpoint.RoutePattern.RawText!.TrimEnd('/')}"));
+        Assert.Equal(actual.Order(StringComparer.Ordinal), documented.Order(StringComparer.Ordinal));
+
+        var confirm = paths.GetProperty("/api/v1/drafts/{draftId}/confirm").GetProperty("post");
+        Assert.True(Assert.Single(confirm.GetProperty("security").EnumerateArray()).TryGetProperty("nomNomCamSession", out _));
+        Assert.Contains(confirm.GetProperty("parameters").EnumerateArray(),
+            parameter => parameter.TryGetProperty("$ref", out var reference) &&
+                reference.GetString() == "#/components/parameters/CsrfToken");
+        var schema = confirm.GetProperty("responses").GetProperty("200").GetProperty("content")
+            .GetProperty("application/json").GetProperty("schema");
+        Assert.Equal("#/components/schemas/MealConfirmationV1", Text(schema, "$ref"));
+        var receipt = spec.GetProperty("components").GetProperty("schemas").GetProperty("MealConfirmationV1");
+        Assert.Equal(new[] { "mealId", "version" }, receipt.GetProperty("properties").EnumerateObject().Select(p => p.Name).Order());
+        Assert.False(receipt.GetProperty("additionalProperties").GetBoolean());
+    }
+
+    private static async Task SignInAsync(BrowserClient browser, TestMailbox mailbox, string address)
+    {
+        await browser.BootstrapAsync();
+        var challenge = await RequestCodeAsync(browser, mailbox, address, ChallengePurpose.SignIn);
+        await JsonAsync(browser.SendAsync(HttpMethod.Post, "/auth/verify", challenge));
+        Assert.True((await browser.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
+    }
+
+    private static async Task<object> RequestCodeAsync(BrowserClient browser, TestMailbox mailbox, string address,
+        ChallengePurpose purpose)
+    {
+        var challenge = await JsonAsync(browser.SendAsync(HttpMethod.Post, "/auth/code",
+            new { email = address, purpose = purpose == ChallengePurpose.SignIn ? "sign_in" : "delete_account" }),
+            HttpStatusCode.Accepted);
+        return new { challengeId = Text(challenge, "challengeId"), code = mailbox.Code(address, purpose) };
+    }
+
+    private static Task<JsonElement> CreateDraftAsync(BrowserClient browser, DiaryDocumentInput input) =>
+        JsonAsync(browser.SendAsync(HttpMethod.Post, "/drafts", input), HttpStatusCode.Created);
+
+    private static Task<HttpResponseMessage> RequestConfirm(BrowserClient browser, string id, string key) =>
+        browser.SendAsync(HttpMethod.Post, $"/drafts/{id}/confirm", new { expectedRevision = 1 },
+            request => request.Headers.Add("Idempotency-Key", key));
+
+    private static async Task<JsonElement> ConfirmAsync(BrowserClient browser, string id, string key)
+    {
+        var receipt = await JsonAsync(RequestConfirm(browser, id, key));
+        Assert.Equal(new[] { "mealId", "version" }, receipt.EnumerateObject().Select(property => property.Name).Order());
+        Assert.Equal(1, receipt.GetProperty("version").GetInt32());
+        return receipt;
+    }
+
+    private static async Task<JsonElement> JsonAsync(Task<HttpResponseMessage> request, HttpStatusCode status = HttpStatusCode.OK)
+    {
+        using var response = await request;
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(status == response.StatusCode, $"Expected {status}, received {response.StatusCode}: {text}");
+        AssertPrivate(response);
+        using var json = JsonDocument.Parse(text);
+        return json.RootElement.Clone();
+    }
+
+    private static async Task ProblemAsync(Task<HttpResponseMessage> request, HttpStatusCode status, string code)
+    {
+        using var response = await request;
+        Assert.Equal(status, response.StatusCode);
+        AssertPrivate(response);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(code, Text(body, "code"));
+        Assert.Equal(response.Headers.GetValues("X-Request-ID").Single(), Text(body, "requestId"));
+    }
+
+    private static string Text(JsonElement json, string name) => json.GetProperty(name).GetString()!;
+
+    private static async Task<object?> ScalarAsync(SqliteConnection database, string sql, string? id = null)
+    {
+        await using var command = database.CreateCommand();
+        command.CommandText = sql;
+        if (id is not null) command.Parameters.AddWithValue("$id", id);
+        return await command.ExecuteScalarAsync();
+    }
+}

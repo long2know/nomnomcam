@@ -101,8 +101,9 @@ docker compose --env-file .env.example -f compose.yaml -f compose.mailpit.yaml -
   Reuse it for every context (`Foreign Keys=True;Default Timeout=5`);
   bootstrap enables WAL. W1's scoped `NomNomCam.Api.Identity.IdentityDbContext`
   uses `__identity_migrations`. After `IdentityStorage.InitializeAsync` in
-  `Program.cs`, W2 can bootstrap its own context with `__diary_migrations`
-  in the same file. Do not use `EnsureCreated`.
+  `Program.cs`, the [diary module](../src/NomNomCam.Api/Diary/README.md)
+  migrates its own context with `__diary_migrations` in the same file.
+  Do not use `EnsureCreated`.
 - `accounts(id TEXT PRIMARY KEY)` holds lowercase canonical opaque UUIDs.
   Use `account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE`
   for owned rows. Deletion relies on SQLite enforcing that FK on every connection.

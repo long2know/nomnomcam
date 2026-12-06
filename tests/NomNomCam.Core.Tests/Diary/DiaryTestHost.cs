@@ -14,6 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NomNomCam.Api.Diary;
+using NomNomCam.Api.Identity;
 using NomNomCam.Core;
 using NomNomCam.Core.Diary;
 using Xunit;
@@ -168,7 +169,7 @@ internal sealed class DiaryTestHost : IAsyncDisposable
     {
         var text = await response.Content.ReadAsStringAsync();
         Assert.True(status == response.StatusCode, $"Expected {status}, got {response.StatusCode}: {text}");
-        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        Assert.True(response.Headers.CacheControl is { Private: true, NoStore: true });
         using var json = JsonDocument.Parse(text);
         return json.RootElement.Clone();
     }
@@ -211,7 +212,7 @@ internal sealed class DiaryTestHost : IAsyncDisposable
             Claim[] claims =
             [
                 new(ClaimTypes.NameIdentifier, owner.ToString()),
-                new("nomnomcam:time_zone", Request.Headers["X-Test-Zone"].ToString())
+                new(IdentityClaims.TimeZone, Request.Headers["X-Test-Zone"].ToString())
             ];
             return Task.FromResult(AuthenticateResult.Success(
                 new AuthenticationTicket(new ClaimsPrincipal(new ClaimsIdentity(claims, Scheme.Name)), Scheme.Name)));

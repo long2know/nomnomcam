@@ -4,9 +4,9 @@ NomNomCam is currently a web preview. The Today, Add Meal, and History
 screens are shells. The guest sample demonstrates changing only cooked rice
 from one cup to half a cup: the illustrative estimate falls by **100 kcal,
 22 g carbs, 2 g protein, and 0.2 g fat**. The sample cannot be logged and resets
-on reload. W1 adds optional [passwordless browser identity](docs/identity-w1.md)
-at the API; the preview has no sign-in screen, diary endpoints, image upload,
-or inference.
+on reload. The API supports [passwordless browser identity](docs/identity-w1.md)
+and a [private diary](src/NomNomCam.Api/Diary/README.md). The preview does not
+yet connect its screens to those APIs or support image upload or inference.
 
 ## Run the container
 
@@ -44,7 +44,7 @@ with its runtime base or if the exported entry scripts or fixture are invalid.
 Only home, `/add-meal`, `/history`, and `/sample` are client entry routes;
 missing paths and assets are not routed to the SPA.
 
-## W0 contracts
+## API contracts
 
 The paths below are relative to the build base. `GET /health/live` confirms the
 host is responding; `GET /health/ready` checks the migrated SQLite schema in
@@ -52,9 +52,11 @@ addition to the published asset and sample checks at bootstrap. Neither probe
 depends on SMTP or inference.
 
 - `GET /api/v1/sample` serves the bundled [rice correction fixture](contracts/examples/rice-correction.v1.json).
-  `GET /api/v1/openapi.json` serves its [versioned OpenAPI document](contracts/openapi.v1.json).
+  `GET /api/v1/openapi.json` serves the [versioned OpenAPI document](contracts/openapi.v1.json).
   The document lists `/nomnomcam` as the default server; use the configured base
   for an alternate build.
+- The signed-in diary uses `/api/v1/foods`, `/api/v1/drafts`, `/api/v1/diary`,
+  and `/api/v1/meals`. Drafts do not change intake until confirmed.
 - Errors under `/api` are `application/problem+json` with `status`, `code`
   and `requestId`; the latter matches the response's `X-Request-ID` header.
   An unknown API route is an HTTP 404, never an HTML shell.

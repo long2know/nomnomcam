@@ -6,13 +6,13 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using NomNomCam.Api.Identity;
 using NomNomCam.Core.Diary;
 
 namespace NomNomCam.Api.Diary;
 
 public static class DiaryEndpoints
 {
-    private const string AccountTimeZoneClaim = "nomnomcam:time_zone";
     private const int MaxBodyBytes = 256 * 1024;
     private static readonly JsonSerializerOptions InputJson = new(JsonSerializerDefaults.Web)
     {
@@ -132,12 +132,12 @@ public static class DiaryEndpoints
 
     private static async Task<IResult> Handle(HttpContext http, Func<string, CancellationToken, Task<IResult>> action)
     {
-        http.Response.Headers.CacheControl = "no-store";
+        http.Response.Headers.CacheControl = "private, no-store";
         var owner = http.User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (http.User.Identity?.IsAuthenticated != true || !Guid.TryParseExact(owner, "D", out var account) ||
             owner != account.ToString("D"))
         {
-            return Problem(http, new DiaryFailure(401, "unauthenticated"));
+            return Problem(http, new DiaryFailure(401, "authentication_required"));
         }
 
         try
@@ -173,10 +173,10 @@ public static class DiaryEndpoints
 
     private static (string Id, TimeZoneInfo Zone) AccountZone(HttpContext http)
     {
-        var zoneId = http.User.FindFirstValue(AccountTimeZoneClaim);
+        var zoneId = http.User.FindFirstValue(IdentityClaims.TimeZone);
         return DiaryCalendar.TryFindZone(zoneId, out var zone)
             ? (zoneId!, zone)
-            : throw new DiaryFailure(401, "unauthenticated");
+            : throw new DiaryFailure(401, "authentication_required");
     }
 
     private static string ResourceId(string id) => Guid.TryParseExact(id, "D", out var parsed)
