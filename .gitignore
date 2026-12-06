@@ -38,6 +38,14 @@ ScaffoldingReadMe.txt
 
 # dotenv environment variables file
 .env
+.env.*
+!.env.example
+
+# Expo/toolchain outputs
+node_modules/
+.expo/
+dist/
+expo-env.d.ts
 
 # Others
 ~$*

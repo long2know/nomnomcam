@@ -1,0 +1,12 @@
+/node_modules/
+/dist/
+/.expo/
+/.expo-shared/
+/.npm-cache/
+/.browser-cache/
+/.cache/
+/playwright-report/
+/test-results/
+/expo-env.d.ts
+/.env
+/.env.*
