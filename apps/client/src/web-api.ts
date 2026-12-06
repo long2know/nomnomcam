@@ -1,4 +1,5 @@
 import Constants from "expo-constants";
+import { getBrowserOrigin } from "./browser-origin";
 import type { ApiProblemV1, CsrfToken } from "./generated/types.gen";
 
 export type ApiPath = `/api/v1/${string}`;
@@ -16,11 +17,12 @@ export class ApiError extends Error {
 const mount: unknown = Constants.expoConfig?.extra?.apiMount;
 
 export async function webApi<T>(path: ApiPath, options: ApiOptions = {}, csrf?: CsrfToken): Promise<T> {
-  if (typeof window === "undefined" || typeof mount !== "string") {
+  const origin = getBrowserOrigin();
+  if (!origin || typeof mount !== "string") {
     throw new ApiError(0, "offline");
   }
-  const url = new URL(`${mount}${path}`, window.location.origin);
-  if (url.origin !== window.location.origin || !url.pathname.startsWith(`${mount}/api/v1/`)) {
+  const url = new URL(`${mount}${path}`, origin);
+  if (url.origin !== origin || !url.pathname.startsWith(`${mount}/api/v1/`)) {
     throw new ApiError(0, "invalid_api_path");
   }
   const { method = "GET", signal, body, idempotencyKey } = options;
