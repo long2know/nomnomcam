@@ -45,13 +45,14 @@ public sealed class OllamaAdapterTests
         var responses = new ReplyHandler { Chat = ChatReply(Example("photo-proposal.v1")) };
         using var provider = new OllamaAdapter(new HttpClient(responses), contracts);
         var ct = CancellationToken.None;
+        var profile = Profile with { Threads = 3 };
         byte[] image = [0xff, 0xd8, 0xff, 0xd9];
-        var photo = await provider.AnalyzePhoto(Profile, image, new(3), ct);
+        var photo = await provider.AnalyzePhoto(profile, image, new(3), ct);
         Assert.NotEmpty(contracts.Read<PhotoProposalV1>(InferenceRoute.AnalyzePhoto, photo).Groups);
         var draft = DiaryEditor.Save(new("private draft title", "2026-12-05T00:00:00Z", new(2026, 12, 5),
             [new(true, new(1, "g"), Name: "Cooked rice"), new(true, new(1, "portion"), Name: "unrelated-private-name")]), "Etc/UTC");
         responses.Chat = ChatReply(Example("edit-proposal.v1"));
-        var edit = await provider.ProposeEdit(Profile, draft, "Change rice to 0.5 g.", new("setPortion", draft.Items[0].Id, new(0.5m, "g")), ct);
+        var edit = await provider.ProposeEdit(profile, draft, "Change rice to 0.5 g.", new("setPortion", draft.Items[0].Id, new(0.5m, "g")), ct);
         Assert.Equal("setPortion", Assert.Single(contracts.Read<EditProposalV1>(InferenceRoute.ProposeEdit, edit).Operations!).Kind);
 
         Assert.Equal(2, responses.Requests.Count);
@@ -62,6 +63,7 @@ public sealed class OllamaAdapterTests
             Assert.Equal(HttpMethod.Post, request.Method);
             Assert.False(request.Body.GetProperty("stream").GetBoolean());
             Assert.Equal(Profile.Model, request.Body.GetProperty("model").GetString());
+            Assert.Equal(3, request.Body.GetProperty("options").GetProperty("num_thread").GetInt32());
             Assert.False(request.Body.TryGetProperty("tools", out _));
             Assert.False(request.Body.TryGetProperty("context", out _));
             Assert.Equal(2, request.Body.GetProperty("messages").GetArrayLength());
@@ -120,6 +122,23 @@ public sealed class OllamaAdapterTests
         var profiles = new InferenceProfiles(new ConfigurationBuilder().Build());
         Assert.Equal(InferenceReason.Disabled, profiles[InferenceRoute.AnalyzePhoto].Reason);
         Assert.Equal(InferenceReason.Disabled, profiles[InferenceRoute.ProposeEdit].Reason);
+    }
+
+    [Theory]
+    [InlineData("3", true)]
+    [InlineData("0", false)]
+    [InlineData("17", false)]
+    public void OperatorControlsOnlyABoundedWorkerCount(string threads, bool available)
+    {
+        var data = Config.ToDictionary(row => row.Item1, row => (string?)row.Item2);
+        data.Add("NomNomCam:AI:Profiles:test:Threads", threads);
+        var profiles = new InferenceProfiles(new ConfigurationBuilder().AddInMemoryCollection(data).Build());
+        var chat = profiles[InferenceRoute.ProposeEdit];
+        Assert.Equal(available ? InferenceReason.Ready : InferenceReason.Misconfigured, chat.Reason);
+        if (available)
+            Assert.Equal(3, chat.Profile!.Threads);
+        else
+            Assert.Null(chat.Profile);
     }
 
     private static async Task Fails(Task task, InferenceReason reason)

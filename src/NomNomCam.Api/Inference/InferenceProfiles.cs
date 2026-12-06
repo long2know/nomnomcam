@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.RegularExpressions;
@@ -17,7 +18,7 @@ internal sealed class InferenceFailure(InferenceReason reason) : Exception
     public InferenceReason Reason { get; } = reason;
 }
 
-internal sealed record OllamaProfile(string Name, Uri Endpoint, string Model, string Digest);
+internal sealed record OllamaProfile(string Name, Uri Endpoint, string Model, string Digest, int Threads = 4);
 internal sealed record InferenceRouteProfile(OllamaProfile? Profile, InferenceCapability Capability, InferenceReason Reason);
 
 internal sealed partial class InferenceProfiles
@@ -67,15 +68,17 @@ internal sealed partial class InferenceProfiles
         var model = section["Model"];
         var digest = NormalizeDigest(section["Digest"]);
         if (section.Value is not null || !ProfileName().IsMatch(name) ||
-            !OnlyKeys(section, "Driver", "Endpoint", "Model", "Digest") ||
+            !OnlyKeys(section, "Driver", "Endpoint", "Model", "Digest", "Threads") ||
             section.GetChildren().Any(key => key.GetChildren().Any()) ||
             !string.Equals(section["Driver"], "Ollama", StringComparison.OrdinalIgnoreCase) ||
             !LocalEndpoint(section["Endpoint"], out var endpoint) ||
             model is not { Length: <= 120 } || !ModelTag().IsMatch(model) ||
             model.Contains("cloud", StringComparison.Ordinal) || model.EndsWith(":latest", StringComparison.Ordinal) ||
-            digest is null)
+            digest is null ||
+            !int.TryParse(section["Threads"] ?? "4", NumberStyles.None, CultureInfo.InvariantCulture, out var threads) ||
+            threads is < 1 or > 16)
             return false;
-        profile = new(name.ToLowerInvariant(), endpoint!, model, digest);
+        profile = new(name.ToLowerInvariant(), endpoint!, model, digest, threads);
         return true;
     }
 

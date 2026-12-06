@@ -94,6 +94,7 @@ NomNomCam__AI__Profiles__local__Driver=Ollama
 NomNomCam__AI__Profiles__local__Endpoint=http://ollama:11434
 NomNomCam__AI__Profiles__local__Model=qwen3-vl:2b
 NomNomCam__AI__Profiles__local__Digest=sha256:0635d9d857d497aeadba3d7d27485746c50554446f9f6ec01ef39788221adbe8
+NomNomCam__AI__Profiles__local__Threads=4
 ```
 
 The endpoint is an HTTP origin with no path, credentials or query, using a
@@ -107,6 +108,9 @@ completion and, for analysis, vision. `ai_model_not_installed`,
 `ai_completion_required` are different from `ai_unavailable`. The client does
 not receive configuration details. A tag change requires explicit review and
 restart with the correct digest; an unqualified route stays unavailable.
+`Threads` sets the Ollama CPU worker count (1–16, default 4). Match it to
+the cores assigned to the Ollama process; auto-detection can oversubscribe a
+CPU-affinity-restricted runner.
 
 Inference is capped at two host jobs plus two waiting, at most one outstanding
 job per account, with eight suggestion requests (at most three photos) and
@@ -115,8 +119,8 @@ two seconds; sending a photo is capped at 20 seconds. Total budgets are 120
 seconds for photo, 45 for chat. Three transient provider failures open a
 profile's breaker for 30 seconds; the next request can probe it. Photos are
 decoded only after size/header checks, oriented and rendered to a fresh JPEG
-(longest edge ≤1600) and never stored. The app records operational codes and timings, not
-photo data, text, OTPs, raw models' responses or endpoint URLs.
+(longest edge ≤1600) and never stored. The app records operational codes and
+timings, not photo data, text, OTPs, raw models' responses or endpoint URLs.
 
 ### Dedicated Compose profile (CPU)
 
@@ -127,6 +131,8 @@ stopped. The disposable installer has registry egress but binds its daemon to
 its own loopback, without exposing a port:
 
 ```sh
+docker compose --env-file .env.example \
+  -f compose.yaml -f compose.ollama.yaml --profile local-ai create ollama
 docker run --rm \
   -e OLLAMA_HOST=127.0.0.1:11434 -e OLLAMA_NO_CLOUD=1 \
   -v nomnomcam-ollama-models:/root/.ollama \

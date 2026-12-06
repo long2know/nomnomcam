@@ -110,7 +110,7 @@ internal sealed class OllamaAdapter(HttpClient http, ProposalContracts contracts
             think = false,
             format = contracts.Format(route),
             messages = new object[] { new { role = "system", content = system }, user },
-            options = new { temperature = 0, num_ctx = 4096, num_predict = maxTokens }
+            options = new { temperature = 0, num_ctx = 4096, num_predict = maxTokens, num_thread = profile.Threads }
         };
         using var reply = await Send(profile, HttpMethod.Post, "chat", payload, 96 * 1024, cancellation);
         var envelope = reply.RootElement;
