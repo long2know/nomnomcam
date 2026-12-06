@@ -127,11 +127,19 @@ internal sealed class DiaryTestHost : IAsyncDisposable
         return draft;
     }
 
-    public Task<JsonElement> ConfirmAsync(string id, int revision, string key, string owner = Alice) =>
-        JsonAsync(SendAsync(HttpMethod.Post, $"drafts/{id}/confirm", new { expectedRevision = revision }, key, owner));
+    public async Task<JsonElement> ConfirmAsync(string id, int revision, string key, string owner = Alice)
+    {
+        var outcome = await JsonAsync(SendAsync(HttpMethod.Post, $"drafts/{id}/confirm",
+            new { expectedRevision = revision }, key, owner));
+        Assert.Equal(new[] { "mealId", "version" }, outcome.EnumerateObject().Select(x => x.Name).Order());
+        return outcome;
+    }
 
-    public Task<JsonElement> TodayAsync(string owner = Alice, string zone = "UTC", string query = "") =>
-        JsonAsync(SendAsync(HttpMethod.Get, $"diary/today{query}", owner: owner, zone: zone));
+    public Task<JsonElement> MealAsync(string id, string owner = Alice) =>
+        JsonAsync(SendAsync(HttpMethod.Get, $"meals/{id}", owner: owner));
+
+    public Task<JsonElement> DayAsync(string owner = Alice, string zone = "UTC", string query = "") =>
+        JsonAsync(SendAsync(HttpMethod.Get, $"diary{query}", owner: owner, zone: zone));
 
     public async Task<object?> ScalarAsync(string sql, string? owner = null)
     {

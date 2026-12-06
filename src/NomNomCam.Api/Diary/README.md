@@ -6,16 +6,16 @@ route requires an authenticated account. Writes use W1's same-Origin and
 
 | Method and path (under `/api/v1`) | Input | Success |
 |---|---|---|
-| `GET /foods` | `q` (optional text, at most 120 characters), `limit` (1–30, default 20) | `200 { foods: Food[] }` |
+| `GET /foods` | `query` (optional text, at most 120 characters), `limit` (1–30, default 20) | `200 { foods: Food[] }` |
 | `POST /drafts` | `DocumentInput` | `201 Draft`, mounted draft URL in `Location` |
 | `GET /drafts/{draftId}` | — | `200 Draft` |
-| `PUT /drafts/{draftId}` | `{ expectedRevision, document: DocumentInput }` | `200 Draft`, incremented revision |
+| `PATCH /drafts/{draftId}` | `{ expectedRevision, document: DocumentInput }` | `200 Draft`, incremented revision |
 | `DELETE /drafts/{draftId}` | `?expectedRevision=N` | `204` |
-| `POST /drafts/{draftId}/confirm` | `{ expectedRevision }` and `Idempotency-Key` header | `200 Meal`, including on a replay |
-| `GET /diary/today` | `limit` (1–50, default 20) | `200 { diaryDate, timeZone, mealCount, totals, meals: MealSummary[], nextCursor }` |
-| `GET /meals` | Optional `date` (`YYYY-MM-DD`), `cursor`, `limit` (1–50, default 20) | `200 { meals: MealSummary[], nextCursor }` |
+| `POST /drafts/{draftId}/confirm` | `{ expectedRevision }` and `Idempotency-Key` header | `200 { mealId, version }`, including on a replay |
+| `GET /diary` | Optional `date` (`YYYY-MM-DD`, defaults to today in the account's zone), `limit` (1–50, default 20) | `200 { diaryDate, timeZone, mealCount, totals, meals: MealSummary[], nextCursor }` |
+| `GET /meals` | Optional inclusive `from` and `to` (`YYYY-MM-DD`), `cursor`, `limit` (1–50, default 20) | `200 { meals: MealSummary[], nextCursor }` |
 | `GET /meals/{mealId}` | — | `200 Meal` |
-| `POST /meals/{mealId}/corrections` | `{ expectedVersion }` | `201 Draft`, mounted draft URL in `Location` |
+| `POST /meals/{mealId}/edit-draft` | `{ expectedVersion }` | `201 Draft`, mounted draft URL in `Location` |
 | `DELETE /meals/{mealId}` | `?expectedVersion=N` | `204` |
 
 `Draft = { draftId, revision, expiresAtUtc, correction, document }` where
@@ -46,7 +46,7 @@ foodVersion?, manualPerUnit?, groupId?, groupRole? }`:
 - An included whole (`groupRole: "whole"`) cannot be counted with an included
   component (`"component"`) of the same `groupId`. A group has at most one whole.
 - Omit `id` for a new item; reuse the ID returned by the draft for an existing
-  item. `PUT` replaces the editable document in full; omit removed items.
+  item. `PATCH` replaces the editable document in full; omit removed items.
 - A draft can have up to 100 items. Portion quantity is positive, up to 10,000,
   at most three decimal places. Each manual per-unit field is 0–100,000,000 or
   unknown. Titles, item names and units are limited to 120, 160 and 32
@@ -98,11 +98,13 @@ illustrative rice fixture remains unchanged and is independent of the USDA data.
 
 Use one idempotency key per intended `(draftId, expectedRevision)`; keys have
 1–128 characters from `A-Z a-z 0-9 . _ : -`. A lost response can be retried:
-the account/key pair replays its original snapshot, even after a later
-correction or deletion. A second key with the same consumed draft and revision
-replays that same outcome; it doesn't create another meal. A key reused for
-another intent is `409 idempotency_conflict`. A failed mutation does not reserve
-the key. Corrections can only replace the version they were opened against.
+the account/key pair replays its original `{ mealId, version }`, even after a
+later correction or deletion. It cannot retrieve meal contents. Read the
+current detail separately with `GET /meals/{mealId}`. A second key with the
+same consumed draft and revision replays that same outcome; it doesn't create
+another meal. A key reused for another intent is `409 idempotency_conflict`.
+A failed mutation does not reserve the key. Corrections can only replace the
+version they were opened against.
 
 Module errors are `application/problem+json` with `{ type, title, status, code,
 requestId, detail? }`. Malformed input is `400` (`invalid_request`,
@@ -117,9 +119,10 @@ mutation may return `503 diary_busy` and `Retry-After: 1`; retry confirmation
 with the same key.
 
 History sorts by stored diary date, UTC instant, then meal ID, descending.
-Pass `nextCursor` unchanged with the same `date` filter; null means the end.
-An initial Today response includes totals/count for the whole day, not
-just the page. Use its `nextCursor` with `/meals?date=<diaryDate>` for the
+The `from` and `to` bounds are inclusive; pass both as the same date for one day.
+Pass `nextCursor` unchanged with the same bounds; null means the end.
+The diary response includes totals/count for the chosen day, not just the page.
+Use its `nextCursor` with `/meals?from=<diaryDate>&to=<diaryDate>` for the
 remaining summaries. Newer inserts don't shift the continuation; a correction
 that changes its ordering fields can move a row across pages. Private responses
 from the module are `Cache-Control: no-store`.
@@ -138,11 +141,12 @@ keys enabled per diary connection and a five-second maximum SQLite timeout.
 The diary migration references but never creates W1's `accounts` table. All
 private rows cascade on account deletion. Non-deferred write transactions
 serialize revision/receipt reads and updates with SQLite's single writer;
-reads use WAL, with a deferred snapshot for Today's aggregate and page.
-Versioned JSON outcomes are private and retained while the account exists for
-exact retries. A live, indexed meal row points to its latest outcome and projects
-the committed totals for history and Today. Deleting the live meal removes it
-from the diary, not from already issued idempotency receipts.
+reads use WAL, with a deferred snapshot for a diary day's aggregate and page.
+The indexed live meal row holds the current confirmed snapshot and totals.
+Deleting it removes that snapshot and any open correction drafts for the meal.
+The only retained confirmation data is opaque IDs, keys and revisions/versions,
+for exact retries while the account exists. Row deletion doesn't scrub old
+backups or forensic copies of the SQLite files.
 
 Abandoned drafts become inaccessible exactly seven days after the last save;
 an hourly indexed cleanup physically removes expired rows. The cleanup logs

@@ -28,23 +28,24 @@ public static class DiaryEndpoints
         diary.MapGet("/foods", (Delegate)Search);
         diary.MapPost("/drafts", CreateDraft);
         diary.MapGet("/drafts/{draftId}", GetDraft);
-        diary.MapPut("/drafts/{draftId}", UpdateDraft);
+        diary.MapPatch("/drafts/{draftId}", UpdateDraft);
         diary.MapDelete("/drafts/{draftId}", DiscardDraft);
         diary.MapPost("/drafts/{draftId}/confirm", ConfirmDraft);
-        diary.MapGet("/diary/today", GetToday);
+        diary.MapGet("/diary", GetDiary);
         diary.MapGet("/meals", GetHistory);
         diary.MapGet("/meals/{mealId}", GetMeal);
-        diary.MapPost("/meals/{mealId}/corrections", OpenCorrection);
+        diary.MapPost("/meals/{mealId}/edit-draft", OpenCorrection);
         diary.MapDelete("/meals/{mealId}", DeleteMeal);
         return diary;
     }
 
     private static Task<IResult> Search(HttpContext http) => Handle(http, (_, _) =>
     {
-        var query = Query(http, "q") ?? "";
+        OnlyQuery(http, "query", "limit");
+        var query = Query(http, "query") ?? "";
         if (query.Length > 120)
         {
-            throw new DiaryFailure(400, "invalid_request", "q must not exceed 120 characters.");
+            throw new DiaryFailure(400, "invalid_request", "query must not exceed 120 characters.");
         }
 
         return Task.FromResult(Results.Ok(new { foods = FoodCatalog.Search(query, Limit(http, 30)) }));
@@ -91,24 +92,24 @@ public static class DiaryEndpoints
                 Positive(input.ExpectedRevision, "expectedRevision"), key, ct));
         });
 
-    private static Task<IResult> GetToday(HttpContext http, DiaryStore store) => Handle(http, async (owner, ct) =>
+    private static Task<IResult> GetDiary(HttpContext http, DiaryStore store) => Handle(http, async (owner, ct) =>
     {
+        OnlyQuery(http, "date", "limit");
         var (zoneId, zone) = AccountZone(http);
-        return Results.Ok(await store.TodayAsync(owner, zoneId, zone, Limit(http, 50), ct));
+        return Results.Ok(await store.DayAsync(owner, DateQuery(http, "date"), zoneId, zone, Limit(http, 50), ct));
     });
 
     private static Task<IResult> GetHistory(HttpContext http, DiaryStore store) => Handle(http, async (owner, ct) =>
     {
-        var dateText = Query(http, "date");
-        DateOnly? date = null;
-        if (dateText is not null)
+        OnlyQuery(http, "from", "to", "cursor", "limit");
+        var range = new DiaryDateRange(DateQuery(http, "from"), DateQuery(http, "to"));
+        if (range.From > range.To)
         {
-            date = DateOnly.TryParseExact(dateText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None,
-                out var parsed) ? parsed : throw new DiaryFailure(400, "invalid_request", "date must be YYYY-MM-DD.");
+            throw new DiaryFailure(400, "invalid_request", "from must not be after to.");
         }
 
-        var cursor = HistoryPosition.Decode(Query(http, "cursor"), date);
-        return Results.Ok(await store.HistoryAsync(owner, date, cursor, Limit(http, 50), ct));
+        var cursor = HistoryPosition.Decode(Query(http, "cursor"), range);
+        return Results.Ok(await store.HistoryAsync(owner, range, cursor, Limit(http, 50), ct));
     });
 
     private static Task<IResult> GetMeal(HttpContext http, string mealId, DiaryStore store) => Handle(http,
@@ -196,6 +197,21 @@ public static class DiaryEndpoints
 
         return values.Count == 1 ? values[0] :
             throw new DiaryFailure(400, "invalid_request", $"Supply only one {name} parameter.");
+    }
+
+    private static void OnlyQuery(HttpContext http, params string[] names)
+    {
+        if (http.Request.Query.Keys.Any(key => !names.Contains(key, StringComparer.OrdinalIgnoreCase)))
+        {
+            throw new DiaryFailure(400, "invalid_request", "Unsupported query parameter.");
+        }
+    }
+
+    private static DateOnly? DateQuery(HttpContext http, string name)
+    {
+        var value = Query(http, name);
+        return value is null ? null : DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture,
+            DateTimeStyles.None, out var date) ? date : throw new DiaryFailure(400, "invalid_request", $"{name} must be YYYY-MM-DD.");
     }
 
     private static int IntegerQuery(HttpContext http, string name, int? defaultValue = null)

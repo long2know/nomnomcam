@@ -4,12 +4,17 @@ using Microsoft.AspNetCore.WebUtilities;
 
 namespace NomNomCam.Api.Diary;
 
+internal readonly record struct DiaryDateRange(DateOnly? From, DateOnly? To)
+{
+    public bool Includes(DateOnly date) => (From is null || date >= From) && (To is null || date <= To);
+}
+
 internal sealed record HistoryPosition(DateOnly DiaryDate, long EatenAtUtcTicks, string MealId)
 {
-    public static string Encode(DateOnly? filter, MealSummary meal) => WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(
-        FormattableString.Invariant($"{filter:yyyy-MM-dd}|{meal.DiaryDate:yyyy-MM-dd}|{meal.EatenAtUtc.UtcTicks}|{meal.MealId}")));
+    public static string Encode(DiaryDateRange range, MealSummary meal) => WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(
+        FormattableString.Invariant($"{range.From:yyyy-MM-dd}|{range.To:yyyy-MM-dd}|{meal.DiaryDate:yyyy-MM-dd}|{meal.EatenAtUtc.UtcTicks}|{meal.MealId}")));
 
-    public static HistoryPosition? Decode(string? cursor, DateOnly? filter)
+    public static HistoryPosition? Decode(string? cursor, DiaryDateRange range)
     {
         if (cursor is null)
         {
@@ -28,18 +33,21 @@ internal sealed record HistoryPosition(DateOnly DiaryDate, long EatenAtUtcTicks,
             {
             }
 
-            if (fields is { Length: 4 } &&
-                fields[0] == (filter?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "") &&
-                DateOnly.TryParseExact(fields[1], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) &&
-                (filter is null || day == filter) &&
-                long.TryParse(fields[2], NumberStyles.None, CultureInfo.InvariantCulture, out var ticks) &&
+            if (fields is { Length: 5 } &&
+                fields[0] == FormatDate(range.From) &&
+                fields[1] == FormatDate(range.To) &&
+                DateOnly.TryParseExact(fields[2], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) &&
+                range.Includes(day) &&
+                long.TryParse(fields[3], NumberStyles.None, CultureInfo.InvariantCulture, out var ticks) &&
                 ticks >= DateTimeOffset.MinValue.UtcTicks && ticks <= DateTimeOffset.MaxValue.UtcTicks &&
-                Guid.TryParseExact(fields[3], "D", out var id) && fields[3] == id.ToString("D"))
+                Guid.TryParseExact(fields[4], "D", out var id) && fields[4] == id.ToString("D"))
             {
-                return new HistoryPosition(day, ticks, fields[3]);
+                return new HistoryPosition(day, ticks, fields[4]);
             }
         }
 
         throw new DiaryFailure(400, "invalid_cursor");
     }
+
+    private static string FormatDate(DateOnly? date) => date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "";
 }

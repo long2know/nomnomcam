@@ -11,7 +11,7 @@ using NomNomCam.Api.Diary;
 namespace NomNomCam.Api.Diary.Migrations
 {
     [DbContext(typeof(DiaryDbContext))]
-    [Migration("20261206054005_InitialDiary")]
+    [Migration("20261206054857_InitialDiary")]
     partial class InitialDiary
     {
         /// <inheritdoc />
@@ -30,10 +30,14 @@ namespace NomNomCam.Api.Diary.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("draft_id");
 
-                    b.Property<string>("OutcomeJson")
+                    b.Property<string>("MealId")
                         .IsRequired()
                         .HasColumnType("TEXT")
-                        .HasColumnName("outcome_json");
+                        .HasColumnName("meal_id");
+
+                    b.Property<int>("MealVersion")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("meal_version");
 
                     b.Property<int>("Revision")
                         .HasColumnType("INTEGER")
@@ -93,6 +97,8 @@ namespace NomNomCam.Api.Diary.Migrations
 
                     b.HasIndex("ExpiresAtUtcTicks");
 
+                    b.HasIndex("OwnerId", "CorrectionMealId");
+
                     b.ToTable("diary_drafts", (string)null);
                 });
 
@@ -110,9 +116,18 @@ namespace NomNomCam.Api.Diary.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("carbs_mg");
 
+                    b.Property<long>("ConfirmedAtUtcTicks")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("confirmed_at_utc_ticks");
+
                     b.Property<DateOnly>("DiaryDate")
                         .HasColumnType("TEXT")
                         .HasColumnName("diary_date");
+
+                    b.Property<string>("DocumentJson")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("document_json");
 
                     b.Property<long>("EatenAtUtcTicks")
                         .HasColumnType("INTEGER")
@@ -131,11 +146,6 @@ namespace NomNomCam.Api.Diary.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("kcal_milli");
 
-                    b.Property<string>("LatestDraftId")
-                        .IsRequired()
-                        .HasColumnType("TEXT")
-                        .HasColumnName("latest_draft_id");
-
                     b.Property<long>("ProteinMg")
                         .HasColumnType("INTEGER")
                         .HasColumnName("protein_mg");
@@ -150,8 +160,6 @@ namespace NomNomCam.Api.Diary.Migrations
                         .HasColumnName("version");
 
                     b.HasKey("OwnerId", "Id");
-
-                    b.HasIndex("OwnerId", "LatestDraftId");
 
                     b.HasIndex("OwnerId", "DiaryDate", "EatenAtUtcTicks", "Id")
                         .IsDescending(false, true, true, true);
@@ -197,6 +205,11 @@ namespace NomNomCam.Api.Diary.Migrations
                         .HasForeignKey("OwnerId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("NomNomCam.Api.Diary.MealRow", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerId", "CorrectionMealId")
+                        .OnDelete(DeleteBehavior.Cascade);
                 });
 
             modelBuilder.Entity("NomNomCam.Api.Diary.MealRow", b =>
@@ -206,14 +219,6 @@ namespace NomNomCam.Api.Diary.Migrations
                         .HasForeignKey("OwnerId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
-
-                    b.HasOne("NomNomCam.Api.Diary.ConfirmationRow", "Confirmation")
-                        .WithMany()
-                        .HasForeignKey("OwnerId", "LatestDraftId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Confirmation");
                 });
 
             modelBuilder.Entity("NomNomCam.Api.Diary.ReceiptRow", b =>

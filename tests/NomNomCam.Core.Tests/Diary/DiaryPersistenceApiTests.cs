@@ -17,7 +17,7 @@ public sealed class DiaryPersistenceApiTests
         var draftRoutes = new (HttpMethod Method, string Suffix, object? Body, string? Key)[]
         {
             (HttpMethod.Get, "", null, null),
-            (HttpMethod.Put, "", new { expectedRevision = 1, document = Lunch }, null),
+            (HttpMethod.Patch, "", new { expectedRevision = 1, document = Lunch }, null),
             (HttpMethod.Delete, "?expectedRevision=1", null, null),
             (HttpMethod.Post, "/confirm", new { expectedRevision = 1 }, "private")
         };
@@ -38,7 +38,7 @@ public sealed class DiaryPersistenceApiTests
         {
             (HttpMethod.Get, "", null),
             (HttpMethod.Delete, "?expectedVersion=1", null),
-            (HttpMethod.Post, "/corrections", new { expectedVersion = 1 })
+            (HttpMethod.Post, "/edit-draft", new { expectedVersion = 1 })
         };
         foreach (var route in mealRoutes)
         {
@@ -50,7 +50,7 @@ public sealed class DiaryPersistenceApiTests
             Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
         }
 
-        foreach (var path in new[] { "foods", "diary/today", "meals" })
+        foreach (var path in new[] { "foods", "diary", "meals" })
         {
             using var anonymous = await host.SendAsync(HttpMethod.Get, path, owner: null);
             Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
@@ -62,7 +62,16 @@ public sealed class DiaryPersistenceApiTests
             new { expectedRevision = 1 }, "private", Bob), 404, "not_found");
         Assert.Empty((await JsonAsync(host.SendAsync(HttpMethod.Get, "meals", owner: Bob)))
             .GetProperty("meals").EnumerateArray());
-        Assert.Equal(0L, (await host.TodayAsync(Bob)).GetProperty("mealCount").GetInt64());
+        Assert.Equal(0L, (await host.DayAsync(Bob)).GetProperty("mealCount").GetInt64());
+
+        using var retiredToday = await host.SendAsync(HttpMethod.Get, "diary/today");
+        Assert.Equal(HttpStatusCode.NotFound, retiredToday.StatusCode);
+        using var retiredCorrection = await host.SendAsync(HttpMethod.Post, $"meals/{mealId}/corrections",
+            new { expectedVersion = 1 });
+        Assert.Equal(HttpStatusCode.NotFound, retiredCorrection.StatusCode);
+        using var retiredUpdate = await host.SendAsync(HttpMethod.Put, $"drafts/{draftId}",
+            new { expectedRevision = 1, document = Lunch });
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, retiredUpdate.StatusCode);
 
         var bobsDraft = await host.CreateAsync(owner: Bob);
         var bobsMeal = await host.ConfirmAsync(Id(bobsDraft, "draftId"), 1, "private", Bob);
@@ -122,7 +131,7 @@ public sealed class DiaryPersistenceApiTests
 
         var confirmed = await host.ConfirmAsync(draftId, 1, "aborted");
         Assert.Equal(1, confirmed.GetProperty("version").GetInt32());
-        Assert.Equal(1L, (await host.TodayAsync()).GetProperty("mealCount").GetInt64());
+        Assert.Equal(1L, (await host.DayAsync()).GetProperty("mealCount").GetInt64());
     }
 
     [Fact]
@@ -137,7 +146,7 @@ public sealed class DiaryPersistenceApiTests
         host.Clock.Advance(TimeSpan.FromDays(6));
         await ProblemAsync(host.SendAsync(HttpMethod.Delete, $"drafts/{keptId}?expectedRevision=2", owner: Bob),
             409, "draft_revision_conflict");
-        var renewed = await JsonAsync(host.SendAsync(HttpMethod.Put, $"drafts/{keptId}",
+        var renewed = await JsonAsync(host.SendAsync(HttpMethod.Patch, $"drafts/{keptId}",
             new { expectedRevision = 1, document = Lunch }, owner: Bob));
         Assert.Equal(createdAt.AddDays(13), renewed.GetProperty("expiresAtUtc").GetDateTimeOffset());
         host.Clock.Advance(TimeSpan.FromDays(1));
@@ -160,7 +169,7 @@ public sealed class DiaryPersistenceApiTests
         var bobDraft = Id(await host.CreateAsync(owner: Bob), "draftId");
         var aliceMeal = await host.ConfirmAsync(aliceDraft, 1, "same");
         await host.ConfirmAsync(bobDraft, 1, "same", Bob);
-        await JsonAsync(host.SendAsync(HttpMethod.Post, $"meals/{Id(aliceMeal, "mealId")}/corrections",
+        await JsonAsync(host.SendAsync(HttpMethod.Post, $"meals/{Id(aliceMeal, "mealId")}/edit-draft",
             new { expectedVersion = 1 }), HttpStatusCode.Created);
         await host.CreateAsync(owner: Bob);
         await host.Services.MigrateDiaryAsync();

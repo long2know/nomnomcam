@@ -31,6 +31,8 @@ public sealed class DiaryDbContext(DbContextOptions<DiaryDbContext> options) : D
             draft.Property(x => x.CorrectionMealVersion).HasColumnName("correction_meal_version");
             draft.Property(x => x.DocumentJson).HasColumnName("document_json");
             draft.HasIndex(x => x.ExpiresAtUtcTicks);
+            draft.HasOne<MealRow>().WithMany().HasForeignKey(x => new { x.OwnerId, x.CorrectionMealId })
+                .OnDelete(DeleteBehavior.Cascade);
             draft.HasOne<DiaryAccount>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Cascade);
         });
 
@@ -41,7 +43,8 @@ public sealed class DiaryDbContext(DbContextOptions<DiaryDbContext> options) : D
             confirmation.Property(x => x.OwnerId).HasColumnName("owner_id");
             confirmation.Property(x => x.DraftId).HasColumnName("draft_id");
             confirmation.Property(x => x.Revision).HasColumnName("revision");
-            confirmation.Property(x => x.OutcomeJson).HasColumnName("outcome_json");
+            confirmation.Property(x => x.MealId).HasColumnName("meal_id");
+            confirmation.Property(x => x.MealVersion).HasColumnName("meal_version");
             confirmation.HasOne<DiaryAccount>().WithMany().HasForeignKey(x => x.OwnerId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
@@ -65,7 +68,8 @@ public sealed class DiaryDbContext(DbContextOptions<DiaryDbContext> options) : D
             meal.Property(x => x.OwnerId).HasColumnName("owner_id");
             meal.Property(x => x.Id).HasColumnName("id");
             meal.Property(x => x.Version).HasColumnName("version");
-            meal.Property(x => x.LatestDraftId).HasColumnName("latest_draft_id");
+            meal.Property(x => x.ConfirmedAtUtcTicks).HasColumnName("confirmed_at_utc_ticks");
+            meal.Property(x => x.DocumentJson).HasColumnName("document_json");
             meal.Property(x => x.Title).HasColumnName("title");
             meal.Property(x => x.EatenAtUtcTicks).HasColumnName("eaten_at_utc_ticks");
             meal.Property(x => x.EntryTimeZone).HasColumnName("entry_time_zone");
@@ -76,8 +80,6 @@ public sealed class DiaryDbContext(DbContextOptions<DiaryDbContext> options) : D
             meal.Property(x => x.FatMg).HasColumnName("fat_mg");
             meal.HasIndex(x => new { x.OwnerId, x.DiaryDate, x.EatenAtUtcTicks, x.Id })
                 .IsDescending(false, true, true, true);
-            meal.HasOne(x => x.Confirmation).WithMany().HasForeignKey(x => new { x.OwnerId, x.LatestDraftId })
-                .OnDelete(DeleteBehavior.Cascade);
             meal.HasOne<DiaryAccount>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Cascade);
         });
     }
@@ -104,7 +106,8 @@ internal sealed class ConfirmationRow
     public required string OwnerId { get; init; }
     public required string DraftId { get; init; }
     public required int Revision { get; init; }
-    public required string OutcomeJson { get; init; }
+    public required string MealId { get; init; }
+    public required int MealVersion { get; init; }
 }
 
 internal sealed class ReceiptRow
@@ -120,7 +123,8 @@ internal sealed class MealRow
     public required string OwnerId { get; init; }
     public required string Id { get; init; }
     public int Version { get; set; }
-    public string LatestDraftId { get; set; } = null!;
+    public long ConfirmedAtUtcTicks { get; set; }
+    public string DocumentJson { get; set; } = null!;
     public string Title { get; set; } = null!;
     public long EatenAtUtcTicks { get; set; }
     public string EntryTimeZone { get; set; } = null!;
@@ -129,5 +133,4 @@ internal sealed class MealRow
     public long CarbsMg { get; set; }
     public long ProteinMg { get; set; }
     public long FatMg { get; set; }
-    public ConfirmationRow Confirmation { get; set; } = null!;
 }
