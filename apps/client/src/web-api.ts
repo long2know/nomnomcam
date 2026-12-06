@@ -36,16 +36,18 @@ export async function webApi<T>(path: ApiPath, options: ApiOptions = {}, csrf?: 
   if (idempotencyKey) headers.set("Idempotency-Key", idempotencyKey);
 
   const timeout = AbortSignal.timeout(requestBudget(url.pathname, method));
+  // Keep the composed signal live through body consumption; WebKit can collect a fetch-only signal.
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   try {
     const response = await fetch(url, {
-      method, signal: signal ? AbortSignal.any([signal, timeout]) : timeout, headers,
+      method, signal: requestSignal, headers,
       body: multipart ?? (body === undefined ? undefined : JSON.stringify(body)),
       mode: "same-origin", credentials: "same-origin", redirect: "error", cache: "no-store",
     });
+    requestSignal.throwIfAborted();
     if (!response.ok) {
       const problem: Partial<ApiProblemV1> | null = await response.json().catch(() => null);
-      signal?.throwIfAborted();
-      timeout.throwIfAborted();
+      requestSignal.throwIfAborted();
       throw new ApiError(response.status, typeof problem?.code === "string" ? problem.code : "request_failed",
         retryDeadline(response.headers.get("Retry-After")));
     }
@@ -53,7 +55,9 @@ export async function webApi<T>(path: ApiPath, options: ApiOptions = {}, csrf?: 
     if (!response.headers.get("Content-Type")?.toLowerCase().startsWith("application/json")) {
       throw new ApiError(response.status, "invalid_response");
     }
-    return await response.json();
+    const result = await response.json();
+    requestSignal.throwIfAborted();
+    return result;
   } catch (error) {
     if (signal?.aborted) throw error;
     if (timeout.aborted) throw new ApiError(0, "request_timeout");
