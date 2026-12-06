@@ -31,7 +31,7 @@ ENV BASE_URL="${BASE_URL}" \
     NomNomCam__DataDirectory=/data \
     DOTNET_EnableDiagnostics=0
 WORKDIR /app
-RUN install -d -m 0700 -o "$APP_UID" -g "$APP_UID" /data
+RUN install -d -m 0700 -o "$APP_UID" -g "$APP_UID" /data /data/keys
 COPY --from=publish /out/ ./
 USER $APP_UID
 EXPOSE 8080

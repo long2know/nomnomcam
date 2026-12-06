@@ -24,7 +24,8 @@ class ProductionComposeTests(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory(prefix="ops-config-", dir=ROOT)
         self.addCleanup(scratch.cleanup)
         self.install = Path(scratch.name) / "host with space" / "nomnomcam"
-        (self.install / "data").mkdir(parents=True, mode=0o700)
+        (self.install / "data/keys").mkdir(parents=True, mode=0o700)
+        (self.install / "data").chmod(0o700)
         (self.install / "secrets").mkdir(mode=0o700)
         self.key = self.install / "secrets/identity.key"
         self.key.write_bytes(b"A" * 43 + b"=\n")
@@ -59,7 +60,7 @@ class ProductionComposeTests(unittest.TestCase):
 
     def check_fixture(self, config, **mode_overrides):
         # Git worktrees on FUSE can report 0777 after chmod; synthesize POSIX uid/gid/modes, not paths or file contents.
-        modes = {"data": 0o700, "identity.key": 0o400, "smtp.password": 0o600, **mode_overrides}
+        modes = {"data": 0o700, "keys": 0o700, "identity.key": 0o400, "smtp.password": 0o600, **mode_overrides}
         original_stat = Path.stat
 
         def fake_stat(path, *args, **kwargs):
@@ -105,6 +106,12 @@ class ProductionComposeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Precreate the host path for /run/nomnomcam/identity.key"):
             self.check_fixture(self.rendered())
         self.assertFalse(self.key.exists())
+
+    def test_loose_data_or_keyring_mode_blocks_start(self):
+        config = self.rendered()
+        for directory, target in [("data", "/data"), ("keys", "/data/keys")]:
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, f"mode for {target}\\.$"):
+                self.check_fixture(config, **{directory: 0o750})
 
     def test_missing_digest_and_invalid_interpolated_values_are_rejected(self):
         del self.env["NOMNOMCAM_IMAGE_DIGEST"]

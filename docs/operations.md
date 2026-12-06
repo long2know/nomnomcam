@@ -55,7 +55,9 @@ base="$DOCKER_DATA/nomnomcam"
 ```
 
 For a **fresh** installation only, provision the private mounts before using
-Compose. The app runs as `1654:1654`; Docker will not create the bind sources.
+Compose. The app runs as `1654:1654` and requires both `/data` and `/data/keys`
+to be mode `0700` on a filesystem that supports Unix modes and ownership.
+Docker will not create the bind sources.
 On an existing installation or restore, never generate a replacement identity
 key for the existing database.
 
@@ -89,6 +91,33 @@ verify real delivery separately. No `AllowLoopbackHttp`, development Mailpit
 overlay, provider host, or model port belongs in the production mount.
 Portion Scout owns optional inference overlays; use only the independent manual
 deployment unless deliberately qualifying those overlays separately.
+
+### Upgrade an existing 1A-only named volume
+
+The production file still requires the separate bind above. If upgrading an
+existing **1A NomNomCam** `nomnomcam-data` named volume for development,
+stop every writer and take a cold, encrypted copy of the complete legacy
+volume and its matching identity key before changing permissions or running
+migrations. This is a rollback copy for compatible 1A code, not a qualified
+production restore. On the local Docker host, an authorized operator can
+normalize just the directory modes and owners before starting the new image:
+
+```bash
+set -euo pipefail
+legacy_data="$(docker volume inspect --format '{{if and (eq .Driver "local") (not .Options)}}{{.Mountpoint}}{{end}}' nomnomcam-data)"
+[[ "$legacy_data" == /* && -f "$legacy_data/nomnomcam.db" && ! -L "$legacy_data" && ! -L "$legacy_data/keys" ]]
+install -d -m 0700 -o 1654 -g 1654 -- "$legacy_data/keys"
+chown -- 1654:1654 "$legacy_data" "$legacy_data/keys"
+chmod -- 0700 "$legacy_data" "$legacy_data/keys"
+for dir in "$legacy_data" "$legacy_data/keys"; do
+  test "$(stat -c '%u:%g:%a' -- "$dir")" = 1654:1654:700
+done
+```
+
+Keep any existing keyring, database and identity key. Verify existing files
+remain accessible to the app UID; do not apply `chmod` recursively. If the
+filesystem cannot report the required ownership and mode, move the data to
+suitable private local storage rather than weakening the checks.
 
 ## TLS proxy and startup
 
@@ -161,8 +190,9 @@ Expire and remove snapshots, copies and old volumes under a **30-day maximum**
 retention, including offsite copies. Maintain a separate, access-controlled
 catalog of their source installation and capture times. A backup includes the
 SQLite DB and any WAL/sidecars, any application files in `/data`, the matching
-Data Protection `/data/keys` (private app-owned directory; protect the key XML
-at rest), and the exact `secrets/identity.key`. Store the manifest digest,
+Data Protection `/data/keys`, and the exact `secrets/identity.key`. Preserve
+`0700` and `1654:1654` on both data directories and protect the key XML
+at rest. Store the manifest digest,
 version, source revision, and applied identity/diary migration IDs with it.
 Do not include the SMTP password or registry credentials.
 
@@ -182,6 +212,10 @@ Keep the snapshot stopped until the archive and deletion export both succeed:
 
 ```bash
 "${compose[@]}" stop -t 30 nomnomcam
+for dir in "$base/data" "$base/data/keys"; do
+  [[ -d "$dir" && ! -L "$dir" ]]
+  test "$(stat -c '%u:%g:%a' -- "$dir")" = 1654:1654:700
+done
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 image="ghcr.io/long2know/nomnomcam@$NOMNOMCAM_IMAGE_DIGEST"
 snapshot="$BACKUP_DIRECTORY/$INSTANCE_ID-$stamp.tar.age"
@@ -247,7 +281,9 @@ old snapshot**. Discard failed `.partial` files; they are not backups.
    an incompatible migration, restore a verified pre-migration snapshot
    into a fresh bind and replay newer deletions with a compatible image.
 2. Decrypt the trusted archive into a **new empty and private** local root.
-   As a privileged operator, preserve numeric ownership and modes:
+   As a privileged operator, preserve numeric ownership and modes.
+   Preflight before replay verifies the restored `/data` and `/data/keys`
+   are still `1654:1654` and `0700`:
 
    ```bash
    restore_root=/PATH/TO/NEW_EMPTY_PRIVATE_ROOT
@@ -338,6 +374,9 @@ do not rebuild, and clean up even on failure.
   manifest digest. In CI only, a test overlay may then set
   `image: nomnomcam:candidate` and `pull_policy: never` before the GHCR digest
   exists. Keep the base secure flags; no development loopback HTTP sign-in.
+  On the hosted runner, verify the live bind's `/data` and `/data/keys`
+  report actual `1654:1654` and mode `0700` with `stat`, including after
+  restore. No filesystem metadata emulation in the live or restore gates.
   Use a disposable `1654:1654` bind, a TLS-capable test SMTP relay, and a
   fresh runner-only cert with matching SAN. E.g. generate a one-day leaf
   with `openssl req -x509 -newkey rsa:2048 -nodes -days 1` into

@@ -70,6 +70,9 @@ def check(config):
     data = host_mount(service, "/data", False)
     require(data.parts[-2:] == ("nomnomcam", "data"), "Use ${DOCKER_DATA}/nomnomcam/data.")
     check_permissions(data, stat.S_ISDIR, {0o700}, "/data")
+    keys = data / "keys"
+    require(not keys.is_symlink() and keys.is_dir(), "Precreate /data/keys as a private directory, not a symlink.")
+    check_permissions(keys, stat.S_ISDIR, {0o700}, "/data/keys")
     key = host_mount(service, KEY_FILE, True)
     require(key == data.parent / "secrets" / "identity.key", "Use the installation's separate identity key file.")
     info = check_permissions(key, stat.S_ISREG, {0o400, 0o600}, KEY_FILE)
