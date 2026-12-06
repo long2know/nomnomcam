@@ -33,28 +33,24 @@ class ProductionComposeTests(unittest.TestCase):
         (self.install / "data/keys").mkdir(parents=True, mode=0o700)
         (self.install / "data").chmod(0o700)
         (self.install / "secrets").mkdir(mode=0o700)
-        self.key = self.install / "secrets/identity.key"
-        self.key.write_bytes(b"A" * 43 + b"=\n")
-        self.key.chmod(0o400)
+        self.settings = Path(scratch.name) / "fixture.env"
         self.password = self.install / "secrets/smtp.password"
         self.password.write_text("synthetic-test-password\n")
         self.password.chmod(0o600)
         self.env = {
-            **os.environ,
+            **{name: value for name, value in os.environ.items()
+               if name != "BASE_URL" and not name.startswith(("NOMNOMCAM_", "NomNomCam__", "DEVBOX_OLLAMA_"))},
             "DOCKER_CONFIG": str(Path(scratch.name) / "docker-cli"),
             "DOCKER_DATA": str(self.install.parent),
-            "NOMNOMCAM_IMAGE_DIGEST": DIGEST,
-            "NOMNOMCAM_PROXY_IP": "192.0.2.2",
-            "NOMNOMCAM_SMTP_HOST": "relay.example.test",
-            "NOMNOMCAM_SMTP_PORT": "587",
-            "NOMNOMCAM_SMTP_FROM": "release@example.test",
-            "NOMNOMCAM_PORT": "8920",
-            "NOMNOMCAM_SMTP_USERNAME": "fixture",
         }
-        self.env.pop("BASE_URL", None)
+        self.settings.write_text("NOMNOMCAM_ACCOUNTS_ENABLED=true\nNOMNOMCAM_SMTP_ENABLED=true\n"
+                                 "NOMNOMCAM_SMTP_HOST=mailpit\nNOMNOMCAM_SMTP_PORT=1025\n"
+                                 "NOMNOMCAM_SMTP_USERNAME=fixture\nNOMNOMCAM_SMTP_PASSWORD='synthetic#test'\n"
+                                 "NOMNOMCAM_SMTP_FROM=release@example.test\n")
 
-    def compose(self, authenticated=False, override=None, profile=None):
-        args = ["docker", "compose", "--env-file", "/dev/null", "-f", "compose.production.yaml"]
+    def compose(self, authenticated=False, override=None, profile=None, use_settings=False):
+        args = ["docker", "compose", "--env-file", str(self.settings) if use_settings or authenticated else "/dev/null",
+                "-f", "compose.production.yaml"]
         if authenticated:
             args += ["-f", "deploy/compose.production.smtp.yaml"]
         if override:
@@ -64,44 +60,65 @@ class ProductionComposeTests(unittest.TestCase):
         return subprocess.run(args + ["config", "--no-path-resolution", "--format", "json"],
                               cwd=ROOT, env=self.env, text=True, capture_output=True)
 
-    def rendered(self, authenticated=False, override=None, profile=None):
-        result = self.compose(authenticated, override, profile)
+    def rendered(self, authenticated=False, override=None, profile=None, use_settings=False):
+        result = self.compose(authenticated, override, profile, use_settings)
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
-    def check_fixture(self, config, **mode_overrides):
+    def check_fixture(self, config, owner=(1000, 1000), **mode_overrides):
         # Git worktrees on FUSE can report 0777 after chmod; synthesize POSIX uid/gid/modes, not paths or file contents.
-        modes = {"data": 0o700, "keys": 0o700, "identity.key": 0o400, "smtp.password": 0o600, **mode_overrides}
+        modes = {"data": 0o700, "keys": 0o700, "identity.lookup.v1": 0o600, "smtp.password": 0o600, **mode_overrides}
         original_stat = Path.stat
 
         def fake_stat(path, *args, **kwargs):
             info = original_stat(path, *args, **kwargs)
             if path.name not in modes:
                 return info
-            return SimpleNamespace(st_uid=1654, st_gid=1654, st_size=info.st_size,
+            return SimpleNamespace(st_uid=owner[0], st_gid=owner[1], st_size=info.st_size,
                                    st_mode=stat.S_IFMT(info.st_mode) | modes[path.name])
 
         with patch.object(Path, "stat", fake_stat):
             CONFIG["check"](config)
 
     def test_relay_mount_preserves_isolation_and_core_health(self):
+        (self.install / "data/keys").rmdir()
         config = self.rendered()
         self.check_fixture(config)
         self.assertEqual(list(config["services"]), ["nomnomcam"])
         app = config["services"]["nomnomcam"]
-        self.assertEqual(app["image"], f"ghcr.io/long2know/nomnomcam@{DIGEST}")
-        self.assertEqual(app["user"], "1654:1654")
+        self.assertEqual((app["image"], app["platform"], app["pull_policy"]),
+                         ("ghcr.io/long2know/nomnomcam:latest", "linux/amd64", "always"))
+        self.assertEqual(app["user"], "1000:1000")
         self.assertEqual(app["cap_drop"], ["ALL"])
         self.assertIn("no-new-privileges:true", app["security_opt"])
         self.assertEqual(list(app["networks"]), ["default"])
         self.assertEqual([(port["host_ip"], str(port["published"]), port["target"]) for port in app["ports"]],
                          [("127.0.0.1", "8920", 8080)])
         self.assertEqual(app["healthcheck"]["test"], ["CMD", "dotnet", "NomNomCam.Api.dll", "--health-probe"])
-        self.assertEqual(app["environment"]["BASE_URL"], "/nomnomcam")
-        self.assertNotIn("NomNomCam__AI__Enabled", app["environment"])
-        self.assertNotIn("NomNomCam__Identity__Smtp__Username", app["environment"])
-        self.assertNotIn("NomNomCam__Identity__Smtp__PasswordFile", app["environment"])
-        self.assertEqual([mount["target"] for mount in app["volumes"]], ["/data", "/run/nomnomcam/identity.key"])
+        self.assertEqual(app["environment"], {
+            "ASPNETCORE_ENVIRONMENT": "Production", "BASE_URL": "/nomnomcam",
+            "NomNomCam__DataDirectory": "/data", "NomNomCam__BehindHttpsProxy": "true",
+            "NomNomCam__Accounts__Enabled": "false", "NomNomCam__Smtp__Enabled": "false",
+            "NomNomCam__Smtp__Host": "mail.gmx.com", "NomNomCam__Smtp__Port": "587",
+            "NomNomCam__Smtp__Security": "starttls", "NomNomCam__Smtp__Username": "",
+            "NomNomCam__Smtp__Password": "", "NomNomCam__Smtp__From": "",
+        })
+        self.assertEqual([mount["target"] for mount in app["volumes"]], ["/data"])
+
+    def test_dotenv_smtp_aliases_and_canonical_priority(self):
+        config = self.rendered(use_settings=True)
+        self.check_fixture(config)
+        env = config["services"]["nomnomcam"]["environment"]
+        self.assertEqual((env["NomNomCam__Accounts__Enabled"], env["NomNomCam__Smtp__Enabled"]), ("true", "true"))
+        self.assertEqual((env["NomNomCam__Smtp__Username"], env["NomNomCam__Smtp__Password"]),
+                         ("fixture", "synthetic#test"))
+        with self.settings.open("a") as settings:
+            settings.write("NomNomCam__Smtp__Host=canonical.example.test\nNomNomCam__Smtp__Username=\nNomNomCam__Smtp__Password=\n")
+        config = self.rendered(use_settings=True)
+        self.check_fixture(config)
+        env = config["services"]["nomnomcam"]["environment"]
+        self.assertEqual((env["NomNomCam__Smtp__Host"], env["NomNomCam__Smtp__Username"], env["NomNomCam__Smtp__Password"]),
+                         ("canonical.example.test", "", ""))
 
     def test_custom_base_changes_only_the_published_app_mount_setting(self):
         baseline = self.rendered()
@@ -116,8 +133,9 @@ class ProductionComposeTests(unittest.TestCase):
         config = self.rendered(authenticated=True)
         self.check_fixture(config)
         env = config["services"]["nomnomcam"]["environment"]
-        self.assertEqual(env["NomNomCam__Identity__Smtp__Username"], "fixture")
-        self.assertEqual(env["NomNomCam__Identity__Smtp__PasswordFile"], "/run/nomnomcam/smtp.password")
+        self.assertEqual(env["NomNomCam__Smtp__Username"], "fixture")
+        self.assertEqual(env["NomNomCam__Smtp__Password"], "")
+        self.assertEqual(env["NomNomCam__Smtp__PasswordFile"], "/run/nomnomcam/smtp.password")
         self.assertNotIn("synthetic-test-password", json.dumps(config))
         with self.assertRaisesRegex(ValueError, "mode for /run/nomnomcam/smtp.password"):
             self.check_fixture(config, **{"smtp.password": 0o644})
@@ -149,10 +167,11 @@ class ProductionComposeTests(unittest.TestCase):
                     self.check_fixture(config)
 
     def test_missing_mount_cannot_be_implicitly_created(self):
-        self.key.unlink()
-        with self.assertRaisesRegex(ValueError, "Precreate the host path for /run/nomnomcam/identity.key"):
+        (self.install / "data/keys").rmdir()
+        (self.install / "data").rmdir()
+        with self.assertRaisesRegex(ValueError, "Precreate the host path for /data"):
             self.check_fixture(self.rendered())
-        self.assertFalse(self.key.exists())
+        self.assertFalse((self.install / "data").exists())
 
     def test_loose_data_or_keyring_mode_blocks_start(self):
         config = self.rendered()
@@ -160,29 +179,40 @@ class ProductionComposeTests(unittest.TestCase):
             with self.subTest(target=target), self.assertRaisesRegex(ValueError, f"mode for {target}\\.$"):
                 self.check_fixture(config, **{directory: 0o750})
 
-    def test_missing_digest_and_invalid_interpolated_values_are_rejected(self):
-        del self.env["NOMNOMCAM_IMAGE_DIGEST"]
+    def test_missing_storage_root_and_invalid_interpolated_values_are_rejected(self):
+        root = self.env.pop("DOCKER_DATA")
         result = self.compose()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Set the approved sha256 manifest digest", result.stderr)
+        self.assertIn("Set DOCKER_DATA", result.stderr)
+        self.env["DOCKER_DATA"] = root
         for name, value, reason in [
-            ("NOMNOMCAM_IMAGE_DIGEST", "sha256:abc", "full lowercase sha256 digest"),
-            ("NOMNOMCAM_PROXY_IP", "192.0.2.0/24", "exactly one literal proxy IP"),
+            ("NOMNOMCAM_PRODUCTION_IMAGE", "ghcr.io/long2know/nomnomcam@sha256:abc", "full sha256 digest"),
+            ("NOMNOMCAM_UID", "0", "numeric non-root UID and GID"),
         ]:
             with self.subTest(name=name):
                 env = self.env
-                self.env = {**env, "NOMNOMCAM_IMAGE_DIGEST": DIGEST, name: value}
+                self.env = {**env, name: value}
                 try:
                     with self.assertRaisesRegex(ValueError, reason):
                         self.check_fixture(self.rendered())
                 finally:
                     self.env = env
 
-    def test_invalid_key_blocks_start_even_if_compose_can_render(self):
-        self.key.chmod(0o600)
-        self.key.write_bytes(b"not-a-base64-32-byte-key")
-        with self.assertRaisesRegex(ValueError, "base64-encoded 32-byte key"):
-            self.check_fixture(self.rendered())
+    def test_pinned_image_and_configurable_uid_gid_use_matching_private_storage(self):
+        self.env.update(NOMNOMCAM_PRODUCTION_IMAGE=f"ghcr.io/long2know/nomnomcam@{DIGEST}",
+                        NOMNOMCAM_PULL_POLICY="never", NOMNOMCAM_UID="1700", NOMNOMCAM_GID="1701",
+                        NOMNOMCAM_HOST_PORT="9998")
+        config = self.rendered()
+        app = config["services"]["nomnomcam"]
+        self.assertEqual((app["image"], app["pull_policy"]), (self.env["NOMNOMCAM_PRODUCTION_IMAGE"], "never"))
+        self.assertEqual((app["ports"][0]["host_ip"], str(app["ports"][0]["published"])), ("127.0.0.1", "9998"))
+        self.check_fixture(config, owner=(1700, 1701))
+        with self.assertRaisesRegex(ValueError, "UID/GID or mode for /data"):
+            self.check_fixture(config)
+        lookup = self.install / "data/identity.lookup.v1"
+        lookup.write_text("synthetic protected lookup content")
+        with self.assertRaisesRegex(ValueError, "mode for /data/identity.lookup.v1"):
+            self.check_fixture(config, owner=(1700, 1701), **{"identity.lookup.v1": 0o644})
 
     def check_model_app(self, config, base):
         self.check_fixture(config)
@@ -234,16 +264,20 @@ class ProductionComposeTests(unittest.TestCase):
         self.assertIn("Set the name of the private DevBox Ollama bridge", result.stderr)
 
     def test_test_only_overlay_uses_loaded_runtime_and_stays_on_loopback(self):
-        self.env.update(W6_CANDIDATE_ID=DIGEST, W6_RUN_DIR=str(self.install.parent), NOMNOMCAM_PORT="0")
-        result = self.compose(override="tools/w6/compose.yaml")
+        self.env.update(W6_CANDIDATE_ID=DIGEST, W6_RUN_DIR=str(self.install.parent), NOMNOMCAM_HOST_PORT="0")
+        result = self.compose(override="tools/w6/compose.yaml", use_settings=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         services = json.loads(result.stdout)["services"]
         app = services["nomnomcam"]
         self.assertEqual((app["image"], app["pull_policy"]), (DIGEST, "never"))
         self.assertNotIn("build", app)
-        self.assertNotIn("NomNomCam__Identity__AllowLoopbackHttp", app["environment"])
-        self.assertEqual(app["environment"]["NomNomCam__Identity__Smtp__EnableStartTls"], "true")
-        self.assertEqual(services["mailpit"]["environment"]["MP_SMTP_REQUIRE_STARTTLS"], "true")
+        env = app["environment"]
+        self.assertFalse(any(name.startswith(("NomNomCam__Identity__", "NomNomCam__TrustedProxies")) for name in env))
+        self.assertEqual(env["NomNomCam__BehindHttpsProxy"], "true")
+        self.assertEqual(env["NomNomCam__Smtp__Security"], "starttls")
+        inbox = services["mailpit"]["environment"]
+        self.assertEqual(inbox["MP_SMTP_REQUIRE_STARTTLS"], "true")
+        self.assertEqual(inbox["MP_SMTP_AUTH"], f'{env["NomNomCam__Smtp__Username"]}:{env["NomNomCam__Smtp__Password"]}')
         self.assertEqual({name: [(port["host_ip"], port["target"], str(port.get("published", "0")))
                                  for port in service["ports"]] for name, service in services.items()},
                          {"nomnomcam": [("127.0.0.1", 8080, "0")], "proxy": [("127.0.0.1", 8443, "0")],
@@ -337,6 +371,36 @@ class ProductionGateFixtureTests(unittest.TestCase):
 
 
 class PublicationTests(unittest.TestCase):
+    def test_latest_moves_only_after_the_authenticated_digest_pull(self):
+        refs = {"latest": "sha256:" + "b" * 64}
+        writes = []
+        verified = False
+
+        def verify_pull():
+            nonlocal verified
+            self.assertEqual([refs.get(ref) for ref in (VERSION_TAG, COMMIT_TAG, DIGEST)], [DIGEST] * 3)
+            verified = True
+
+        def put(tag):
+            if tag == "latest":
+                self.assertTrue(verified)
+            writes.append(tag)
+            refs[tag] = refs[DIGEST] = DIGEST
+
+        with self.assertRaisesRegex(RuntimeError, "wrong image ID"):
+            PUBLISH["publish_release"]((VERSION_TAG, COMMIT_TAG), DIGEST, refs.get, put,
+                                       Mock(side_effect=RuntimeError("wrong image ID")))
+        self.assertEqual(writes, [VERSION_TAG, COMMIT_TAG])
+        self.assertNotEqual(refs["latest"], DIGEST)
+
+        PUBLISH["publish_release"]((VERSION_TAG, COMMIT_TAG), DIGEST, refs.get, put, verify_pull)
+        self.assertEqual(writes, [VERSION_TAG, COMMIT_TAG, "latest"])
+        self.assertEqual(refs["latest"], DIGEST)
+
+        refs["latest"] = None
+        with self.assertRaisesRegex(RuntimeError, "latest does not resolve to the tested manifest"):
+            PUBLISH["publish_release"]((VERSION_TAG, COMMIT_TAG), DIGEST, refs.get, Mock(), verify_pull)
+
     def test_conflict_on_either_tag_prevents_writing_any_tag(self):
         refs = {COMMIT_TAG: "sha256:" + "b" * 64}
         with self.assertRaisesRegex(RuntimeError, f"{COMMIT_TAG}.*refusing to overwrite"):

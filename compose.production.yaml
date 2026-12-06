@@ -1,36 +1,36 @@
+name: nomnomcam-production
 services:
   nomnomcam:
-    image: ghcr.io/long2know/nomnomcam@${NOMNOMCAM_IMAGE_DIGEST:?Set the approved sha256 manifest digest}
-    user: "1654:1654"
+    image: ${NOMNOMCAM_PRODUCTION_IMAGE:-ghcr.io/long2know/nomnomcam:latest}
+    platform: linux/amd64
+    pull_policy: ${NOMNOMCAM_PULL_POLICY:-always}
+    user: "${NOMNOMCAM_UID:-1000}:${NOMNOMCAM_GID:-1000}"
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       BASE_URL: ${BASE_URL:-/nomnomcam}
+      NomNomCam__Accounts__Enabled: "${NOMNOMCAM_ACCOUNTS_ENABLED:-false}"
+      NomNomCam__Smtp__Enabled: "${NomNomCam__Smtp__Enabled-${NOMNOMCAM_SMTP_ENABLED:-false}}"
+      NomNomCam__Smtp__Host: "${NomNomCam__Smtp__Host-${NOMNOMCAM_SMTP_HOST:-mail.gmx.com}}"
+      NomNomCam__Smtp__Port: "${NomNomCam__Smtp__Port-${NOMNOMCAM_SMTP_PORT:-587}}"
+      NomNomCam__Smtp__Security: "${NomNomCam__Smtp__Security-${NOMNOMCAM_SMTP_SECURITY:-starttls}}"
+      NomNomCam__Smtp__Username: "${NomNomCam__Smtp__Username-${NOMNOMCAM_SMTP_USERNAME:-}}"
+      NomNomCam__Smtp__Password: "${NomNomCam__Smtp__Password-${NOMNOMCAM_SMTP_PASSWORD:-}}"
+      NomNomCam__Smtp__From: "${NomNomCam__Smtp__From-${NOMNOMCAM_SMTP_FROM:-}}"
       NomNomCam__DataDirectory: /data
-      NomNomCam__TrustedProxies__0: ${NOMNOMCAM_PROXY_IP:?Set the literal IP of the immediate TLS proxy}
-      NomNomCam__Identity__KeyFile: /run/nomnomcam/identity.key
-      NomNomCam__Identity__Smtp__Host: ${NOMNOMCAM_SMTP_HOST:?Set the SMTP relay hostname}
-      NomNomCam__Identity__Smtp__Port: ${NOMNOMCAM_SMTP_PORT:-587}
-      NomNomCam__Identity__Smtp__From: ${NOMNOMCAM_SMTP_FROM:?Set the allowed SMTP sender}
-      NomNomCam__Identity__Smtp__EnableStartTls: "true"
+      NomNomCam__BehindHttpsProxy: "true"
     ports:
-      - "127.0.0.1:${NOMNOMCAM_PORT:-8920}:8080"
+      - "127.0.0.1:${NOMNOMCAM_HOST_PORT:-8920}:8080"
     volumes:
       - type: bind
-        source: ${DOCKER_DATA:?Set the private host storage root}/nomnomcam/data
+        source: ${DOCKER_DATA:?Set DOCKER_DATA in .env}/nomnomcam/data
         target: /data
         bind:
           create_host_path: false
-      - type: bind
-        source: ${DOCKER_DATA:?Set the private host storage root}/nomnomcam/secrets/identity.key
-        target: /run/nomnomcam/identity.key
-        read_only: true
-        bind:
-          create_host_path: false
+    restart: unless-stopped
+    stop_grace_period: 30s
+    cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
-    cap_drop: [ALL]
-    stop_grace_period: 15s
-    restart: unless-stopped
     healthcheck:
       test: ["CMD", "dotnet", "NomNomCam.Api.dll", "--health-probe"]
       interval: 10s

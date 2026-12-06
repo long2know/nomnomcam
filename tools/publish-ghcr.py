@@ -87,6 +87,15 @@ def publish_immutable(tags, digest, get, put):
             raise RuntimeError(f"GHCR reference {reference} does not resolve to the tested manifest.")
 
 
+def publish_release(tags, digest, get, put, verify_authenticated_pull):
+    publish_immutable(tags, digest, get, put)
+    verify_authenticated_pull()
+    if get("latest") != digest:
+        put("latest")
+    if get("latest") != digest:
+        raise RuntimeError("GHCR latest does not resolve to the tested manifest.")
+
+
 def docker_client(config):
     config.mkdir(mode=0o700)
     # An explicit empty registry entry prevents default credential-helper discovery.
@@ -128,9 +137,11 @@ def publish(layout, digest, image_id, version, revision):
             subprocess.run(["skopeo", "copy", "--quiet", "--preserve-digests",
                             "--dest-authfile", str(auth / "config.json"), source, f"docker://{IMAGE}:{tag}"], check=True)
 
-        publish_immutable(tags, digest, lambda ref: lookup(ref, token), push)
-        subprocess.run(authenticated + pull, stdout=sys.stderr, check=True)
-        confirm_id(authenticated, reference, image_id)
+        def verify_authenticated_pull():
+            subprocess.run(authenticated + pull, stdout=sys.stderr, check=True)
+            confirm_id(authenticated, reference, image_id)
+
+        publish_release(tags, digest, lambda ref: lookup(ref, token), push, verify_authenticated_pull)
 
         anonymous = docker_client(Path(scratch) / "anonymous")
         result = subprocess.run(anonymous + pull, capture_output=True, text=True)
@@ -144,6 +155,7 @@ def publish(layout, digest, image_id, version, revision):
 
     print(f"Manifest: `{reference}`")
     print(f"Tags: `{IMAGE}:{tags[0]}`, `{IMAGE}:{tags[1]}`")
+    print(f"Verified moving alias: `{IMAGE}:latest`")
     print(f"Tested/pulled image ID: `{image_id}`")
     print("Authenticated pull (workflow token): verified")
     print(f"Anonymous pull: {anonymous_result}")

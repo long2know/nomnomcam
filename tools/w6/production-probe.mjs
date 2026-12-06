@@ -177,12 +177,19 @@ async function seed() {
     status: 403, reason: 'invalid_origin' });
   await anonymous.call('/auth/code', { method: 'POST', body: {}, headers: { 'X-CSRF-Token': 'invalid' },
     status: 403, reason: 'invalid_csrf' });
-  const { data, cookies } = await request('/auth/session', {
-    target: localServiceUrl('W6_DIRECT_URL', ['http:']),
-    headers: { 'X-Forwarded-Proto': 'https', 'X-Forwarded-For': '127.0.0.1' },
-  });
-  require(data.available === false && data.authenticated === false && data.csrfToken === null && cookies.length === 0,
-    'The untrusted direct HTTP peer could spoof HTTPS or use loopback sign-in');
+  // Bypass the test proxy on the runner-only port so it cannot sanitize this hostile chain.
+  const direct = localServiceUrl('W6_DIRECT_URL', ['http:']);
+  const forwarded = { ...spoofed, 'X-Forwarded-Proto': 'http', 'X-Forwarded-For': '203.0.113.1',
+    Forwarded: 'for=203.0.113.1;proto=http;host=foreign.example.test' };
+  const { data, cookies } = await request('/auth/session', { target: direct, headers: forwarded });
+  require(data.available === true && data.authenticated === false && typeof data.csrfToken === 'string' &&
+    data.csrfToken.length > 0 && cookies.some(cookie => /;\s*secure(?:;|$)/i.test(cookie)),
+    'The private HTTPS hop must retain secure bootstrap regardless of client forwarding headers');
+  await request('/auth/code', { target: direct, method: 'POST', body: {},
+    headers: { ...forwarded, Origin: 'https://foreign.example.test' }, status: 403, reason: 'invalid_origin' });
+  await request('/auth/code', { target: direct, method: 'POST', body: {},
+    headers: { ...forwarded, Origin: `https://${direct.host}`, 'X-CSRF-Token': 'invalid' },
+    status: 403, reason: 'invalid_csrf' });
 
   const survivor = client();
   const erased = client();

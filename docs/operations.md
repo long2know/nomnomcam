@@ -3,9 +3,12 @@
 ## Release and pull
 
 Use the [GHCR](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
-image `ghcr.io/long2know/nomnomcam` for Linux amd64. Use the **full manifest
-digest** from the successful release workflow summary, not the Docker image
-ID or a tag. Use the Compose files from that approved release's source.
+image `ghcr.io/long2know/nomnomcam` for Linux amd64. The sample pulls the
+verified moving alias `:latest` by default. For a reproducible installation
+or a schema-compatible rollback, set `NOMNOMCAM_PRODUCTION_IMAGE` in `.env`
+to an immutable version or `ghcr.io/long2know/nomnomcam@sha256:<manifest digest>`
+from the successful release summary. Use the manifest digest, not a local
+Docker image ID. Use the Compose files from the approved release's source.
 
 Release only after W5 and W6 are accepted and integrated. The workflow accepts
 stable `vMAJOR.MINOR.PATCH` tags (first planned tag: `v0.1.0`) only at the
@@ -15,10 +18,12 @@ itself. Pull requests targeting `dev` or `main` run the same image qualification
 on the PR merge commit without package access or an OCI upload. The trusted tag
 run builds one image, loads that OCI artifact into Docker for testing, and hands
 the exact tested OCI layout to a separate publishing job.
-Publication uses the job's ephemeral `GITHUB_TOKEN`. It creates only the release
-tag and `sha-<full commit>`, with no `latest` or visibility change, and verifies
-both resolve to the tested manifest. Existing different bytes under either tag
-block both writes. A tag already pointing at the tested bytes is left alone.
+Publication uses the job's ephemeral `GITHUB_TOKEN`. It first verifies the
+immutable release tag, `sha-<full commit>`, and manifest digest, then pulls
+the digest with authentication and verifies the tested image ID. Only then
+does it update and verify `:latest`. Package visibility is not changed.
+Existing different bytes under either immutable tag block both writes.
+A tag already pointing at the tested bytes is left alone.
 If publication needs a retry, rerun the failed publishing job with its original
 tested artifact, not a rebuild against an existing tag. Do not move release tags.
 The workflow serializes its own publishes; GHCR tags are pointers, not a
@@ -42,21 +47,19 @@ shared database, host networking, or second writer**. Only this NomNomCam
 installation owns `${DOCKER_DATA}/nomnomcam`. The host proxy and Docker
 daemon are part of the trust boundary.
 
-These are example shell settings, not live files. Start in the release checkout.
-If persisting non-secret settings, keep them in an access-controlled location
-outside it. Keep the approved `sha256:` prefix and all 64 lowercase hex digits.
+Start in the release checkout. Copy the placeholder `.env.example` to `.env`,
+restrict it to your operator account, and edit it locally. A Game Portal-style
+`.env` uses the corresponding `NOMNOMCAM_*` names, reusing your settings only
+where intended. Do not copy secrets into the tracked sample.
 
 ```bash
-set -euo pipefail
-export DOCKER_DATA=/PATH/TO/PRIVATE_LOCAL_STORAGE
-export NOMNOMCAM_IMAGE_DIGEST='sha256:REPLACE_WITH_APPROVED_MANIFEST_DIGEST'
-export BASE_URL=/nomnomcam
-export NOMNOMCAM_SMTP_HOST=relay.example.invalid
-export NOMNOMCAM_SMTP_FROM=diary@example.invalid
-export NOMNOMCAM_SMTP_PORT=587
-export NOMNOMCAM_PORT=8920
-compose=(docker compose --env-file /dev/null -p nomnomcam -f compose.production.yaml)
-base="$DOCKER_DATA/nomnomcam"
+cp -n .env.example .env
+chmod 0600 .env
+# Edit .env. Set this example shell path to match DOCKER_DATA in that file:
+base=/PATH/TO/PRIVATE_LOCAL_STORAGE/nomnomcam
+# Fresh installation only. Substitute your configured UID/GID if not 1000:1000:
+sudo install -d -m 0700 -o 1000 -g 1000 "$base/data"
+compose=(docker compose -f compose.production.yaml)
 ```
 
 The stock GHCR `v0.1.0` image is built for `/nomnomcam`. The production
@@ -68,41 +71,39 @@ and configure the TLS proxy for that exact mount. `compose.yaml` passes
 `BASE_URL=/preview/diary docker compose --env-file .env.example up --build --wait`.
 The app refuses to start if the runtime path and image export disagree.
 
-For a **fresh** installation only, provision the private mounts before using
-Compose. The app runs as `1654:1654` and requires both `/data` and `/data/keys`
-to be mode `0700` on a filesystem that supports Unix modes and ownership.
-Docker will not create the bind sources.
-On an existing installation or restore, never generate a replacement identity
-key for the existing database.
+The single writable bind is `$base/data`. Docker will not create its source.
+Match its `0700` mode and ownership to the configured non-root
+`NOMNOMCAM_UID:NOMNOMCAM_GID` (default `1000:1000`). No key generation or
+mount is needed: the app manages private `/data/keys` and its protected
+lookup key `/data/identity.lookup.v1`. Preserve them together with the database.
+Do not delete or regenerate them during upgrades or restores.
+An existing database created with the legacy explicit key must keep that
+key and configuration; starting it with the fresh-install defaults is not
+a key migration.
 
-```bash
-install -d -m 0700 "$base" "$base/secrets"
-install -d -o 1654 -g 1654 -m 0700 "$base/data" "$base/data/keys"
-(umask 077; set -o noclobber; openssl rand -base64 32 > "$base/secrets/identity.key")
-chown 1654:1654 "$base/secrets/identity.key"
-chmod 0400 "$base/secrets/identity.key"
-```
+Accounts and SMTP both default off. For GMX, enable
+`NOMNOMCAM_ACCOUNTS_ENABLED` and `NOMNOMCAM_SMTP_ENABLED`, use
+`mail.gmx.com:587` with `starttls`, and supply your full mailbox as username
+and allowed From, with the appropriate SMTP password. For an authenticated
+relay, use its equivalent TLS settings. `tls` selects implicit TLS when the
+relay requires it. A relay that does not require credentials can leave both
+username and password empty. For the SMTP settings, explicitly set canonical
+`NomNomCam__Smtp__*` values (including empty values) take priority over the
+corresponding `NOMNOMCAM_SMTP_*` aliases.
 
-`identity.key` is the base64-encoded random 32-byte lookup protection key for
-this database. It is mounted read-only and specified by
-`NomNomCam__Identity__KeyFile`. Copy it only to a sealed backup or approved
-recovery vault. Losing it breaks email lookups and established sessions.
+With the standard profile, the SMTP password is passed in the container
+environment. Operators with Docker access can see it via `docker inspect`;
+rendered Compose config can also contain it. Do not print or share either.
+Use Docker only on a trusted host and keep `.env` private. For operators who
+prefer a file, append `-f deploy/compose.production.smtp.yaml` to the `compose`
+array and provision `$base/secrets/smtp.password` as `0400` or `0600` owned
+by the configured UID/GID. This optional read-only bind sets
+`NomNomCam__Smtp__PasswordFile` and clears the environment password.
+Recover/rotate SMTP credentials separately; never include them in data backups.
 
-- **Trusted relay without credentials:** use `compose.production.yaml` alone.
-  The relay must allow only its intended sources/sender and support STARTTLS
-  with a certificate trusted by the image. No username/password file is mounted.
-- **Authenticated SMTP:** append `-f deploy/compose.production.smtp.yaml` to
-  the `compose` array and set `NOMNOMCAM_SMTP_USERNAME`. Provision
-  `$base/secrets/smtp.password` from the operator's secret store, containing just
-  the password, with `1654:1654` ownership and `0400` or `0600` mode.
-  `NomNomCam__Identity__Smtp__PasswordFile` refers to its read-only bind. The
-  SMTP password can be recovered or rotated at the relay independently of
-  the database/identity key; do not put it in the application backup.
-
-The relay must advertise STARTTLS on the configured port (not implicit TLS
-on port 465). Core health does not depend on relay delivery or model services;
-verify real delivery separately. No `AllowLoopbackHttp`, development Mailpit
-overlay, provider host, or model port belongs in the base production mount.
+Core health does not depend on relay delivery or model services; verify
+real mail separately. No `AllowLoopbackHttp`, development Mailpit overlay,
+provider host, or model port belongs in the base production mount.
 Use the independent manual deployment unless deliberately qualifying one
 of the [optional local inference overlays](#optional-local-inference).
 
@@ -138,8 +139,9 @@ suitable private local storage rather than weakening the checks.
 [Example Nginx server](../deploy/nomnomcam.nginx.conf.example) assumes HTTPS
 terminates on this host and proxies to `127.0.0.1:8920`. Replace the placeholder
 hostname, strict host allowlist, and certificate paths, and use the listener
-port from Compose. Do not expose port `8080` or the loopback published port at
-the firewall, via IPv6, or via a second proxy route. No additional Compose
+port from `NOMNOMCAM_HOST_PORT` (default `8920`). Do not expose port `8080`
+or the loopback published port at the firewall, via IPv6, or via a second
+proxy route. No additional Compose
 network or DevBox host networking is required. If the host's TLS proxy is
 shared, apply these route and header rules only for the approved host and
 mount. Use recent Docker (28+ for loopback publish isolation).
@@ -151,44 +153,24 @@ mount. Use recent Docker (28+ for loopback publish isolation).
   known routes and distinguishes asset 404s from API problem responses.
 - Reject unapproved `Host` at the proxy, then pass the original allowlisted
   `Host` (including port if applicable) and the original `Origin` unchanged.
-  Do not rewrite `Origin` to match `Host`. Remove incoming forwarding headers,
-  then set one `X-Forwarded-Proto: https` and one `X-Forwarded-For` with the
-  observed client address. Never append a client-supplied forwarding chain
-  or use a client-supplied real-IP header. No forwarded host or prefix is trusted.
-- Set `NOMNOMCAM_PROXY_IP` to the **immediate TCP peer seen by Kestrel**, which
-  Compose maps to the single `NomNomCam__TrustedProxies__0`. This is often the
-  project's IPv4 bridge gateway for a host-local listener, not `127.0.0.1`
-  or a browser IP. On initial setup, use the example discovery procedure below.
-  If TLS bootstrap does not enable sign-in, confirm the actual backend peer
-  for the host's Docker forwarding mode. Use only a unicast literal (no CIDRs,
-  wildcards, or extra array entries). Restrict who can reach the trusted hop;
-  other processes with access to the same loopback listener must be trusted.
+  Do not rewrite `Origin` to match `Host`. Strip incoming forwarding headers.
+- `NomNomCam__BehindHttpsProxy=true` treats the exclusively private upstream
+  from the TLS terminator as HTTPS; it does not read client forwarding headers.
+  Keep the app listener reachable only by the trusted local proxy/host and do
+  not expose the upstream as an HTTP site or connect unrelated services to it.
+  Host processes or containers that can reach the upstream are in this trust
+  boundary. Do not combine this mode with explicit trusted-proxy settings.
 
-On the first install, if the default bridge does not exist yet, create stopped
-containers to discover its gateway. `192.0.2.1` is a discovery placeholder:
-**never start the service with that placeholder**.
+Start the app once the private bind and TLS proxy are ready:
 
 ```bash
-export NOMNOMCAM_PROXY_IP=192.0.2.1
-"${compose[@]}" config --no-path-resolution --format json | python3 tools/check-production-config.py
-"${compose[@]}" pull
-"${compose[@]}" create --no-build --pull never
-docker network inspect --format '{{range .IPAM.Config}}{{println .Gateway}}{{end}}' nomnomcam_default
+docker compose -f compose.production.yaml up --wait
 ```
 
-Export the one intended peer into `NOMNOMCAM_PROXY_IP`, then run:
-
-```bash
-"${compose[@]}" config --no-path-resolution --format json | python3 tools/check-production-config.py
-"${compose[@]}" pull
-"${compose[@]}" up --no-build --pull never --wait --wait-timeout 90
-curl --fail --silent --show-error http://127.0.0.1:8920/nomnomcam/health/live
-curl --fail --silent --show-error http://127.0.0.1:8920/nomnomcam/health/ready
-```
-
-Preflight checks the rendered digest format, proxy, SMTP settings, paths and
-host ownership/key format without contacting Docker Engine or a relay; it
-does not decide which digest was approved. If any check fails, do not start.
+The optional preflight `docker compose -f compose.production.yaml config --no-path-resolution --format json | python3 tools/check-production-config.py`
+checks the selected image name, proxy settings, SMTP configuration and private
+bind without contacting the daemon or relay. Pipe the render directly rather
+than displaying credentials. It does not decide which version was approved.
 Verify both core health routes also pass through HTTPS. Reload a known
 deep link, check sign-in availability and delivery, confirm cookies are
 `Secure`, `HttpOnly`, and scoped under `/nomnomcam/api`, and verify auth
@@ -312,9 +294,10 @@ Expire and remove snapshots, copies and old volumes under a **30-day maximum**
 retention, including offsite copies. Maintain a separate, access-controlled
 catalog of their source installation and capture times. A backup includes the
 SQLite DB and any WAL/sidecars, any application files in `/data`, the matching
-Data Protection `/data/keys`, and the exact `secrets/identity.key`. Preserve
-`0700` and `1654:1654` on both data directories and protect the key XML
-at rest. Store the manifest digest,
+Data Protection `/data/keys`, and the matching `/data/identity.lookup.v1`.
+Keep the protected lookup file with its keyring. Preserve `0700` and the
+configured UID/GID on both data directories and protect the key XML at rest.
+Store the manifest digest, ownership,
 version, source revision, and applied identity/diary migration IDs with it.
 Do not include the SMTP password or registry credentials.
 
@@ -333,13 +316,20 @@ of SQLite so host SQLite cannot create sidecars as the wrong user on the bind.
 Keep the snapshot stopped until the archive and deletion export both succeed:
 
 ```bash
+set -euo pipefail
+container="$("${compose[@]}" ps -q nomnomcam)"
+owner="$(docker inspect --format '{{.Config.User}}' "$container")"
+[[ "$owner" =~ ^[1-9][0-9]*:[1-9][0-9]*$ ]]
+image_id="$(docker inspect --format '{{.Image}}' "$container")"
+image="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image_id" |
+  grep -m1 -E '^ghcr\.io/long2know/nomnomcam@sha256:[0-9a-f]{64}$')"
+export NOMNOMCAM_PRODUCTION_IMAGE="$image" NOMNOMCAM_PULL_POLICY=never
 "${compose[@]}" stop -t 30 nomnomcam
 for dir in "$base/data" "$base/data/keys"; do
   [[ -d "$dir" && ! -L "$dir" ]]
-  test "$(stat -c '%u:%g:%a' -- "$dir")" = 1654:1654:700
+  test "$(stat -c '%u:%g:%a' -- "$dir")" = "$owner:700"
 done
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-image="ghcr.io/long2know/nomnomcam@$NOMNOMCAM_IMAGE_DIGEST"
 snapshot="$BACKUP_DIRECTORY/$INSTANCE_ID-$stamp.tar.age"
 (
   umask 077
@@ -353,13 +343,13 @@ snapshot="$BACKUP_DIRECTORY/$INSTANCE_ID-$stamp.tar.age"
   db="$work/nomnomcam.db"
   test "$(sqlite3 -batch -readonly "$db" 'PRAGMA integrity_check;')" = ok
   {
-    printf 'installation=%s\ncapturedUtc=%s\nimage=%s\n' "$INSTANCE_ID" "$(date -u +%FT%TZ)" "$image"
+    printf 'installation=%s\ncapturedUtc=%s\nimage=%s\nowner=%s\n' "$INSTANCE_ID" "$(date -u +%FT%TZ)" "$image" "$owner"
     docker image inspect --format 'version={{index .Config.Labels "org.opencontainers.image.version"}}' "$image"
     docker image inspect --format 'revision={{index .Config.Labels "org.opencontainers.image.revision"}}' "$image"
     sqlite3 -batch -readonly "$db" "SELECT 'identityMigration=' || MigrationId FROM __identity_migrations ORDER BY MigrationId;"
     sqlite3 -batch -readonly "$db" "SELECT 'diaryMigration=' || MigrationId FROM __diary_migrations ORDER BY MigrationId;"
   } > "$work/backup-info"
-  tar -cf - -C "$work" backup-info -C "$base" data secrets/identity.key |
+  tar -cf - -C "$work" backup-info -C "$base" data |
     age -p -o "$snapshot.partial"
   mv -- "$snapshot.partial" "$snapshot"
 )
@@ -405,12 +395,11 @@ old snapshot**. Discard failed `.partial` files; they are not backups.
 2. Decrypt the trusted archive into a **new empty and private** local root.
    As a privileged operator, preserve numeric ownership and modes.
    Preflight before replay verifies the restored `/data` and `/data/keys`
-   are still `1654:1654` and `0700`:
+   still have the backed-up UID/GID and `0700`:
 
    ```bash
    restore_root=/PATH/TO/NEW_EMPTY_PRIVATE_ROOT
    mkdir -m 0700 "$restore_root/nomnomcam"
-   mkdir -m 0700 "$restore_root/nomnomcam/secrets"
    age -d "$snapshot" | tar -xpf - --numeric-owner --same-owner -C "$restore_root/nomnomcam"
    info="$restore_root/nomnomcam/backup-info"
    grep -Fx -- "installation=$INSTANCE_ID" "$info"
@@ -419,6 +408,8 @@ old snapshot**. Discard failed `.partial` files; they are not backups.
    captured_seconds="$(date -u -d "$captured" +%s)"
    now="$(date -u +%s)"
    ((captured_seconds <= now && now - captured_seconds <= 30 * 24 * 60 * 60))
+   owner="$(sed -n 's/^owner=//p' "$info")"
+   [[ "$owner" =~ ^[1-9][0-9]*:[1-9][0-9]*$ ]]
    ```
 
    Check the authenticated metadata's image/version/revision and migration
@@ -427,14 +418,16 @@ old snapshot**. Discard failed `.partial` files; they are not backups.
    the replay tool cannot prove backup origin, time or ledger completeness.
    Do not proceed on any uncertainty or mismatch. Keep staged/failed
    restorations private; do not reuse a partial extraction or replay.
-3. Keep the same identity key and DP keys. Set `DOCKER_DATA` to the new root
-   and `NOMNOMCAM_IMAGE_DIGEST` to the chosen compatible image. If using the
-   authenticated relay, provision its password under the **new** root before
+3. Keep the same protected lookup key and DP keys. Set `DOCKER_DATA` to the
+   new root and pin `NOMNOMCAM_PRODUCTION_IMAGE` to the chosen compatible
+   manifest digest. Keep SMTP settings separate. If using the optional
+   password-file overlay, provision its file under the **new** root before
    preflight. Replay with **no app or traffic running**:
 
    ```bash
    export DOCKER_DATA="$restore_root"
-   export NOMNOMCAM_IMAGE_DIGEST='sha256:REPLACE_WITH_APPROVED_COMPATIBLE_DIGEST'
+   export NOMNOMCAM_UID="${owner%%:*}" NOMNOMCAM_GID="${owner#*:}"
+   export NOMNOMCAM_PRODUCTION_IMAGE='ghcr.io/long2know/nomnomcam@sha256:REPLACE_WITH_APPROVED_COMPATIBLE_DIGEST'
    "${compose[@]}" config --no-path-resolution --format json | python3 tools/check-production-config.py
    "${compose[@]}" pull
    age -d "$ledger" |
@@ -457,7 +450,7 @@ old snapshot**. Discard failed `.partial` files; they are not backups.
    test -z "$(sqlite3 -batch -readonly "$db" 'PRAGMA foreign_key_check;')"
    for file in "$db" "$db-wal" "$db-shm"; do
      if [[ -e "$file" ]]; then
-       chown 1654:1654 "$file"
+       chown "$owner" "$file"
        chmod 0600 "$file"
      fi
    done
@@ -492,14 +485,16 @@ do not rebuild, and clean up even on failure.
   plans with the candidate manifest and synthetic mounts; it also renders the
   optional Ollama overlay when present without starting it. Its test-only
   Compose override runs the exact loaded image ID with `pull_policy: never`,
-  separate private `1654:1654` binds and loopback-published test endpoints.
-  It uses a single trusted Docker-local TLS proxy and a disposable Mailpit
-  that requires STARTTLS. Chromium and WebKit run the guest and private diary
-  tests against `/nomnomcam`, with certificate verification on and a disposable
+  separate private default `1000:1000` binds and loopback-published test endpoints.
+  It exercises the private HTTPS upstream and authenticated STARTTLS to a
+  disposable Mailpit using synthetic `.env` settings. Chromium and WebKit run
+  the guest and private diary tests against `/nomnomcam`, with certificate
+  verification on and a disposable
   CA scoped to the test process tree. WebKit on the hosted Linux runner is
   not a substitute for real Safari or Android device checks.
   A separate two-account test checks real mail, secure cookies, manual diary
-  persistence across restart, and a cold restore to a fresh bind. It replays
+  persistence across restart, and a cold restore preserving the generated
+  lookup key and keyring on a fresh bind. It replays
   a fresh post-snapshot deletion offline, clears backed-up sessions/challenges,
   and checks that fresh login sees the surviving meal but not the deleted
   account's history. Test data, logs, certificate keys and ledgers are cleaned

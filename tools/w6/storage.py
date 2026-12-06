@@ -56,10 +56,12 @@ def migrations(connection):
 
 
 def key_fingerprints(base):
+    lookup = base / "data/identity.lookup.v1"
+    require(lookup.is_file() and not lookup.is_symlink() and lookup.stat().st_size > 0, "Missing protected identity lookup key")
     keys = sorted((base / "data/keys").glob("key-*.xml"))
     require(keys and all(key.is_file() and not key.is_symlink() for key in keys), "Missing private Data Protection keyring")
     return {str(key.relative_to(base)): hashlib.sha256(key.read_bytes()).hexdigest()
-            for key in [base / "secrets/identity.key", *keys]}
+            for key in [lookup, *keys]}
 
 
 def describe(connection, base):
@@ -138,10 +140,11 @@ def main(mode, base, run, manifest, image):
             connection.execute("DELETE FROM auth_challenges")
             connection.execute("DELETE FROM auth_sessions")
             integrity(connection)
+    data_owner = db.parent.stat()
     for path in [db, db.with_name(db.name + "-wal"), db.with_name(db.name + "-shm")]:
         if path.exists():
             require(path.is_file() and not path.is_symlink(), "Restored database or sidecar is not a regular file")
-            os.chown(path, 1654, 1654)
+            os.chown(path, data_owner.st_uid, data_owner.st_gid)
             path.chmod(0o600)
 
 

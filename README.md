@@ -102,22 +102,24 @@ stack with `"${local_ai[@]}" down`.
 
 ### Deploy the final image from GHCR
 
-The release workflow targets `ghcr.io/long2know/nomnomcam`. Once an approved
-tag has passed qualification and publication, use the full manifest digest
-from its summary (`ghcr.io/long2know/nomnomcam@sha256:<approved digest>`) as
-documented in the [production runbook](docs/operations.md#release-and-pull).
-Provision the private directories, identity key, SMTP settings and trusted
-TLS proxy as described there. With those non-secret settings exported:
+After release publication, the production Compose starts the GHCR image
+with the same `.env` workflow as Game Portal. From the release checkout:
 
 ```bash
-set -euo pipefail
-export NOMNOMCAM_IMAGE_DIGEST='sha256:REPLACE_WITH_APPROVED_MANIFEST_DIGEST'
-export BASE_URL=/nomnomcam
-production=(docker compose --env-file /dev/null -p nomnomcam -f compose.production.yaml)
-"${production[@]}" config --no-path-resolution --format json | python3 tools/check-production-config.py
-"${production[@]}" pull
-"${production[@]}" up --no-build --pull never --wait
+cp -n .env.example .env
+chmod 0600 .env
+# Edit .env and substitute its DOCKER_DATA path below (fresh installation).
+sudo install -d -m 0700 -o 1000 -g 1000 /PATH/TO/PRIVATE_LOCAL_STORAGE/nomnomcam/data
+docker compose -f compose.production.yaml up --wait
 ```
+
+Match the directory ownership to `NOMNOMCAM_UID` and `NOMNOMCAM_GID` if you
+change them. No key generation step is needed. The default image is
+`ghcr.io/long2know/nomnomcam:latest`; set `NOMNOMCAM_PRODUCTION_IMAGE` to an
+approved version or `ghcr.io/long2know/nomnomcam@sha256:<manifest digest>` to
+pin it. The [production runbook](docs/operations.md#provision-the-independent-mount)
+covers the private HTTPS proxy, optional GMX SMTP settings and their
+visibility to Docker operators, and safe backup/restore.
 
 The stock GHCR `v0.1.0` image is built for `/nomnomcam`. The Compose sample
 accepts `BASE_URL`, but changing it alone does not remount the stock image.

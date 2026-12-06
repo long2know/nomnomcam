@@ -47,6 +47,7 @@ services:
       MP_SMTP_TLS_CERT: /qa/mailpit.crt
       MP_SMTP_TLS_KEY: /qa/mailpit.key
       MP_SMTP_REQUIRE_STARTTLS: "true"
+      MP_SMTP_AUTH: "${NOMNOMCAM_SMTP_USERNAME:?Set the disposable SMTP username}:${NOMNOMCAM_SMTP_PASSWORD:?Set the disposable SMTP password}"
     ports: ["127.0.0.1::8025"]
     tmpfs: ["/inbox:mode=0700,uid=1654,gid=1654"]
     volumes:

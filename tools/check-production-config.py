@@ -1,20 +1,14 @@
 """Check rendered production Compose configuration and its host mounts before startup."""
 
-import base64
-import binascii
-import ipaddress
 import json
 import re
 import stat
 import sys
 from pathlib import Path
 
-IMAGE = r"ghcr\.io/long2know/nomnomcam@sha256:[0-9a-f]{64}"
-PROXY = "NomNomCam__TrustedProxies__0"
-SMTP = "NomNomCam__Identity__Smtp__"
-KEY_FILE = "/run/nomnomcam/identity.key"
+IMAGE = r"ghcr\.io/long2know/nomnomcam(?::(?:latest|v[0-9]+\.[0-9]+\.[0-9]+|sha-[0-9a-f]{40})|@sha256:[0-9a-f]{64})"
+SMTP = "NomNomCam__Smtp__"
 PASSWORD_FILE = "/run/nomnomcam/smtp.password"
-OWNER = (1654, 1654)
 
 
 def require(condition, message):
@@ -40,58 +34,51 @@ def host_mount(service, target, read_only):
     return source
 
 
-def check_permissions(path, kind, modes, target):
+def check_permissions(path, kind, modes, target, owner):
     info = path.stat()
-    require(kind(info.st_mode) and (info.st_uid, info.st_gid) == OWNER
+    require(not path.is_symlink() and kind(info.st_mode) and (info.st_uid, info.st_gid) == owner
             and stat.S_IMODE(info.st_mode) in modes, f"Incorrect file type, UID/GID or mode for {target}.")
-    return info
 
 
 def check(config):
     service = config["services"]["nomnomcam"]
     env = service["environment"]
-    require(re.fullmatch(IMAGE, service["image"]) and "build" not in service,
-            "Use the published NomNomCam image with a full lowercase sha256 digest, never a tag or build.")
-    require(service["user"] == "1654:1654", "NomNomCam must run as UID/GID 1654:1654.")
-    require([name for name in env if name.casefold().startswith("nomnomcam__trustedproxies__")] == [PROXY]
-            and "%" not in env[PROXY], "Configure exactly one literal proxy IP.")
-    try:
-        address = ipaddress.ip_address(env[PROXY])
-    except ValueError:
-        raise ValueError("Configure exactly one literal proxy IP.") from None
-    require(not (address.is_unspecified or address.is_multicast), "Configure a unicast proxy IP.")
-    require("nomnomcam__identity__allowloopbackhttp" not in {name.casefold() for name in env},
-            "Do not enable the development HTTP identity setting in production.")
-    require(env[SMTP + "EnableStartTls"] == "true", "The production SMTP relay requires STARTTLS.")
-    port = env[SMTP + "Port"]
-    require(re.fullmatch(r"[0-9]{1,5}", port) and 1 <= int(port) <= 65535, "Invalid SMTP port.")
-    require(re.fullmatch(r"[a-zA-Z0-9.:-]+", env[SMTP + "Host"]), "Use a relay hostname or IP, not a URL.")
-    require(re.fullmatch(r"[^<>()\"@,;:\s]+@[a-zA-Z0-9.-]+", env[SMTP + "From"]), "Use a bare SMTP sender address.")
-    require(env["NomNomCam__DataDirectory"] == "/data" and env["NomNomCam__Identity__KeyFile"] == KEY_FILE,
-            "Use the production data and identity mounts.")
+    require(re.fullmatch(IMAGE, service["image"]) and "build" not in service and service["platform"] == "linux/amd64",
+            "Use the published linux/amd64 NomNomCam image with latest, an immutable release tag, or a full sha256 digest.")
+    user = re.fullmatch(r"([1-9][0-9]{0,9}):([1-9][0-9]{0,9})", service["user"])
+    require(user, "NomNomCam requires numeric non-root UID and GID.")
+    owner = tuple(map(int, user.groups()))
+    require(max(owner) <= 4294967294, "Invalid NomNomCam UID/GID.")
+    require(env["NomNomCam__BehindHttpsProxy"] == "true" and not any(
+        name.casefold().startswith(("nomnomcam__trustedproxies", "nomnomcam__identity__")) for name in env),
+        "Use only the private HTTPS proxy mode and generated identity key in production.")
+    toggles = (env["NomNomCam__Accounts__Enabled"], env[SMTP + "Enabled"])
+    require(all(value.casefold() in {"true", "false"} for value in toggles), "Accounts and SMTP flags must be booleans.")
+    username, password = env[SMTP + "Username"], env[SMTP + "Password"]
+    password_file = env.get(SMTP + "PasswordFile")
+    if toggles[1].casefold() == "true":
+        port = env[SMTP + "Port"]
+        require(env[SMTP + "Security"].casefold() in {"starttls", "tls"}, "The production SMTP relay requires STARTTLS or TLS.")
+        require(re.fullmatch(r"[0-9]{1,5}", port) and 1 <= int(port) <= 65535, "Invalid SMTP port.")
+        require(re.fullmatch(r"[a-zA-Z0-9.:-]+", env[SMTP + "Host"]), "Use a relay hostname or IP, not a URL.")
+        require(re.fullmatch(r"[^<>()\"@,;:\s]+@[a-zA-Z0-9.-]+", env[SMTP + "From"]), "Use a bare SMTP sender address.")
+        require(bool(username) == bool(password or password_file), "Authenticated SMTP requires a username and password.")
+    require(env["NomNomCam__DataDirectory"] == "/data", "Use the production data bind.")
+    require(len(service["volumes"]) == (2 if password_file else 1), "Use one private data bind, plus only the optional SMTP password file.")
     data = host_mount(service, "/data", False)
     require(data.parts[-2:] == ("nomnomcam", "data"), "Use ${DOCKER_DATA}/nomnomcam/data.")
-    check_permissions(data, stat.S_ISDIR, {0o700}, "/data")
-    keys = data / "keys"
-    require(not keys.is_symlink() and keys.is_dir(), "Precreate /data/keys as a private directory, not a symlink.")
-    check_permissions(keys, stat.S_ISDIR, {0o700}, "/data/keys")
-    key = host_mount(service, KEY_FILE, True)
-    require(key == data.parent / "secrets" / "identity.key", "Use the installation's separate identity key file.")
-    info = check_permissions(key, stat.S_ISREG, {0o400, 0o600}, KEY_FILE)
-    try:
-        valid_key = info.st_size <= 128 and len(base64.b64decode(key.read_bytes().strip(), validate=True)) == 32
-    except binascii.Error:
-        valid_key = False
-    require(valid_key, "The identity key file must contain one base64-encoded 32-byte key.")
-
-    username, password_file = env.get(SMTP + "Username"), env.get(SMTP + "PasswordFile")
-    if username is not None or password_file is not None:
-        require(username and username.strip() and password_file == PASSWORD_FILE,
-                "Authenticated SMTP requires both a username and the mounted password file.")
-        password = host_mount(service, PASSWORD_FILE, True)
-        require(password == key.with_name("smtp.password"), "Use the installation's separate SMTP password file.")
-        check_permissions(password, stat.S_ISREG, {0o400, 0o600}, PASSWORD_FILE)
-        require(bool(password.read_text(encoding="utf-8").rstrip("\r\n")), "The SMTP password file is empty.")
+    check_permissions(data, stat.S_ISDIR, {0o700}, "/data", owner)
+    for leaf, kind, mode in (("keys", stat.S_ISDIR, 0o700), ("identity.lookup.v1", stat.S_ISREG, 0o600)):
+        path = data / leaf
+        if path.exists() or path.is_symlink():
+            check_permissions(path, kind, {mode}, f"/data/{leaf}", owner)
+    if password_file is not None:
+        require(password_file == PASSWORD_FILE and username.strip() and not password,
+                "Use the mounted SMTP password file with a username and no environment password.")
+        path = host_mount(service, PASSWORD_FILE, True)
+        require(path == data.parent / "secrets" / "smtp.password", "Use the installation's separate SMTP password file.")
+        check_permissions(path, stat.S_ISREG, {0o400, 0o600}, PASSWORD_FILE, owner)
+        require(bool(path.read_text(encoding="utf-8").rstrip("\r\n")), "The SMTP password file is empty.")
 
 
 if __name__ == "__main__":

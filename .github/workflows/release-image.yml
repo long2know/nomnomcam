@@ -222,7 +222,7 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends skopeo
           fi
-      - name: Publish only the qualified manifest under its two immutable tags
+      - name: Publish immutable tags and update verified latest
         env:
           GITHUB_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.verify.outputs.tag }}

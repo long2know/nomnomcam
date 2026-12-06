@@ -27,21 +27,20 @@ docker info --format '{{.ServerVersion}}' > /dev/null || fail 'A local Docker En
 for tool in jq openssl certutil unshare setpriv; do
   command -v "$tool" > /dev/null || fail "Missing runner tool: $tool."
 done
-sudo -n true || fail 'The test runner must be able to provision private UID/GID 1654 binds.'
+sudo -n true || fail 'The test runner must be able to provision private UID/GID 1000 binds.'
 
 project="nomnomcam-w6-$(openssl rand -hex 8)"
 run="$work_root/$project"
 mkdir -p -- "$work_root"
 mkdir -m 0700 -- "$run"
-export W6_RUN_DIR="$run" NOMNOMCAM_IMAGE_DIGEST="$W6_MANIFEST_DIGEST"
-export NOMNOMCAM_PROXY_IP=192.0.2.2 NOMNOMCAM_PORT=0 NOMNOMCAM_SMTP_HOST=mailpit
-export NOMNOMCAM_SMTP_PORT=1025 NOMNOMCAM_SMTP_FROM=w6-sender@example.test NOMNOMCAM_SMTP_USERNAME=w6-fixture
-export DOCKER_DATA="$run/source"
+export W6_RUN_DIR="$run" DOCKER_DATA="$run/source" BASE_URL=/nomnomcam
 export TMPDIR="$run/tmp"
 export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
 unset NODE_TLS_REJECT_UNAUTHORIZED NODE_OPTIONS W3_SCREENSHOTS W0_BROWSER CHROMIUM_PATH CURL_CA_BUNDLE SSL_CERT_FILE SSL_CERT_DIR
-
-base=(docker compose --env-file /dev/null -p "$project" -f compose.production.yaml)
+unset NOMNOMCAM_{PRODUCTION_IMAGE,PULL_POLICY,UID,GID,HOST_PORT,ACCOUNTS_ENABLED}
+unset NOMNOMCAM_SMTP_{ENABLED,HOST,PORT,SECURITY,USERNAME,PASSWORD,FROM}
+unset NomNomCam__Smtp__{Enabled,Host,Port,Security,Username,Password,From}
+base=(docker compose --env-file "$run/fixture.env" -p "$project" -f compose.production.yaml)
 runtime=("${base[@]}" -f tools/w6/compose.yaml)
 used_docker=false
 cleanup() {
@@ -68,6 +67,15 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'printf "W6 production gate: command failed at line %s.\n" "$LINENO" >&2' ERR
+
+smtp_password=$(openssl rand -hex 16)
+{
+  printf 'NOMNOMCAM_PRODUCTION_IMAGE=ghcr.io/long2know/nomnomcam@%s\n' "$W6_MANIFEST_DIGEST"
+  printf '%s\n' 'NOMNOMCAM_HOST_PORT=0' 'NOMNOMCAM_ACCOUNTS_ENABLED=true' 'NOMNOMCAM_SMTP_ENABLED=true' \
+    'NOMNOMCAM_SMTP_HOST=mailpit' 'NOMNOMCAM_SMTP_PORT=1025' 'NOMNOMCAM_SMTP_SECURITY=starttls' \
+    'NOMNOMCAM_SMTP_USERNAME=w6-fixture' 'NOMNOMCAM_SMTP_FROM=w6-sender@example.test'
+  printf 'NOMNOMCAM_SMTP_PASSWORD=%s\n' "$smtp_password"
+} > "$run/fixture.env"
 
 mkdir -m 0700 -- "$TMPDIR" "$run/certs" "$run/proxy" "$run/mailpit" "$run/browser-home"
 ca="$run/certs/ca-certificates.crt"
@@ -99,18 +107,19 @@ certutil -A -d "sql:$browser_home/.pki/nssdb" -t 'C,,' -n 'NomNomCam W6 disposab
 
 create_bind() {
   local root=$1 storage="$1/nomnomcam"
-  mkdir -m 0700 -- "$root" "$storage" "$storage/secrets"
-  sudo -n install -d -o 1654 -g 1654 -m 0700 -- "$storage/data" "$storage/data/keys"
-  openssl rand -base64 32 > "$storage/secrets/identity.key"
-  sudo -n chown 1654:1654 -- "$storage/secrets/identity.key"
-  sudo -n chmod 0400 -- "$storage/secrets/identity.key"
+  mkdir -m 0700 -- "$root" "$storage"
+  sudo -n install -d -o 1000 -g 1000 -m 0700 -- "$storage/data"
 }
 
 check_rendered_ports() {
   jq -e --arg digest "$W6_MANIFEST_DIGEST" '
     .services.nomnomcam as $app |
     $app.image == ("ghcr.io/long2know/nomnomcam@" + $digest) and
+    $app.platform == "linux/amd64" and $app.pull_policy == "always" and $app.user == "1000:1000" and
     $app.environment.BASE_URL == "/nomnomcam" and
+    $app.environment.NomNomCam__BehindHttpsProxy == "true" and
+    $app.environment.NomNomCam__Accounts__Enabled == "true" and
+    $app.environment.NomNomCam__Smtp__Enabled == "true" and $app.environment.NomNomCam__Smtp__Security == "starttls" and
     ($app.environment.NomNomCam__AI__Enabled // "false") == "false" and
     $app.cap_drop == ["ALL"] and ($app.security_opt | index("no-new-privileges:true")) != null and
     $app.healthcheck.test == ["CMD", "dotnet", "NomNomCam.Api.dll", "--health-probe"] and
@@ -121,16 +130,20 @@ check_rendered_ports() {
 }
 
 preflight() {
-  NOMNOMCAM_PORT=8920 "${base[@]}" "$@" config --format json | tee "$run/production.json" |
+  NOMNOMCAM_HOST_PORT=8920 "${base[@]}" "$@" config --format json | tee "$run/production.json" |
     sudo -n python3 -B tools/check-production-config.py
   check_rendered_ports "$run/production.json"
 }
 
 create_bind "$DOCKER_DATA"
-openssl rand -hex 16 > "$DOCKER_DATA/nomnomcam/secrets/smtp.password"
-sudo -n chown 1654:1654 -- "$DOCKER_DATA/nomnomcam/secrets/smtp.password"
 preflight
+mkdir -m 0700 -- "$DOCKER_DATA/nomnomcam/secrets"
+printf '%s\n' "$smtp_password" > "$DOCKER_DATA/nomnomcam/secrets/smtp.password"
+unset smtp_password
+sudo -n chown 1000:1000 -- "$DOCKER_DATA/nomnomcam/secrets/smtp.password"
 preflight -f deploy/compose.production.smtp.yaml
+rm -- "$DOCKER_DATA/nomnomcam/secrets/smtp.password"
+rmdir -- "$DOCKER_DATA/nomnomcam/secrets"
 if [[ -f compose.ollama.yaml ]]; then
   preflight -f compose.ollama.yaml --profile local-ai
   jq -e '.services.ollama and .networks.inference.internal == true and
@@ -142,10 +155,6 @@ used_docker=true
 "${runtime[@]}" pull --quiet proxy mailpit
 "${runtime[@]}" up -d --no-deps --no-build --pull never proxy mailpit > "$run/compose.log" 2>&1 ||
   fail 'The disposable TLS proxy and Mailpit could not start.'
-proxy=$("${runtime[@]}" ps -q proxy)
-export NOMNOMCAM_PROXY_IP
-NOMNOMCAM_PROXY_IP=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$proxy")
-[[ $NOMNOMCAM_PROXY_IP =~ ^[0-9]+(\.[0-9]+){3}$ ]] || fail 'The proxy needs one isolated Docker bridge peer.'
 
 loopback_port() {
   local mapping
@@ -169,22 +178,31 @@ inspect_runtime() {
   [[ $(docker inspect --format '{{.State.Health.Status}}' "$container") == healthy ]] ||
     fail 'The running web container is not healthy.'
   docker inspect --format '{{json .Mounts}}' "$container" | jq -e --arg root "$DOCKER_DATA/nomnomcam" '
+    length == 2 and
     any(.[]; .Type == "bind" and .Destination == "/data" and .Source == ($root + "/data") and .RW) and
-    any(.[]; .Type == "bind" and .Destination == "/run/nomnomcam/identity.key" and
-      .Source == ($root + "/secrets/identity.key") and (.RW | not))' >/dev/null ||
-    fail 'The running web container did not mount the intended private bind and read-only identity key.'
+    any(.[]; .Type == "bind" and .Destination == "/run/nomnomcam/qa-ca.crt" and (.RW | not))' >/dev/null ||
+    fail 'The runtime must mount only the production data bind and the test CA.'
   docker exec -i "$container" sh -eu <<'SH'
-test "$(awk '/^Uid:/ {print $2, $3, $4, $5}' /proc/1/status)" = "1654 1654 1654 1654"
-test "$(awk '/^Gid:/ {print $2, $3, $4, $5}' /proc/1/status)" = "1654 1654 1654 1654"
+test "$(awk '/^Uid:/ {print $2, $3, $4, $5}' /proc/1/status)" = "1000 1000 1000 1000"
+test "$(awk '/^Gid:/ {print $2, $3, $4, $5}' /proc/1/status)" = "1000 1000 1000 1000"
 test "$(awk '/^CapEff:/ {print $2}' /proc/1/status)" = 0000000000000000
 test "$(awk '/^CapBnd:/ {print $2}' /proc/1/status)" = 0000000000000000
 test "$(awk '/^NoNewPrivs:/ {print $2}' /proc/1/status)" = 1
-test "$(stat -c '%u:%g:%a' /data)" = 1654:1654:700
-test "$(stat -c '%u:%g:%a' /data/keys)" = 1654:1654:700
-test "$(stat -c '%u:%g:%a' /run/nomnomcam/identity.key)" = 1654:1654:400
+test "$(stat -c '%u:%g:%a' /data)" = 1000:1000:700
+test "$(stat -c '%u:%g:%a' /data/keys)" = 1000:1000:700
 SH
   direct=$(loopback_port nomnomcam 8080)
   export W6_DIRECT_URL="http://$direct/nomnomcam"
+}
+
+inspect_lookup_key() {
+  docker exec "$container" sh -eu -c '
+    key=/data/identity.lookup.v1
+    test -f "$key"
+    test ! -L "$key"
+    test -s "$key"
+    test "$(stat -c "%u:%g:%a" "$key")" = 1000:1000:600
+  ' || fail 'The app did not create its private protected lookup key in the data bind.'
 }
 
 start_app() {
@@ -252,6 +270,7 @@ for engine in "${engines[@]}"; do
     fail "$engine did not complete both live app browser suites."
   fi
   printf 'Mounted guest and private diary passed in %s.\n' "$engine"
+  inspect_lookup_key
   stop_app
   audit
 done
@@ -270,12 +289,13 @@ for status in live ready; do
 done
 node tools/w0-smoke.mjs "$W3_URL"
 node tools/w6/production-probe.mjs seed "$run"
+inspect_lookup_key
 stop_app
 restart_app 'The same container/bind did not become healthy after restart.'
 node tools/w6/production-probe.mjs after-restart "$run"
 stop_app
 # shellcheck disable=SC2024 # Only tar's read needs privilege; the archive belongs to the runner.
-sudo -n tar --create --numeric-owner --file=- --directory="$DOCKER_DATA/nomnomcam" data secrets/identity.key > "$run/snapshot.tar"
+sudo -n tar --create --numeric-owner --file=- --directory="$DOCKER_DATA/nomnomcam" data > "$run/snapshot.tar"
 sudo -n python3 -B tools/w6/storage.py snapshot "$DOCKER_DATA/nomnomcam" "$run" "$W6_MANIFEST_DIGEST" "$W6_CANDIDATE_ID"
 
 restart_app 'The original bind did not become healthy for the later deletion.'
@@ -285,18 +305,16 @@ audit
 
 maintenance() {
   assert_stopped
-  docker run --rm -i --pull=never --network none --name "$project-maintenance" --user 1654:1654 \
+  docker run --rm -i --pull=never --network none --name "$project-maintenance" --user 1000:1000 \
     --cap-drop=ALL --security-opt=no-new-privileges:true --env NomNomCam__DataDirectory=/data \
-    --env NomNomCam__Identity__KeyFile=/run/nomnomcam/identity.key \
     --mount "type=bind,source=$DOCKER_DATA/nomnomcam/data,target=/data" \
-    --mount "type=bind,source=$DOCKER_DATA/nomnomcam/secrets/identity.key,target=/run/nomnomcam/identity.key,readonly" \
     "$W6_CANDIDATE_ID" "$1"
 }
 
 maintenance --export-deletions < /dev/null > "$run/deletions.json" 2> "$run/maintenance.log" ||
   fail 'Offline deletion export from the stopped source failed.'
 export DOCKER_DATA="$run/restored"
-mkdir -m 0700 -- "$DOCKER_DATA" "$DOCKER_DATA/nomnomcam" "$DOCKER_DATA/nomnomcam/secrets"
+mkdir -m 0700 -- "$DOCKER_DATA" "$DOCKER_DATA/nomnomcam"
 sudo -n tar --extract --numeric-owner --same-owner --same-permissions --file="$run/snapshot.tar" --directory="$DOCKER_DATA/nomnomcam"
 preflight
 sudo -n python3 -B tools/w6/storage.py before-replay "$DOCKER_DATA/nomnomcam" "$run" "$W6_MANIFEST_DIGEST" "$W6_CANDIDATE_ID"
@@ -306,6 +324,7 @@ sudo -n python3 -B tools/w6/storage.py after-replay "$DOCKER_DATA/nomnomcam" "$r
 source_container=$container
 start_app
 [[ $container != "$source_container" ]] || fail 'Restore did not start a new container using the fresh bind.'
+inspect_lookup_key
 node tools/w6/production-probe.mjs after-restore "$run"
 stop_app
 audit
