@@ -106,40 +106,70 @@ public sealed class DeletionMaintenanceTests
     }
 
     [Fact]
-    public void StartupRefusesAnUnavailableOrInsecureKeyDirectory()
+    public async Task StartupRefusesAnUnavailableOrInsecureKeyDirectory()
     {
-        using var site = new IdentityTestSite();
-        var directory = site.CreatePrivateDirectory("data");
-        var keys = Path.Combine(directory, "keys");
         if (OperatingSystem.IsWindows())
-            File.WriteAllText(keys, "not a directory");
-        else
-        {
-            Directory.CreateDirectory(keys);
-            File.SetUnixFileMode(keys, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead);
-        }
-        using var app = site.Start();
-        Assert.ThrowsAny<IOException>(() => IdentityTestSite.Browser(app));
-        Assert.False(File.Exists(Path.Combine(directory, "nomnomcam.db")));
+            return;
+
+        using var site = new IdentityTestSite();
+        const string sentinel = "private-sentinel";
+        const UnixFileMode privateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        const UnixFileMode insecureMode = privateMode | UnixFileMode.GroupRead;
+        var directory = site.CreatePrivateDirectory(sentinel);
+        var keys = site.CreatePrivateDirectory(Path.Combine(sentinel, "keys"));
+        File.SetUnixFileMode(keys, insecureMode);
+        Assert.Equal(privateMode, File.GetUnixFileMode(directory));
+        Assert.Equal(insecureMode, File.GetUnixFileMode(keys));
+
+        var result = await DeletionCliTest.RunWebStartupAsync(Path.GetDirectoryName(directory)!, directory);
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.Contains("System.IO.IOException: NomNomCam storage requires a private directory (mode 0700 on Unix) owned by the app user.",
+            result.Error);
+        Assert.DoesNotContain(sentinel, result.Error);
+        Assert.DoesNotContain(sentinel, result.Output);
+        Assert.DoesNotContain("Now listening on:", result.Output);
+        Assert.Empty(Directory.EnumerateFileSystemEntries(directory, "nomnomcam.db*"));
     }
 }
 
 internal static class DeletionCliTest
 {
-    internal static async Task<Result> RunAsync(string flag, string dataDirectory, string? input = null)
+    internal static Task<Result> RunAsync(string flag, string dataDirectory, string? input = null)
+    {
+        var start = CreateStartInfo(dataDirectory, dataDirectory);
+        start.ArgumentList.Add(flag);
+        start.Environment["NomNomCam__Identity__KeyFile"] = Path.Combine(dataDirectory, "unavailable-identity-key");
+        return RunProcessAsync(start, input);
+    }
+
+    internal static Task<Result> RunWebStartupAsync(string contentRoot, string dataDirectory)
+    {
+        var start = CreateStartInfo(contentRoot, dataDirectory);
+        start.ArgumentList.Add("--contentRoot");
+        start.ArgumentList.Add(contentRoot);
+        start.ArgumentList.Add("--urls=http://127.0.0.1:0");
+        start.Environment["BASE_URL"] = IdentityTestSite.Mount;
+        start.Environment["Logging__LogLevel__Microsoft.Hosting.Lifetime"] = "Information";
+        return RunProcessAsync(start);
+    }
+
+    private static ProcessStartInfo CreateStartInfo(string workingDirectory, string dataDirectory)
     {
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
-            WorkingDirectory = dataDirectory,
+            WorkingDirectory = workingDirectory,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false
         };
         start.ArgumentList.Add(typeof(Program).Assembly.Location);
-        start.ArgumentList.Add(flag);
         start.Environment["NomNomCam__DataDirectory"] = dataDirectory;
-        start.Environment["NomNomCam__Identity__KeyFile"] = Path.Combine(dataDirectory, "unavailable-identity-key");
+        return start;
+    }
+
+    private static async Task<Result> RunProcessAsync(ProcessStartInfo start, string? input = null)
+    {
         using var process = Process.Start(start)!;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         var stdout = process.StandardOutput.ReadToEndAsync(timeout.Token);
