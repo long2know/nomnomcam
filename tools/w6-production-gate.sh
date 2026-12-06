@@ -178,11 +178,10 @@ inspect_runtime() {
     fail 'The running web container has a different image ID.'
   [[ $(docker inspect --format '{{.State.Health.Status}}' "$container") == healthy ]] ||
     fail 'The running web container is not healthy.'
-  docker inspect --format '{{json .Mounts}}' "$container" | jq -e --arg root "$DOCKER_DATA/nomnomcam" '
-    length == 2 and
-    any(.[]; .Type == "bind" and .Destination == "/data" and .Source == ($root + "/data") and .RW) and
-    any(.[]; .Type == "bind" and .Destination == "/run/nomnomcam/qa-ca.crt" and (.RW | not))' >/dev/null ||
-    fail 'The runtime must mount only the production data bind and the test CA.'
+  docker inspect --format '{{json .Mounts}}' "$container" |
+    jq -e --arg data "$DOCKER_DATA/nomnomcam/data" --arg smtp "$run/mailpit/mailpit.crt" \
+      -f tools/w6/check-runtime-mounts.jq >/dev/null ||
+    fail 'The runtime must mount only the production data bind and the read-only Mailpit certificate.'
   docker exec -i "$container" sh -eu <<'SH'
 test "$(awk '/^Uid:/ {print $2, $3, $4, $5}' /proc/1/status)" = "1000 1000 1000 1000"
 test "$(awk '/^Gid:/ {print $2, $3, $4, $5}' /proc/1/status)" = "1000 1000 1000 1000"

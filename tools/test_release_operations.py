@@ -290,6 +290,27 @@ class ProductionComposeTests(unittest.TestCase):
                          {"nomnomcam": [("127.0.0.1", 8080, "0")], "proxy": [("127.0.0.1", 8443, "0")],
                           "mailpit": [("127.0.0.1", 8025, "0")]})
 
+    def test_runtime_mount_check_matches_rendered_fixture_and_rejects_substitutions(self):
+        run = self.install.parent
+        self.env.update(W6_CANDIDATE_ID=DIGEST, W6_RUN_DIR=str(run))
+        app = self.rendered(override="tools/w6/compose.yaml", use_settings=True)["services"]["nomnomcam"]
+        mounts = [{"Type": volume["type"], "Source": volume["source"], "Destination": volume["target"],
+                   "RW": not volume.get("read_only", False)} for volume in app["volumes"]]
+        command = ["jq", "-e", "--arg", "data", str(self.install / "data"), "--arg", "smtp", str(run / "mailpit/mailpit.crt"),
+                   "-f", ROOT / "tools/w6/check-runtime-mounts.jq"]
+
+        def verify(runtime):
+            return subprocess.run(command, input=json.dumps(runtime), text=True, capture_output=True)
+
+        self.assertEqual(verify(mounts).stdout.strip(), "true")
+        smtp = next(mount for mount in mounts if mount["Destination"] == app["environment"]["SSL_CERT_FILE"])
+        for field, value in [("Destination", "/run/nomnomcam/unexpected.crt"), ("Source", str(run / "other.crt")), ("RW", True)]:
+            with self.subTest(field=field):
+                result = verify([{**mount, field: value} if mount is smtp else mount for mount in mounts])
+                self.assertEqual((result.returncode, result.stdout.strip()), (1, "false"))
+        result = verify([*mounts, {**smtp, "Destination": "/unexpected"}])
+        self.assertEqual((result.returncode, result.stdout.strip()), (1, "false"))
+
 
 class ProductionGateFixtureTests(unittest.TestCase):
     def test_browser_failure_diagnostics_only_emit_allowlisted_fields(self):
