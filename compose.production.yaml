@@ -4,7 +4,7 @@ services:
     user: "1654:1654"
     environment:
       ASPNETCORE_ENVIRONMENT: Production
-      BASE_URL: /nomnomcam
+      BASE_URL: ${BASE_URL:-/nomnomcam}
       NomNomCam__DataDirectory: /data
       NomNomCam__TrustedProxies__0: ${NOMNOMCAM_PROXY_IP:?Set the literal IP of the immediate TLS proxy}
       NomNomCam__Identity__KeyFile: /run/nomnomcam/identity.key

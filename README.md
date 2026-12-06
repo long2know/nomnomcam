@@ -105,10 +105,25 @@ stack with `"${local_ai[@]}" down`.
 The release workflow targets `ghcr.io/long2know/nomnomcam`. Once an approved
 tag has passed qualification and publication, use the full manifest digest
 from its summary (`ghcr.io/long2know/nomnomcam@sha256:<approved digest>`) as
-documented in the [runbook](docs/operations.md#release-and-pull). Set
-`NOMNOMCAM_IMAGE_DIGEST` and use `compose.production.yaml`, not the source
-build above. The runbook covers TLS, SMTP, private storage, backup/restore
-and optional local Ollama setups for that same image.
+documented in the [production runbook](docs/operations.md#release-and-pull).
+Provision the private directories, identity key, SMTP settings and trusted
+TLS proxy as described there. With those non-secret settings exported:
+
+```bash
+set -euo pipefail
+export NOMNOMCAM_IMAGE_DIGEST='sha256:REPLACE_WITH_APPROVED_MANIFEST_DIGEST'
+export BASE_URL=/nomnomcam
+production=(docker compose --env-file /dev/null -p nomnomcam -f compose.production.yaml)
+"${production[@]}" config --no-path-resolution --format json | python3 tools/check-production-config.py
+"${production[@]}" pull
+"${production[@]}" up --no-build --pull never --wait
+```
+
+The stock GHCR `v0.1.0` image is built for `/nomnomcam`. The Compose sample
+accepts `BASE_URL`, but changing it alone does not remount the stock image.
+An alternate path requires a custom image built for that same path and a
+matching proxy route. The source-build `compose.yaml` already passes
+`BASE_URL` to both build and runtime.
 
 ## API contracts
 

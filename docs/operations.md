@@ -50,6 +50,7 @@ outside it. Keep the approved `sha256:` prefix and all 64 lowercase hex digits.
 set -euo pipefail
 export DOCKER_DATA=/PATH/TO/PRIVATE_LOCAL_STORAGE
 export NOMNOMCAM_IMAGE_DIGEST='sha256:REPLACE_WITH_APPROVED_MANIFEST_DIGEST'
+export BASE_URL=/nomnomcam
 export NOMNOMCAM_SMTP_HOST=relay.example.invalid
 export NOMNOMCAM_SMTP_FROM=diary@example.invalid
 export NOMNOMCAM_SMTP_PORT=587
@@ -57,6 +58,15 @@ export NOMNOMCAM_PORT=8920
 compose=(docker compose --env-file /dev/null -p nomnomcam -f compose.production.yaml)
 base="$DOCKER_DATA/nomnomcam"
 ```
+
+The stock GHCR `v0.1.0` image is built for `/nomnomcam`. The production
+Compose sample defaults `BASE_URL` to that path; changing the runtime value
+does not rewrite the image's exported assets. For an alternate mount, use a
+custom image built for the same `BASE_URL`, select its approved full digest,
+and configure the TLS proxy for that exact mount. `compose.yaml` passes
+`BASE_URL` at build and runtime for a local source build, for example
+`BASE_URL=/preview/diary docker compose --env-file .env.example up --build --wait`.
+The app refuses to start if the runtime path and image export disagree.
 
 For a **fresh** installation only, provision the private mounts before using
 Compose. The app runs as `1654:1654` and requires both `/data` and `/data/keys`
@@ -134,8 +144,9 @@ network or DevBox host networking is required. If the host's TLS proxy is
 shared, apply these route and header rules only for the approved host and
 mount. Use recent Docker (28+ for loopback publish isolation).
 
-- Match exactly `/nomnomcam` and `/nomnomcam/…`, not adjacent prefixes. Preserve
-  the URI and query as received, with `/nomnomcam` **once**. Never rewrite a
+- For the stock image, match exactly `/nomnomcam` and `/nomnomcam/…`, not
+  adjacent prefixes. Preserve the URI and query as received, with `/nomnomcam`
+  **once**. Never rewrite a
   missing asset or API response into the SPA. The app handles refreshes of
   known routes and distinguishes asset 404s from API problem responses.
 - Reject unapproved `Host` at the proxy, then pass the original allowlisted

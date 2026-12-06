@@ -5,7 +5,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { getMailCode, localServiceUrl, readMailCode, readMailpit } from '../../apps/client/test/e2e-helpers.mjs';
 
 const [phase, work, extra] = process.argv.slice(2);
-const api = '/nomnomcam/api/v1';
+const apiBase = '/api/v1';
+const api = `/nomnomcam${apiBase}`;
 const sessionCookie = '__Secure-NomNomCam.Session.v1';
 const stateFile = join(work, 'accounts.json');
 const syntheticAddress = /[a-z0-9._%+-]+@example\.test\b/i;
@@ -131,16 +132,15 @@ async function seedMeal(browser, title, checkInference = false) {
   const { data: draft } = await browser.call('/drafts', { method: 'POST', status: 201, body });
   require(uuid.test(draft.draftId) && draft.revision === 1 && totalsMatch(draft.document?.totals), 'Manual draft did not preserve entered nutrition');
   if (checkInference) {
+    const availabilityPath = '/inference/availability';
+    const contractPath = `${apiBase}${availabilityPath}`;
     const { data: contract } = await browser.call('/openapi.json');
-    if (contract.paths[`${api}/inference/availability`]) {
-      const { data: availability } = await browser.call('/inference/availability');
-      require(['analyzePhoto', 'proposeEdit'].every(route => availability[route]?.available === false &&
-        availability[route].code === 'ai_disabled'), 'Independent production mode must not enable an inference provider');
-      for (const route of ['analyze', 'chat']) {
-        await browser.call(`/drafts/${draft.draftId}/${route}`, { method: 'POST', body: {}, status: 503, reason: 'ai_disabled' });
-      }
-    } else {
-      await browser.call('/inference/availability', { status: 404, reason: 'not_found' });
+    require(contract?.paths?.[contractPath]?.get, `OpenAPI is missing GET ${contractPath}`);
+    const { data: availability } = await browser.call(availabilityPath, { status: 200 });
+    require(['analyzePhoto', 'proposeEdit'].every(route => availability?.[route]?.available === false &&
+      availability[route].code === 'ai_disabled'), 'Independent production mode must return ai_disabled for both inference routes');
+    for (const route of ['analyze', 'chat']) {
+      await browser.call(`/drafts/${draft.draftId}/${route}`, { method: 'POST', body: {}, status: 503, reason: 'ai_disabled' });
     }
   }
   const { data: meal } = await browser.call(`/drafts/${draft.draftId}/confirm`, {

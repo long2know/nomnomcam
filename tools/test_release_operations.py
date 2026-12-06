@@ -51,6 +51,7 @@ class ProductionComposeTests(unittest.TestCase):
             "NOMNOMCAM_PORT": "8920",
             "NOMNOMCAM_SMTP_USERNAME": "fixture",
         }
+        self.env.pop("BASE_URL", None)
 
     def compose(self, authenticated=False, override=None, profile=None):
         args = ["docker", "compose", "--env-file", "/dev/null", "-f", "compose.production.yaml"]
@@ -101,6 +102,15 @@ class ProductionComposeTests(unittest.TestCase):
         self.assertNotIn("NomNomCam__Identity__Smtp__Username", app["environment"])
         self.assertNotIn("NomNomCam__Identity__Smtp__PasswordFile", app["environment"])
         self.assertEqual([mount["target"] for mount in app["volumes"]], ["/data", "/run/nomnomcam/identity.key"])
+
+    def test_custom_base_changes_only_the_published_app_mount_setting(self):
+        baseline = self.rendered()
+        self.env["BASE_URL"] = "/preview/diary"
+        config = self.rendered()
+        self.check_fixture(config)
+        expected = baseline["services"]["nomnomcam"]
+        expected["environment"]["BASE_URL"] = "/preview/diary"
+        self.assertEqual(config["services"]["nomnomcam"], expected)
 
     def test_authentication_overlay_requires_private_read_only_password_file(self):
         config = self.rendered(authenticated=True)
