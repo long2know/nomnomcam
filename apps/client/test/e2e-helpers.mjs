@@ -5,16 +5,21 @@ import { setTimeout as delay } from "node:timers/promises";
 
 export const runLive = Boolean(process.env.W3_URL || process.env.W3_MAILPIT_URL);
 
-export async function connectToLocalServices(t) {
-  const app = serviceUrl("W3_URL");
-  const mailpit = serviceUrl("W3_MAILPIT_URL");
+export async function connectToLocalServices(t, {
+  appVariable = "W3_URL", mailVariable = "W3_MAILPIT_URL", temp = fileURLToPath(new URL("../.cache/tmp/", import.meta.url)),
+} = {}) {
+  const app = serviceUrl(appVariable);
+  const mailpit = serviceUrl(mailVariable);
   const prefix = app.pathname.replace(/\/$/, "");
-  const temp = fileURLToPath(new URL("../.cache/tmp/", import.meta.url));
   await mkdir(temp, { recursive: true });
   process.env.TMPDIR = process.env.TMP = process.env.TEMP = temp;
   process.env.PLAYWRIGHT_BROWSERS_PATH ??= fileURLToPath(new URL("../.browser-cache/", import.meta.url));
-  const { chromium } = await import("playwright-core");
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  const engine = process.env.NOMNOMCAM_TEST_BROWSER ?? "chromium";
+  assert.ok(engine === "chromium" || engine === "webkit", "Choose chromium or webkit");
+  const { chromium, webkit } = await import("playwright-core");
+  const browser = await (engine === "chromium"
+    ? chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
+    : webkit.launch());
   t.after(() => browser.close());
 
   async function getCode(email, earlierMessageId) {
@@ -37,7 +42,7 @@ export async function connectToLocalServices(t) {
     assert.fail("Mailpit did not receive the synthetic email");
   }
 
-  return { app, prefix, browser, getCode };
+  return { app, prefix, browser, engine, getCode };
 }
 
 function serviceUrl(name) {

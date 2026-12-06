@@ -1,0 +1,44 @@
+name: W5 photo and edit acceptance
+
+on:
+  pull_request:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      BASE_URL: /nomnomcam
+      W6_BROWSERS: chromium,webkit
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.23.0
+          cache: npm
+          cache-dependency-path: apps/client/package-lock.json
+      - name: Install both fixture browsers
+        working-directory: apps/client
+        run: |
+          npm ci
+          export PLAYWRIGHT_BROWSERS_PATH="$PWD/.browser-cache"
+          npm exec -- playwright-core install --with-deps chromium webkit
+          echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
+      - name: Build a local PR candidate without publishing
+        run: |
+          image="nomnomcam:w5-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          docker build --build-arg "BASE_URL=$BASE_URL" --build-arg "REVISION=$GITHUB_SHA" --tag "$image" .
+          {
+            echo "W6_CANDIDATE_IMAGE=$image"
+            echo "W6_CANDIDATE_ID=$(docker image inspect --format '{{.Id}}' "$image")"
+          } >> "$GITHUB_ENV"
+      - name: Test the exact local candidate in Chromium and WebKit
+        env:
+          W5_PR_SMOKE: "1"
+        run: tools/w5-release-gate.sh

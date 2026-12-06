@@ -1,18 +1,21 @@
 import { useRouter } from "expo-router";
-import { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { useRef, useState, type ComponentRef } from "react";
+import { StyleSheet, View, type TextInput } from "react-native";
 import { ConfirmationDialog } from "./confirmation-dialog";
 import { resolveDiaryTime } from "./date-time";
-import { NutritionSummary } from "./diary";
+import { MealRow, NutritionSummary } from "./diary";
 import { diaryError, foodPath, queryPath, useDiaryAction, useDiaryRead } from "./diary-requests";
 import { diaryHref, mealHref, type HistoryRange } from "./diary-routes";
-import { blankDiaryDraft, diaryDocumentInput, DraftInputError, editDiaryDraft, newDiaryItem, type DraftFields, type ItemFields } from "./draft-editor-state";
-import { Field, PortionControl } from "./fields";
+import { DraftAssistant } from "./draft-assistant";
+import { blankDiaryDraft, diaryDocumentInput, DraftInputError, editDiaryDraft, hasOnlyBlankItems, newDiaryItem, type DraftFields, type ItemFields } from "./draft-editor-state";
+import { useDraftInference } from "./draft-inference";
+import { decimalValue, Field, PortionControl } from "./fields";
 import type {
-  CreateDiaryDraftResponse, DiaryDraftRevisionV1, DiaryDraftUpdateV1, DiaryDraftV1, FoodV1,
+  CreateDiaryDraftResponse, DiaryDraftRevisionV1, DiaryDraftUpdateV1, DiaryDraftV1, DiaryItemV1, FoodV1,
   GetDiaryDraftResponse, MealConfirmationV1, SearchFoodsResponse, UpdateDiaryDraftResponse,
 } from "./generated/types.gen";
 import { EatenAtEditor, ManualItemEditor } from "./meal-editor";
+import { formatPortion, portionUnitLabel } from "./nutrition";
 import { useSession } from "./session";
 import { space } from "./tokens";
 import { Action, ActionGroup, Body, Caption, Card, Heading, Message, NotebookGrid, Page } from "./ui";
@@ -24,22 +27,37 @@ export function DiaryEditor({ startingDraft, timeZone, range }: { startingDraft?
   const router = useRouter();
   const { privateRequest } = useSession();
   const { pending, failure, run } = useDiaryAction();
+  const inference = useDraftInference();
+  const mealName = useRef<ComponentRef<typeof TextInput>>(null);
   const [draft, setDraft] = useState(startingDraft);
   const [fields, setFields] = useState(() => startingDraft ? editDiaryDraft(startingDraft.document) : blankDiaryDraft(timeZone));
   const [dirty, setDirty] = useState(false);
   const [intent, setIntent] = useState<ConfirmIntent>();
   const [dialog, setDialog] = useState<"discard" | "reload" | null>(null);
+  const [assistantVersion, resetAssistant] = useState(0);
   const zone = draft?.document.entryTimeZone ?? timeZone;
   const correction = draft?.correction;
-  const staleDraft = failure instanceof ApiError && failure.code === "draft_revision_conflict";
+  const staleDraft = inference.needsReload || failure instanceof ApiError && failure.code === "draft_revision_conflict";
   const staleMeal = failure instanceof ApiError && failure.code === "meal_version_conflict";
-  const locked = pending || !!intent;
+  const locked = pending || !!intent || inference.working === "apply";
+  const reviewing = inference.answer?.reply.decision === "proposal";
+  const suggesting = inference.working === "photo" || inference.working === "chat" || inference.working === "apply";
   const clock = resolveDiaryTime(fields.eatenAt, zone);
   const status = intent ? "Confirmation pending" : "Draft — not logged";
 
   const change = (next: DraftFields) => {
+    inference.invalidateDraft();
     setFields(next);
     setDirty(true);
+  };
+  const preparePhotoDraft = draft ? !dirty : hasOnlyBlankItems(fields);
+  const startPhoto = async (signal: AbortSignal) => {
+    if (draft) return draft;
+    const body = diaryDocumentInput({ ...fields, title: fields.title.trim() || "Meal from photo", items: [] }, zone, false);
+    const saved = await privateRequest<CreateDiaryDraftResponse>("/api/v1/drafts", { method: "POST", body, signal });
+    signal.throwIfAborted();
+    accept(saved);
+    return saved;
   };
   const accept = (updated: DiaryDraftV1) => {
     setDraft(updated);
@@ -73,6 +91,8 @@ export function DiaryEditor({ startingDraft, timeZone, range }: { startingDraft?
     }
   };
   const submit = (confirming: boolean) => void run(async () => {
+    if (inference.working === "apply" || confirming && (reviewing || suggesting)) return;
+    inference.invalidateDraft();
     if (intent) {
       if (confirming) await confirm(intent);
       return;
@@ -90,15 +110,19 @@ export function DiaryEditor({ startingDraft, timeZone, range }: { startingDraft?
   });
   const confirmDialog = () => {
     setDialog(null);
+    inference.invalidateDraft();
     void run(async () => {
       if (dialog === "reload" && draft) {
         accept(await privateRequest<GetDiaryDraftResponse>(`/api/v1/drafts/${draft.draftId}`));
+        inference.refreshDraft();
       } else if (draft) {
         await privateRequest<void>(queryPath(`/api/v1/drafts/${draft.draftId}`, { expectedRevision: draft.revision }), { method: "DELETE" });
         router.replace(correction ? mealHref(correction.mealId, range) : diaryHref("/history", range));
       } else {
         setFields(blankDiaryDraft(zone));
         setDirty(false);
+        inference.refreshDraft();
+        resetAssistant((value) => value + 1);
       }
     });
   };
@@ -107,11 +131,14 @@ export function DiaryEditor({ startingDraft, timeZone, range }: { startingDraft?
     <Page title={correction ? "Edit meal" : "Add Meal"} eyebrow={status}
       description={intent ? "Waiting for acknowledgement from the diary." :
         correction ? "The confirmed meal won’t change until you save the correction." : "Only Log meal adds this draft to your diary."}>
+      <DraftAssistant key={assistantVersion} inference={inference} draft={draft} dirty={dirty} locked={locked || dialog !== null}
+        blocked={staleDraft || staleMeal} preparePhotoDraft={preparePhotoDraft ? startPhoto : undefined} onApplied={accept}
+        onManual={() => mealName.current?.focus()} />
       <NotebookGrid summary={(
         <>
           <Card>
             <Heading level={2}>Meal details</Heading>
-            <Field label="Meal name" value={fields.title} onChangeText={(title) => change({ ...fields, title })} maxLength={120} editable={!locked} />
+            <Field label="Meal name" inputRef={mealName} value={fields.title} onChangeText={(title) => change({ ...fields, title })} maxLength={120} editable={!locked} />
             <EatenAtEditor value={fields.eatenAt} onChange={(eatenAt) => change({ ...fields, eatenAt, occurrence: null })} disabled={locked} />
             <Caption>Entry time zone: {zone}</Caption>
             {clock.kind === "gap" && <Message error>This local time doesn’t exist in {zone}. Choose another time.</Message>}
@@ -134,8 +161,13 @@ export function DiaryEditor({ startingDraft, timeZone, range }: { startingDraft?
         </>
       )} detail={(
         <>
+          <View style={styles.editorIntro}>
+            <Heading level={2}>Edit by hand</Heading>
+            <Caption>These are the items in your draft. Add nutrition or exclude anything that shouldn’t count.</Caption>
+          </View>
           {fields.items.map((item, index) => (
             <ItemEditor key={item.key} item={item} index={index} disabled={locked}
+              saved={draft?.document.items.find(({ id }) => id === item.id)}
               onChange={(next) => change({ ...fields, items: fields.items.map((value) => value.key === item.key ? next : value) })}
               onRemove={fields.items.length > 1 ? () => change({ ...fields, items: fields.items.filter((value) => value.key !== item.key) }) : undefined} />
           ))}
@@ -146,11 +178,13 @@ export function DiaryEditor({ startingDraft, timeZone, range }: { startingDraft?
             {draft && !dirty && !intent && <Message>Draft saved. No meal has been logged by this draft.</Message>}
             {intent && !pending && <Message>The result couldn’t be confirmed. Retry the same confirmation before making more changes.</Message>}
             {pending && <Message>Waiting for the server…</Message>}
+            {reviewing && !suggesting && <Caption>Apply or dismiss the review before logging.</Caption>}
             {failure ? <Message error>{failure instanceof DraftInputError ? failure.message : diaryError(failure)}</Message> : null}
+            {inference.needsReload && <Message error>Reload this draft before saving or applying another change.</Message>}
             {staleDraft && <Action variant="secondary" onPress={() => setDialog("reload")} disabled={locked}>Reload saved draft</Action>}
             {staleMeal && correction && <Action variant="secondary" href={mealHref(correction.mealId, range)}>View current meal</Action>}
             <ActionGroup>
-              <Action onPress={() => submit(true)} disabled={pending || staleDraft || staleMeal}>
+              <Action onPress={() => submit(true)} disabled={pending || reviewing || suggesting || staleDraft || staleMeal}>
                 {intent && !pending ? "Retry confirmation" : correction ? "Save correction" : "Log meal"}
               </Action>
               <Action variant="secondary" onPress={() => submit(false)}
@@ -168,37 +202,67 @@ export function DiaryEditor({ startingDraft, timeZone, range }: { startingDraft?
   );
 }
 
-function ItemEditor({ item, index, disabled, onChange, onRemove }: {
-  item: ItemFields; index: number; disabled: boolean; onChange: (item: ItemFields) => void; onRemove?: () => void;
+function ItemEditor({ item, index, disabled, saved, onChange, onRemove }: {
+  item: ItemFields; index: number; disabled: boolean; saved?: DiaryItemV1;
+  onChange: (item: ItemFields) => void; onRemove?: () => void;
 }) {
+  const estimate = saved && Object.values(saved.origins).some(({ kind }) => kind === "estimated");
+  const [expanded, setExpanded] = useState(!estimate);
+  const [editedAt, setEditedAt] = useState<DiaryItemV1>();
   const active = item.mode === "manual" ? item.manual : item.catalog;
+  const update = (next: ItemFields) => { setEditedAt(saved); onChange(next); };
+  const toggleIncluded = () => onChange({ ...item, included: !item.included });
   const changeQuantity = (quantity: string) => {
-    if (item.mode === "manual") onChange({ ...item, manual: { ...item.manual, quantity } });
-    else onChange({ ...item, catalog: { ...item.catalog, quantity } });
+    if (item.mode === "manual") update({ ...item, manual: { ...item.manual, quantity } });
+    else update({ ...item, catalog: { ...item.catalog, quantity } });
   };
+  if (estimate && !expanded) {
+    const unknown = Object.values(saved.nutrition).some((amount) => amount === null);
+    const edited = editedAt === saved;
+    const displayName = edited ? item.mode === "manual" ? item.manual.name.trim() : item.catalog.food?.name : saved.name;
+    const quantity = decimalValue(active.quantity);
+    const displayPortion = edited ? quantity && active.unit ? formatPortion(quantity, active.unit) : "Portion not set"
+      : `${saved.origins.portion.kind === "estimated" ? "Estimated " : ""}${formatPortion(saved.portion.quantity, saved.portion.unit)}`;
+    return (
+      <Card testID={`draft-item-${index + 1}`}>
+        <MealRow title={displayName || saved.name} detail={`${displayPortion} · ${item.included ? "Included" : "Excluded"}`}
+          nutrition={!edited && item.included ? saved.nutrition : undefined} />
+        {edited ? <Caption>Save the draft to see updated nutrition.</Caption> : item.included && unknown &&
+          <Caption>Nutrition unknown. Add it or exclude this item before logging.</Caption>}
+        <ActionGroup>
+          <Action variant="secondary" label={`Edit item: ${saved.name}`} disabled={disabled}
+            onPress={() => setExpanded(true)}>Edit item</Action>
+          <Action variant="secondary" label={`${item.included ? "Exclude" : "Include"} ${saved.name}`} disabled={disabled}
+            onPress={toggleIncluded}>{item.included ? "Exclude item" : "Include item"}</Action>
+        </ActionGroup>
+      </Card>
+    );
+  }
   return (
-    <Card>
+    <Card testID={`draft-item-${index + 1}`}>
       <Heading level={2}>{`Item ${index + 1}`}</Heading>
+      {estimate && <Caption>{saved.name} · From a suggestion</Caption>}
       <ActionGroup>
-        <Action variant="secondary" selected={item.mode === "manual"} onPress={() => onChange({ ...item, mode: "manual" })} disabled={disabled}>Manual</Action>
-        <Action variant="secondary" selected={item.mode === "lookup"} onPress={() => onChange({ ...item, mode: "lookup" })} disabled={disabled}>Food lookup</Action>
+        <Action variant="secondary" selected={item.mode === "manual"} onPress={() => update({ ...item, mode: "manual" })} disabled={disabled}>Manual</Action>
+        <Action variant="secondary" selected={item.mode === "lookup"} onPress={() => update({ ...item, mode: "lookup" })} disabled={disabled}>Food lookup</Action>
       </ActionGroup>
       {item.mode === "manual" ? (
         <>
           <Caption>Enter nutrition for one unit. Use 1 portion to enter the full portion’s nutrition.</Caption>
-          <ManualItemEditor value={item.manual} disabled={disabled} onChange={(manual) => onChange({ ...item, manual: { ...item.manual, ...manual } })} />
+          <ManualItemEditor value={item.manual} disabled={disabled} onChange={(manual) => update({ ...item, manual: { ...item.manual, ...manual } })} />
           <Field label="Portion unit" value={item.manual.unit} maxLength={32} editable={!disabled}
-            onChangeText={(unit) => onChange({ ...item, manual: { ...item.manual, unit } })} />
+            onChangeText={(unit) => update({ ...item, manual: { ...item.manual, unit } })} />
         </>
-      ) : <FoodPicker item={item.catalog} disabled={disabled} onChange={(catalog) => onChange({ ...item, catalog })} />}
+      ) : <FoodPicker item={item.catalog} disabled={disabled} onChange={(catalog) => update({ ...item, catalog })} />}
       {(item.mode === "manual" || item.catalog.food) && (
-        <PortionControl value={active.quantity} unit={active.unit || "portion"} onChange={changeQuantity} disabled={disabled} />
+        <PortionControl value={active.quantity} unit={portionUnitLabel(active.unit || "portion")} onChange={changeQuantity} disabled={disabled} />
       )}
       <ActionGroup>
-        <Action variant="secondary" onPress={() => onChange({ ...item, included: !item.included })} disabled={disabled}>
+        <Action variant="secondary" onPress={toggleIncluded} disabled={disabled}>
           {item.included ? "Exclude item" : "Include item"}
         </Action>
         {onRemove && <Action variant="secondary" onPress={onRemove} disabled={disabled}>Remove item</Action>}
+        {estimate && <Action variant="secondary" disabled={disabled} onPress={() => setExpanded(false)}>Close item</Action>}
       </ActionGroup>
       {!item.included && <Caption>This item doesn’t count toward the meal totals.</Caption>}
     </Card>
@@ -250,4 +314,4 @@ function utcOffset(date: Date, timeZone: string) {
     .formatToParts(date).find(({ type }) => type === "timeZoneName")?.value ?? "";
 }
 
-const styles = StyleSheet.create({ lookup: { gap: space.m } });
+const styles = StyleSheet.create({ lookup: { gap: space.m }, editorIntro: { gap: space.xs } });

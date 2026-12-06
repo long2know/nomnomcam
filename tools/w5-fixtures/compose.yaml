@@ -1,0 +1,69 @@
+services:
+  app:
+    image: ${W6_CANDIDATE_IMAGE:?set the exact candidate}
+    pull_policy: never
+    environment:
+      BASE_URL: ${BASE_URL:-/nomnomcam}
+      NomNomCam__Identity__AllowLoopbackHttp: "true"
+      NomNomCam__Identity__KeyFile: /data/identity.key
+      NomNomCam__Identity__Smtp__Host: mailpit
+      NomNomCam__Identity__Smtp__Port: "1025"
+      NomNomCam__Identity__Smtp__From: nomnomcam@example.test
+      NomNomCam__Identity__Smtp__EnableStartTls: "false"
+      NomNomCam__AI__Enabled: "true"
+      NomNomCam__AI__CloudAllowed: "false"
+      NomNomCam__AI__Routes__AnalyzePhoto: local
+      NomNomCam__AI__Routes__ProposeEdit: local
+      NomNomCam__AI__Profiles__local__Driver: Ollama
+      NomNomCam__AI__Profiles__local__Endpoint: http://ollama-fixture:11434
+      NomNomCam__AI__Profiles__local__Model: ${W5_TEST_MODEL:?set the fixture model}
+      NomNomCam__AI__Profiles__local__Digest: ${W5_TEST_DIGEST:?set the fixture digest}
+      NomNomCam__AI__Profiles__local__Threads: ${W5_TEST_THREADS:?set fixture threads}
+    ports:
+      - "127.0.0.1::8080"
+    networks: [browser, providers]
+    volumes:
+      - diary:/data
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "dotnet", "NomNomCam.Api.dll", "--health-probe"]
+      interval: 2s
+      timeout: 4s
+      retries: 20
+  mailpit:
+    image: axllent/mailpit:v1.30.0@sha256:0059ef81e492a7192af3816281eed6859eb078bd7bdc58b76757c13e10e53a7d
+    environment:
+      MP_DISABLE_VERSION_CHECK: "true"
+      MP_MAX_MESSAGES: "25"
+    ports:
+      - "127.0.0.1::8025"
+    networks: [browser]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+  ollama-fixture:
+    image: node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
+    user: ${W5_FIXTURE_USER:?set the disposable fixture owner}
+    command: ["node", "/fixture-src/tools/w5-fixtures/fake-ollama.mjs"]
+    environment:
+      W5_FIXTURE_CONTROL: /fixture-control
+      W5_FIXTURE_BIND: 0.0.0.0
+    volumes:
+      - ./tools/w5-fixtures:/fixture-src/tools/w5-fixtures:ro
+      - ./contracts/schemas:/fixture-src/contracts/schemas:ro
+      - ${W5_FIXTURE_CONTROL:?set the disposable fixture control directory}:/fixture-control
+    networks: [providers]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:11434/health').then(r=>{if(!r.ok)process.exit(1)})"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+networks:
+  browser: {}
+  providers:
+    internal: true
+volumes:
+  diary: {}
