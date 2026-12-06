@@ -91,6 +91,220 @@ export type Nutrition = {
     fatMg: number;
 };
 
+export type FoodServingV1 = {
+    unit: string;
+    label: string;
+    milligramsPerUnit: number;
+};
+
+export type FoodAttributionV1 = {
+    publisher: string;
+    dataset: string;
+    publishedOn: string;
+    url: string;
+};
+
+export type FoodV1 = {
+    foodId: string;
+    version: number;
+    name: string;
+    preparation: string;
+    per100Grams: Nutrition;
+    servings: Array<FoodServingV1>;
+    source: FoodAttributionV1;
+};
+
+export type FoodSearchV1 = {
+    foods: Array<FoodV1>;
+};
+
+export type DiaryPortionV1 = {
+    quantity: number;
+    /**
+     * Catalog portions require an exact unit from that food version's servings.
+     */
+    unit: string;
+};
+
+/**
+ * Manual nutrition per one specified unit. Null or omitted fields are unknown. Numeric zero is known.
+ */
+export type DiaryManualNutritionInputV1 = {
+    kcalMilli?: number | null;
+    carbsMg?: number | null;
+    proteinMg?: number | null;
+    fatMg?: number | null;
+};
+
+/**
+ * Energy in thousandths of a kcal; each macronutrient in milligrams. Null means unknown, not zero.
+ */
+export type DiaryNutritionFieldsV1 = {
+    kcalMilli: number | null;
+    carbsMg: number | null;
+    proteinMg: number | null;
+    fatMg: number | null;
+};
+
+export type DiaryNoteV1 = string;
+
+export type DiaryItemInputV1 = ({
+    name: string;
+    foodId?: null;
+    foodVersion?: null;
+} | {
+    foodId: string;
+    foodVersion: number;
+    name?: null;
+    manualPerUnit?: null;
+}) & {
+    /**
+     * Omit for a new item. Reuse an existing ID only in its owning draft.
+     */
+    id?: string | null;
+    included: boolean;
+    portion: DiaryPortionV1;
+    name?: string | null;
+    foodId?: string | null;
+    foodVersion?: number | null;
+    manualPerUnit?: DiaryManualNutritionInputV1 | null;
+    groupId?: string | null;
+    groupRole?: 'whole' | 'component' | null;
+};
+
+export type DiaryDocumentInputV1 = {
+    title: string;
+    eatenAtUtc: string;
+    /**
+     * Must match the instant in the captured entry time zone.
+     */
+    diaryDate: string;
+    items: Array<DiaryItemInputV1>;
+    assumptions?: Array<DiaryNoteV1> | null;
+    questions?: Array<DiaryNoteV1> | null;
+};
+
+export type DiaryFieldOriginV1 = {
+    kind: 'manual' | 'catalog' | 'unknown';
+    /**
+     * The field reflects an explicit editor choice.
+     */
+    pinned: boolean;
+};
+
+export type DiaryItemOriginsV1 = {
+    name: DiaryFieldOriginV1;
+    portion: DiaryFieldOriginV1;
+    included: DiaryFieldOriginV1;
+    group: DiaryFieldOriginV1;
+    kcalMilli: DiaryFieldOriginV1;
+    carbsMg: DiaryFieldOriginV1;
+    proteinMg: DiaryFieldOriginV1;
+    fatMg: DiaryFieldOriginV1;
+};
+
+export type DiaryItemV1 = {
+    id: string;
+    name: string;
+    included: boolean;
+    portion: DiaryPortionV1;
+    weightMg: number | null;
+    groupId: string | null;
+    groupRole: 'whole' | 'component' | null;
+    food: FoodV1 | null;
+    manualPerUnit: DiaryNutritionFieldsV1 | null;
+    nutrition: DiaryNutritionFieldsV1;
+    origins: DiaryItemOriginsV1;
+};
+
+export type DiaryDocumentV1 = {
+    title: string;
+    eatenAtUtc: string;
+    /**
+     * IANA time zone captured on draft creation; does not change on travel or correction.
+     */
+    entryTimeZone: string;
+    diaryDate: string;
+    items: Array<DiaryItemV1>;
+    assumptions: Array<DiaryNoteV1>;
+    questions: Array<DiaryNoteV1>;
+    totals: DiaryNutritionFieldsV1;
+};
+
+export type DiaryCorrectionTargetV1 = {
+    mealId: string;
+    expectedVersion: number;
+};
+
+export type DiaryDraftV1 = {
+    draftId: string;
+    revision: number;
+    /**
+     * Seven days after the last save.
+     */
+    expiresAtUtc: string;
+    correction: DiaryCorrectionTargetV1 | null;
+    document: DiaryDocumentV1;
+};
+
+export type DiaryDraftUpdateV1 = {
+    expectedRevision: number;
+    document: DiaryDocumentInputV1;
+};
+
+export type DiaryDraftRevisionV1 = {
+    expectedRevision: number;
+};
+
+export type DiaryMealVersionV1 = {
+    expectedVersion: number;
+};
+
+export type MealConfirmationV1 = {
+    mealId: string;
+    version: number;
+};
+
+export type DiaryMealV1 = {
+    mealId: string;
+    version: number;
+    confirmedAtUtc: string;
+    document: DiaryDocumentV1;
+};
+
+export type DiaryMealSummaryV1 = {
+    mealId: string;
+    version: number;
+    title: string;
+    eatenAtUtc: string;
+    entryTimeZone: string;
+    diaryDate: string;
+    totals: Nutrition;
+};
+
+export type DiaryHistoryPageV1 = {
+    meals: Array<DiaryMealSummaryV1>;
+    /**
+     * Null at the end of the range.
+     */
+    nextCursor: string | null;
+};
+
+export type DiaryDayV1 = {
+    diaryDate: string;
+    /**
+     * The account's current IANA time zone.
+     */
+    timeZone: string;
+    mealCount: number;
+    totals: Nutrition;
+    meals: Array<DiaryMealSummaryV1>;
+    /**
+     * Continue via meals with from and to both equal to diaryDate.
+     */
+    nextCursor: string | null;
+};
+
 /**
  * Problem details for errors in the mounted API namespace, including unknown routes.
  */
@@ -100,6 +314,7 @@ export type ApiProblemV1 = {
     status: number;
     code: string;
     requestId: string;
+    detail?: string;
 };
 
 /**
@@ -111,6 +326,12 @@ export type SameOrigin = string;
  * Current antiforgery request token from GET /api/v1/auth/session.
  */
 export type CsrfToken = string;
+
+export type DraftId = string;
+
+export type MealId = string;
+
+export type DiaryPageLimit = number;
 
 export type GetOpenApiData = {
     body?: never;
@@ -139,7 +360,7 @@ export type GetSampleData = {
 
 export type GetSampleErrors = {
     /**
-     * Unexpected server error
+     * Typed request failure
      */
     500: ApiProblemV1;
 };
@@ -154,3 +375,747 @@ export type GetSampleResponses = {
 };
 
 export type GetSampleResponse = GetSampleResponses[keyof GetSampleResponses];
+
+export type GetAuthSessionData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/session';
+};
+
+export type GetAuthSessionErrors = {
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type GetAuthSessionError = GetAuthSessionErrors[keyof GetAuthSessionErrors];
+
+export type GetAuthSessionResponses = {
+    /**
+     * Current browser session or guest availability
+     */
+    200: AuthSessionV1;
+};
+
+export type GetAuthSessionResponse = GetAuthSessionResponses[keyof GetAuthSessionResponses];
+
+export type RequestAuthCodeData = {
+    body: CodeRequestV1;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/code';
+};
+
+export type RequestAuthCodeErrors = {
+    /**
+     * Code-request cooldown or quota reached; code is rate_limited
+     */
+    429: ApiProblemV1;
+    /**
+     * Passwordless authentication or mail delivery is unavailable; code is auth_unavailable
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type RequestAuthCodeError = RequestAuthCodeErrors[keyof RequestAuthCodeErrors];
+
+export type RequestAuthCodeResponses = {
+    /**
+     * Challenge requested; the code is only delivered by email
+     */
+    202: AuthChallengeV1;
+};
+
+export type RequestAuthCodeResponse = RequestAuthCodeResponses[keyof RequestAuthCodeResponses];
+
+export type VerifyAuthCodeData = {
+    body: CodeVerificationV1;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/verify';
+};
+
+export type VerifyAuthCodeErrors = {
+    /**
+     * Passwordless authentication or mail delivery is unavailable; code is auth_unavailable
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type VerifyAuthCodeError = VerifyAuthCodeErrors[keyof VerifyAuthCodeErrors];
+
+export type VerifyAuthCodeResponses = {
+    /**
+     * Signed in; bootstrap again before writing
+     */
+    200: AuthVerificationV1;
+};
+
+export type VerifyAuthCodeResponse = VerifyAuthCodeResponses[keyof VerifyAuthCodeResponses];
+
+export type SignOutData = {
+    body?: never;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/sign-out';
+};
+
+export type SignOutErrors = {
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type SignOutError = SignOutErrors[keyof SignOutErrors];
+
+export type SignOutResponses = {
+    /**
+     * Succeeded
+     */
+    204: void;
+};
+
+export type SignOutResponse = SignOutResponses[keyof SignOutResponses];
+
+export type SetAccountPreferencesData = {
+    body: AccountPreferencesV1;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/account/preferences';
+};
+
+export type SetAccountPreferencesErrors = {
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type SetAccountPreferencesError = SetAccountPreferencesErrors[keyof SetAccountPreferencesErrors];
+
+export type SetAccountPreferencesResponses = {
+    /**
+     * Saved account preferences
+     */
+    200: AccountPreferencesV1;
+};
+
+export type SetAccountPreferencesResponse = SetAccountPreferencesResponses[keyof SetAccountPreferencesResponses];
+
+export type DeleteAccountData = {
+    body: CodeVerificationV1;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/account';
+};
+
+export type DeleteAccountErrors = {
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type DeleteAccountError = DeleteAccountErrors[keyof DeleteAccountErrors];
+
+export type DeleteAccountResponses = {
+    /**
+     * Succeeded
+     */
+    204: void;
+};
+
+export type DeleteAccountResponse = DeleteAccountResponses[keyof DeleteAccountResponses];
+
+export type SearchFoodsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        query?: string;
+        limit?: number;
+    };
+    url: '/api/v1/foods';
+};
+
+export type SearchFoodsErrors = {
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type SearchFoodsError = SearchFoodsErrors[keyof SearchFoodsErrors];
+
+export type SearchFoodsResponses = {
+    /**
+     * Matching catalog food versions and their documented portion units
+     */
+    200: FoodSearchV1;
+};
+
+export type SearchFoodsResponse = SearchFoodsResponses[keyof SearchFoodsResponses];
+
+export type CreateDiaryDraftData = {
+    body: DiaryDocumentInputV1;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/drafts';
+};
+
+export type CreateDiaryDraftErrors = {
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    422: ApiProblemV1;
+    /**
+     * diary_busy: bounded SQLite lock wait exhausted; retry confirmation with the same idempotency key
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type CreateDiaryDraftError = CreateDiaryDraftErrors[keyof CreateDiaryDraftErrors];
+
+export type CreateDiaryDraftResponses = {
+    /**
+     * Unconfirmed draft created; no intake has changed
+     */
+    201: DiaryDraftV1;
+};
+
+export type CreateDiaryDraftResponse = CreateDiaryDraftResponses[keyof CreateDiaryDraftResponses];
+
+export type DiscardDiaryDraftData = {
+    body?: never;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path: {
+        draftId: string;
+    };
+    query: {
+        expectedRevision: number;
+    };
+    url: '/api/v1/drafts/{draftId}';
+};
+
+export type DiscardDiaryDraftErrors = {
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * not_found: unavailable or not owned by the current account
+     */
+    404: unknown;
+    /**
+     * draft_revision_conflict, meal_version_conflict, or idempotency_conflict
+     */
+    409: unknown;
+    /**
+     * diary_busy: bounded SQLite lock wait exhausted; retry confirmation with the same idempotency key
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type DiscardDiaryDraftError = DiscardDiaryDraftErrors[keyof DiscardDiaryDraftErrors];
+
+export type DiscardDiaryDraftResponses = {
+    /**
+     * Succeeded
+     */
+    204: void;
+};
+
+export type DiscardDiaryDraftResponse = DiscardDiaryDraftResponses[keyof DiscardDiaryDraftResponses];
+
+export type GetDiaryDraftData = {
+    body?: never;
+    path: {
+        draftId: string;
+    };
+    query?: never;
+    url: '/api/v1/drafts/{draftId}';
+};
+
+export type GetDiaryDraftErrors = {
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * not_found: unavailable or not owned by the current account
+     */
+    404: unknown;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type GetDiaryDraftError = GetDiaryDraftErrors[keyof GetDiaryDraftErrors];
+
+export type GetDiaryDraftResponses = {
+    /**
+     * Owned draft and derived preview, including its current revision
+     */
+    200: DiaryDraftV1;
+};
+
+export type GetDiaryDraftResponse = GetDiaryDraftResponses[keyof GetDiaryDraftResponses];
+
+export type UpdateDiaryDraftData = {
+    body: DiaryDraftUpdateV1;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path: {
+        draftId: string;
+    };
+    query?: never;
+    url: '/api/v1/drafts/{draftId}';
+};
+
+export type UpdateDiaryDraftErrors = {
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * not_found: unavailable or not owned by the current account
+     */
+    404: unknown;
+    /**
+     * draft_revision_conflict, meal_version_conflict, or idempotency_conflict
+     */
+    409: unknown;
+    /**
+     * Typed request failure
+     */
+    422: ApiProblemV1;
+    /**
+     * diary_busy: bounded SQLite lock wait exhausted; retry confirmation with the same idempotency key
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type UpdateDiaryDraftError = UpdateDiaryDraftErrors[keyof UpdateDiaryDraftErrors];
+
+export type UpdateDiaryDraftResponses = {
+    /**
+     * Saved draft with incremented revision and renewed expiry
+     */
+    200: DiaryDraftV1;
+};
+
+export type UpdateDiaryDraftResponse = UpdateDiaryDraftResponses[keyof UpdateDiaryDraftResponses];
+
+export type ConfirmDiaryDraftData = {
+    body: DiaryDraftRevisionV1;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+        /**
+         * Unique key per intended draft ID and revision. Reuse it for retries.
+         */
+        'Idempotency-Key': string;
+    };
+    path: {
+        draftId: string;
+    };
+    query?: never;
+    url: '/api/v1/drafts/{draftId}/confirm';
+};
+
+export type ConfirmDiaryDraftErrors = {
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * not_found: unavailable or not owned by the current account
+     */
+    404: unknown;
+    /**
+     * draft_revision_conflict, meal_version_conflict, or idempotency_conflict
+     */
+    409: unknown;
+    /**
+     * Typed request failure
+     */
+    422: ApiProblemV1;
+    /**
+     * diary_busy: bounded SQLite lock wait exhausted; retry confirmation with the same idempotency key
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type ConfirmDiaryDraftError = ConfirmDiaryDraftErrors[keyof ConfirmDiaryDraftErrors];
+
+export type ConfirmDiaryDraftResponses = {
+    /**
+     * Opaque confirmation receipt; fetch the current meal separately for details
+     */
+    200: MealConfirmationV1;
+};
+
+export type ConfirmDiaryDraftResponse = ConfirmDiaryDraftResponses[keyof ConfirmDiaryDraftResponses];
+
+export type GetDiaryDayData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Stored diary date. Defaults to today in the account's current IANA time zone.
+         */
+        date?: string;
+        limit?: number;
+    };
+    url: '/api/v1/diary';
+};
+
+export type GetDiaryDayErrors = {
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type GetDiaryDayError = GetDiaryDayErrors[keyof GetDiaryDayErrors];
+
+export type GetDiaryDayResponses = {
+    /**
+     * Stored-day totals and meal count, independent of the page size
+     */
+    200: DiaryDayV1;
+};
+
+export type GetDiaryDayResponse = GetDiaryDayResponses[keyof GetDiaryDayResponses];
+
+export type ListDiaryMealsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Inclusive earliest diary date.
+         */
+        from?: string;
+        /**
+         * Inclusive latest diary date.
+         */
+        to?: string;
+        /**
+         * Opaque continuation returned by the prior page. Use the same date bounds; a diary-day cursor requires from=to=diaryDate.
+         */
+        cursor?: string;
+        limit?: number;
+    };
+    url: '/api/v1/meals';
+};
+
+export type ListDiaryMealsErrors = {
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type ListDiaryMealsError = ListDiaryMealsErrors[keyof ListDiaryMealsErrors];
+
+export type ListDiaryMealsResponses = {
+    /**
+     * Page of owned confirmed meal summaries
+     */
+    200: DiaryHistoryPageV1;
+};
+
+export type ListDiaryMealsResponse = ListDiaryMealsResponses[keyof ListDiaryMealsResponses];
+
+export type DeleteDiaryMealData = {
+    body?: never;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path: {
+        mealId: string;
+    };
+    query: {
+        expectedVersion: number;
+    };
+    url: '/api/v1/meals/{mealId}';
+};
+
+export type DeleteDiaryMealErrors = {
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * not_found: unavailable or not owned by the current account
+     */
+    404: unknown;
+    /**
+     * draft_revision_conflict, meal_version_conflict, or idempotency_conflict
+     */
+    409: unknown;
+    /**
+     * diary_busy: bounded SQLite lock wait exhausted; retry confirmation with the same idempotency key
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type DeleteDiaryMealError = DeleteDiaryMealErrors[keyof DeleteDiaryMealErrors];
+
+export type DeleteDiaryMealResponses = {
+    /**
+     * Succeeded
+     */
+    204: void;
+};
+
+export type DeleteDiaryMealResponse = DeleteDiaryMealResponses[keyof DeleteDiaryMealResponses];
+
+export type GetDiaryMealData = {
+    body?: never;
+    path: {
+        mealId: string;
+    };
+    query?: never;
+    url: '/api/v1/meals/{mealId}';
+};
+
+export type GetDiaryMealErrors = {
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * not_found: unavailable or not owned by the current account
+     */
+    404: unknown;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type GetDiaryMealError = GetDiaryMealErrors[keyof GetDiaryMealErrors];
+
+export type GetDiaryMealResponses = {
+    /**
+     * Owned meal detail at its current confirmed version
+     */
+    200: DiaryMealV1;
+};
+
+export type GetDiaryMealResponse = GetDiaryMealResponses[keyof GetDiaryMealResponses];
+
+export type OpenMealEditDraftData = {
+    body: DiaryMealVersionV1;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path: {
+        mealId: string;
+    };
+    query?: never;
+    url: '/api/v1/meals/{mealId}/edit-draft';
+};
+
+export type OpenMealEditDraftErrors = {
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * not_found: unavailable or not owned by the current account
+     */
+    404: unknown;
+    /**
+     * draft_revision_conflict, meal_version_conflict, or idempotency_conflict
+     */
+    409: unknown;
+    /**
+     * diary_busy: bounded SQLite lock wait exhausted; retry confirmation with the same idempotency key
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type OpenMealEditDraftError = OpenMealEditDraftErrors[keyof OpenMealEditDraftErrors];
+
+export type OpenMealEditDraftResponses = {
+    /**
+     * Unconfirmed draft created; no intake has changed
+     */
+    201: DiaryDraftV1;
+};
+
+export type OpenMealEditDraftResponse = OpenMealEditDraftResponses[keyof OpenMealEditDraftResponses];

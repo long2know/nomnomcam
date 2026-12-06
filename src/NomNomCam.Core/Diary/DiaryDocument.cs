@@ -1,0 +1,225 @@
+namespace NomNomCam.Core.Diary;
+
+public sealed record Portion(decimal Quantity, string Unit);
+
+public sealed record NutritionFields(
+    long? KcalMilli = null, long? CarbsMg = null, long? ProteinMg = null, long? FatMg = null)
+{
+    public static NutritionFields From(Nutrition value) =>
+        new(value.KcalMilli, value.CarbsMg, value.ProteinMg, value.FatMg);
+
+    public static NutritionFields operator +(NutritionFields left, NutritionFields right) =>
+        new(checked(left.KcalMilli + right.KcalMilli), checked(left.CarbsMg + right.CarbsMg),
+            checked(left.ProteinMg + right.ProteinMg), checked(left.FatMg + right.FatMg));
+
+    internal NutritionFields Scale(decimal quantity) =>
+        new(Scale(KcalMilli, quantity), Scale(CarbsMg, quantity), Scale(ProteinMg, quantity), Scale(FatMg, quantity));
+
+    private static long? Scale(long? value, decimal quantity) => value is long known
+        ? (long)decimal.Round(known * quantity, 0, MidpointRounding.AwayFromZero)
+        : null;
+
+    internal bool IsBounded() => IsBounded(KcalMilli) && IsBounded(CarbsMg) &&
+        IsBounded(ProteinMg) && IsBounded(FatMg);
+
+    private static bool IsBounded(long? value) => value is null or (>= 0 and <= 100_000_000);
+}
+
+public sealed record DiaryItemInput(
+    bool Included, Portion Portion,
+    string? Id = null, string? Name = null, string? FoodId = null, int? FoodVersion = null,
+    NutritionFields? ManualPerUnit = null, string? GroupId = null, string? GroupRole = null);
+
+public sealed record DiaryDocumentInput(
+    string Title, string EatenAtUtc, DateOnly DiaryDate, IReadOnlyList<DiaryItemInput> Items,
+    IReadOnlyList<string>? Assumptions = null, IReadOnlyList<string>? Questions = null);
+
+public sealed record FieldOrigin(string Kind, bool Pinned)
+{
+    internal static readonly FieldOrigin Manual = new("manual", true);
+    internal static readonly FieldOrigin Catalog = new("catalog", false);
+    internal static readonly FieldOrigin Unknown = new("unknown", false);
+}
+
+public sealed record ItemOrigins(
+    FieldOrigin Name, FieldOrigin Portion, FieldOrigin Included, FieldOrigin Group,
+    FieldOrigin KcalMilli, FieldOrigin CarbsMg, FieldOrigin ProteinMg, FieldOrigin FatMg);
+
+public sealed record DiaryItem(
+    string Id, string Name, bool Included, Portion Portion, long? WeightMg,
+    string? GroupId, string? GroupRole, FoodSnapshot? Food, NutritionFields? ManualPerUnit,
+    NutritionFields Nutrition, ItemOrigins Origins);
+
+public sealed record DiaryDocument(
+    string Title, DateTimeOffset EatenAtUtc, string EntryTimeZone, DateOnly DiaryDate,
+    IReadOnlyList<DiaryItem> Items, IReadOnlyList<string> Assumptions, IReadOnlyList<string> Questions,
+    NutritionFields Totals);
+
+public sealed class DiaryValidationException(string message) : Exception(message);
+
+public static class DiaryEditor
+{
+    public static DiaryDocument Save(DiaryDocumentInput input, string timeZoneId, DiaryDocument? previous = null)
+    {
+        var zoneId = previous?.EntryTimeZone ?? timeZoneId;
+        if (!DiaryCalendar.TryFindZone(zoneId, out var zone))
+        {
+            throw new DiaryValidationException("The diary entry requires a valid IANA time zone.");
+        }
+
+        var instant = DiaryCalendar.ParseUtc(input.EatenAtUtc);
+        if (DiaryCalendar.DateAt(instant, zone) != input.DiaryDate)
+        {
+            throw new DiaryValidationException("diaryDate must match eatenAtUtc in the entry time zone.");
+        }
+
+        if (input.Items is null || input.Items.Count > 100)
+        {
+            throw new DiaryValidationException("A draft accepts at most 100 items.");
+        }
+
+        var existing = previous?.Items.ToDictionary(item => item.Id, StringComparer.Ordinal);
+        var usedIds = new HashSet<string>(StringComparer.Ordinal);
+        var items = new List<DiaryItem>(input.Items.Count);
+        var totals = new NutritionFields(0, 0, 0, 0);
+        foreach (var item in input.Items)
+        {
+            if (item is null)
+            {
+                throw new DiaryValidationException("Items cannot be null.");
+            }
+
+            DiaryItem? before = null;
+            if (item.Id is not null &&
+                (existing is null || !existing.TryGetValue(item.Id, out before) || !usedIds.Add(item.Id)))
+            {
+                throw new DiaryValidationException("An item ID must belong to this draft and only appear once.");
+            }
+
+            var saved = SaveItem(item, before);
+            items.Add(saved);
+            if (saved.Included)
+            {
+                totals += saved.Nutrition;
+            }
+        }
+
+        foreach (var group in items.Where(item => item.GroupId is not null).GroupBy(item => item.GroupId))
+        {
+            if (group.Count(item => item.GroupRole == "whole") > 1 ||
+                group.Any(item => item.Included && item.GroupRole == "whole") &&
+                group.Any(item => item.Included && item.GroupRole == "component"))
+            {
+                throw new DiaryValidationException("A group can include the whole dish or its components, not both.");
+            }
+        }
+
+        return new DiaryDocument(RequiredText(input.Title, 120), instant, zoneId, input.DiaryDate, items.ToArray(),
+            SaveNotes(input.Assumptions), SaveNotes(input.Questions), totals);
+    }
+
+    public static Nutrition ConfirmedTotals(DiaryDocument document)
+    {
+        if (!document.Items.Any(item => item.Included))
+        {
+            throw new DiaryValidationException("At least one item must be included to confirm a meal.");
+        }
+
+        if (document.Totals is not
+            { KcalMilli: long kcal, CarbsMg: long carbs, ProteinMg: long protein, FatMg: long fat })
+        {
+            throw new DiaryValidationException("Each included item needs energy and all three macronutrients.");
+        }
+
+        return new Nutrition(kcal, carbs, protein, fat);
+    }
+
+    private static DiaryItem SaveItem(DiaryItemInput item, DiaryItem? before)
+    {
+        if (item.Portion is not { Quantity: > 0 and <= 10000 } portion ||
+            decimal.Round(portion.Quantity, 3) != portion.Quantity)
+        {
+            throw new DiaryValidationException("Portion quantity must be positive, at most 10000, with up to 3 decimal places.");
+        }
+
+        var unit = RequiredText(portion.Unit, 32);
+        if (item.GroupId is not null || item.GroupRole is not null)
+        {
+            if (item.GroupId is not { Length: > 0 and <= 64 } group ||
+                group.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not ('.' or '-' or '_')) ||
+                item.GroupRole is not ("whole" or "component"))
+            {
+                throw new DiaryValidationException("Grouped items require a group ID and a whole or component role.");
+            }
+        }
+
+        FoodSnapshot? food = null;
+        NutritionFields? manual = null;
+        long? weight = null;
+        NutritionFields nutrition;
+        string name;
+        if (item.FoodId is not null || item.FoodVersion is not null)
+        {
+            if (item.FoodId is not { Length: > 0 and <= 64 } foodId || item.FoodVersion is not > 0 ||
+                item.ManualPerUnit is not null || item.Name is not null)
+            {
+                throw new DiaryValidationException("Catalog items require foodId and foodVersion, without manual nutrition or name.");
+            }
+
+            food = before?.Food is { } saved && saved.FoodId == foodId && saved.Version == item.FoodVersion
+                ? saved : FoodCatalog.Find(foodId, item.FoodVersion.Value);
+            if (food is null || food.Servings.FirstOrDefault(serving => serving.Unit == unit) is not { } serving)
+            {
+                throw new DiaryValidationException("Select a known catalog food version and one of its documented units.");
+            }
+
+            name = food.Name;
+            weight = RoundWeight(portion.Quantity, serving.MilligramsPerUnit);
+            nutrition = NutritionFields.From(food.Per100Grams.Scale(weight.Value / 100000m));
+        }
+        else
+        {
+            name = RequiredText(item.Name, 160);
+            manual = item.ManualPerUnit ?? new NutritionFields();
+            if (!manual.IsBounded())
+            {
+                throw new DiaryValidationException("Manual energy and macronutrients must be nonnegative and within range.");
+            }
+
+            weight = unit == "g" ? RoundWeight(portion.Quantity, 1000) : null;
+            nutrition = manual.Scale(portion.Quantity);
+        }
+
+        var origins = new ItemOrigins(food is null ? FieldOrigin.Manual : FieldOrigin.Catalog,
+            FieldOrigin.Manual, FieldOrigin.Manual, FieldOrigin.Manual,
+            Origin(nutrition.KcalMilli, food), Origin(nutrition.CarbsMg, food),
+            Origin(nutrition.ProteinMg, food), Origin(nutrition.FatMg, food));
+        return new DiaryItem(before?.Id ?? Guid.NewGuid().ToString("D"), name, item.Included, new(portion.Quantity, unit),
+            weight, item.GroupId, item.GroupRole, food, manual, nutrition, origins);
+    }
+
+    private static FieldOrigin Origin(long? value, FoodSnapshot? food) => food is not null
+        ? FieldOrigin.Catalog
+        : value is null ? FieldOrigin.Unknown : FieldOrigin.Manual;
+
+    private static long RoundWeight(decimal quantity, long milligramsPerUnit) =>
+        (long)decimal.Round(quantity * milligramsPerUnit, 0, MidpointRounding.AwayFromZero);
+
+    private static string[] SaveNotes(IReadOnlyList<string>? notes)
+    {
+        if (notes is { Count: > 12 })
+        {
+            throw new DiaryValidationException("Provide at most 12 assumptions and 12 questions.");
+        }
+
+        return notes?.Select(note => RequiredText(note, 200)).ToArray() ?? [];
+    }
+
+    private static string RequiredText(string? value, int maxLength)
+    {
+        var text = value?.Trim();
+        return string.IsNullOrEmpty(text) || text.Length > maxLength || text.Any(char.IsControl)
+            ? throw new DiaryValidationException($"Provide non-blank text no longer than {maxLength} characters.")
+            : text;
+    }
+}
