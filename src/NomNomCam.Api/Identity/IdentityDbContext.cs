@@ -5,9 +5,13 @@ namespace NomNomCam.Api.Identity;
 public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> options) : DbContext(options)
 {
     internal const string MigrationHistory = "__identity_migrations";
+    internal static void Configure(DbContextOptionsBuilder options, string connectionString) => options.UseSqlite(
+        connectionString, sqlite => sqlite.MigrationsHistoryTable(MigrationHistory).CommandTimeout(5));
+
     internal DbSet<Account> Accounts => Set<Account>();
     internal DbSet<BrowserSession> Sessions => Set<BrowserSession>();
     internal DbSet<EmailChallenge> Challenges => Set<EmailChallenge>();
+    internal DbSet<DeletionTombstone> Deletions => Set<DeletionTombstone>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -18,6 +22,15 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             entity.Property(row => row.EmailDigest).HasColumnName("email_digest");
             entity.Property(row => row.TimeZone).HasColumnName("time_zone");
             entity.HasIndex(row => row.EmailDigest).IsUnique();
+        });
+        model.Entity<DeletionTombstone>(entity =>
+        {
+            entity.ToTable("account_deletions", table => table.HasCheckConstraint(
+                "CK_account_deletions_deleted_at_unix_ms", "deleted_at_unix_ms > 0"));
+            entity.HasKey(row => row.AccountId);
+            entity.Property(row => row.AccountId).HasColumnName("account_id").ValueGeneratedNever();
+            entity.Property(row => row.DeletedAtUnixMs).HasColumnName("deleted_at_unix_ms");
+            entity.HasIndex(row => row.DeletedAtUnixMs);
         });
         model.Entity<BrowserSession>(entity =>
         {
@@ -60,6 +73,8 @@ internal sealed class Account
     public required string EmailDigest { get; init; }
     public required string TimeZone { get; set; }
 }
+
+internal sealed record DeletionTombstone(string AccountId, long DeletedAtUnixMs);
 
 internal sealed class BrowserSession
 {

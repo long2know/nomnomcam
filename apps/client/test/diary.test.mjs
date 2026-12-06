@@ -27,7 +27,20 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
   await field("Email address").fill(email);
   await button("Request email code").click();
   await field("Six-digit code").fill((await getCode(email)).code);
+  const verified = api("/auth/verify", "POST", 200);
   await button("Verify and sign in").click();
+  const verification = await verified;
+  if (app.protocol === "https:") {
+    assert.equal(verification.headers()["cache-control"], "private, no-store");
+    const name = "__Secure-NomNomCam.Session.v1";
+    const raw = (await verification.headerValues("set-cookie")).find(value => value.startsWith(`${name}=`));
+    assert.ok(raw && !/;\s*domain=/i.test(raw), "TLS sign-in must set a host-only session cookie");
+    const cookie = (await context.cookies(`${app.origin}${prefix}/api/v1/auth/session`)).find(value => value.name === name);
+    assert.ok(cookie?.secure && cookie.httpOnly && cookie.sameSite === "Lax" &&
+      cookie.path === `${prefix}/api` && cookie.domain === app.hostname, "the browser must accept the scoped secure session");
+    assert.ok(!(await context.cookies(`${app.origin}${prefix}/history`)).some(value => value.name === name),
+      "the browser must not send the API session to the SPA path");
+  }
   await main.getByRole("link", { name: "Open diary" }).click();
   await heading("Today");
   await main.getByRole("heading", { name: "No meals to show" }).waitFor();
@@ -89,6 +102,12 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
   assert.equal(version, 1);
   await heading("Notebook bowl");
   await main.getByTestId("meal-totals").getByText("285.4").waitFor();
+  if (app.protocol === "https:") {
+    assert.equal(new URL(page.url()).pathname, `${prefix}/meal/${mealId}`);
+    await page.reload();
+    await heading("Notebook bowl");
+    await main.getByTestId("meal-totals").getByText("285.4").waitFor();
+  }
   await nav.getByRole("link", { name: "Today" }).click();
   await main.getByTestId("confirmed-totals").getByText("285.4").waitFor();
   assert.equal(await main.getByRole("heading", { name: "Notebook bowl", exact: true }).count(), 1);

@@ -11,7 +11,7 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   const control = process.env.W5_FIXTURE_CONTROL;
   assert.ok(control, "Set W5_FIXTURE_CONTROL to the isolated fake Ollama control directory");
   const mode = (value) => writeFile(join(control, "mode"), value);
-  for (const name of ["edit-started", "edit-aborted", "rejected-request"]) await rm(join(control, name), { force: true });
+  await rm(join(control, "rejected-request"), { force: true });
   await mode("ready");
   t.after(() => mode("ready"));
   const fixture = JSON.parse(await readFile(new URL("../../../contracts/examples/rice-correction.v1.json", import.meta.url), "utf8"));
@@ -284,22 +284,76 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await page.getByRole("dialog").getByRole("button", { name: "Reload draft" }).click();
   await button("Log meal").waitFor();
 
-  await mode("pause-edit");
   await selectRice();
   await field("Edit note").fill("Set rice to half a cup");
-  await button("Review edit").click();
-  await marker(control, "edit-started");
+  const chatUrl = `${apiBase}${draftPath}/chat`;
+  const lateChat = await page.evaluateHandle((url) => {
+    const originalFetch = window.fetch;
+    const { promise: delivery, resolve: deliver } = Promise.withResolvers();
+    const state = { deliver };
+    window.fetch = (input, options) => {
+      const request = originalFetch.call(window, input, options);
+      if (String(input) !== url || options?.method !== "POST") return request;
+      window.fetch = originalFetch;
+      return request.catch((error) => {
+        state.failure = error.name;
+        return delivery;
+      });
+    };
+    return state;
+  }, chatUrl);
+  const { promise: captured, resolve: capture, reject: failCapture } = Promise.withResolvers();
+  const { promise: routeDone, resolve: finishRoute } = Promise.withResolvers();
+  t.after(finishRoute);
+  // Get the real proposal but keep native fetch pending until the manual edit cancels it.
+  await page.route(chatUrl, async (route) => {
+    try {
+      const result = await route.fetch({ timeout: 12_000 });
+      assert.equal(result.status(), 200);
+      capture(await result.json());
+    } catch (error) {
+      failCapture(error);
+    } finally {
+      await routeDone;
+      await route.abort();
+    }
+  }, { times: 1 });
+  const [lateProposal] = await Promise.all([
+    captured, page.waitForRequest(chatUrl, { timeout: 12_000 }), button("Review edit").click(),
+  ]);
+  assert.equal(lateProposal.decision, "proposal");
+  assert.equal(lateProposal.baseRevision, saved.revision, "the late proposal is for the still-current saved revision");
+  assert.deepEqual(lateProposal.preview.items[0].portion, { quantity: 0.5, unit: "cup_cooked" });
+  assert.ok(lateProposal.proposalToken);
   await main.getByRole("status").getByText("Checking the requested edit…").waitFor();
   assert.ok(await field("Meal name").isEditable(), "manual fields stay usable during a model request");
   assert.ok(await button("Log meal").isDisabled(), "a pending model request cannot log a meal");
+  await page.requestGC(); // A live request must retain its composed signal while WebKit is waiting.
+  const beforeManualEdit = writes().length;
   await field("Meal name").fill("Lunch tray by hand");
-  await marker(control, "edit-aborted");
-  await mode("ready");
+  await page.waitForFunction((probe) => probe.failure, lateChat);
+  assert.equal(await lateChat.evaluate((probe) => probe.failure), "AbortError", "native fetch rejected the cancelled request");
   await main.getByText(/Draft changed. Request a fresh review/).waitFor();
+  assert.ok(await button("Save unlogged draft").isEnabled(), "manual saving does not wait for inference");
+  // Force a late result through the client transport even though native fetch was aborted.
+  await lateChat.evaluate(async ({ deliver }, proposal) => {
+    deliver(Response.json(proposal));
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }, lateProposal);
+  finishRoute();
+  await lateChat.dispose();
+  assert.equal(await main.getByText(/Draft changed. Request a fresh review/).count(), 1, "the late reply does not reopen review");
   assert.equal(await review.count(), 0);
+  assert.equal(await field("Meal name").inputValue(), "Lunch tray by hand");
+  assert.equal(writes().length, beforeManualEdit, "a late reply issues no draft update or confirmation");
+  assert.deepEqual(await read(draftPath), saved, "the saved draft is unchanged until the manual save");
+  await dayUnchanged();
   const resaved = response(draftPath, "PATCH", 200);
   await button("Save unlogged draft").click();
-  saved = await (await resaved).json();
+  const manuallyEdited = await (await resaved).json();
+  assert.equal(manuallyEdited.document.title, "Lunch tray by hand");
+  assert.deepEqual(manuallyEdited.document.items, saved.document.items, "the late edit was not applied to the manual save");
+  saved = manuallyEdited;
   await selectRice();
   const current = await requestEdit("Set rice to half a cup");
   const finalProposal = await current.json();
@@ -364,14 +418,6 @@ async function assertSameOrigin(response, origin) {
   const request = response.request();
   assert.ok(await request.headerValue("origin") === origin, "browser sent the mounted same origin");
   assert.ok(await request.headerValue("x-csrf-token"), "browser sent the private session's antiforgery header");
-}
-
-async function marker(directory, name) {
-  for (let attempt = 0; attempt < 80; attempt++) {
-    if (await access(join(directory, name)).then(() => true, () => false)) return;
-    await delay(50);
-  }
-  assert.fail(`The real provider request did not reach fixture checkpoint: ${name}`);
 }
 
 async function noOverflow(main) {

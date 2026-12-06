@@ -3,6 +3,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using NomNomCam.Api.Identity;
 using NomNomCam.Core.Diary;
@@ -109,7 +112,8 @@ public sealed class DiaryIdentityApiTests
         Assert.Equal("wal", await ScalarAsync(database, "PRAGMA journal_mode"));
         Assert.Equal(1L, await ScalarAsync(database, "PRAGMA foreign_keys"));
         Assert.Equal(1L, await ScalarAsync(database, "SELECT count(*) FROM __diary_migrations"));
-        Assert.Equal(1L, await ScalarAsync(database, "SELECT count(*) FROM __identity_migrations"));
+        Assert.Equal("20261206063000_AccountDeletionTombstones",
+            await ScalarAsync(database, "SELECT max(MigrationId) FROM __identity_migrations"));
         string[] tables = ["diary_drafts", "diary_meals", "diary_confirmations", "diary_confirmation_receipts"];
         foreach (var table in tables)
         {
@@ -118,10 +122,22 @@ public sealed class DiaryIdentityApiTests
 
         site.Clock.Advance(TimeSpan.FromMinutes(1));
         var challenge = await RequestCodeAsync(alice, site.Mail, Alice, ChallengePurpose.DeleteAccount);
+        await ScalarAsync(database, """
+            CREATE TRIGGER reject_test_tombstone BEFORE INSERT ON account_deletions
+            BEGIN SELECT RAISE(ABORT, 'fixture rejection'); END;
+            """);
+        await ProblemAsync(alice.SendAsync(HttpMethod.Delete, "/account", challenge), HttpStatusCode.InternalServerError, "internal_error");
+        Assert.True((await alice.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
+        Assert.Equal(1L, await ScalarAsync(database, "SELECT count(*) FROM diary_meals WHERE owner_id = $id", aliceOwner));
+        Assert.Equal(0L, await ScalarAsync(database, "SELECT count(*) FROM account_deletions"));
+        await ScalarAsync(database, "DROP TRIGGER reject_test_tombstone");
+
         using var deleted = await alice.SendAsync(HttpMethod.Delete, "/account", challenge);
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
         AssertPrivate(deleted);
         Assert.Equal(0L, await ScalarAsync(database, "SELECT count(*) FROM accounts WHERE id = $id", aliceOwner));
+        Assert.Equal(site.Clock.GetUtcNow().ToUnixTimeMilliseconds(), await ScalarAsync(database,
+            "SELECT deleted_at_unix_ms FROM account_deletions WHERE account_id = $id", aliceOwner));
         foreach (var table in tables)
         {
             Assert.Equal(0L, await ScalarAsync(database, $"SELECT count(*) FROM {table} WHERE owner_id = $id", aliceOwner));
@@ -132,6 +148,125 @@ public sealed class DiaryIdentityApiTests
         Assert.False((await alice.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
         await ProblemAsync(RequestConfirm(alice, aliceDraft, "same-key"), HttpStatusCode.Unauthorized, "authentication_required");
         Assert.Equal(bobMeal, Text(await JsonAsync(bob.SendAsync(HttpMethod.Get, $"/meals/{bobMeal}")), "mealId"));
+    }
+
+    [Fact]
+    public async Task OfflineDeletionRestoresAnOlderSqliteSchemaWithoutResurrectingPrivateData()
+    {
+        using var site = new IdentityTestSite(DateTimeOffset.UtcNow - TimeSpan.FromMinutes(5));
+        using var app = site.Start();
+        using var alice = IdentityTestSite.Browser(app);
+        using var bob = IdentityTestSite.Browser(app);
+        using var pending = IdentityTestSite.Browser(app);
+        await SignInAsync(alice, site.Mail, Alice);
+        await SignInAsync(bob, site.Mail, Bob);
+        var aliceDraft = Text(await CreateDraftAsync(alice, Lunch), "draftId");
+        var bobDraft = Text(await CreateDraftAsync(bob, Lunch), "draftId");
+        var aliceMeal = Text(await ConfirmAsync(alice, aliceDraft, "same-key"), "mealId");
+        var bobMeal = Text(await ConfirmAsync(bob, bobDraft, "same-key"), "mealId");
+        await CreateDraftAsync(alice, Lunch);
+        site.Clock.Advance(TimeSpan.FromMinutes(1));
+        await pending.BootstrapAsync();
+        var login = await RequestCodeAsync(pending, site.Mail, Alice, ChallengePurpose.SignIn);
+        site.Clock.Advance(TimeSpan.FromMinutes(1));
+        var deletion = await RequestCodeAsync(alice, site.Mail, Alice, ChallengePurpose.DeleteAccount);
+        var deletedAt = site.Clock.GetUtcNow().ToUnixTimeMilliseconds();
+
+        var stagedDirectory = site.CreatePrivateDirectory("restored");
+        var connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(stagedDirectory, "nomnomcam.db"), ForeignKeys = true, Pooling = false
+        }.ToString();
+        string aliceId, bobId, aliceDigest, oldChallenge;
+        await using (var source = IdentityTestSite.OpenDatabase(app))
+        await using (var snapshot = new SqliteConnection(connectionString))
+        {
+            await snapshot.OpenAsync();
+            aliceId = Assert.IsType<string>(await ScalarAsync(source, "SELECT owner_id FROM diary_meals WHERE id = $id", aliceMeal));
+            bobId = Assert.IsType<string>(await ScalarAsync(source, "SELECT owner_id FROM diary_meals WHERE id = $id", bobMeal));
+            aliceDigest = Assert.IsType<string>(await ScalarAsync(source, "SELECT email_digest FROM accounts WHERE id = $id", aliceId));
+            oldChallenge = Assert.IsType<string>(await ScalarAsync(source,
+                "SELECT id FROM auth_challenges WHERE email_digest = $id AND purpose = 1 AND code_digest IS NOT NULL", aliceDigest));
+            source.BackupDatabase(snapshot);
+        }
+        var options = new DbContextOptionsBuilder<IdentityDbContext>();
+        IdentityDbContext.Configure(options, connectionString);
+        await using (var oldIdentity = new IdentityDbContext(options.Options))
+        {
+            await oldIdentity.GetService<IMigrator>().MigrateAsync("20261206053657_InitialIdentity");
+            Assert.Equal("20261206053657_InitialIdentity", Assert.Single(await oldIdentity.Database.GetAppliedMigrationsAsync()));
+        }
+
+        DeletionCliTest.AssertFailed(await DeletionCliTest.RunAsync("--export-deletions", site.DataDirectory), 1, "storage_unavailable");
+        using (var deleted = await alice.SendAsync(HttpMethod.Delete, "/account", deletion, keepCookies: false))
+            Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        await app.DisposeAsync();
+
+        var export = await DeletionCliTest.RunAsync("--export-deletions", site.DataDirectory);
+        Assert.Equal(0, export.ExitCode);
+        Assert.Empty(export.Error);
+        using (var json = JsonDocument.Parse(export.Output))
+        {
+            var ledger = json.RootElement;
+            Assert.Equal(new[] { "deletions", "exportedAtUnixMs", "version" }, ledger.EnumerateObject().Select(field => field.Name).Order());
+            Assert.Equal(1, ledger.GetProperty("version").GetInt32());
+            Assert.InRange(ledger.GetProperty("exportedAtUnixMs").GetInt64(), deletedAt, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            var tombstone = Assert.Single(ledger.GetProperty("deletions").EnumerateArray());
+            Assert.Equal(new[] { "accountId", "deletedAtUnixMs" }, tombstone.EnumerateObject().Select(field => field.Name).Order());
+            Assert.Equal(aliceId, Text(tombstone, "accountId"));
+            Assert.Equal(deletedAt, tombstone.GetProperty("deletedAtUnixMs").GetInt64());
+        }
+
+        var firstApply = await DeletionCliTest.RunAsync("--reapply-deletions", stagedDirectory, export.Output);
+        Assert.Equal(new DeletionCliTest.Result(0, "", ""), firstApply);
+        var conflictingLedger = JsonSerializer.Serialize(new
+        {
+            version = 1,
+            exportedAtUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            deletions = new[]
+            {
+                new { accountId = bobId, deletedAtUnixMs = deletedAt },
+                new { accountId = aliceId, deletedAtUnixMs = deletedAt - 1 }
+            }
+        });
+        DeletionCliTest.AssertFailed(await DeletionCliTest.RunAsync("--reapply-deletions", stagedDirectory, conflictingLedger),
+            2, "invalid_deletion_ledger");
+        var secondApply = await DeletionCliTest.RunAsync("--reapply-deletions", stagedDirectory, export.Output);
+        Assert.Equal(firstApply, secondApply);
+
+        await using (var restored = new SqliteConnection(connectionString))
+        {
+            await restored.OpenAsync();
+            Assert.Equal("20261206063000_AccountDeletionTombstones",
+                await ScalarAsync(restored, "SELECT max(MigrationId) FROM __identity_migrations"));
+            Assert.Equal(1L, await ScalarAsync(restored, "SELECT count(*) FROM __diary_migrations"));
+            Assert.Equal(0L, await ScalarAsync(restored, "SELECT count(*) FROM auth_challenges WHERE email_digest = $id", aliceDigest));
+            Assert.Equal(1L, await ScalarAsync(restored, """
+                SELECT count(*) FROM auth_challenges WHERE id = $id AND email_digest IS NULL AND code_digest IS NULL
+                """, oldChallenge));
+            Assert.Equal(0L, await ScalarAsync(restored, "SELECT count(*) FROM auth_sessions WHERE account_id = $id", aliceId));
+            Assert.Equal(1L, await ScalarAsync(restored, "SELECT count(*) FROM account_deletions"));
+            Assert.Equal(deletedAt, await ScalarAsync(restored,
+                "SELECT deleted_at_unix_ms FROM account_deletions WHERE account_id = $id", aliceId));
+            foreach (var table in new[] { "diary_drafts", "diary_meals", "diary_confirmations", "diary_confirmation_receipts" })
+                Assert.Equal(0L, await ScalarAsync(restored, $"SELECT count(*) FROM {table} WHERE owner_id = $id", aliceId));
+            Assert.Equal(0L, await ScalarAsync(restored, "SELECT count(*) FROM pragma_foreign_key_check"));
+        }
+        Assert.False(Directory.Exists(Path.Combine(stagedDirectory, "keys"))); // The CLI never initializes the HTTP stack.
+        Assert.False(File.Exists(Path.Combine(stagedDirectory, "identity.lookup.v1")));
+        File.Copy(Path.Combine(site.DataDirectory, "identity.lookup.v1"), Path.Combine(stagedDirectory, "identity.lookup.v1"));
+        var stagedKeys = site.CreatePrivateDirectory(Path.Combine("restored", "keys"));
+        foreach (var key in Directory.GetFiles(Path.Combine(site.DataDirectory, "keys"), "key-*.xml"))
+            File.Copy(key, Path.Combine(stagedKeys, Path.GetFileName(key)));
+        using var restoredApp = site.Start(("NomNomCam:DataDirectory", stagedDirectory));
+        using var oldAlice = IdentityTestSite.Browser(restoredApp, cookies: alice.Cookies);
+        using var oldBob = IdentityTestSite.Browser(restoredApp, cookies: bob.Cookies);
+        using var oldPending = IdentityTestSite.Browser(restoredApp, cookies: pending.Cookies);
+        Assert.False((await oldAlice.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
+        await ProblemAsync(oldAlice.SendAsync(HttpMethod.Get, "/diary"), HttpStatusCode.Unauthorized, "authentication_required");
+        Assert.Equal(bobMeal, Text(await JsonAsync(oldBob.SendAsync(HttpMethod.Get, $"/meals/{bobMeal}")), "mealId"));
+        await oldPending.BootstrapAsync();
+        await ProblemAsync(oldPending.SendAsync(HttpMethod.Post, "/auth/verify", login), HttpStatusCode.BadRequest, "invalid_challenge");
     }
 
     [Fact]

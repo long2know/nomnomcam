@@ -1,0 +1,513 @@
+import http.client
+import io
+import json
+import os
+import runpy
+import select
+import ssl
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+import urllib.error
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = runpy.run_path(str(ROOT / "tools/check-production-config.py"))
+PUBLISH = runpy.run_path(str(ROOT / "tools/publish-ghcr.py"))
+STORAGE = runpy.run_path(str(ROOT / "tools/w6/storage.py"))
+DIGEST = "sha256:" + "a" * 64
+VERSION_TAG = "v0.1.0"
+COMMIT_TAG = "sha-" + "0" * 40
+
+
+class ProductionComposeTests(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory(prefix="ops-config-", dir=ROOT)
+        self.addCleanup(scratch.cleanup)
+        self.install = Path(scratch.name) / "host with space" / "nomnomcam"
+        (self.install / "data/keys").mkdir(parents=True, mode=0o700)
+        (self.install / "data").chmod(0o700)
+        (self.install / "secrets").mkdir(mode=0o700)
+        self.settings = Path(scratch.name) / "fixture.env"
+        self.password = self.install / "secrets/smtp.password"
+        self.password.write_text("synthetic-test-password\n")
+        self.password.chmod(0o600)
+        self.env = {
+            **{name: value for name, value in os.environ.items()
+               if name != "BASE_URL" and not name.startswith(("NOMNOMCAM_", "NomNomCam__", "DEVBOX_OLLAMA_"))},
+            "DOCKER_CONFIG": str(Path(scratch.name) / "docker-cli"),
+            "DOCKER_DATA": str(self.install.parent),
+        }
+        self.settings.write_text("NOMNOMCAM_ACCOUNTS_ENABLED=true\nNOMNOMCAM_SMTP_ENABLED=true\n"
+                                 "NOMNOMCAM_SMTP_HOST=mailpit\nNOMNOMCAM_SMTP_PORT=1025\n"
+                                 "NOMNOMCAM_SMTP_USERNAME=fixture\nNOMNOMCAM_SMTP_PASSWORD='synthetic#test'\n"
+                                 "NOMNOMCAM_SMTP_FROM=release@example.test\n")
+
+    def compose(self, authenticated=False, override=None, profile=None, use_settings=False):
+        args = ["docker", "compose", "--env-file", str(self.settings) if use_settings or authenticated else "/dev/null",
+                "-f", "compose.production.yaml"]
+        if authenticated:
+            args += ["-f", "deploy/compose.production.smtp.yaml"]
+        if override:
+            args += ["-f", override]
+        if profile:
+            args += ["--profile", profile]
+        return subprocess.run(args + ["config", "--no-path-resolution", "--format", "json"],
+                              cwd=ROOT, env=self.env, text=True, capture_output=True)
+
+    def rendered(self, authenticated=False, override=None, profile=None, use_settings=False):
+        result = self.compose(authenticated, override, profile, use_settings)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def check_fixture(self, config, owner=(1000, 1000), **mode_overrides):
+        # Git worktrees on FUSE can report 0777 after chmod; synthesize POSIX uid/gid/modes, not paths or file contents.
+        modes = {"data": 0o700, "keys": 0o700, "identity.lookup.v1": 0o600, "smtp.password": 0o600, **mode_overrides}
+        original_stat = Path.stat
+
+        def fake_stat(path, *args, **kwargs):
+            info = original_stat(path, *args, **kwargs)
+            if path.name not in modes:
+                return info
+            return SimpleNamespace(st_uid=owner[0], st_gid=owner[1], st_size=info.st_size,
+                                   st_mode=stat.S_IFMT(info.st_mode) | modes[path.name])
+
+        with patch.object(Path, "stat", fake_stat):
+            CONFIG["check"](config)
+
+    def test_relay_mount_preserves_isolation_and_core_health(self):
+        (self.install / "data/keys").rmdir()
+        config = self.rendered()
+        self.check_fixture(config)
+        self.assertEqual(list(config["services"]), ["nomnomcam"])
+        app = config["services"]["nomnomcam"]
+        self.assertEqual((app["image"], app["platform"], app["pull_policy"]),
+                         ("ghcr.io/long2know/nomnomcam:latest", "linux/amd64", "always"))
+        self.assertEqual(app["user"], "1000:1000")
+        self.assertEqual(app["cap_drop"], ["ALL"])
+        self.assertIn("no-new-privileges:true", app["security_opt"])
+        self.assertEqual(list(app["networks"]), ["default"])
+        self.assertEqual([(port["host_ip"], str(port["published"]), port["target"]) for port in app["ports"]],
+                         [("127.0.0.1", "8920", 8080)])
+        self.assertEqual(app["healthcheck"]["test"], ["CMD", "dotnet", "NomNomCam.Api.dll", "--health-probe"])
+        self.assertEqual(app["environment"], {
+            "ASPNETCORE_ENVIRONMENT": "Production", "BASE_URL": "/nomnomcam",
+            "NomNomCam__DataDirectory": "/data", "NomNomCam__BehindHttpsProxy": "true",
+            "NomNomCam__Accounts__Enabled": "false", "NomNomCam__Smtp__Enabled": "false",
+            "NomNomCam__Smtp__Host": "mail.gmx.com", "NomNomCam__Smtp__Port": "587",
+            "NomNomCam__Smtp__Security": "starttls", "NomNomCam__Smtp__Username": "",
+            "NomNomCam__Smtp__Password": "", "NomNomCam__Smtp__From": "",
+        })
+        self.assertEqual([mount["target"] for mount in app["volumes"]], ["/data"])
+
+    def test_dotenv_smtp_aliases_and_canonical_priority(self):
+        config = self.rendered(use_settings=True)
+        self.check_fixture(config)
+        env = config["services"]["nomnomcam"]["environment"]
+        self.assertEqual((env["NomNomCam__Accounts__Enabled"], env["NomNomCam__Smtp__Enabled"]), ("true", "true"))
+        self.assertEqual((env["NomNomCam__Smtp__Username"], env["NomNomCam__Smtp__Password"]),
+                         ("fixture", "synthetic#test"))
+        with self.settings.open("a") as settings:
+            settings.write("NomNomCam__Smtp__Host=canonical.example.test\nNomNomCam__Smtp__Username=\nNomNomCam__Smtp__Password=\n")
+        config = self.rendered(use_settings=True)
+        self.check_fixture(config)
+        env = config["services"]["nomnomcam"]["environment"]
+        self.assertEqual((env["NomNomCam__Smtp__Host"], env["NomNomCam__Smtp__Username"], env["NomNomCam__Smtp__Password"]),
+                         ("canonical.example.test", "", ""))
+
+    def test_custom_base_changes_only_the_published_app_mount_setting(self):
+        baseline = self.rendered()
+        self.settings.write_text("BASE_URL=/another-service\n")
+        self.assertEqual(self.rendered(use_settings=True), baseline)
+        with self.settings.open("a") as settings:
+            settings.write("NOMNOMCAM_BASE_URL=/preview/diary\n")
+        config = self.rendered(use_settings=True)
+        self.check_fixture(config)
+        expected = baseline["services"]["nomnomcam"]
+        expected["environment"]["BASE_URL"] = "/preview/diary"
+        self.assertEqual(config["services"]["nomnomcam"], expected)
+
+    def test_authentication_overlay_requires_private_read_only_password_file(self):
+        config = self.rendered(authenticated=True)
+        self.check_fixture(config)
+        env = config["services"]["nomnomcam"]["environment"]
+        self.assertEqual(env["NomNomCam__Smtp__Username"], "fixture")
+        self.assertEqual(env["NomNomCam__Smtp__Password"], "")
+        self.assertEqual(env["NomNomCam__Smtp__PasswordFile"], "/run/nomnomcam/smtp.password")
+        self.assertNotIn("synthetic-test-password", json.dumps(config))
+        with self.assertRaisesRegex(ValueError, "mode for /run/nomnomcam/smtp.password"):
+            self.check_fixture(config, **{"smtp.password": 0o644})
+
+    def test_precreated_binds_accept_explicit_or_omitted_false_defaults(self):
+        for bind in ({"create_host_path": False}, {}, None):
+            with self.subTest(bind=bind):
+                config = self.rendered(authenticated=True)
+                for mount in config["services"]["nomnomcam"]["volumes"]:
+                    if bind is None:
+                        mount.pop("bind", None)
+                    else:
+                        mount["bind"] = bind
+                self.check_fixture(config)
+
+    def test_precreated_binds_reject_mkdir_and_invalid_mount_settings(self):
+        for override in (
+            {"bind": {"create_host_path": True}},
+            {"bind": {"create_host_path": 0}},
+            {"bind": None},
+            {"type": "volume"},
+            {"read_only": True},
+        ):
+            with self.subTest(override=override):
+                config = self.rendered()
+                data = next(mount for mount in config["services"]["nomnomcam"]["volumes"] if mount["target"] == "/data")
+                data.update(override)
+                with self.assertRaisesRegex(ValueError, "/data must use a precreated writable bind"):
+                    self.check_fixture(config)
+
+    def test_missing_mount_cannot_be_implicitly_created(self):
+        (self.install / "data/keys").rmdir()
+        (self.install / "data").rmdir()
+        with self.assertRaisesRegex(ValueError, "Precreate the host path for /data"):
+            self.check_fixture(self.rendered())
+        self.assertFalse((self.install / "data").exists())
+
+    def test_loose_data_or_keyring_mode_blocks_start(self):
+        config = self.rendered()
+        for directory, target in [("data", "/data"), ("keys", "/data/keys")]:
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, f"mode for {target}\\.$"):
+                self.check_fixture(config, **{directory: 0o750})
+
+    def test_missing_storage_root_and_invalid_interpolated_values_are_rejected(self):
+        root = self.env.pop("DOCKER_DATA")
+        result = self.compose()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Set DOCKER_DATA", result.stderr)
+        self.env["DOCKER_DATA"] = root
+        for name, value, reason in [
+            ("NOMNOMCAM_PRODUCTION_IMAGE", "ghcr.io/long2know/nomnomcam@sha256:abc", "full sha256 digest"),
+            ("NOMNOMCAM_UID", "0", "numeric non-root UID and GID"),
+        ]:
+            with self.subTest(name=name):
+                env = self.env
+                self.env = {**env, name: value}
+                try:
+                    with self.assertRaisesRegex(ValueError, reason):
+                        self.check_fixture(self.rendered())
+                finally:
+                    self.env = env
+
+    def test_pinned_image_and_configurable_uid_gid_use_matching_private_storage(self):
+        self.env.update(NOMNOMCAM_PRODUCTION_IMAGE=f"ghcr.io/long2know/nomnomcam@{DIGEST}",
+                        NOMNOMCAM_PULL_POLICY="never", NOMNOMCAM_UID="1700", NOMNOMCAM_GID="1701",
+                        NOMNOMCAM_HOST_PORT="9998")
+        config = self.rendered()
+        app = config["services"]["nomnomcam"]
+        self.assertEqual((app["image"], app["pull_policy"]), (self.env["NOMNOMCAM_PRODUCTION_IMAGE"], "never"))
+        self.assertEqual((app["ports"][0]["host_ip"], str(app["ports"][0]["published"])), ("127.0.0.1", "9998"))
+        self.check_fixture(config, owner=(1700, 1701))
+        with self.assertRaisesRegex(ValueError, "UID/GID or mode for /data"):
+            self.check_fixture(config)
+        lookup = self.install / "data/identity.lookup.v1"
+        lookup.write_text("synthetic protected lookup content")
+        with self.assertRaisesRegex(ValueError, "mode for /data/identity.lookup.v1"):
+            self.check_fixture(config, owner=(1700, 1701), **{"identity.lookup.v1": 0o644})
+
+    def check_model_app(self, config, base):
+        self.check_fixture(config)
+        app = config["services"]["nomnomcam"]
+        for field in ("image", "ports", "user", "volumes"):
+            self.assertEqual(app[field], base[field], field)
+        self.assertNotIn("build", app)
+        self.assertEqual(app["environment"]["NomNomCam__AI__CloudAllowed"], "false")
+        return app
+
+    def test_dedicated_model_overlay_keeps_published_app_and_no_model_ports(self):
+        self.env.pop("NOMNOMCAM_LOCAL_AI_ENABLED", None)
+        base = self.rendered()["services"]["nomnomcam"]
+        config = self.rendered(override="compose.ollama.yaml", profile="local-ai")
+        app = self.check_model_app(config, base)
+        self.assertEqual(set(app["networks"]), {"default", "inference"})
+        self.assertEqual(app["environment"]["NomNomCam__AI__Enabled"], "false")
+        self.assertEqual(app["environment"]["NomNomCam__AI__Profiles__local__Endpoint"], "http://ollama:11434")
+        ollama = config["services"]["ollama"]
+        self.assertRegex(ollama["image"], r"^ollama/ollama:[0-9.]+@sha256:[0-9a-f]{64}$")
+        self.assertIn("local-ai", ollama["profiles"])
+        self.assertFalse(ollama.get("ports"), "Ollama must not publish a host port")
+        self.assertEqual(set(ollama["networks"]), {"inference"})
+        self.assertTrue(config["networks"]["inference"]["internal"])
+        self.assertEqual(ollama["environment"]["OLLAMA_NO_CLOUD"], "1")
+
+    def test_devbox_model_overlay_joins_only_operator_named_bridge_and_default(self):
+        self.env.pop("NOMNOMCAM_LOCAL_AI_ENABLED", None)
+        self.env.update(DEVBOX_OLLAMA_BRIDGE="synthetic-private-model-bridge",
+                        NOMNOMCAM_OLLAMA_MODEL="fixture:model",
+                        NOMNOMCAM_OLLAMA_DIGEST="sha256:" + "b" * 64)
+        override = "deploy/compose.production.devbox-ollama.yaml"
+        base = self.rendered(authenticated=True)["services"]["nomnomcam"]
+        config = self.rendered(authenticated=True, override=override)
+        app = self.check_model_app(config, base)
+        self.assertEqual(set(config["services"]), {"nomnomcam"})
+        self.assertEqual(set(app["networks"]), {"default", "devbox-inference"})
+        bridge = config["networks"]["devbox-inference"]
+        self.assertTrue(bridge["external"])
+        self.assertEqual(bridge["name"], "synthetic-private-model-bridge")
+        env = app["environment"]
+        self.assertEqual(env["NomNomCam__AI__Enabled"], "false")
+        self.assertEqual(env["NomNomCam__AI__Profiles__local__Endpoint"], "http://desktop-ollama:11434")
+        self.assertEqual(env["NomNomCam__AI__Profiles__local__Model"], "fixture:model")
+        self.assertEqual(env["NomNomCam__AI__Profiles__local__Digest"], self.env["NOMNOMCAM_OLLAMA_DIGEST"])
+        del self.env["DEVBOX_OLLAMA_BRIDGE"]
+        result = self.compose(authenticated=True, override=override)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Set the name of the private DevBox Ollama bridge", result.stderr)
+
+    def test_test_only_overlay_uses_loaded_runtime_and_stays_on_loopback(self):
+        self.env.update(W6_CANDIDATE_ID=DIGEST, W6_RUN_DIR=str(self.install.parent), NOMNOMCAM_HOST_PORT="0")
+        result = self.compose(override="tools/w6/compose.yaml", use_settings=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        services = json.loads(result.stdout)["services"]
+        app = services["nomnomcam"]
+        self.assertEqual((app["image"], app["pull_policy"]), (DIGEST, "never"))
+        self.assertNotIn("build", app)
+        env = app["environment"]
+        self.assertFalse(any(name.startswith(("NomNomCam__Identity__", "NomNomCam__TrustedProxies")) for name in env))
+        self.assertEqual(env["NomNomCam__BehindHttpsProxy"], "true")
+        self.assertEqual(env["NomNomCam__Smtp__Security"], "starttls")
+        inbox = services["mailpit"]["environment"]
+        self.assertEqual(inbox["MP_SMTP_REQUIRE_STARTTLS"], "true")
+        self.assertEqual(inbox["MP_SMTP_AUTH"], f'{env["NomNomCam__Smtp__Username"]}:{env["NomNomCam__Smtp__Password"]}')
+        trusted = next(mount for mount in app["volumes"] if mount["target"] == env["SSL_CERT_FILE"])
+        self.assertEqual(trusted["source"], str(self.install.parent / "mailpit/mailpit.crt"))
+        self.assertTrue(trusted["read_only"])
+        self.assertEqual({name: [(port["host_ip"], port["target"], str(port.get("published", "0")))
+                                 for port in service["ports"]] for name, service in services.items()},
+                         {"nomnomcam": [("127.0.0.1", 8080, "0")], "proxy": [("127.0.0.1", 8443, "0")],
+                          "mailpit": [("127.0.0.1", 8025, "0")]})
+
+    def test_runtime_mount_check_matches_rendered_fixture_and_rejects_substitutions(self):
+        run = self.install.parent
+        self.env.update(W6_CANDIDATE_ID=DIGEST, W6_RUN_DIR=str(run))
+        app = self.rendered(override="tools/w6/compose.yaml", use_settings=True)["services"]["nomnomcam"]
+        mounts = [{"Type": volume["type"], "Source": volume["source"], "Destination": volume["target"],
+                   "RW": not volume.get("read_only", False)} for volume in app["volumes"]]
+        command = ["jq", "-e", "--arg", "data", str(self.install / "data"), "--arg", "smtp", str(run / "mailpit/mailpit.crt"),
+                   "-f", ROOT / "tools/w6/check-runtime-mounts.jq"]
+
+        def verify(runtime):
+            return subprocess.run(command, input=json.dumps(runtime), text=True, capture_output=True)
+
+        self.assertEqual(verify(mounts).stdout.strip(), "true")
+        smtp = next(mount for mount in mounts if mount["Destination"] == app["environment"]["SSL_CERT_FILE"])
+        for field, value in [("Destination", "/run/nomnomcam/unexpected.crt"), ("Source", str(run / "other.crt")), ("RW", True)]:
+            with self.subTest(field=field):
+                result = verify([{**mount, field: value} if mount is smtp else mount for mount in mounts])
+                self.assertEqual((result.returncode, result.stdout.strip()), (1, "false"))
+        result = verify([*mounts, {**smtp, "Destination": "/unexpected"}])
+        self.assertEqual((result.returncode, result.stdout.strip()), (1, "false"))
+
+
+class ProductionGateFixtureTests(unittest.TestCase):
+    def test_browser_failure_diagnostics_only_emit_allowlisted_fields(self):
+        with tempfile.TemporaryDirectory(prefix="w6-logs-", dir=ROOT) as directory:
+            tap, app = (Path(directory) / name for name in ("tap.log", "app.log"))
+            tap.write_text("""TAP version 13
+not ok 1 - the private browser diary drafts, logs, corrects and deletes against the real API
+  ---
+  error: Mailpit did not receive the synthetic email fixture@example.test
+  actual: hidden-fixture-password
+  stack: |-
+    at getMailCode (file:///private/runner-path/apps/client/test/e2e-helpers.mjs:59:10)
+    at suite (/private/runner-path/apps/client/test/diary.test.mjs:30:45)
+    at hidden-fixture-password (/private/raw-payload.mjs:123456:1)
+  ...
+not ok 2 - fixture@example.test hidden-fixture-password
+""")
+            app.write_text("warn: NomNomCam.Api.Identity.SmtpIdentityMail[0]\n"
+                           "      NomNomCam email delivery failed.\n"
+                           "      private app data fixture@example.test 123456 hidden-fixture-password\n")
+            result = subprocess.run([sys.executable, "-B", ROOT / "tools/w6/diagnostics.py", tap, app],
+                                    text=True, capture_output=True, check=True)
+            self.assertEqual(result.stdout.splitlines(), [
+                "W6 browser failure: test=private-diary phase=mail-delivery-wait "
+                "source=e2e-helpers.mjs:59:10,diary.test.mjs:30:45",
+                "W6 SMTP warning: delivery-failed",
+            ])
+            self.assertEqual(result.stderr, "")
+
+    def test_tls_proxy_preserves_mount_host_origin_and_replaces_the_forwarding_chain(self):
+        class Backend(BaseHTTPRequestHandler):
+            def do_POST(self):
+                result = json.dumps({
+                    "path": self.path, "host": self.headers.get("Host"), "origin": self.headers.get("Origin"),
+                    "peer": self.headers.get_all("X-Forwarded-For"), "scheme": self.headers.get_all("X-Forwarded-Proto"),
+                    "unexpected": [name for name in self.headers if name.lower() in (
+                        "x-forwarded-host", "x-forwarded-prefix", "x-real-ip", "forwarded")],
+                    "body": self.rfile.read(int(self.headers["Content-Length"])).decode(),
+                }).encode()
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(result)
+
+            def log_message(self, *_):
+                pass
+
+        with tempfile.TemporaryDirectory(prefix="w6-tls-", dir=ROOT) as directory, HTTPServer(("127.0.0.1", 0), Backend) as backend:
+            scratch = Path(directory)
+            cert, key = scratch / "leaf.crt", scratch / "leaf.key"
+            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                            "-subj", "/CN=release-test", "-addext", "subjectAltName=IP:127.0.0.1",
+                            "-out", cert, "-keyout", key], capture_output=True, check=True)
+            thread = threading.Thread(target=backend.serve_forever)
+            thread.start()
+            try:
+                with subprocess.Popen(["node", ROOT / "tools/w6/https-proxy.mjs", cert, key,
+                                       f"http://127.0.0.1:{backend.server_port}", "127.0.0.1", "0"],
+                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as proxy:
+                    try:
+                        self.assertTrue(select.select([proxy.stdout], [], [], 5)[0], "the proxy must bind its TLS listener")
+                        port = int(proxy.stdout.readline())
+                        with self.assertRaises(ssl.SSLCertVerificationError):
+                            with_untrusted = http.client.HTTPSConnection("127.0.0.1", port, timeout=5)
+                            with_untrusted.connect()
+                        trusted = http.client.HTTPSConnection("127.0.0.1", port, timeout=5,
+                                                             context=ssl.create_default_context(cafile=str(cert)))
+                        try:
+                            path = "/nomnomcam/api/v1/check?preserve=%2f&item=2"
+                            origin = "https://different-origin.example.test"
+                            trusted.request("POST", path, "fixture", {
+                                "Origin": origin, "X-Forwarded-Proto": "http, http", "X-Forwarded-For": "203.0.113.1, 203.0.113.2",
+                                "X-Forwarded-Host": "foreign", "X-Forwarded-Prefix": "/foreign", "X-Real-IP": "203.0.113.1",
+                                "Forwarded": "for=203.0.113.1",
+                            })
+                            response = trusted.getresponse()
+                            self.assertEqual(response.status, 200)
+                            self.assertEqual(json.load(response), {
+                                "path": path, "host": f"127.0.0.1:{port}", "origin": origin, "peer": ["127.0.0.1"],
+                                "scheme": ["https"], "unexpected": [], "body": "fixture",
+                            })
+                            trusted.request("POST", path, "fixture", {"Host": "foreign.example.test"})
+                            self.assertEqual(trusted.getresponse().status, 400)
+                        finally:
+                            trusted.close()
+                    finally:
+                        proxy.terminate()
+                        proxy.wait(timeout=5)
+            finally:
+                backend.shutdown()
+                thread.join()
+
+    def test_ledger_rejects_stale_future_or_pre_snapshot_deletion(self):
+        now = 2 * STORAGE["DAY_MS"]
+        identifier = "f109472a-5ff7-4e16-9f4b-19727df9ae69"
+        with tempfile.TemporaryDirectory(prefix="w6-ledger-", dir=ROOT) as directory:
+            ledger = Path(directory) / "fixture.json"
+
+            def save(exported, deleted):
+                ledger.write_text(json.dumps({"version": 1, "exportedAtUnixMs": exported,
+                                              "deletions": [{"accountId": identifier, "deletedAtUnixMs": deleted}]}))
+
+            save(now, now - 1)
+            self.assertEqual(STORAGE["fresh_ledger"](ledger, now - 2, now), (identifier, now - 1))
+            for exported, deleted, snapshot in [
+                (now - STORAGE["DAY_MS"], now - STORAGE["DAY_MS"], now - STORAGE["DAY_MS"]),
+                (now + 1, now, now - 2),
+                (now, now - 3, now - 2),
+            ]:
+                with self.subTest(exported=exported, deleted=deleted):
+                    save(exported, deleted)
+                    with self.assertRaises(STORAGE["GateError"]):
+                        STORAGE["fresh_ledger"](ledger, snapshot, now)
+
+
+class PublicationTests(unittest.TestCase):
+    def test_latest_moves_only_after_the_authenticated_digest_pull(self):
+        refs = {"latest": "sha256:" + "b" * 64}
+        writes = []
+        verified = False
+
+        def verify_pull():
+            nonlocal verified
+            self.assertEqual([refs.get(ref) for ref in (VERSION_TAG, COMMIT_TAG, DIGEST)], [DIGEST] * 3)
+            verified = True
+
+        def put(tag):
+            if tag == "latest":
+                self.assertTrue(verified)
+            writes.append(tag)
+            refs[tag] = refs[DIGEST] = DIGEST
+
+        with self.assertRaisesRegex(RuntimeError, "wrong image ID"):
+            PUBLISH["publish_release"]((VERSION_TAG, COMMIT_TAG), DIGEST, refs.get, put,
+                                       Mock(side_effect=RuntimeError("wrong image ID")))
+        self.assertEqual(writes, [VERSION_TAG, COMMIT_TAG])
+        self.assertNotEqual(refs["latest"], DIGEST)
+
+        PUBLISH["publish_release"]((VERSION_TAG, COMMIT_TAG), DIGEST, refs.get, put, verify_pull)
+        self.assertEqual(writes, [VERSION_TAG, COMMIT_TAG, "latest"])
+        self.assertEqual(refs["latest"], DIGEST)
+
+        refs["latest"] = None
+        with self.assertRaisesRegex(RuntimeError, "latest does not resolve to the tested manifest"):
+            PUBLISH["publish_release"]((VERSION_TAG, COMMIT_TAG), DIGEST, refs.get, Mock(), verify_pull)
+
+    def test_conflict_on_either_tag_prevents_writing_any_tag(self):
+        refs = {COMMIT_TAG: "sha256:" + "b" * 64}
+        with self.assertRaisesRegex(RuntimeError, f"{COMMIT_TAG}.*refusing to overwrite"):
+            PUBLISH["publish_immutable"]((VERSION_TAG, COMMIT_TAG), DIGEST, refs.get,
+                                         lambda tag: self.fail(f"unexpected registry write to {tag}"))
+
+    def test_missing_tag_is_added_and_both_tags_and_digest_are_verified(self):
+        refs = {VERSION_TAG: DIGEST}
+        written = []
+        seen = []
+
+        def lookup(ref):
+            seen.append(ref)
+            return refs.get(ref)
+
+        def put(tag):
+            written.append(tag)
+            refs[tag] = refs[DIGEST] = DIGEST
+
+        PUBLISH["publish_immutable"]((VERSION_TAG, COMMIT_TAG), DIGEST, lookup, put)
+        self.assertEqual(written, [COMMIT_TAG])
+        self.assertEqual(seen[-3:], [VERSION_TAG, COMMIT_TAG, DIGEST])
+        refs[DIGEST] = None
+        with self.assertRaisesRegex(RuntimeError, "does not resolve to the tested manifest"):
+            PUBLISH["publish_immutable"]((VERSION_TAG, COMMIT_TAG), DIGEST, lookup, put)
+
+    def test_only_oci_missing_references_allow_a_new_tag(self):
+        lookup = PUBLISH["lookup"]
+        for status, body, is_missing in [
+            (404, b'{"errors":[{"code":"MANIFEST_UNKNOWN"}]}', True),
+            (404, b'{"errors":[{"code":"NAME_UNKNOWN"}]}', True),
+            (404, b'<html>Not found</html>', False),
+            (403, b'{"errors":[{"code":"MANIFEST_UNKNOWN"}]}', False),
+        ]:
+            error = urllib.error.HTTPError("https://ghcr.io/", status, "fixture", {}, io.BytesIO(body))
+            with self.subTest(status=status, body=body), patch.dict(
+                lookup.__globals__, registry_request=Mock(side_effect=error)
+            ):
+                if is_missing:
+                    self.assertIsNone(lookup(VERSION_TAG, "fixture"))
+                else:
+                    with self.assertRaisesRegex(RuntimeError, f"HTTP {status}"):
+                        lookup(VERSION_TAG, "fixture")
+
+    def test_ghcr_manifest_header_must_match_returned_bytes(self):
+        with io.BytesIO(b'{"newManifest":true}') as response:
+            response.headers = {"Docker-Content-Digest": DIGEST}
+            lookup = PUBLISH["lookup"]
+            with patch.dict(lookup.__globals__, registry_request=lambda *_: response):
+                with self.assertRaisesRegex(RuntimeError, "does not match the digest header"):
+                    lookup(VERSION_TAG, "fixture")
+
+
+if __name__ == "__main__":
+    unittest.main()

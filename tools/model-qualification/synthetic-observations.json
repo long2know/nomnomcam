@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "mode": "synthetic",
+  "observations": [
+    {
+      "dish_id": "dish_1563984167",
+      "photo_sha256": "25198655909dc7bb2e70ce4c0f78db612f9bb63323777d7d9cd6e15af6699b76",
+      "status": "ok",
+      "correction": {"item_id": "row-a", "grams": 472},
+      "before": {
+        "elapsed_ms": 2097,
+        "items": [
+          {"id": "row-a", "name": "egg whites", "grams": 300, "kcal": 150, "fat_g": 1, "carbs_g": 1, "protein_g": 24, "reference_id": "ingr_0000000128"},
+          {"id": "row-b", "name": "pear", "grams": 110, "kcal": 60, "fat_g": 0, "carbs_g": 14, "protein_g": 0, "reference_id": null}
+        ]
+      },
+      "after": {
+        "elapsed_ms": 211,
+        "items": [
+          {"id": "row-a", "name": "egg whites", "grams": 472, "kcal": 236, "fat_g": 1.5, "carbs_g": 2, "protein_g": 38, "reference_id": "ingr_0000000128"},
+          {"id": "row-b", "name": "pear", "grams": 110, "kcal": 60, "fat_g": 0, "carbs_g": 14, "protein_g": 0, "reference_id": null}
+        ]
+      }
+    },
+    {
+      "dish_id": "dish_1561667238",
+      "status": "offline",
+      "reason": "Synthetic example of an unavailable provider; no call was made."
+    }
+  ]
+}

@@ -20,11 +20,15 @@ internal sealed class IdentityTestSite : IDisposable
     internal const string Mount = "/nomnomcam";
     private readonly string root = Path.Combine(AppContext.BaseDirectory, "identity-fixtures", Guid.NewGuid().ToString("N"));
     private readonly List<WebApplicationFactory<Program>> factories = [];
-    internal TestClock Clock { get; } = new();
+    private readonly HashSet<string> testDataDirectories = [];
+    internal string DataDirectory => Path.Combine(root, "data");
+    internal string LegacyKeyFile => Path.Combine(root, "identity.key");
+    internal TestClock Clock { get; }
     internal TestMailbox Mail { get; } = new();
 
-    internal IdentityTestSite()
+    internal IdentityTestSite(DateTimeOffset? now = null)
     {
+        Clock = new(now);
         Directory.CreateDirectory(Path.Combine(root, "contracts"));
         Directory.CreateDirectory(Path.Combine(root, "wwwroot", "_expo"));
         foreach (var name in new[] { "rice-correction.v1.json", "openapi.v1.json" })
@@ -32,16 +36,35 @@ internal sealed class IdentityTestSite : IDisposable
         File.WriteAllText(Path.Combine(root, "wwwroot", "build-base.json"), """{"baseUrl":"/nomnomcam"}""");
         File.WriteAllText(Path.Combine(root, "wwwroot", "index.html"), """<script src="/nomnomcam/_expo/index.js"></script>""");
         File.WriteAllText(Path.Combine(root, "wwwroot", "_expo", "index.js"), "");
-        File.WriteAllText(Path.Combine(root, "identity.key"), Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
+        File.WriteAllText(LegacyKeyFile, Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
+    }
+
+    internal string CreatePrivateDirectory(string name)
+    {
+        var path = Path.Combine(root, name);
+        if (OperatingSystem.IsWindows())
+            Directory.CreateDirectory(path);
+        else
+            Directory.CreateDirectory(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return path;
     }
 
     internal WebApplicationFactory<Program> Start(params (string Name, string Value)[] configuration) =>
         StartWith(null, configuration);
 
     internal WebApplicationFactory<Program> StartWith(Action<IServiceCollection>? configure,
-        params (string Name, string Value)[] configuration)
+        params (string Name, string Value)[] configuration) =>
+        StartWith(configure, false, configuration);
+
+    internal WebApplicationFactory<Program> StartWithSmtp(params (string Name, string Value)[] configuration) =>
+        StartWith(null, true, configuration);
+
+    private WebApplicationFactory<Program> StartWith(Action<IServiceCollection>? configure, bool useSmtp,
+        (string Name, string Value)[] configuration)
     {
-        var factory = new FixtureFactory(this, configuration, configure);
+        var directory = configuration.LastOrDefault(row => row.Name.Equals("NomNomCam:DataDirectory", StringComparison.OrdinalIgnoreCase)).Value;
+        testDataDirectories.Add(Path.GetFullPath(directory ?? DataDirectory, root));
+        var factory = new FixtureFactory(this, configuration, configure, useSmtp);
         factories.Add(factory);
         return factory;
     }
@@ -65,45 +88,56 @@ internal sealed class IdentityTestSite : IDisposable
     {
         foreach (var factory in factories)
             factory.Dispose();
-        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        foreach (var directory in testDataDirectories)
         {
-            DataSource = Path.Combine(root, "data", "nomnomcam.db"),
-            ForeignKeys = true,
-            DefaultTimeout = 5
-        }.ToString());
-        SqliteConnection.ClearPool(connection);
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(directory, "nomnomcam.db"),
+                ForeignKeys = true,
+                DefaultTimeout = 5
+            }.ToString());
+            SqliteConnection.ClearPool(connection);
+        }
         Directory.Delete(root, recursive: true);
     }
 
     private sealed class FixtureFactory(IdentityTestSite site, (string Name, string Value)[] configuration,
-        Action<IServiceCollection>? configure)
+        Action<IServiceCollection>? configure, bool useSmtp)
         : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseContentRoot(site.root);
-            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
-                new Dictionary<string, string?>
+            builder.ConfigureAppConfiguration((_, config) =>
+            {
+                var defaults = new Dictionary<string, string?>
                 {
                     ["BASE_URL"] = Mount,
-                    ["NomNomCam:DataDirectory"] = Path.Combine(site.root, "data"),
-                    ["NomNomCam:Identity:KeyFile"] = Path.Combine(site.root, "identity.key")
-                }.Concat(configuration.Select(row => new KeyValuePair<string, string?>(row.Name, row.Value)))));
+                    ["NomNomCam:DataDirectory"] = site.DataDirectory
+                };
+                if (!useSmtp)
+                    defaults["NomNomCam:Accounts:Enabled"] = "true";
+                config.AddInMemoryCollection(defaults);
+                config.AddInMemoryCollection(configuration.Select(row => new KeyValuePair<string, string?>(row.Name, row.Value)));
+            });
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<TimeProvider>();
                 services.AddSingleton<TimeProvider>(site.Clock);
-                services.RemoveAll<IIdentityMail>();
-                services.AddSingleton<IIdentityMail>(site.Mail);
+                if (!useSmtp)
+                {
+                    services.RemoveAll<IIdentityMail>();
+                    services.AddSingleton<IIdentityMail>(site.Mail);
+                }
                 configure?.Invoke(services);
             });
         }
     }
 }
 
-internal sealed class TestClock : TimeProvider
+internal sealed class TestClock(DateTimeOffset? now = null) : TimeProvider
 {
-    private long ticks = new DateTimeOffset(2026, 12, 5, 0, 0, 0, TimeSpan.Zero).Ticks;
+    private long ticks = (now ?? new DateTimeOffset(2026, 12, 5, 0, 0, 0, TimeSpan.Zero)).UtcTicks;
     public override DateTimeOffset GetUtcNow() => new(Interlocked.Read(ref ticks), TimeSpan.Zero);
     internal void Advance(TimeSpan amount) => Interlocked.Add(ref ticks, amount.Ticks);
 }

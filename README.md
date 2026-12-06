@@ -1,7 +1,7 @@
 # NomNomCam
 
-NomNomCam 1A is a private manual meal diary for the web. Sign in with an email
-code in **Account**, then choose **Open diary**. **Today** shows confirmed meals
+NomNomCam 1B is a private meal diary for the web. Sign in with an email code in
+**Account**, then choose **Open diary**. **Today** shows confirmed meals
 and server-calculated totals in your account’s time zone. **Add Meal** accepts
 manual nutrition or catalog foods and portions. Saving a draft does not log it.
 **History** lets you filter confirmed meals by date, open details, save a
@@ -9,14 +9,24 @@ correction, or delete a meal after confirmation. See the
 [browser identity guide](docs/identity-w1.md) and
 [diary API contract](src/NomNomCam.Api/Diary/README.md).
 
+The [photo and chat beta](docs/photo-edit-w5.md) adds **Use photo** and **Ask for
+an edit** to the signed-in editor. Analyze a selected photo or ask about one
+saved row, review the proposal, and choose whether to apply it to the draft.
+**Log meal** or **Save correction** is separate and explicit. AI is off by
+default; the opt-in provider is local Ollama only, with no cloud fallback.
+Photos and chat transcripts are not stored. Manual entry and core readiness
+work without a model. Estimates need review; the
+[holdout evaluation](docs/model-qualification.md) is separate from smoke tests.
+
 The guest notebook works without an account or API. Its sample changes only
 cooked rice from one cup to half a cup: the illustrative estimate falls by
 **100 kcal, 22 g carbs, 2 g protein, and 0.2 g fat**. The sample cannot be logged
-and resets on reload. The browser remains a manual notebook. The optional
-[local inference API](docs/inference-w4.md) is off by default and is not required
-for manual diary or readiness.
+and resets on reload.
 
 ## Run the container
+
+The following instructions build the container locally for development. For
+production, use the [operations runbook](docs/operations.md) instead.
 
 Use Docker with Compose v2 (`up --wait`), then open
 <http://127.0.0.1:8920/nomnomcam/>:
@@ -55,7 +65,7 @@ canonical lowercase, hyphenated UUID. Private Today, Add Meal, and History links
 use `?diary=1` on those same paths. There is no catch-all for unknown paths
 or missing assets.
 
-### Try signed-in 1A locally with Mailpit
+### Try the signed-in diary locally with Mailpit
 
 Use the development overlay only with disposable local data and synthetic
 addresses such as `me@example.test`. Do not use a release database or key.
@@ -75,6 +85,48 @@ get the one-time code from [Mailpit](http://127.0.0.1:8025). The browser tests
 use real mail and the private diary API, including draft, log, correction,
 and deletion flows. Stop the overlay with `"${compose[@]}" down` in the same shell.
 
+### Enable the local photo/chat beta
+
+Follow the [dedicated Ollama seeding instructions](docs/inference-w4.md#dedicated-compose-profile-cpu)
+to explicitly install the pinned local model. Then add the model profile to
+the signed-in development stack above:
+
+```bash
+local_ai=("${compose[@]}" -f compose.ollama.yaml --profile local-ai)
+NOMNOMCAM_LOCAL_AI_ENABLED=true "${local_ai[@]}" up --build --wait
+```
+
+In **Add Meal**, try **Use photo** with a disposable JPEG, PNG or WebP, or
+save a draft and use **Ask for an edit**. No model port is published. Stop the
+stack with `"${local_ai[@]}" down`.
+
+### Deploy the final image from GHCR
+
+After release publication, the production Compose starts the GHCR image
+with the same `.env` workflow as Game Portal. From the release checkout:
+
+```bash
+cp -n .env.example .env
+chmod 0600 .env
+# Edit .env and substitute its DOCKER_DATA path below (fresh installation).
+sudo install -d -m 0700 -o 1000 -g 1000 /PATH/TO/PRIVATE_LOCAL_STORAGE/nomnomcam/data
+docker compose -f compose.production.yaml up --wait
+```
+
+Match the directory ownership to `NOMNOMCAM_UID` and `NOMNOMCAM_GID` if you
+change them. No key generation step is needed. The default image is
+`ghcr.io/long2know/nomnomcam:latest`; set `NOMNOMCAM_PRODUCTION_IMAGE` to an
+approved version or `ghcr.io/long2know/nomnomcam@sha256:<manifest digest>` to
+pin it. The [production runbook](docs/operations.md#provision-the-independent-mount)
+covers the private HTTPS proxy, optional GMX SMTP settings and their
+visibility to Docker operators, and safe backup/restore.
+
+The stock GHCR image (`:latest` and `v0.1.0`) is built for `/nomnomcam`.
+Production maps `NOMNOMCAM_BASE_URL` to the container's `BASE_URL`, so a shared
+`.env` cannot substitute another service's base path. An alternate path
+requires a custom image built for that same path and a matching proxy route.
+The source-build `compose.yaml` still uses `BASE_URL` at build and runtime.
+
 ## API contracts
 
 The paths below are relative to the build base. `GET /health/live` confirms the
@@ -91,12 +143,13 @@ depends on SMTP or inference.
 - Errors under `/api` are `application/problem+json` with `status`, `code`
   and `requestId`; the latter matches the response's `X-Request-ID` header.
   An unknown API route is an HTTP 404, never an HTML shell.
-- The [PhotoProposalV1 schema](contracts/schemas/photo-proposal.v1.schema.json) and
-  [example](contracts/examples/photo-proposal.v1.json), and the
-  [EditProposalV1 schema](contracts/schemas/edit-proposal.v1.schema.json) and
-  [example](contracts/examples/edit-proposal.v1.json) are planned contracts only;
-  there are no corresponding endpoints. The edit example targets only `rice-1`
-  at illustrative base revision 7.
+- `GET /api/v1/inference/availability` reports the two local routes'
+  readiness. `POST /api/v1/drafts/{draftId}/analyze` accepts a photo and
+  base revision and returns a [photo proposal](contracts/schemas/photo-proposal.v1.schema.json)
+  or clarification. `POST /api/v1/drafts/{draftId}/chat` accepts a revision
+  and short edit request and returns an [edit proposal](contracts/schemas/edit-proposal.v1.schema.json)
+  or clarification. Neither POST updates the draft. See the
+  [inference contract](docs/inference-w4.md) for exact apply and error behavior.
 
 The Core proof uses decimal portions, energy in thousandths of a kcal, and
 macronutrients in milligrams. Each component is rounded to the nearest fixed
@@ -130,8 +183,7 @@ cp -R apps/client/dist/. artifacts/w0-publish/wwwroot/
 ```
 
 Run the smoke command above in another terminal. This checks integration but
-does not verify the container. The **W0 foundation** Actions workflow uses
-hosted Linux Docker/Compose, Mailpit, and the pinned Chromium headless shell. It
-attaches the tested `nomnomcam-w0-image.tar.gz` to successful runs for three
-days; load it with `docker image load -i nomnomcam-w0-image.tar.gz`. It does
-not publish to a registry.
+does not verify the container. Hosted PR checks include the baseline container
+and a release-candidate preview in Chromium and WebKit. Neither publishes to
+a registry. See the [release gates](docs/operations.md#qualification-handoff)
+and [photo/chat acceptance](docs/photo-edit-w5.md#candidate-acceptance).

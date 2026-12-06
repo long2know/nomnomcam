@@ -1,0 +1,18 @@
+services:
+  nomnomcam:
+    environment:
+      NomNomCam__AI__Enabled: ${NOMNOMCAM_LOCAL_AI_ENABLED:-false}
+      NomNomCam__AI__CloudAllowed: "false"
+      NomNomCam__AI__Routes__AnalyzePhoto: local
+      NomNomCam__AI__Routes__ProposeEdit: local
+      NomNomCam__AI__Profiles__local__Driver: Ollama
+      NomNomCam__AI__Profiles__local__Endpoint: http://desktop-ollama:11434
+      NomNomCam__AI__Profiles__local__Model: ${NOMNOMCAM_OLLAMA_MODEL:?Set the approved locally installed model tag}
+      NomNomCam__AI__Profiles__local__Digest: ${NOMNOMCAM_OLLAMA_DIGEST:?Set the approved installed model digest}
+      NomNomCam__AI__Profiles__local__Threads: ${NOMNOMCAM_OLLAMA_THREADS:-4}
+    networks: [default, devbox-inference]
+
+networks:
+  devbox-inference:
+    external: true
+    name: ${DEVBOX_OLLAMA_BRIDGE:?Set the name of the private DevBox Ollama bridge}

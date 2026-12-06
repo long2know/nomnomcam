@@ -69,6 +69,26 @@ namespace NomNomCam.Api.Identity.Migrations
                     b.ToTable("auth_sessions", (string)null);
                 });
 
+            modelBuilder.Entity("NomNomCam.Api.Identity.DeletionTombstone", b =>
+                {
+                    b.Property<string>("AccountId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("account_id");
+
+                    b.Property<long>("DeletedAtUnixMs")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("deleted_at_unix_ms");
+
+                    b.HasKey("AccountId");
+
+                    b.HasIndex("DeletedAtUnixMs");
+
+                    b.ToTable("account_deletions", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_account_deletions_deleted_at_unix_ms", "deleted_at_unix_ms > 0");
+                        });
+                });
+
             modelBuilder.Entity("NomNomCam.Api.Identity.EmailChallenge", b =>
                 {
                     b.Property<string>("Id")

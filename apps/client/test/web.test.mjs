@@ -5,9 +5,9 @@ import { extname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { resolveBaseUrl } from "../scripts/base-url.cjs";
+import { launchTestBrowser } from "./browser-helpers.mjs";
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
-const temp = fileURLToPath(new URL("../.cache/tmp/", import.meta.url));
 const screenshots = fileURLToPath(new URL("../.cache/screenshots/", import.meta.url));
 const routes = new Set(["/", "/add-meal", "/history", "/sample", "/account"]);
 const contentTypes = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
@@ -51,12 +51,7 @@ test("the exported guest notebook is responsive, keyboard-accessible, and read-o
     assert.ok(script.startsWith(`${prefix}/_expo/`), `Script must use the build prefix exactly once: ${script}`);
   }
 
-  await mkdir(temp, { recursive: true });
-  process.env.TMPDIR = process.env.TMP = process.env.TEMP = temp;
-  process.env.PLAYWRIGHT_BROWSERS_PATH ??= fileURLToPath(new URL("../.browser-cache/", import.meta.url));
-  const { chromium } = await import("playwright-core");
-  const browser = await chromium.launch({ executablePath: process.env.W0_BROWSER ?? process.env.CHROMIUM_PATH });
-  t.after(() => browser.close());
+  const browser = await launchTestBrowser(t, process.env.W0_BROWSER ?? process.env.CHROMIUM_PATH);
   const requests = [];
   const failed = [];
   const pageErrors = [];
