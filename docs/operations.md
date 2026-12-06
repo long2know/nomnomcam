@@ -8,9 +8,13 @@ digest** from the successful release workflow summary, not the Docker image
 ID or a tag. Use the Compose files from that approved release's source.
 
 Release only after W5 and W6 are accepted and integrated. The workflow accepts
-stable `vMAJOR.MINOR.PATCH` tags (first planned tag: `v0.1.0`) on commits in
-protected `main`. It builds one image, loads that OCI artifact into Docker for
-testing, and hands the exact tested OCI layout to a separate publishing job.
+stable `vMAJOR.MINOR.PATCH` tags (first planned tag: `v0.1.0`) only at the
+verified tip of `main`. GitHub reports `main` as not protected; the workflow
+checks the tag, checkout, remote-tracking ref and GitHub's current `main` tip
+itself. Pull requests targeting `dev` or `main` run the same image qualification
+on the PR merge commit without package access or an OCI upload. The trusted tag
+run builds one image, loads that OCI artifact into Docker for testing, and hands
+the exact tested OCI layout to a separate publishing job.
 Publication uses the job's ephemeral `GITHUB_TOKEN`. It creates only the release
 tag and `sha-<full commit>`, with no `latest` or visibility change, and verifies
 both resolve to the tested manifest. Existing different bytes under either tag
@@ -351,10 +355,11 @@ old snapshot**. Discard failed `.partial` files; they are not backups.
 
 ## Qualification handoff
 
-The tag workflow deliberately fails until **both** hooks are merged. It already
-runs the existing .NET/TypeScript checks and W0/W1/W3 guest, SMTP and private
-browser tests against the tested image. Neither hook may silently skip a
-required gate. Both get `W6_CANDIDATE_IMAGE`, `W6_CANDIDATE_ID`,
+The PR preview and tag workflow deliberately fail if either required hook,
+`tools/w5-release-gate.sh` or `tools/w6-production-gate.sh`, is missing. Both
+run after the .NET/TypeScript checks and W0/W1/W3 guest, SMTP and private browser
+tests against the loaded candidate. Neither hook may silently skip a required
+gate. Both get `W6_CANDIDATE_IMAGE`, `W6_CANDIDATE_ID`,
 `W6_MANIFEST_DIGEST`, `W6_BROWSERS=chromium,webkit`,
 `PLAYWRIGHT_BROWSERS_PATH`, and a fresh `W6_WORK_ROOT` inside the runner
 workspace. Use disposable files/mail, check running container image IDs,
@@ -367,30 +372,27 @@ do not rebuild, and clean up even on failure.
   model settings, not this base Compose file. If enabling uploads through
   Nginx, qualify `client_max_body_size` against the finalized app limit; don't
   remove the limit.
-- **Proof:** implement `tools/w6-production-gate.sh`. Run final browser
-  coverage in **both Chromium and WebKit** against production-like HTTPS.
-  Inspect running containers for live production mount behavior (the local
-  command below only renders the plan). Preflight the base with the candidate
-  manifest digest. In CI only, a test overlay may then set
-  `image: nomnomcam:candidate` and `pull_policy: never` before the GHCR digest
-  exists. Keep the base secure flags; no development loopback HTTP sign-in.
-  On the hosted runner, verify the live bind's `/data` and `/data/keys`
-  report actual `1654:1654` and mode `0700` with `stat`, including after
-  restore. No filesystem metadata emulation in the live or restore gates.
-  Use a disposable `1654:1654` bind, a TLS-capable test SMTP relay, and a
-  fresh runner-only cert with matching SAN. E.g. generate a one-day leaf
-  with `openssl req -x509 -newkey rsa:2048 -nodes -days 1` into
-  `W6_WORK_ROOT`, use `curl --cacert` and scope browser certificate handling
-  to the isolated test contexts. Do not touch user/global trust or disable
-  TLS verification outside that test. Assert core ready with AI off,
-  trusted-hop mount/refresh, origin/secure-cookie boundaries, real mail,
-  confirmed diary after restart, cold backup to a fresh bind and replay of
-  a post-snapshot deletion before login. Exercise the actual app, not only
-  `sqlite3`. Prove both the retained meal and absence of deleted data after
-  the restore. Use the existing W3 tests as the manual behavior baseline.
+- **W6 / Proof:** `tools/w6-production-gate.sh` renders the production Compose
+  plans with the candidate manifest and synthetic mounts; it also renders the
+  optional Ollama overlay when present without starting it. Its test-only
+  Compose override runs the exact loaded image ID with `pull_policy: never`,
+  separate private `1654:1654` binds and loopback-published test endpoints.
+  It uses a single trusted Docker-local TLS proxy and a disposable Mailpit
+  that requires STARTTLS. Chromium and WebKit run the guest and private diary
+  tests against `/nomnomcam`, with certificate verification on and a disposable
+  CA scoped to the test process tree. WebKit on the hosted Linux runner is
+  not a substitute for real Safari or Android device checks.
+  A separate two-account test checks real mail, secure cookies, manual diary
+  persistence across restart, and a cold restore to a fresh bind. It replays
+  a fresh post-snapshot deletion offline, clears backed-up sessions/challenges,
+  and checks that fresh login sees the surviving meal but not the deleted
+  account's history. Test data, logs, certificate keys and ledgers are cleaned
+  up and never uploaded. The tag job checks the exact tested manifest again
+  before publication.
 
 Daemon-free deployment checks: `python3 -B tools/test_release_operations.py`.
 These render the actual relay/authenticated Compose plans with synthetic bind
-files and simulated POSIX ownership/modes, and exercise publication guards
-without contacting GHCR. They do not replace a hosted gate, actual
-authenticated/public pull checks, or an app restore drill.
+files and simulated POSIX ownership/modes. They also check the test-only
+overlay, run the proxy over loopback TLS (Node and OpenSSL required), and
+exercise ledger freshness and publication guards. They do not replace a
+hosted gate, actual authenticated/public pull checks, or an app restore drill.

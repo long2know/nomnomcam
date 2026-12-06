@@ -3,11 +3,13 @@ name: Qualify and publish the release image
 on:
   push:
     tags: ["v*"]
+  pull_request:
+    branches: [dev, main]
 
 permissions: {}
 
 concurrency:
-  group: nomnomcam-ghcr-release
+  group: ${{ github.event_name == 'pull_request' && format('nomnomcam-release-preview-{0}', github.event.number) || 'nomnomcam-ghcr-release' }}
   cancel-in-progress: false
 
 defaults:
@@ -16,7 +18,7 @@ defaults:
 
 jobs:
   verify:
-    if: github.repository == 'long2know/nomnomcam' && github.event.deleted == false
+    if: github.repository == 'long2know/nomnomcam' && (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -38,28 +40,36 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Require a stable semver tag of protected main
+      - name: Verify the preview revision or authorize a stable tag of main
         id: authorize
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
         run: |
+          revision="$(git rev-parse --verify "${GITHUB_SHA}^{commit}")"
+          [[ "$revision" == "$(git rev-parse HEAD)" ]]
+          printf 'revision=%s\n' "$revision" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            printf 'version=0.0.0-preview\n' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           semver='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
-          [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" =~ $semver && ${#GITHUB_REF_NAME} -le 128 ]]
-          revision="$(git rev-parse --verify "${GITHUB_REF}^{commit}")"
-          [[ "$revision" == "$(git rev-parse --verify "${GITHUB_SHA}^{commit}")" && "$revision" == "$(git rev-parse HEAD)" ]]
-          main_tip="$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq 'select(.protected == true) | .commit.sha')"
-          [[ "$main_tip" == "$(git rev-parse --verify refs/remotes/origin/main)" ]]
-          git merge-base --is-ancestor "$revision" "$main_tip"
-          printf 'tag=%s\nrevision=%s\n' "$GITHUB_REF_NAME" "$revision" >> "$GITHUB_OUTPUT"
+          [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF" == "refs/tags/$GITHUB_REF_NAME" ]]
+          [[ "$GITHUB_REF_NAME" =~ $semver && ${#GITHUB_REF_NAME} -le 128 ]]
+          [[ "$revision" == "$(git rev-parse --verify "${GITHUB_REF}^{commit}")" ]]
+          main_tip="$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq 'select(.name == "main") | .commit.sha')"
+          [[ "$revision" == "$main_tip" && "$main_tip" == "$(git rev-parse --verify refs/remotes/origin/main)" ]]
+          printf 'tag=%s\nversion=%s\n' "$GITHUB_REF_NAME" "${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
       - name: Require both post-W5 release gates
         run: |
+          missing=0
           for hook in tools/w5-release-gate.sh tools/w6-production-gate.sh; do
-            if [[ ! -s "$hook" ]]; then
-              echo "::error::Missing required release gate: $hook. Do not tag before W5 and W6 are ready."
-              exit 1
+            if [[ ! -f "$hook" || ! -s "$hook" ]]; then
+              echo "::error::Missing required release gate: $hook. PR preview and publication both require W5 and W6."
+              missing=1
             fi
           done
+          exit "$missing"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24.23.0
@@ -82,22 +92,25 @@ jobs:
       - name: Install pinned Chromium and WebKit
         working-directory: apps/client
         run: npm exec -- playwright-core install --with-deps chromium webkit --only-shell
-      - name: Provide the OCI copy tool
+      - name: Provide OCI copy and browser certificate tools
         run: |
-          if ! command -v skopeo >/dev/null; then
+          packages=()
+          command -v skopeo >/dev/null || packages+=(skopeo)
+          command -v certutil >/dev/null || packages+=(libnss3-tools)
+          if ((${#packages[@]})); then
             sudo apt-get update
-            sudo apt-get install -y --no-install-recommends skopeo
+            sudo apt-get install -y --no-install-recommends "${packages[@]}"
           fi
       - name: Build once and load the candidate from its OCI layout
         id: candidate
         env:
-          RELEASE_TAG: ${{ steps.authorize.outputs.tag }}
+          VERSION: ${{ steps.authorize.outputs.version }}
           REVISION: ${{ steps.authorize.outputs.revision }}
         run: |
           mkdir -p artifacts/release "$W6_WORK_ROOT"
           docker buildx create --name w6-release --driver docker-container
           docker buildx build --builder w6-release --platform linux/amd64 --provenance=false --sbom=false \
-            --build-arg "VERSION=${RELEASE_TAG#v}" --build-arg "REVISION=$REVISION" --build-arg BASE_URL=/nomnomcam \
+            --build-arg "VERSION=$VERSION" --build-arg "REVISION=$REVISION" --build-arg BASE_URL=/nomnomcam \
             --output type=oci,tar=false,dest=artifacts/release/image .
           source=oci:artifacts/release/image
           manifest_file=artifacts/release/manifest.json
@@ -112,19 +125,38 @@ jobs:
           [[ "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$W6_CANDIDATE_IMAGE")" == linux/amd64 ]]
           [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.source"}}' "$W6_CANDIDATE_IMAGE")" == https://github.com/long2know/nomnomcam ]]
           [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$W6_CANDIDATE_IMAGE")" == "$REVISION" ]]
-          [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$W6_CANDIDATE_IMAGE")" == "${RELEASE_TAG#v}" ]]
+          [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$W6_CANDIDATE_IMAGE")" == "$VERSION" ]]
           printf 'W6_MANIFEST_DIGEST=%s\nW6_CANDIDATE_ID=%s\n' "$manifest" "$image_id" >> "$GITHUB_ENV"
           printf 'manifest=%s\nimage_id=%s\nartifact=nomnomcam-tested-oci-%s-%s\n' \
             "$manifest" "$image_id" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
       - name: Run existing HTTP, guest, mail, and W3 private browser tests
         run: |
-          compose=(docker compose --env-file .env.example -p nomnomcam-w6-w3 -f compose.yaml -f compose.mailpit.yaml --profile mailpit)
+          umask 077
+          project="nomnomcam-w6-w3-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          volume_override="$W6_WORK_ROOT/$project.yaml"
+          smoke_log="$W6_WORK_ROOT/$project.log"
+          printf 'volumes:\n  nomnomcam-data:\n    name: %s-data\n' "$project" > "$volume_override"
+          compose=(docker compose --env-file .env.example -p "$project" -f compose.yaml -f compose.mailpit.yaml -f "$volume_override" --profile mailpit)
           cleanup() {
-            if [[ $? != 0 ]]; then "${compose[@]}" logs --no-color >&2 || true; fi
-            "${compose[@]}" down -v
+            local result=$?
+            if ! "${compose[@]}" down -v; then
+              echo "::error::Could not remove the isolated HTTP smoke stack."
+              result=1
+            fi
+            rm -f -- "$volume_override" "$smoke_log" || result=1
+            exit "$result"
           }
           trap cleanup EXIT
+          smoke() {
+            local label=$1
+            shift
+            if ! "$@" > "$smoke_log" 2>&1; then
+              echo "::error::$label failed (private diagnostics not emitted)."
+              return 1
+            fi
+            echo "$label passed."
+          }
           docker tag "$W6_CANDIDATE_ID" nomnomcam:w0
           "${compose[@]}" pull mailpit
           "${compose[@]}" run --rm --no-deps --pull never --entrypoint sh nomnomcam -eu -c \
@@ -149,16 +181,17 @@ jobs:
             done
           SH
           export W0_URL=http://127.0.0.1:8920/nomnomcam W3_URL=http://127.0.0.1:8920/nomnomcam W3_MAILPIT_URL=http://127.0.0.1:8025
-          node tools/w0-smoke.mjs "$W0_URL"
-          npm --prefix apps/client run test:web
-          node tools/w1-mail-smoke.mjs "$W3_URL" "$W3_MAILPIT_URL"
-          npm --prefix apps/client run test:e2e
+          smoke 'HTTP smoke' node tools/w0-smoke.mjs "$W0_URL"
+          smoke 'Guest browser tests' npm --prefix apps/client run test:web
+          smoke 'Mail smoke' node tools/w1-mail-smoke.mjs "$W3_URL" "$W3_MAILPIT_URL"
+          smoke 'Private browser tests' npm --prefix apps/client run test:e2e
       - name: Run the W5 photo and chat release gate
         run: bash -euo pipefail tools/w5-release-gate.sh
       - name: Run Proof's HTTPS, restart, restore, privacy, and cross-browser production gate
         run: bash -euo pipefail tools/w6-production-gate.sh
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.event_name == 'push' && github.ref_type == 'tag' && steps.authorize.outputs.tag != ''
         with:
           name: ${{ steps.candidate.outputs.artifact }}
           path: artifacts/release/image/
@@ -168,6 +201,7 @@ jobs:
 
   publish:
     needs: verify
+    if: github.repository == 'long2know/nomnomcam' && github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted && needs.verify.result == 'success' && needs.verify.outputs.tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

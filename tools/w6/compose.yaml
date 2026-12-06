@@ -1,0 +1,60 @@
+# Test only, layered onto compose.production.yaml. Not a deployment recipe.
+services:
+  nomnomcam:
+    image: ${W6_CANDIDATE_ID:?Load the qualified candidate}
+    pull_policy: never
+    environment:
+      SSL_CERT_FILE: /run/nomnomcam/qa-ca.crt
+      SSL_CERT_DIR: /run/nomnomcam
+    volumes:
+      - type: bind
+        source: ${W6_RUN_DIR}/certs/ca-certificates.crt
+        target: /run/nomnomcam/qa-ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
+    logging:
+      driver: local
+
+  proxy:
+    image: node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
+    user: "1654:1654"
+    command: ["node", "/qa-proxy.mjs", "/qa/proxy.crt", "/qa/proxy.key", "http://nomnomcam:8080", "0.0.0.0", "8443"]
+    ports: ["127.0.0.1::8443"]
+    volumes:
+      - type: bind
+        source: ./tools/w6/https-proxy.mjs
+        target: /qa-proxy.mjs
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${W6_RUN_DIR}/proxy
+        target: /qa
+        read_only: true
+        bind:
+          create_host_path: false
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+
+  mailpit:
+    image: axllent/mailpit:v1.30.0@sha256:0059ef81e492a7192af3816281eed6859eb078bd7bdc58b76757c13e10e53a7d
+    user: "1654:1654"
+    environment:
+      MP_DATABASE: /inbox/mailpit.db
+      MP_DISABLE_VERSION_CHECK: "true"
+      MP_MAX_MESSAGES: "50"
+      MP_SMTP_TLS_CERT: /qa/mailpit.crt
+      MP_SMTP_TLS_KEY: /qa/mailpit.key
+      MP_SMTP_REQUIRE_STARTTLS: "true"
+    ports: ["127.0.0.1::8025"]
+    tmpfs: ["/inbox:mode=0700,uid=1654,gid=1654"]
+    volumes:
+      - type: bind
+        source: ${W6_RUN_DIR}/mailpit
+        target: /qa
+        read_only: true
+        bind:
+          create_host_path: false
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]

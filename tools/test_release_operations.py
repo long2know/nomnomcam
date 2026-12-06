@@ -1,12 +1,17 @@
+import http.client
 import io
 import json
 import os
 import runpy
+import select
+import ssl
 import stat
 import subprocess
 import tempfile
+import threading
 import unittest
 import urllib.error
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -14,6 +19,7 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = runpy.run_path(str(ROOT / "tools/check-production-config.py"))
 PUBLISH = runpy.run_path(str(ROOT / "tools/publish-ghcr.py"))
+STORAGE = runpy.run_path(str(ROOT / "tools/w6/storage.py"))
 DIGEST = "sha256:" + "a" * 64
 VERSION_TAG = "v0.1.0"
 COMMIT_TAG = "sha-" + "0" * 40
@@ -46,10 +52,12 @@ class ProductionComposeTests(unittest.TestCase):
             "NOMNOMCAM_SMTP_USERNAME": "fixture",
         }
 
-    def compose(self, authenticated=False):
+    def compose(self, authenticated=False, override=None):
         args = ["docker", "compose", "--env-file", "/dev/null", "-f", "compose.production.yaml"]
         if authenticated:
             args += ["-f", "deploy/compose.production.smtp.yaml"]
+        if override:
+            args += ["-f", override]
         return subprocess.run(args + ["config", "--no-path-resolution", "--format", "json"],
                               cwd=ROOT, env=self.env, text=True, capture_output=True)
 
@@ -136,6 +144,108 @@ class ProductionComposeTests(unittest.TestCase):
         self.key.write_bytes(b"not-a-base64-32-byte-key")
         with self.assertRaisesRegex(ValueError, "base64-encoded 32-byte key"):
             self.check_fixture(self.rendered())
+
+    def test_test_only_overlay_uses_loaded_runtime_and_stays_on_loopback(self):
+        self.env.update(W6_CANDIDATE_ID=DIGEST, W6_RUN_DIR=str(self.install.parent), NOMNOMCAM_PORT="0")
+        result = self.compose(override="tools/w6/compose.yaml")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        services = json.loads(result.stdout)["services"]
+        app = services["nomnomcam"]
+        self.assertEqual((app["image"], app["pull_policy"]), (DIGEST, "never"))
+        self.assertNotIn("build", app)
+        self.assertNotIn("NomNomCam__Identity__AllowLoopbackHttp", app["environment"])
+        self.assertEqual(app["environment"]["NomNomCam__Identity__Smtp__EnableStartTls"], "true")
+        self.assertEqual(services["mailpit"]["environment"]["MP_SMTP_REQUIRE_STARTTLS"], "true")
+        self.assertEqual({name: [(port["host_ip"], port["target"], str(port.get("published", "0")))
+                                 for port in service["ports"]] for name, service in services.items()},
+                         {"nomnomcam": [("127.0.0.1", 8080, "0")], "proxy": [("127.0.0.1", 8443, "0")],
+                          "mailpit": [("127.0.0.1", 8025, "0")]})
+
+
+class ProductionGateFixtureTests(unittest.TestCase):
+    def test_tls_proxy_preserves_mount_host_origin_and_replaces_the_forwarding_chain(self):
+        class Backend(BaseHTTPRequestHandler):
+            def do_POST(self):
+                result = json.dumps({
+                    "path": self.path, "host": self.headers.get("Host"), "origin": self.headers.get("Origin"),
+                    "peer": self.headers.get_all("X-Forwarded-For"), "scheme": self.headers.get_all("X-Forwarded-Proto"),
+                    "unexpected": [name for name in self.headers if name.lower() in (
+                        "x-forwarded-host", "x-forwarded-prefix", "x-real-ip", "forwarded")],
+                    "body": self.rfile.read(int(self.headers["Content-Length"])).decode(),
+                }).encode()
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(result)
+
+            def log_message(self, *_):
+                pass
+
+        with tempfile.TemporaryDirectory(prefix="w6-tls-", dir=ROOT) as directory, HTTPServer(("127.0.0.1", 0), Backend) as backend:
+            scratch = Path(directory)
+            cert, key = scratch / "leaf.crt", scratch / "leaf.key"
+            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                            "-subj", "/CN=release-test", "-addext", "subjectAltName=IP:127.0.0.1",
+                            "-out", cert, "-keyout", key], capture_output=True, check=True)
+            thread = threading.Thread(target=backend.serve_forever)
+            thread.start()
+            try:
+                with subprocess.Popen(["node", ROOT / "tools/w6/https-proxy.mjs", cert, key,
+                                       f"http://127.0.0.1:{backend.server_port}", "127.0.0.1", "0"],
+                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as proxy:
+                    try:
+                        self.assertTrue(select.select([proxy.stdout], [], [], 5)[0], "the proxy must bind its TLS listener")
+                        port = int(proxy.stdout.readline())
+                        with self.assertRaises(ssl.SSLCertVerificationError):
+                            with_untrusted = http.client.HTTPSConnection("127.0.0.1", port, timeout=5)
+                            with_untrusted.connect()
+                        trusted = http.client.HTTPSConnection("127.0.0.1", port, timeout=5,
+                                                             context=ssl.create_default_context(cafile=str(cert)))
+                        try:
+                            path = "/nomnomcam/api/v1/check?preserve=%2f&item=2"
+                            origin = "https://different-origin.example.test"
+                            trusted.request("POST", path, "fixture", {
+                                "Origin": origin, "X-Forwarded-Proto": "http, http", "X-Forwarded-For": "203.0.113.1, 203.0.113.2",
+                                "X-Forwarded-Host": "foreign", "X-Forwarded-Prefix": "/foreign", "X-Real-IP": "203.0.113.1",
+                                "Forwarded": "for=203.0.113.1",
+                            })
+                            response = trusted.getresponse()
+                            self.assertEqual(response.status, 200)
+                            self.assertEqual(json.load(response), {
+                                "path": path, "host": f"127.0.0.1:{port}", "origin": origin, "peer": ["127.0.0.1"],
+                                "scheme": ["https"], "unexpected": [], "body": "fixture",
+                            })
+                            trusted.request("POST", path, "fixture", {"Host": "foreign.example.test"})
+                            self.assertEqual(trusted.getresponse().status, 400)
+                        finally:
+                            trusted.close()
+                    finally:
+                        proxy.terminate()
+                        proxy.wait(timeout=5)
+            finally:
+                backend.shutdown()
+                thread.join()
+
+    def test_ledger_rejects_stale_future_or_pre_snapshot_deletion(self):
+        now = 2 * STORAGE["DAY_MS"]
+        identifier = "f109472a-5ff7-4e16-9f4b-19727df9ae69"
+        with tempfile.TemporaryDirectory(prefix="w6-ledger-", dir=ROOT) as directory:
+            ledger = Path(directory) / "fixture.json"
+
+            def save(exported, deleted):
+                ledger.write_text(json.dumps({"version": 1, "exportedAtUnixMs": exported,
+                                              "deletions": [{"accountId": identifier, "deletedAtUnixMs": deleted}]}))
+
+            save(now, now - 1)
+            self.assertEqual(STORAGE["fresh_ledger"](ledger, now - 2, now), (identifier, now - 1))
+            for exported, deleted, snapshot in [
+                (now - STORAGE["DAY_MS"], now - STORAGE["DAY_MS"], now - STORAGE["DAY_MS"]),
+                (now + 1, now, now - 2),
+                (now, now - 3, now - 2),
+            ]:
+                with self.subTest(exported=exported, deleted=deleted):
+                    save(exported, deleted)
+                    with self.assertRaises(STORAGE["GateError"]):
+                        STORAGE["fresh_ledger"](ledger, snapshot, now)
 
 
 class PublicationTests(unittest.TestCase):
