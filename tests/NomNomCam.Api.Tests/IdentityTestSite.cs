@@ -22,6 +22,7 @@ internal sealed class IdentityTestSite : IDisposable
     private readonly List<WebApplicationFactory<Program>> factories = [];
     private readonly HashSet<string> testDataDirectories = [];
     internal string DataDirectory => Path.Combine(root, "data");
+    internal string LegacyKeyFile => Path.Combine(root, "identity.key");
     internal TestClock Clock { get; }
     internal TestMailbox Mail { get; } = new();
 
@@ -35,7 +36,7 @@ internal sealed class IdentityTestSite : IDisposable
         File.WriteAllText(Path.Combine(root, "wwwroot", "build-base.json"), """{"baseUrl":"/nomnomcam"}""");
         File.WriteAllText(Path.Combine(root, "wwwroot", "index.html"), """<script src="/nomnomcam/_expo/index.js"></script>""");
         File.WriteAllText(Path.Combine(root, "wwwroot", "_expo", "index.js"), "");
-        File.WriteAllText(Path.Combine(root, "identity.key"), Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
+        File.WriteAllText(LegacyKeyFile, Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
     }
 
     internal string CreatePrivateDirectory(string name)
@@ -52,11 +53,18 @@ internal sealed class IdentityTestSite : IDisposable
         StartWith(null, configuration);
 
     internal WebApplicationFactory<Program> StartWith(Action<IServiceCollection>? configure,
-        params (string Name, string Value)[] configuration)
+        params (string Name, string Value)[] configuration) =>
+        StartWith(configure, false, configuration);
+
+    internal WebApplicationFactory<Program> StartWithSmtp(params (string Name, string Value)[] configuration) =>
+        StartWith(null, true, configuration);
+
+    private WebApplicationFactory<Program> StartWith(Action<IServiceCollection>? configure, bool useSmtp,
+        (string Name, string Value)[] configuration)
     {
         var directory = configuration.LastOrDefault(row => row.Name.Equals("NomNomCam:DataDirectory", StringComparison.OrdinalIgnoreCase)).Value;
         testDataDirectories.Add(Path.GetFullPath(directory ?? DataDirectory, root));
-        var factory = new FixtureFactory(this, configuration, configure);
+        var factory = new FixtureFactory(this, configuration, configure, useSmtp);
         factories.Add(factory);
         return factory;
     }
@@ -94,7 +102,7 @@ internal sealed class IdentityTestSite : IDisposable
     }
 
     private sealed class FixtureFactory(IdentityTestSite site, (string Name, string Value)[] configuration,
-        Action<IServiceCollection>? configure)
+        Action<IServiceCollection>? configure, bool useSmtp)
         : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -102,20 +110,25 @@ internal sealed class IdentityTestSite : IDisposable
             builder.UseContentRoot(site.root);
             builder.ConfigureAppConfiguration((_, config) =>
             {
-                config.AddInMemoryCollection(new Dictionary<string, string?>
+                var defaults = new Dictionary<string, string?>
                 {
                     ["BASE_URL"] = Mount,
-                    ["NomNomCam:DataDirectory"] = site.DataDirectory,
-                    ["NomNomCam:Identity:KeyFile"] = Path.Combine(site.root, "identity.key")
-                });
+                    ["NomNomCam:DataDirectory"] = site.DataDirectory
+                };
+                if (!useSmtp)
+                    defaults["NomNomCam:Accounts:Enabled"] = "true";
+                config.AddInMemoryCollection(defaults);
                 config.AddInMemoryCollection(configuration.Select(row => new KeyValuePair<string, string?>(row.Name, row.Value)));
             });
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<TimeProvider>();
                 services.AddSingleton<TimeProvider>(site.Clock);
-                services.RemoveAll<IIdentityMail>();
-                services.AddSingleton<IIdentityMail>(site.Mail);
+                if (!useSmtp)
+                {
+                    services.RemoveAll<IIdentityMail>();
+                    services.AddSingleton<IIdentityMail>(site.Mail);
+                }
                 configure?.Invoke(services);
             });
         }

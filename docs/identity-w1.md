@@ -1,16 +1,17 @@
 # W1 browser identity
 
 The [v1 OpenAPI](../contracts/openapi.v1.json) paths are relative to `BASE_URL`.
-The guest web preview works without SMTP or an identity key. No identity data
-is shared with other apps or previous deployments.
+The guest web preview works without SMTP or an operator-provisioned identity
+key. No identity data is shared with other apps or installations.
 
 ## Browser API
 
 1. `GET /api/v1/auth/session` returns `authenticated`, `available`, `csrfToken`,
-   and `timeZone`. `available` means sign-in is configured for this transport,
-   not that mail was delivered. `timeZone` is `null` for guests. An unsupported
-   transport returns `available: false` and a null token. Keep the token in
-   memory and use same-origin requests with cookies; never store a bearer token.
+   and `timeZone`. `available` means new sign-in is enabled and mail is
+   configured for this transport, not that mail was delivered. `timeZone` is
+   `null` for guests. An unsupported browser transport returns `available: false`
+   and a null token. Keep the token in memory and use same-origin requests with
+   cookies; never store a bearer token.
 2. Send `POST /api/v1/auth/code` with `{ "email": "<address>" }`. The uniform
    `202` response contains `challengeId`, `status: "requested"`, and
    `expiresInSeconds: 600` from creation. Only SMTP delivers the six-digit code.
@@ -32,7 +33,10 @@ is shared with other apps or previous deployments.
    `"purpose": "delete_account"`, then send that `challengeId` and `code` in
    the JSON body of `DELETE /api/v1/account` from the same signed-in browser
    session. This revokes all sessions and invalidates prior codes for the account.
-   A later independent sign-in creates a new account ID.
+   A later independent sign-in creates a new account ID. Disabling new sign-in
+   does not revoke sessions or prevent sign-out. Signed-in accounts can still
+   request deletion codes if SMTP is enabled and configured; deletion never
+   bypasses fresh verification.
 
 Every mapped unsafe operation under `/api` requires the exact same effective
 `Origin` and the `X-CSRF-Token` header from bootstrap. Responses use
@@ -50,41 +54,75 @@ Set configuration via environment variables (`__` separates config segments):
 | Variable | Purpose |
 |---|---|
 | `NomNomCam__DataDirectory` | Private persistent directory; `/data` in the image, `data` under the content root otherwise |
-| `NomNomCam__Identity__KeyFile` | Readable file containing one base64-encoded random 32-byte key |
-| `NomNomCam__Identity__Smtp__Host`, `__Port`, `__From` | SMTP server, port (default 587), and sender; each uses the prefix `NomNomCam__Identity__Smtp` |
-| `NomNomCam__Identity__Smtp__EnableStartTls` | Defaults to `true`; disable only in the credential-free local overlay |
-| `NomNomCam__Identity__Smtp__Username`, `__PasswordFile` | Optional authenticated SMTP pair; `PasswordFile` contains the password only, and requires STARTTLS |
-| `NomNomCam__TrustedProxies__0` | Optional literal IP of the immediate HTTPS proxy; additional array entries allow alternative peers |
+| `NomNomCam__Accounts__Enabled` | Enable new sign-in; off by default with canonical SMTP configuration |
+| `NomNomCam__Smtp__Enabled` | Enable email delivery; off by default |
+| `NomNomCam__Smtp__Host`, `NomNomCam__Smtp__Port`, `NomNomCam__Smtp__From` | Relay, port, and approved sender; the port defaults to 587 for STARTTLS or 465 for implicit TLS |
+| `NomNomCam__Smtp__Security` | `starttls` (default, requires the upgrade) or `tls` (implicit TLS from connection start) |
+| `NomNomCam__Smtp__Username`, `NomNomCam__Smtp__Password`, `NomNomCam__Smtp__PasswordFile` | Optional SMTP authentication; requires TLS, a username, and exactly one password source |
+| `NomNomCam__BehindHttpsProxy` | Opt into an exclusive private HTTPS-terminator hop, off by default outside production Compose |
+| `NomNomCam__TrustedProxies__0` | Alternative to `BehindHttpsProxy`; literal IP of the immediate HTTPS proxy, with more indexed entries for alternate peers |
 
-Use the container app UID (`1654` in the pinned image) for the data directory
-and provision it as `0700`. Create the identity key once, with `umask 077`
-and `openssl rand -base64 32` or an equivalent CSPRNG. Keep the same key across
-restarts/upgrades, separate per deployment. Mount secret files read-only with
-`0400` or `0600`, readable by the app UID only. Do not copy secrets into source,
-image layers, logs, or plaintext environment settings. The SQLite database
-and its WAL share the private directory; use SQLite-aware backups (or stop
-the app before copying) and secure the key backup separately. Losing or
-replacing the key invalidates sessions and prevents matching existing email
-digests; do not generate a replacement on startup.
+With canonical configuration, enable both Accounts and SMTP for new sign-in.
+Any `NomNomCam:Smtp` settings select that entire section: values are never
+filled from `NomNomCam:Identity:Smtp`. The old SMTP section is supported when
+the canonical section is absent and can still enable sign-in without the new
+Accounts setting. An explicit Accounts setting always controls new sign-in.
 
-ASP.NET Data Protection (used by antiforgery, not by the identity lookup key)
-uses the stable application name `NomNomCam` and persists its XML key ring in
-`${NomNomCam__DataDirectory}/keys`. Use a separate data directory for each
-installation, outside the public web root. The app creates `keys` as `0700`
-on Unix and refuses to start when the private directory or key ring is unavailable. Own both with the
-app UID and do not symlink them. The stock file-backed ring is **not encrypted
-by ASP.NET** without a separately configured key encryptor such as a
-certificate. Restrict filesystem access, use encrypted storage and encrypted
-backups, and include the matching ring and identity key in the restore set.
-Never copy either key into a container image or published artifact. Refresh
-bootstrap once after upgrading from the old ephemeral ring.
+For authenticated SMTP, prefer `PasswordFile`: mount a file containing only
+the password read-only, owned by and readable only by the app UID
+(`0400` or `0600` on Unix). Alternatively, supply `Password` from a private,
+untracked operator `.env` file. Restrict access to the file, the Docker daemon,
+and container inspection; don't print rendered Compose configuration or
+environment values with real credentials. Do not put credentials into source,
+image layers, logs, or public artifacts. There is no plaintext fallback or
+certificate-validation override.
 
-Serve browser traffic over HTTPS. If a proxy terminates TLS, preserve the
-public `Host`, remove client-supplied forwarding headers, and set both
-`X-Forwarded-Proto` and `X-Forwarded-For`. Only one hop from an explicitly
-configured trusted peer is applied; forwarded host is ignored. Don't publish
-the app's backend port publicly. Browser and session cookies have a
-NomNomCam-specific name and path (`<BASE_URL>/api`), no Domain,
+### Single persistent bind
+
+Own the `0700` data directory with the effective app UID configured for the
+service and keep it outside the public web root. On a fresh install the app generates
+its own random 32-byte lookup key, protects it with ASP.NET Data Protection,
+and atomically writes `identity.lookup.v1` at the data-directory root with
+mode `0600` on Unix. This happens even with SMTP off. Data Protection also
+supports antiforgery and persists its key ring in `/data/keys`, a `0700`
+directory. The stock XML ring is **not itself encrypted** at rest; use private,
+app-owned storage (no symlinks), encrypted storage and backups, and a distinct
+directory per installation.
+
+Keep the whole `/data` bind together for restarts, upgrades, and restores,
+including the SQLite database, `identity.lookup.v1`, and `keys/`. Stop the
+app before copying the directory or use the documented W6 backup procedure.
+If the database already exists and the lookup key is missing, invalid,
+or cannot be unprotected, startup fails instead of creating a new account
+namespace. Restore the original matching files; never generate a replacement
+for an existing database.
+
+An explicit `NomNomCam__Identity__KeyFile` still takes precedence for legacy
+deployments. Use the original private file containing one base64-encoded
+32-byte key; for a single-bind deployment keep it inside `/data` and point the
+setting there. Preserve the same file with every restore. Do not switch a
+database created with a legacy key to a newly generated key.
+
+### HTTPS termination
+
+Enable `BehindHttpsProxy=true` only when a trusted upstream terminates TLS
+and is the **exclusive** route to the backend port. Publish the backend only
+on host loopback, restrict other workloads' access to its network, and do
+not enable this mode on a shared or publicly reachable listener. The proxy
+must reject unapproved public hosts and preserve the approved `Host`
+(including any nondefault public port) and browser `Origin`. The app accepts
+only loopback, RFC 1918 IPv4, or unique-local IPv6 peers in this
+mode, ignores forwarded headers, and treats the preserved request as HTTPS.
+The private IP check is not sufficient access control on a shared network.
+Network-based request throttling uses the proxy peer in this mode.
+
+The alternative `TrustedProxies` mode trusts a single hop from a configured
+literal peer; the proxy must remove client-supplied forwarding headers and set
+both `X-Forwarded-Proto` and `X-Forwarded-For`. Forwarded host is ignored.
+Configure neither mode when Kestrel serves HTTPS directly; raw HTTP does not
+become HTTPS based on client headers. Do not combine the two modes. Every
+browser write still validates Origin and antiforgery. Browser and session
+cookies have a NomNomCam-specific name and path (`<BASE_URL>/api`), no Domain,
 `HttpOnly`, `SameSite=Lax`, and `Secure` under HTTPS.
 
 ## Optional local mail catcher
@@ -94,7 +132,12 @@ The Mailpit UI is <http://127.0.0.1:8025>; SMTP stays on the Compose network.
 Never use the overlay with a release database or key. The overlay deliberately
 opts in to HTTP cookies **only for a loopback URL**.
 Keep Compose's loopback-only host publishing in place; a Docker bridge may
-forward that loopback listener to Kestrel. Do not enable this option in release.
+forward that loopback listener to Kestrel. With
+`NomNomCam__Identity__AllowLoopbackHttp=true`, the legacy overlay uses
+`NomNomCam__Identity__Smtp__EnableStartTls=false`; canonical SMTP uses
+`NomNomCam__Smtp__Security=none` for the same credential-free development
+relay. This is limited to loopback browser hosts on a private hop. Do not
+enable this option in release.
 
 ```sh
 docker compose --env-file .env.example build

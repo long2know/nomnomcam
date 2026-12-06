@@ -60,7 +60,7 @@ internal sealed class IdentityCookies(IConfiguration configuration)
         IsEssential = true
     };
 
-    private static bool IsLoopbackHost(string host) =>
+    internal static bool IsLoopbackHost(string host) =>
         string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
         (IPAddress.TryParse(host.Trim('[', ']'), out var address) && IPAddress.IsLoopback(address));
 }
@@ -113,6 +113,7 @@ internal static class IdentitySecurity
         services.AddDbContext<IdentityDbContext>((provider, options) => IdentityDbContext.Configure(options,
             provider.GetRequiredService<NomNomCamDatabase>().ConnectionString));
         services.AddHostedService<DeletionTombstoneCleanup>();
+        services.AddSingleton<IdentitySettings>();
         services.AddSingleton<IdentitySecrets>();
         services.AddSingleton<IdentityCookies>();
         services.AddSingleton<IIdentityMail, SmtpIdentityMail>();
@@ -138,9 +139,44 @@ internal static class IdentitySecurity
 
     internal static void UseConfiguredProxy(this WebApplication app)
     {
-        var proxies = app.Configuration.GetSection("NomNomCam:TrustedProxies").Get<string[]>() ?? [];
-        if (proxies.Length == 0)
+        var configured = app.Configuration.GetSection("NomNomCam:BehindHttpsProxy");
+        var behindHttpsProxy = false;
+        if (configured.GetChildren().Any() || (configured.Value is not null && !bool.TryParse(configured.Value, out behindHttpsProxy)))
+            throw new InvalidOperationException("NomNomCam BehindHttpsProxy must be a boolean.");
+
+        var proxies = app.Configuration.GetSection("NomNomCam:TrustedProxies");
+        if (behindHttpsProxy)
+        {
+            if (proxies.Exists())
+                throw new InvalidOperationException("NomNomCam BehindHttpsProxy and TrustedProxies cannot be combined.");
+
+            app.Use(async (context, next) =>
+            {
+                if (!IsPrivatePeer(context.Connection.RemoteIpAddress))
+                {
+                    context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                    return;
+                }
+
+                var headers = context.Request.Headers;
+                foreach (var header in headers.Keys.Where(name => name.Equals("Forwarded", StringComparison.OrdinalIgnoreCase) ||
+                    name.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase) ||
+                    name.StartsWith("X-Original-", StringComparison.OrdinalIgnoreCase)).ToArray())
+                {
+                    headers.Remove(header);
+                }
+
+                // The exclusive private listener receives only traffic from the configured TLS terminator.
+                context.Request.Scheme = "https";
+                await next(context);
+            });
             return;
+        }
+
+        if (!proxies.Exists())
+            return;
+        if (proxies.Value is not null)
+            throw new InvalidOperationException("NomNomCam trusted proxies must be literal IP addresses.");
 
         var options = new ForwardedHeadersOptions
         {
@@ -150,13 +186,28 @@ internal static class IdentitySecurity
         };
         options.KnownIPNetworks.Clear();
         options.KnownProxies.Clear();
-        foreach (var ip in proxies)
+        foreach (var peer in proxies.GetChildren())
         {
-            if (!IPAddress.TryParse(ip, out var address))
+            if (!IPAddress.TryParse(peer.Value, out var address) || peer.GetChildren().Any())
                 throw new InvalidOperationException("NomNomCam trusted proxies must be literal IP addresses.");
             options.KnownProxies.Add(address);
         }
         app.UseForwardedHeaders(options);
+    }
+
+    internal static bool IsPrivatePeer(IPAddress? remote)
+    {
+        if (remote is null)
+            return false;
+        if (remote.IsIPv4MappedToIPv6)
+            remote = remote.MapToIPv4();
+        if (IPAddress.IsLoopback(remote))
+            return true;
+
+        Span<byte> address = stackalloc byte[16];
+        return remote.TryWriteBytes(address, out var count) &&
+            (count == 4 ? address[0] == 10 || (address[0] == 172 && address[1] is >= 16 and <= 31) ||
+                (address[0] == 192 && address[1] == 168) : (address[0] & 0xfe) == 0xfc);
     }
 
     internal static async Task ValidateApiWriteAsync(HttpContext context, RequestDelegate next)

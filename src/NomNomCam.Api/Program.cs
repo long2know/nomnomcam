@@ -53,10 +53,10 @@ SampleNutrition.Validate(fixture);
 
 var openApi = File.ReadAllBytes(Path.Combine(contractsDirectory, "openapi.v1.json"));
 JsonDocument.Parse(openApi).Dispose();
+app.UseConfiguredProxy();
 await IdentityStorage.InitializeAsync(app.Services, app.Lifetime.ApplicationStopping);
 await app.Services.MigrateDiaryAsync(app.Lifetime.ApplicationStopping);
 
-app.UseConfiguredProxy();
 app.Use(async (context, next) =>
 {
     context.Response.OnStarting(() =>

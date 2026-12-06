@@ -20,7 +20,7 @@ public sealed class NomNomCamDatabase
         DataDirectory = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dataDirectory, contentRoot));
         ConnectionString = new SqliteConnectionStringBuilder
         {
-            DataSource = Path.Combine(DataDirectory, "nomnomcam.db"),
+            DataSource = DatabasePath,
             ForeignKeys = true,
             DefaultTimeout = 5
         }.ToString();
@@ -29,6 +29,7 @@ public sealed class NomNomCamDatabase
     public string DataDirectory { get; }
     public string ConnectionString { get; }
 
+    internal string DatabasePath => Path.Combine(DataDirectory, "nomnomcam.db");
     internal string KeyDirectory => Path.Combine(DataDirectory, "keys");
 
     internal FileStream OpenLease(bool maintenance)

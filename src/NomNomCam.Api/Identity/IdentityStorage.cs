@@ -12,6 +12,7 @@ internal static class IdentityStorage
     {
         _ = services.GetRequiredService<NomNomCamDataLease>();
         services.GetRequiredService<NomNomCamDatabase>().PrepareKeyDirectory();
+        _ = services.GetRequiredService<IdentitySecrets>();
         // Force ASP.NET to read or create its first key before serving traffic.
         _ = services.GetRequiredService<IDataProtectionProvider>().CreateProtector("NomNomCam.KeyRingStartup").Protect("ready");
         await using var scope = services.CreateAsyncScope();

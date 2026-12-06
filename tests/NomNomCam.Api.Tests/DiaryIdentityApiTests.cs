@@ -253,6 +253,11 @@ public sealed class DiaryIdentityApiTests
             Assert.Equal(0L, await ScalarAsync(restored, "SELECT count(*) FROM pragma_foreign_key_check"));
         }
         Assert.False(Directory.Exists(Path.Combine(stagedDirectory, "keys"))); // The CLI never initializes the HTTP stack.
+        Assert.False(File.Exists(Path.Combine(stagedDirectory, "identity.lookup.v1")));
+        File.Copy(Path.Combine(site.DataDirectory, "identity.lookup.v1"), Path.Combine(stagedDirectory, "identity.lookup.v1"));
+        var stagedKeys = site.CreatePrivateDirectory(Path.Combine("restored", "keys"));
+        foreach (var key in Directory.GetFiles(Path.Combine(site.DataDirectory, "keys"), "key-*.xml"))
+            File.Copy(key, Path.Combine(stagedKeys, Path.GetFileName(key)));
         using var restoredApp = site.Start(("NomNomCam:DataDirectory", stagedDirectory));
         using var oldAlice = IdentityTestSite.Browser(restoredApp, cookies: alice.Cookies);
         using var oldBob = IdentityTestSite.Browser(restoredApp, cookies: bob.Cookies);
