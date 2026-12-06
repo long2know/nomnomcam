@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using NomNomCam.Api;
 using NomNomCam.Api.Diary;
 using NomNomCam.Api.Identity;
+using NomNomCam.Api.Inference;
 using NomNomCam.Api.Storage;
 using NomNomCam.Core;
 
@@ -31,6 +32,7 @@ builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.W
 builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.Warning);
 builder.Services.AddIdentityFoundation();
 builder.Services.AddDiary(services => services.GetRequiredService<NomNomCamDatabase>().ConnectionString);
+builder.Services.AddLocalInference();
 var app = builder.Build();
 var web = WebBundle.Load(
     Path.Combine(app.Environment.ContentRootPath, "wwwroot"), app.Configuration["BASE_URL"]);
@@ -107,7 +109,7 @@ app.MapGet("/health/ready", async (IdentityDbContext db, CancellationToken cance
 app.MapGet("/api/v1/sample", () => Results.Json(fixture));
 app.MapGet("/api/v1/openapi.json", () => Results.Bytes(openApi, "application/json"));
 app.MapIdentity();
-app.MapDiaryEndpoints();
+app.MapDiaryEndpoints().MapLocalInference();
 
 foreach (var route in new[] { "/", "/history", "/add-meal", "/sample", "/account" })
 {

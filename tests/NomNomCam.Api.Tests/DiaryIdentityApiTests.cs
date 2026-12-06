@@ -164,7 +164,7 @@ public sealed class DiaryIdentityApiTests
         Assert.False(receipt.GetProperty("additionalProperties").GetBoolean());
     }
 
-    private static async Task SignInAsync(BrowserClient browser, TestMailbox mailbox, string address)
+    internal static async Task SignInAsync(BrowserClient browser, TestMailbox mailbox, string address)
     {
         await browser.BootstrapAsync();
         var challenge = await RequestCodeAsync(browser, mailbox, address, ChallengePurpose.SignIn);
@@ -181,7 +181,7 @@ public sealed class DiaryIdentityApiTests
         return new { challengeId = Text(challenge, "challengeId"), code = mailbox.Code(address, purpose) };
     }
 
-    private static Task<JsonElement> CreateDraftAsync(BrowserClient browser, DiaryDocumentInput input) =>
+    internal static Task<JsonElement> CreateDraftAsync(BrowserClient browser, DiaryDocumentInput input) =>
         JsonAsync(browser.SendAsync(HttpMethod.Post, "/drafts", input), HttpStatusCode.Created);
 
     private static Task<HttpResponseMessage> RequestConfirm(BrowserClient browser, string id, string key) =>
@@ -196,7 +196,7 @@ public sealed class DiaryIdentityApiTests
         return receipt;
     }
 
-    private static async Task<JsonElement> JsonAsync(Task<HttpResponseMessage> request, HttpStatusCode status = HttpStatusCode.OK)
+    internal static async Task<JsonElement> JsonAsync(Task<HttpResponseMessage> request, HttpStatusCode status = HttpStatusCode.OK)
     {
         using var response = await request;
         var text = await response.Content.ReadAsStringAsync();
@@ -206,7 +206,7 @@ public sealed class DiaryIdentityApiTests
         return json.RootElement.Clone();
     }
 
-    private static async Task ProblemAsync(Task<HttpResponseMessage> request, HttpStatusCode status, string code)
+    internal static async Task ProblemAsync(Task<HttpResponseMessage> request, HttpStatusCode status, string code)
     {
         using var response = await request;
         Assert.Equal(status, response.StatusCode);
