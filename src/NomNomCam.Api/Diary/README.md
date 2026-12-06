@@ -1,0 +1,151 @@
+# Diary v1
+
+The paths below are relative to the application mount, e.g. `/nomnomcam`. Every
+route requires an authenticated account. Writes use W1's same-Origin and
+`X-CSRF-Token` rules when hosted in the application. No request selects an owner.
+
+| Method and path (under `/api/v1`) | Input | Success |
+|---|---|---|
+| `GET /foods` | `q` (optional text, at most 120 characters), `limit` (1–30, default 20) | `200 { foods: Food[] }` |
+| `POST /drafts` | `DocumentInput` | `201 Draft`, mounted draft URL in `Location` |
+| `GET /drafts/{draftId}` | — | `200 Draft` |
+| `PUT /drafts/{draftId}` | `{ expectedRevision, document: DocumentInput }` | `200 Draft`, incremented revision |
+| `DELETE /drafts/{draftId}` | `?expectedRevision=N` | `204` |
+| `POST /drafts/{draftId}/confirm` | `{ expectedRevision }` and `Idempotency-Key` header | `200 Meal`, including on a replay |
+| `GET /diary/today` | `limit` (1–50, default 20) | `200 { diaryDate, timeZone, mealCount, totals, meals: MealSummary[], nextCursor }` |
+| `GET /meals` | Optional `date` (`YYYY-MM-DD`), `cursor`, `limit` (1–50, default 20) | `200 { meals: MealSummary[], nextCursor }` |
+| `GET /meals/{mealId}` | — | `200 Meal` |
+| `POST /meals/{mealId}/corrections` | `{ expectedVersion }` | `201 Draft`, mounted draft URL in `Location` |
+| `DELETE /meals/{mealId}` | `?expectedVersion=N` | `204` |
+
+`Draft = { draftId, revision, expiresAtUtc, correction, document }` where
+`correction` is `null` or `{ mealId, expectedVersion }`.
+`Meal = { mealId, version, confirmedAtUtc, document }`.
+`MealSummary = { mealId, version, title, eatenAtUtc, entryTimeZone, diaryDate, totals }`.
+IDs are opaque strings. Versions and revisions start at 1.
+
+### Draft editor
+
+`DocumentInput = { title, eatenAtUtc, diaryDate, items, assumptions?, questions? }`.
+`eatenAtUtc` is ISO 8601 with `Z` or `+00:00` and up to seven fractional digits.
+`diaryDate` is the selected local `YYYY-MM-DD`; it must match the instant in the
+entry time zone. The server captures the account's IANA zone at create time
+and keeps it through drafts, confirmations and corrections. Travel or account
+settings changes affect the current Today date, not prior entries.
+
+An item input is `{ id?, included, portion: { quantity, unit }, name?, foodId?,
+foodVersion?, manualPerUnit?, groupId?, groupRole? }`:
+
+- Catalog: send `foodId` and `foodVersion`, not `name` or `manualPerUnit`.
+  The selected version's listed unit is required. Names, weights, nutrition and
+  source are computed by the server.
+- Direct entry: send `name` and `manualPerUnit`, not `foodId` or `foodVersion`.
+  Enter nutrition per one specified unit; use quantity `1` and unit `portion`
+  to enter the full portion exactly as written. Other units don't imply weight
+  except `g`. Missing/`null` nutrition fields mean unknown; numeric zero is known.
+- An included whole (`groupRole: "whole"`) cannot be counted with an included
+  component (`"component"`) of the same `groupId`. A group has at most one whole.
+- Omit `id` for a new item; reuse the ID returned by the draft for an existing
+  item. `PUT` replaces the editable document in full; omit removed items.
+- A draft can have up to 100 items. Portion quantity is positive, up to 10,000,
+  at most three decimal places. Each manual per-unit field is 0–100,000,000 or
+  unknown. Titles, item names and units are limited to 120, 160 and 32
+  characters; assumptions and questions each accept up to 12 strings of up
+  to 200 characters. Group IDs accept 1–64 ASCII letters, digits or `._-`.
+
+The returned `document` has `{ title, eatenAtUtc, entryTimeZone, diaryDate, items,
+assumptions, questions, totals }`. Each returned item is
+`{ id, name, included, portion, weightMg, groupId, groupRole, food, manualPerUnit,
+nutrition, origins }`; inapplicable values are `null`. `nutrition`, `totals`
+and non-null `manualPerUnit` have `{ kcalMilli, carbsMg, proteinMg, fatMg }` in
+thousandths of kcal and milligrams. Included unknown values make that field of
+the draft total unknown; excluded items don't contribute. Confirm requires at
+least one included item and all four values known on every included item.
+
+`origins` has `name`, `portion`, `included`, `group`, `kcalMilli`, `carbsMg`,
+`proteinMg` and `fatMg`: each is `{ kind, pinned }`. W2 uses `manual` / pinned,
+`catalog` / unpinned and `unknown` / unpinned. These are server-owned fields,
+not inputs. A trusted future proposal can add an `estimated` origin without
+treating estimates as user choices or altering pinned values. Photo/chat
+proposals should target the shared draft document and stable item IDs, using
+its expected revision. Saving a proposal or opening a correction never logs
+intake; only the separate confirm operation does.
+
+### Offline catalog
+
+`Food = { foodId, version, name, preparation, per100Grams, servings, source }`.
+`servings[] = { unit, label, milligramsPerUnit }`.
+`source = { publisher, dataset, publishedOn, url }`. The offline v1 rows use
+the displayed nutrient values and measured portions of the linked USDA FoodData
+Central SR Legacy records (2019-04-01). They represent the stated preparation,
+not a density conversion for the raw or homemade equivalent:
+
+| FDC ID | Preparation | Published cup weight |
+|---|---|---|
+| [168878](https://fdc.nal.usda.gov/food-details/168878/nutrients) | Cooked enriched white long-grain rice | 158 g |
+| [172421](https://fdc.nal.usda.gov/food-details/172421/nutrients) | Lentils, cooked without salt | 198 g (tablespoon: 12.3 g) |
+| [173757](https://fdc.nal.usda.gov/food-details/173757/nutrients) | Chickpeas, cooked without salt | 164 g |
+| [172097](https://fdc.nal.usda.gov/food-details/172097/nutrients) | Canned chili con carne with beans | 242 g |
+| [174530](https://fdc.nal.usda.gov/food-details/174530/nutrients) | Ready-to-serve reduced-sodium minestrone | 245 g |
+
+Catalog weight is quantity multiplied by documented mg per unit, rounded once
+to mg. Each nutrient is rounded once per item, half away from zero, at the
+catalog weight or manual quantity before summing. Source records are copied
+into snapshots; do not edit an already published food version. The W0
+illustrative rice fixture remains unchanged and is independent of the USDA data.
+
+### Confirm, errors and paging
+
+Use one idempotency key per intended `(draftId, expectedRevision)`; keys have
+1–128 characters from `A-Z a-z 0-9 . _ : -`. A lost response can be retried:
+the account/key pair replays its original snapshot, even after a later
+correction or deletion. A second key with the same consumed draft and revision
+replays that same outcome; it doesn't create another meal. A key reused for
+another intent is `409 idempotency_conflict`. A failed mutation does not reserve
+the key. Corrections can only replace the version they were opened against.
+
+Module errors are `application/problem+json` with `{ type, title, status, code,
+requestId, detail? }`. Malformed input is `400` (`invalid_request`,
+`invalid_idempotency_key`, `invalid_cursor` as applicable); invalid diary
+content is `422 invalid_diary`. Write bodies require a JSON content type
+(`415 unsupported_media_type`) and are capped at 256 KiB (`413 request_too_large`).
+A missing, discarded, expired or unowned
+resource is `404 not_found` (a confirm receipt is the exception for a consumed
+draft). Stale writes use `409 draft_revision_conflict` or
+`409 meal_version_conflict`. If SQLite's bounded lock wait is exhausted, a
+mutation may return `503 diary_busy` and `Retry-After: 1`; retry confirmation
+with the same key.
+
+History sorts by stored diary date, UTC instant, then meal ID, descending.
+Pass `nextCursor` unchanged with the same `date` filter; null means the end.
+An initial Today response includes totals/count for the whole day, not
+just the page. Use its `nextCursor` with `/meals?date=<diaryDate>` for the
+remaining summaries. Newer inserts don't shift the continuation; a correction
+that changes its ordering fields can move a row across pages. Private responses
+from the module are `Cache-Control: no-store`.
+
+### Hosting and storage
+
+Register `services.AddDiary(sp => sp.GetRequiredService<NomNomCamDatabase>().ConnectionString)`,
+await `app.Services.MigrateDiaryAsync()` after W1 enables WAL and migrates
+identity, then `app.MapDiaryEndpoints()` with W1's authentication,
+authorization and CSRF middleware in place. The route module uses
+`ClaimTypes.NameIdentifier` and `nomnomcam:time_zone`. Nothing is mapped from
+the W0 startup.
+
+One file (`nomnomcam.db`), separate EF history (`__diary_migrations`), foreign
+keys enabled per diary connection and a five-second maximum SQLite timeout.
+The diary migration references but never creates W1's `accounts` table. All
+private rows cascade on account deletion. Non-deferred write transactions
+serialize revision/receipt reads and updates with SQLite's single writer;
+reads use WAL, with a deferred snapshot for Today's aggregate and page.
+Versioned JSON outcomes are private and retained while the account exists for
+exact retries. A live, indexed meal row points to its latest outcome and projects
+the committed totals for history and Today. Deleting the live meal removes it
+from the diary, not from already issued idempotency receipts.
+
+Abandoned drafts become inaccessible exactly seven days after the last save;
+an hourly indexed cleanup physically removes expired rows. The cleanup logs
+SQLite error codes, not draft contents. File-backed route tests exercise the
+real migration with a test-only identity schema and principal. W1 integration
+must also exercise those routes with the real account session and CSRF stack.

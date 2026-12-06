@@ -1,0 +1,202 @@
+using System.Net;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using NomNomCam.Api.Diary;
+using Xunit;
+using static NomNomCam.Core.Tests.Diary.DiaryTestHost;
+
+namespace NomNomCam.Core.Tests.Diary;
+
+public sealed class DiaryPersistenceApiTests
+{
+    [Fact]
+    public async Task PrivateRoutesChallengeAndUnknownAndUnownedResourcesReturnTheSameProblems()
+    {
+        await using var host = await StartAsync();
+        var draftId = Id(await host.CreateAsync(), "draftId");
+        var nonexistent = Guid.NewGuid().ToString("D");
+        var draftRoutes = new (HttpMethod Method, string Suffix, object? Body, string? Key)[]
+        {
+            (HttpMethod.Get, "", null, null),
+            (HttpMethod.Put, "", new { expectedRevision = 1, document = Lunch }, null),
+            (HttpMethod.Delete, "?expectedRevision=1", null, null),
+            (HttpMethod.Post, "/confirm", new { expectedRevision = 1 }, "private")
+        };
+        foreach (var route in draftRoutes)
+        {
+            await ProblemAsync(host.SendAsync(route.Method, $"drafts/{draftId}{route.Suffix}",
+                route.Body, route.Key, Bob), 404, "not_found");
+            await ProblemAsync(host.SendAsync(route.Method, $"drafts/{nonexistent}{route.Suffix}",
+                route.Body, route.Key, Bob), 404, "not_found");
+            using var anonymous = await host.SendAsync(route.Method, $"drafts/{draftId}{route.Suffix}",
+                route.Body, route.Key, owner: null);
+            Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        }
+
+        var meal = await host.ConfirmAsync(draftId, 1, "private");
+        var mealId = Id(meal, "mealId");
+        var mealRoutes = new (HttpMethod Method, string Suffix, object? Body)[]
+        {
+            (HttpMethod.Get, "", null),
+            (HttpMethod.Delete, "?expectedVersion=1", null),
+            (HttpMethod.Post, "/corrections", new { expectedVersion = 1 })
+        };
+        foreach (var route in mealRoutes)
+        {
+            await ProblemAsync(host.SendAsync(route.Method, $"meals/{mealId}{route.Suffix}",
+                route.Body, owner: Bob), 404, "not_found");
+            await ProblemAsync(host.SendAsync(route.Method, $"meals/{nonexistent}{route.Suffix}",
+                route.Body, owner: Bob), 404, "not_found");
+            using var anonymous = await host.SendAsync(route.Method, $"meals/{mealId}{route.Suffix}", route.Body, owner: null);
+            Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        }
+
+        foreach (var path in new[] { "foods", "diary/today", "meals" })
+        {
+            using var anonymous = await host.SendAsync(HttpMethod.Get, path, owner: null);
+            Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        }
+
+        using var anonymousCreate = await host.SendAsync(HttpMethod.Post, "drafts", Lunch, owner: null);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousCreate.StatusCode);
+        await ProblemAsync(host.SendAsync(HttpMethod.Post, $"drafts/{draftId}/confirm",
+            new { expectedRevision = 1 }, "private", Bob), 404, "not_found");
+        Assert.Empty((await JsonAsync(host.SendAsync(HttpMethod.Get, "meals", owner: Bob)))
+            .GetProperty("meals").EnumerateArray());
+        Assert.Equal(0L, (await host.TodayAsync(Bob)).GetProperty("mealCount").GetInt64());
+
+        var bobsDraft = await host.CreateAsync(owner: Bob);
+        var bobsMeal = await host.ConfirmAsync(Id(bobsDraft, "draftId"), 1, "private", Bob);
+        Assert.NotEqual(mealId, Id(bobsMeal, "mealId"));
+        Assert.Equal(meal.GetRawText(), (await host.ConfirmAsync(draftId, 1, "private")).GetRawText());
+    }
+
+    [Fact]
+    public async Task ParallelKeysShareOneImmutableOutcomeAndAnExistingKeyRejectsOtherIntent()
+    {
+        await using var host = await StartAsync();
+        var draftId = Id(await host.CreateAsync(), "draftId");
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var attempts = Enumerable.Range(0, 6).Select(async index =>
+        {
+            await release.Task;
+            return await host.ConfirmAsync(draftId, 1, $"parallel-{index % 3}");
+        }).ToArray();
+        release.SetResult();
+        var receipts = await Task.WhenAll(attempts);
+        var snapshot = receipts[0];
+        Assert.All(receipts, result => Assert.Equal(snapshot.GetRawText(), result.GetRawText()));
+        Assert.Equal(1L, await host.ScalarAsync("SELECT count(*) FROM diary_meals"));
+        Assert.Equal(1L, await host.ScalarAsync("SELECT count(*) FROM diary_confirmations"));
+        Assert.Equal(3L, await host.ScalarAsync("SELECT count(*) FROM diary_confirmation_receipts"));
+        Assert.Equal(0L, await host.ScalarAsync("SELECT count(*) FROM diary_drafts"));
+
+        var otherDraftId = Id(await host.CreateAsync(), "draftId");
+        await ProblemAsync(host.SendAsync(HttpMethod.Post, $"drafts/{otherDraftId}/confirm",
+            new { expectedRevision = 1 }, "parallel-0"), 409, "idempotency_conflict");
+        await ProblemAsync(host.SendAsync(HttpMethod.Post, $"drafts/{draftId}/confirm",
+            new { expectedRevision = 2 }, "parallel-0"), 409, "idempotency_conflict");
+        await ProblemAsync(host.SendAsync(HttpMethod.Post, $"drafts/{draftId}/confirm",
+            new { expectedRevision = 2 }, "not-receipted"), 409, "draft_revision_conflict");
+        Assert.Equal(3L, await host.ScalarAsync("SELECT count(*) FROM diary_confirmation_receipts"));
+        Assert.Equal(1, (await JsonAsync(host.SendAsync(HttpMethod.Get, $"drafts/{otherDraftId}")))
+            .GetProperty("revision").GetInt32());
+    }
+
+    [Fact]
+    public async Task CancellationAfterTheDatabaseSaveRollsBackTheDraftMealAndReceiptTogether()
+    {
+        var interceptor = new CancelAfterSave();
+        await using var host = await StartAsync(interceptor);
+        var draftId = Id(await host.CreateAsync(), "draftId");
+        var route = $"drafts/{draftId}/confirm";
+        using var abort = new CancellationTokenSource();
+        interceptor.Arm(abort);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            host.SendAsync(HttpMethod.Post, route, new { expectedRevision = 1 }, "aborted", ct: abort.Token));
+        Assert.True(interceptor.Cancelled);
+        Assert.Equal(1, (await JsonAsync(host.SendAsync(HttpMethod.Get, $"drafts/{draftId}")))
+            .GetProperty("revision").GetInt32());
+        Assert.Equal(0L, await host.ScalarAsync("SELECT count(*) FROM diary_meals"));
+        Assert.Equal(0L, await host.ScalarAsync("SELECT count(*) FROM diary_confirmations"));
+        Assert.Equal(0L, await host.ScalarAsync("SELECT count(*) FROM diary_confirmation_receipts"));
+
+        var confirmed = await host.ConfirmAsync(draftId, 1, "aborted");
+        Assert.Equal(1, confirmed.GetProperty("version").GetInt32());
+        Assert.Equal(1L, (await host.TodayAsync()).GetProperty("mealCount").GetInt64());
+    }
+
+    [Fact]
+    public async Task SevenDaysAtTheExactCutoffExpiresOnlyUntouchedDraftsAndPrunesTheirRows()
+    {
+        await using var host = await StartAsync();
+        var old = await host.CreateAsync();
+        var oldId = Id(old, "draftId");
+        var keptId = Id(await host.CreateAsync(owner: Bob), "draftId");
+        var createdAt = host.Clock.GetUtcNow();
+        Assert.Equal(createdAt.AddDays(7), old.GetProperty("expiresAtUtc").GetDateTimeOffset());
+        host.Clock.Advance(TimeSpan.FromDays(6));
+        await ProblemAsync(host.SendAsync(HttpMethod.Delete, $"drafts/{keptId}?expectedRevision=2", owner: Bob),
+            409, "draft_revision_conflict");
+        var renewed = await JsonAsync(host.SendAsync(HttpMethod.Put, $"drafts/{keptId}",
+            new { expectedRevision = 1, document = Lunch }, owner: Bob));
+        Assert.Equal(createdAt.AddDays(13), renewed.GetProperty("expiresAtUtc").GetDateTimeOffset());
+        host.Clock.Advance(TimeSpan.FromDays(1));
+        await ProblemAsync(host.SendAsync(HttpMethod.Get, $"drafts/{oldId}"), 404, "not_found");
+        await ProblemAsync(host.SendAsync(HttpMethod.Post, $"drafts/{oldId}/confirm", new { expectedRevision = 1 }, "old"),
+            404, "not_found");
+        Assert.Equal(2L, await host.ScalarAsync("SELECT count(*) FROM diary_drafts"));
+        Assert.Equal(1, await host.Services.PruneExpiredDiaryDraftsAsync());
+        Assert.Equal(1L, await host.ScalarAsync("SELECT count(*) FROM diary_drafts"));
+        Assert.Equal(2, (await JsonAsync(host.SendAsync(HttpMethod.Get, $"drafts/{keptId}", owner: Bob)))
+            .GetProperty("revision").GetInt32());
+        Assert.Equal(0L, await host.ScalarAsync("SELECT count(*) FROM diary_meals"));
+    }
+
+    [Fact]
+    public async Task SeparateMigrationsPreserveIdentityAndPhysicalAccountDeletionCascadesEveryDiaryTable()
+    {
+        await using var host = await StartAsync();
+        var aliceDraft = Id(await host.CreateAsync(), "draftId");
+        var bobDraft = Id(await host.CreateAsync(owner: Bob), "draftId");
+        var aliceMeal = await host.ConfirmAsync(aliceDraft, 1, "same");
+        await host.ConfirmAsync(bobDraft, 1, "same", Bob);
+        await JsonAsync(host.SendAsync(HttpMethod.Post, $"meals/{Id(aliceMeal, "mealId")}/corrections",
+            new { expectedVersion = 1 }), HttpStatusCode.Created);
+        await host.CreateAsync(owner: Bob);
+        await host.Services.MigrateDiaryAsync();
+        Assert.Equal("wal", await host.ScalarAsync("PRAGMA journal_mode"));
+        Assert.Equal("TestIdentitySeam", await host.ScalarAsync("SELECT MigrationId FROM __identity_migrations"));
+        Assert.Equal(1L, await host.ScalarAsync("SELECT count(*) FROM __diary_migrations"));
+        Assert.Equal(0L, await host.ScalarAsync("SELECT count(*) FROM pragma_foreign_key_check"));
+
+        await host.ScalarAsync("DELETE FROM accounts WHERE id = $owner", Alice);
+        foreach (var table in new[] { "diary_drafts", "diary_meals", "diary_confirmations", "diary_confirmation_receipts" })
+        {
+            Assert.Equal(0L, await host.ScalarAsync($"SELECT count(*) FROM {table} WHERE owner_id = $owner", Alice));
+            Assert.Equal(1L, await host.ScalarAsync($"SELECT count(*) FROM {table} WHERE owner_id = $owner", Bob));
+        }
+
+        await ProblemAsync(host.SendAsync(HttpMethod.Post, $"drafts/{aliceDraft}/confirm",
+            new { expectedRevision = 1 }, "same"), 404, "not_found");
+        await ProblemAsync(host.SendAsync(HttpMethod.Post, "drafts", Lunch), 404, "not_found");
+    }
+
+    private sealed class CancelAfterSave : SaveChangesInterceptor
+    {
+        private CancellationTokenSource? next;
+        public bool Cancelled { get; private set; }
+        public void Arm(CancellationTokenSource abort) => Interlocked.Exchange(ref next, abort);
+        public override ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData eventData, int result,
+            CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Exchange(ref next, null) is { } abort)
+            {
+                Cancelled = true;
+                abort.Cancel();
+                throw new OperationCanceledException(abort.Token);
+            }
+
+            return ValueTask.FromResult(result);
+        }
+    }
+}

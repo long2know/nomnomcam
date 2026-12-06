@@ -1,0 +1,249 @@
+using System.Globalization;
+using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using NomNomCam.Core.Diary;
+
+namespace NomNomCam.Api.Diary;
+
+public static class DiaryEndpoints
+{
+    private const string AccountTimeZoneClaim = "nomnomcam:time_zone";
+    private const int MaxBodyBytes = 256 * 1024;
+    private static readonly JsonSerializerOptions InputJson = new(JsonSerializerDefaults.Web)
+    {
+        NumberHandling = JsonNumberHandling.Strict,
+        RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
+    };
+
+    public static RouteGroupBuilder MapDiaryEndpoints(this IEndpointRouteBuilder app)
+    {
+        var diary = app.MapGroup("/api/v1").RequireAuthorization();
+        diary.MapGet("/foods", (Delegate)Search);
+        diary.MapPost("/drafts", CreateDraft);
+        diary.MapGet("/drafts/{draftId}", GetDraft);
+        diary.MapPut("/drafts/{draftId}", UpdateDraft);
+        diary.MapDelete("/drafts/{draftId}", DiscardDraft);
+        diary.MapPost("/drafts/{draftId}/confirm", ConfirmDraft);
+        diary.MapGet("/diary/today", GetToday);
+        diary.MapGet("/meals", GetHistory);
+        diary.MapGet("/meals/{mealId}", GetMeal);
+        diary.MapPost("/meals/{mealId}/corrections", OpenCorrection);
+        diary.MapDelete("/meals/{mealId}", DeleteMeal);
+        return diary;
+    }
+
+    private static Task<IResult> Search(HttpContext http) => Handle(http, (_, _) =>
+    {
+        var query = Query(http, "q") ?? "";
+        if (query.Length > 120)
+        {
+            throw new DiaryFailure(400, "invalid_request", "q must not exceed 120 characters.");
+        }
+
+        return Task.FromResult(Results.Ok(new { foods = FoodCatalog.Search(query, Limit(http, 30)) }));
+    });
+
+    private static Task<IResult> CreateDraft(HttpContext http, DiaryStore store) => Handle(http, async (owner, ct) =>
+    {
+        var (zoneId, _) = AccountZone(http);
+        var input = await ReadBody<DiaryDocumentInput>(http, ct);
+        return CreatedDraft(http, await store.CreateDraftAsync(owner, input, zoneId, ct));
+    });
+
+    private static Task<IResult> GetDraft(HttpContext http, string draftId, DiaryStore store) => Handle(http,
+        async (owner, ct) => Results.Ok(await store.GetDraftAsync(owner, ResourceId(draftId), ct)));
+
+    private static Task<IResult> UpdateDraft(HttpContext http, string draftId, DiaryStore store) => Handle(http,
+        async (owner, ct) =>
+        {
+            var input = await ReadBody<UpdateDraftInput>(http, ct);
+            return Results.Ok(await store.UpdateDraftAsync(owner, ResourceId(draftId),
+                Positive(input.ExpectedRevision, "expectedRevision"), input.Document, ct));
+        });
+
+    private static Task<IResult> DiscardDraft(HttpContext http, string draftId, DiaryStore store) => Handle(http,
+        async (owner, ct) =>
+        {
+            await store.DiscardDraftAsync(owner, ResourceId(draftId), IntegerQuery(http, "expectedRevision"), ct);
+            return Results.NoContent();
+        });
+
+    private static Task<IResult> ConfirmDraft(HttpContext http, string draftId, DiaryStore store) => Handle(http,
+        async (owner, ct) =>
+        {
+            var header = http.Request.Headers["Idempotency-Key"];
+            if (header.Count != 1 || header[0] is not { Length: > 0 and <= 128 } key ||
+                key.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not ('.' or '-' or '_' or ':')))
+            {
+                throw new DiaryFailure(400, "invalid_idempotency_key",
+                    "Supply a single Idempotency-Key with 1–128 ASCII letters, digits, or .-_: characters.");
+            }
+
+            var input = await ReadBody<ConfirmDraftInput>(http, ct);
+            return Results.Ok(await store.ConfirmAsync(owner, ResourceId(draftId),
+                Positive(input.ExpectedRevision, "expectedRevision"), key, ct));
+        });
+
+    private static Task<IResult> GetToday(HttpContext http, DiaryStore store) => Handle(http, async (owner, ct) =>
+    {
+        var (zoneId, zone) = AccountZone(http);
+        return Results.Ok(await store.TodayAsync(owner, zoneId, zone, Limit(http, 50), ct));
+    });
+
+    private static Task<IResult> GetHistory(HttpContext http, DiaryStore store) => Handle(http, async (owner, ct) =>
+    {
+        var dateText = Query(http, "date");
+        DateOnly? date = null;
+        if (dateText is not null)
+        {
+            date = DateOnly.TryParseExact(dateText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None,
+                out var parsed) ? parsed : throw new DiaryFailure(400, "invalid_request", "date must be YYYY-MM-DD.");
+        }
+
+        var cursor = HistoryPosition.Decode(Query(http, "cursor"), date);
+        return Results.Ok(await store.HistoryAsync(owner, date, cursor, Limit(http, 50), ct));
+    });
+
+    private static Task<IResult> GetMeal(HttpContext http, string mealId, DiaryStore store) => Handle(http,
+        async (owner, ct) => Results.Ok(await store.GetMealAsync(owner, ResourceId(mealId), ct)));
+
+    private static Task<IResult> OpenCorrection(HttpContext http, string mealId, DiaryStore store) => Handle(http,
+        async (owner, ct) =>
+        {
+            var input = await ReadBody<CorrectionInput>(http, ct);
+            return CreatedDraft(http, await store.OpenCorrectionAsync(owner, ResourceId(mealId),
+                Positive(input.ExpectedVersion, "expectedVersion"), ct));
+        });
+
+    private static Task<IResult> DeleteMeal(HttpContext http, string mealId, DiaryStore store) => Handle(http,
+        async (owner, ct) =>
+        {
+            await store.DeleteMealAsync(owner, ResourceId(mealId), IntegerQuery(http, "expectedVersion"), ct);
+            return Results.NoContent();
+        });
+
+    private static async Task<IResult> Handle(HttpContext http, Func<string, CancellationToken, Task<IResult>> action)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        var owner = http.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (http.User.Identity?.IsAuthenticated != true || !Guid.TryParseExact(owner, "D", out var account) ||
+            owner != account.ToString("D"))
+        {
+            return Problem(http, new DiaryFailure(401, "unauthenticated"));
+        }
+
+        try
+        {
+            return await action(owner, http.RequestAborted);
+        }
+        catch (DiaryFailure error)
+        {
+            return Problem(http, error);
+        }
+        catch (DiaryValidationException error)
+        {
+            return Problem(http, new DiaryFailure(422, "invalid_diary", error.Message));
+        }
+        catch (Exception error) when (error is SqliteException { SqliteErrorCode: 5 or 6 } ||
+            error is DbUpdateException { InnerException: SqliteException { SqliteErrorCode: 5 or 6 } })
+        {
+            http.Response.Headers.RetryAfter = "1";
+            return Problem(http, new DiaryFailure(503, "diary_busy"));
+        }
+    }
+
+    private static IResult Problem(HttpContext http, DiaryFailure error) =>
+        Results.Problem(type: "about:blank", title: ReasonPhrases.GetReasonPhrase(error.Status),
+            statusCode: error.Status, detail: error.Detail, extensions: new Dictionary<string, object?>
+            {
+                ["code"] = error.Code,
+                ["requestId"] = http.TraceIdentifier
+            });
+
+    private static IResult CreatedDraft(HttpContext http, Draft draft) =>
+        Results.Created($"{http.Request.PathBase}/api/v1/drafts/{draft.DraftId}", draft);
+
+    private static (string Id, TimeZoneInfo Zone) AccountZone(HttpContext http)
+    {
+        var zoneId = http.User.FindFirstValue(AccountTimeZoneClaim);
+        return DiaryCalendar.TryFindZone(zoneId, out var zone)
+            ? (zoneId!, zone)
+            : throw new DiaryFailure(401, "unauthenticated");
+    }
+
+    private static string ResourceId(string id) => Guid.TryParseExact(id, "D", out var parsed)
+        ? parsed.ToString("D") : throw DiaryFailure.NotFound();
+
+    private static int Limit(HttpContext http, int max)
+    {
+        var limit = IntegerQuery(http, "limit", 20);
+        return limit <= max ? limit : throw new DiaryFailure(400, "invalid_request", $"limit must not exceed {max}.");
+    }
+
+    private static string? Query(HttpContext http, string name)
+    {
+        if (!http.Request.Query.TryGetValue(name, out var values))
+        {
+            return null;
+        }
+
+        return values.Count == 1 ? values[0] :
+            throw new DiaryFailure(400, "invalid_request", $"Supply only one {name} parameter.");
+    }
+
+    private static int IntegerQuery(HttpContext http, string name, int? defaultValue = null)
+    {
+        var value = Query(http, name);
+        return value is null && defaultValue.HasValue
+            ? defaultValue.Value
+            : Positive(int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : 0,
+                name);
+    }
+
+    private static int Positive(int value, string name) =>
+        value > 0 ? value : throw new DiaryFailure(400, "invalid_request", $"{name} must be a positive integer.");
+
+    private static async Task<T> ReadBody<T>(HttpContext http, CancellationToken ct) where T : class
+    {
+        if (!http.Request.HasJsonContentType())
+        {
+            throw new DiaryFailure(415, "unsupported_media_type");
+        }
+
+        if (http.Request.ContentLength > MaxBodyBytes)
+        {
+            throw new DiaryFailure(413, "request_too_large");
+        }
+
+        var size = http.Features.Get<IHttpMaxRequestBodySizeFeature>();
+        if (size is { IsReadOnly: false } && (size.MaxRequestBodySize is null || size.MaxRequestBodySize > MaxBodyBytes))
+        {
+            size.MaxRequestBodySize = MaxBodyBytes;
+        }
+
+        try
+        {
+            return await http.Request.ReadFromJsonAsync<T>(InputJson, ct) ??
+                throw new DiaryFailure(400, "invalid_request");
+        }
+        catch (JsonException)
+        {
+            throw new DiaryFailure(400, "invalid_request", "The JSON body does not match the request schema.");
+        }
+        catch (BadHttpRequestException error) when (error.StatusCode == 413)
+        {
+            throw new DiaryFailure(413, "request_too_large");
+        }
+    }
+
+    private sealed record UpdateDraftInput(int ExpectedRevision, DiaryDocumentInput Document);
+    private sealed record ConfirmDraftInput(int ExpectedRevision);
+    private sealed record CorrectionInput(int ExpectedVersion);
+}

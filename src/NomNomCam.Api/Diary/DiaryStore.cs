@@ -1,0 +1,279 @@
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using NomNomCam.Core;
+using NomNomCam.Core.Diary;
+using System.Text.Json;
+
+namespace NomNomCam.Api.Diary;
+
+internal sealed record CorrectionTarget(string MealId, int ExpectedVersion);
+internal sealed record Draft(string DraftId, int Revision, DateTimeOffset ExpiresAtUtc, CorrectionTarget? Correction,
+    DiaryDocument Document);
+internal sealed record Meal(string MealId, int Version, DateTimeOffset ConfirmedAtUtc, DiaryDocument Document);
+internal sealed record MealSummary(string MealId, int Version, string Title, DateTimeOffset EatenAtUtc,
+    string EntryTimeZone, DateOnly DiaryDate, Nutrition Totals);
+internal sealed record HistoryPage(IReadOnlyList<MealSummary> Meals, string? NextCursor);
+internal sealed record Today(DateOnly DiaryDate, string TimeZone, long MealCount, Nutrition Totals,
+    IReadOnlyList<MealSummary> Meals, string? NextCursor);
+
+internal sealed class DiaryFailure(int status, string code, string? detail = null) : Exception(detail)
+{
+    public int Status { get; } = status;
+    public string Code { get; } = code;
+    public string? Detail { get; } = detail;
+
+    public static DiaryFailure NotFound() => new(404, "not_found");
+    public static DiaryFailure RevisionConflict() => new(409, "draft_revision_conflict");
+    public static DiaryFailure VersionConflict() => new(409, "meal_version_conflict");
+}
+
+internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
+{
+    private static readonly JsonSerializerOptions SnapshotJson = new(JsonSerializerDefaults.Web);
+
+    public Task<Draft> CreateDraftAsync(string owner, DiaryDocumentInput input, string zone, CancellationToken ct) =>
+        WriteAsync(async () =>
+        {
+            if (!await db.Accounts.AnyAsync(account => account.Id == owner, ct))
+            {
+                throw DiaryFailure.NotFound();
+            }
+
+            var document = DiaryEditor.Save(input, zone);
+            return AddDraft(owner, document);
+        }, ct);
+
+    public async Task<Draft> GetDraftAsync(string owner, string draftId, CancellationToken ct)
+    {
+        var row = await ActiveDraftAsync(owner, draftId, clock.GetUtcNow(), ct);
+        return DraftView(row, ReadSnapshot<DiaryDocument>(row.DocumentJson));
+    }
+
+    public Task<Draft> UpdateDraftAsync(string owner, string draftId, int expectedRevision, DiaryDocumentInput input,
+        CancellationToken ct) => WriteAsync(async () =>
+        {
+            var now = clock.GetUtcNow();
+            var row = await ActiveDraftAsync(owner, draftId, now, ct);
+            EnsureRevision(row, expectedRevision);
+            var prior = ReadSnapshot<DiaryDocument>(row.DocumentJson);
+            var document = DiaryEditor.Save(input, prior.EntryTimeZone, prior);
+            row.DocumentJson = WriteSnapshot(document);
+            row.Revision = checked(row.Revision + 1);
+            row.ExpiresAtUtcTicks = now.AddDays(7).UtcTicks;
+            return DraftView(row, document);
+        }, ct);
+
+    public Task DiscardDraftAsync(string owner, string draftId, int expectedRevision, CancellationToken ct) =>
+        WriteAsync(async () =>
+        {
+            var row = await ActiveDraftAsync(owner, draftId, clock.GetUtcNow(), ct);
+            EnsureRevision(row, expectedRevision);
+            db.Drafts.Remove(row);
+            return true;
+        }, ct);
+
+    public Task<Draft> OpenCorrectionAsync(string owner, string mealId, int expectedVersion, CancellationToken ct) =>
+        WriteAsync(async () =>
+        {
+            var meal = await GetMealAsync(owner, mealId, ct);
+            if (meal.Version != expectedVersion)
+            {
+                throw DiaryFailure.VersionConflict();
+            }
+
+            return AddDraft(owner, meal.Document, new CorrectionTarget(meal.MealId, meal.Version));
+        }, ct);
+
+    public Task<Meal> ConfirmAsync(string owner, string draftId, int expectedRevision, string key, CancellationToken ct) =>
+        WriteAsync(async () =>
+        {
+            var prior = await db.Receipts.AsNoTracking().Where(receipt => receipt.OwnerId == owner && receipt.Key == key)
+                .Select(receipt => receipt.Confirmation).SingleOrDefaultAsync(ct);
+            if (prior is not null)
+            {
+                if (prior.DraftId != draftId || prior.Revision != expectedRevision)
+                {
+                    throw new DiaryFailure(409, "idempotency_conflict");
+                }
+
+                return ReadSnapshot<Meal>(prior.OutcomeJson);
+            }
+
+            var confirmed = await db.Confirmations.AsNoTracking().SingleOrDefaultAsync(
+                row => row.OwnerId == owner && row.DraftId == draftId, ct);
+            if (confirmed is not null)
+            {
+                if (confirmed.Revision != expectedRevision)
+                {
+                    throw DiaryFailure.RevisionConflict();
+                }
+
+                AddReceipt(owner, key, draftId);
+                return ReadSnapshot<Meal>(confirmed.OutcomeJson);
+            }
+
+            var now = clock.GetUtcNow();
+            var draft = await ActiveDraftAsync(owner, draftId, now, ct);
+            EnsureRevision(draft, expectedRevision);
+            var document = ReadSnapshot<DiaryDocument>(draft.DocumentJson);
+            var totals = DiaryEditor.ConfirmedTotals(document);
+            MealRow meal;
+            if (draft.CorrectionMealId is { } mealId)
+            {
+                meal = await FindMealAsync(owner, mealId, ct) ?? throw DiaryFailure.VersionConflict();
+                if (meal.Version != draft.CorrectionMealVersion)
+                {
+                    throw DiaryFailure.VersionConflict();
+                }
+            }
+            else
+            {
+                meal = new MealRow { OwnerId = owner, Id = NewId() };
+                db.Meals.Add(meal);
+            }
+
+            var outcome = new Meal(meal.Id, checked(meal.Version + 1), now, document);
+            meal.Version = outcome.Version;
+            meal.LatestDraftId = draftId;
+            meal.Title = document.Title;
+            meal.EatenAtUtcTicks = document.EatenAtUtc.UtcTicks;
+            meal.EntryTimeZone = document.EntryTimeZone;
+            meal.DiaryDate = document.DiaryDate;
+            meal.KcalMilli = totals.KcalMilli;
+            meal.CarbsMg = totals.CarbsMg;
+            meal.ProteinMg = totals.ProteinMg;
+            meal.FatMg = totals.FatMg;
+            db.Confirmations.Add(new ConfirmationRow
+            {
+                OwnerId = owner, DraftId = draftId, Revision = expectedRevision, OutcomeJson = WriteSnapshot(outcome)
+            });
+            AddReceipt(owner, key, draftId);
+            db.Drafts.Remove(draft);
+            return outcome;
+        }, ct);
+
+    public async Task<Meal> GetMealAsync(string owner, string mealId, CancellationToken ct)
+    {
+        var json = await db.Meals.AsNoTracking().Where(meal => meal.OwnerId == owner && meal.Id == mealId)
+            .Select(meal => meal.Confirmation.OutcomeJson).SingleOrDefaultAsync(ct);
+        return json is not null ? ReadSnapshot<Meal>(json) : throw DiaryFailure.NotFound();
+    }
+
+    public Task DeleteMealAsync(string owner, string mealId, int expectedVersion, CancellationToken ct) =>
+        WriteAsync(async () =>
+        {
+            var meal = await FindMealAsync(owner, mealId, ct) ?? throw DiaryFailure.NotFound();
+            if (meal.Version != expectedVersion)
+            {
+                throw DiaryFailure.VersionConflict();
+            }
+
+            db.Meals.Remove(meal);
+            return true;
+        }, ct);
+
+    public Task<HistoryPage> HistoryAsync(string owner, DateOnly? date, HistoryPosition? after, int limit,
+        CancellationToken ct) => PageAsync(OwnedMeals(owner, date), date, after, limit, ct);
+
+    public async Task<Today> TodayAsync(string owner, string zoneId, TimeZoneInfo zone, int limit, CancellationToken ct)
+    {
+        var date = DiaryCalendar.DateAt(clock.GetUtcNow(), zone);
+        var meals = OwnedMeals(owner, date);
+        // A deferred read snapshot keeps the aggregate and first page consistent without blocking writers.
+        await db.Database.OpenConnectionAsync(ct);
+        var connection = (SqliteConnection)db.Database.GetDbConnection();
+        await using var read = connection.BeginTransaction(deferred: true);
+        await using var transaction = await db.Database.UseTransactionAsync(read, ct);
+        var aggregate = await meals.GroupBy(_ => 1).Select(group => new
+        {
+            Count = group.LongCount(),
+            Totals = new Nutrition(group.Sum(meal => meal.KcalMilli), group.Sum(meal => meal.CarbsMg),
+                group.Sum(meal => meal.ProteinMg), group.Sum(meal => meal.FatMg))
+        }).SingleOrDefaultAsync(ct);
+        var page = await PageAsync(meals, date, null, limit, ct);
+        return new Today(date, zoneId, aggregate?.Count ?? 0, aggregate?.Totals ?? default, page.Meals, page.NextCursor);
+    }
+
+    private async Task<T> WriteAsync<T>(Func<Task<T>> write, CancellationToken ct)
+    {
+        // Microsoft.Data.Sqlite's non-deferred transaction acquires the writer lock before checking state.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var result = await write();
+        await db.SaveChangesAsync(ct);
+        ct.ThrowIfCancellationRequested();
+        await transaction.CommitAsync(ct);
+        return result;
+    }
+
+    private IQueryable<MealRow> OwnedMeals(string owner, DateOnly? date)
+    {
+        var query = db.Meals.AsNoTracking().Where(meal => meal.OwnerId == owner);
+        return date is { } day ? query.Where(meal => meal.DiaryDate == day) : query;
+    }
+
+    private static async Task<HistoryPage> PageAsync(IQueryable<MealRow> query, DateOnly? date,
+        HistoryPosition? after, int limit, CancellationToken ct)
+    {
+        if (after is { } position)
+        {
+            query = query.Where(meal => meal.DiaryDate < position.DiaryDate ||
+                meal.DiaryDate == position.DiaryDate && (meal.EatenAtUtcTicks < position.EatenAtUtcTicks ||
+                    meal.EatenAtUtcTicks == position.EatenAtUtcTicks && string.Compare(meal.Id, position.MealId) < 0));
+        }
+
+        var meals = await query.OrderByDescending(meal => meal.DiaryDate).ThenByDescending(meal => meal.EatenAtUtcTicks)
+            .ThenByDescending(meal => meal.Id).Take(limit + 1)
+            .Select(meal => new MealSummary(meal.Id, meal.Version, meal.Title,
+                FromTicks(meal.EatenAtUtcTicks), meal.EntryTimeZone, meal.DiaryDate,
+                new Nutrition(meal.KcalMilli, meal.CarbsMg, meal.ProteinMg, meal.FatMg))).ToListAsync(ct);
+        string? cursor = null;
+        if (meals.Count > limit)
+        {
+            meals.RemoveAt(limit);
+            cursor = HistoryPosition.Encode(date, meals[^1]);
+        }
+
+        return new HistoryPage(meals, cursor);
+    }
+
+    private async Task<DraftRow> ActiveDraftAsync(string owner, string draftId, DateTimeOffset now, CancellationToken ct) =>
+        await db.Drafts.SingleOrDefaultAsync(row => row.OwnerId == owner && row.Id == draftId &&
+            row.ExpiresAtUtcTicks > now.UtcTicks, ct) ?? throw DiaryFailure.NotFound();
+
+    private Task<MealRow?> FindMealAsync(string owner, string mealId, CancellationToken ct) =>
+        db.Meals.SingleOrDefaultAsync(row => row.OwnerId == owner && row.Id == mealId, ct);
+
+    private Draft AddDraft(string owner, DiaryDocument document, CorrectionTarget? correction = null)
+    {
+        var draft = new DraftRow
+        {
+            OwnerId = owner, Id = NewId(), Revision = 1,
+            ExpiresAtUtcTicks = clock.GetUtcNow().AddDays(7).UtcTicks, DocumentJson = WriteSnapshot(document),
+            CorrectionMealId = correction?.MealId, CorrectionMealVersion = correction?.ExpectedVersion
+        };
+        db.Drafts.Add(draft);
+        return DraftView(draft, document);
+    }
+
+    private void AddReceipt(string owner, string key, string draftId) =>
+        db.Receipts.Add(new ReceiptRow { OwnerId = owner, Key = key, DraftId = draftId });
+
+    private static void EnsureRevision(DraftRow row, int expectedRevision)
+    {
+        if (row.Revision != expectedRevision)
+        {
+            throw DiaryFailure.RevisionConflict();
+        }
+    }
+
+    private static Draft DraftView(DraftRow row, DiaryDocument document) =>
+        new(row.Id, row.Revision, FromTicks(row.ExpiresAtUtcTicks),
+            row.CorrectionMealId is { } id && row.CorrectionMealVersion is { } version
+                ? new CorrectionTarget(id, version) : null, document);
+
+    private static string NewId() => Guid.NewGuid().ToString("D");
+    private static DateTimeOffset FromTicks(long ticks) => new(ticks, TimeSpan.Zero);
+    private static string WriteSnapshot<T>(T value) => JsonSerializer.Serialize(value, SnapshotJson);
+    private static T ReadSnapshot<T>(string json) => JsonSerializer.Deserialize<T>(json, SnapshotJson)
+        ?? throw new InvalidDataException("A diary snapshot cannot be read.");
+}

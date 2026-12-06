@@ -1,0 +1,133 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace NomNomCam.Api.Diary;
+
+public sealed class DiaryDbContext(DbContextOptions<DiaryDbContext> options) : DbContext(options)
+{
+    internal DbSet<DiaryAccount> Accounts => Set<DiaryAccount>();
+    internal DbSet<DraftRow> Drafts => Set<DraftRow>();
+    internal DbSet<MealRow> Meals => Set<MealRow>();
+    internal DbSet<ConfirmationRow> Confirmations => Set<ConfirmationRow>();
+    internal DbSet<ReceiptRow> Receipts => Set<ReceiptRow>();
+
+    protected override void OnModelCreating(ModelBuilder model)
+    {
+        model.Entity<DiaryAccount>(account =>
+        {
+            account.ToTable("accounts", table => table.ExcludeFromMigrations());
+            account.HasKey(x => x.Id);
+            account.Property(x => x.Id).HasColumnName("id");
+        });
+
+        model.Entity<DraftRow>(draft =>
+        {
+            draft.ToTable("diary_drafts");
+            draft.HasKey(x => new { x.OwnerId, x.Id });
+            draft.Property(x => x.OwnerId).HasColumnName("owner_id");
+            draft.Property(x => x.Id).HasColumnName("id");
+            draft.Property(x => x.Revision).HasColumnName("revision");
+            draft.Property(x => x.ExpiresAtUtcTicks).HasColumnName("expires_at_utc_ticks");
+            draft.Property(x => x.CorrectionMealId).HasColumnName("correction_meal_id");
+            draft.Property(x => x.CorrectionMealVersion).HasColumnName("correction_meal_version");
+            draft.Property(x => x.DocumentJson).HasColumnName("document_json");
+            draft.HasIndex(x => x.ExpiresAtUtcTicks);
+            draft.HasOne<DiaryAccount>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<ConfirmationRow>(confirmation =>
+        {
+            confirmation.ToTable("diary_confirmations");
+            confirmation.HasKey(x => new { x.OwnerId, x.DraftId });
+            confirmation.Property(x => x.OwnerId).HasColumnName("owner_id");
+            confirmation.Property(x => x.DraftId).HasColumnName("draft_id");
+            confirmation.Property(x => x.Revision).HasColumnName("revision");
+            confirmation.Property(x => x.OutcomeJson).HasColumnName("outcome_json");
+            confirmation.HasOne<DiaryAccount>().WithMany().HasForeignKey(x => x.OwnerId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<ReceiptRow>(receipt =>
+        {
+            receipt.ToTable("diary_confirmation_receipts");
+            receipt.HasKey(x => new { x.OwnerId, x.Key });
+            receipt.Property(x => x.OwnerId).HasColumnName("owner_id");
+            receipt.Property(x => x.Key).HasColumnName("key");
+            receipt.Property(x => x.DraftId).HasColumnName("draft_id");
+            receipt.HasOne(x => x.Confirmation).WithMany().HasForeignKey(x => new { x.OwnerId, x.DraftId })
+                .OnDelete(DeleteBehavior.Cascade);
+            receipt.HasOne<DiaryAccount>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<MealRow>(meal =>
+        {
+            meal.ToTable("diary_meals");
+            meal.HasKey(x => new { x.OwnerId, x.Id });
+            meal.Property(x => x.OwnerId).HasColumnName("owner_id");
+            meal.Property(x => x.Id).HasColumnName("id");
+            meal.Property(x => x.Version).HasColumnName("version");
+            meal.Property(x => x.LatestDraftId).HasColumnName("latest_draft_id");
+            meal.Property(x => x.Title).HasColumnName("title");
+            meal.Property(x => x.EatenAtUtcTicks).HasColumnName("eaten_at_utc_ticks");
+            meal.Property(x => x.EntryTimeZone).HasColumnName("entry_time_zone");
+            meal.Property(x => x.DiaryDate).HasColumnName("diary_date");
+            meal.Property(x => x.KcalMilli).HasColumnName("kcal_milli");
+            meal.Property(x => x.CarbsMg).HasColumnName("carbs_mg");
+            meal.Property(x => x.ProteinMg).HasColumnName("protein_mg");
+            meal.Property(x => x.FatMg).HasColumnName("fat_mg");
+            meal.HasIndex(x => new { x.OwnerId, x.DiaryDate, x.EatenAtUtcTicks, x.Id })
+                .IsDescending(false, true, true, true);
+            meal.HasOne(x => x.Confirmation).WithMany().HasForeignKey(x => new { x.OwnerId, x.LatestDraftId })
+                .OnDelete(DeleteBehavior.Cascade);
+            meal.HasOne<DiaryAccount>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Cascade);
+        });
+    }
+}
+
+internal sealed class DiaryAccount
+{
+    public required string Id { get; set; }
+}
+
+internal sealed class DraftRow
+{
+    public required string OwnerId { get; init; }
+    public required string Id { get; init; }
+    public int Revision { get; set; }
+    public long ExpiresAtUtcTicks { get; set; }
+    public string? CorrectionMealId { get; init; }
+    public int? CorrectionMealVersion { get; init; }
+    public required string DocumentJson { get; set; }
+}
+
+internal sealed class ConfirmationRow
+{
+    public required string OwnerId { get; init; }
+    public required string DraftId { get; init; }
+    public required int Revision { get; init; }
+    public required string OutcomeJson { get; init; }
+}
+
+internal sealed class ReceiptRow
+{
+    public required string OwnerId { get; init; }
+    public required string Key { get; init; }
+    public required string DraftId { get; init; }
+    public ConfirmationRow Confirmation { get; set; } = null!;
+}
+
+internal sealed class MealRow
+{
+    public required string OwnerId { get; init; }
+    public required string Id { get; init; }
+    public int Version { get; set; }
+    public string LatestDraftId { get; set; } = null!;
+    public string Title { get; set; } = null!;
+    public long EatenAtUtcTicks { get; set; }
+    public string EntryTimeZone { get; set; } = null!;
+    public DateOnly DiaryDate { get; set; }
+    public long KcalMilli { get; set; }
+    public long CarbsMg { get; set; }
+    public long ProteinMg { get; set; }
+    public long FatMg { get; set; }
+    public ConfirmationRow Confirmation { get; set; } = null!;
+}
