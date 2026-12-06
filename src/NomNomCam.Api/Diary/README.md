@@ -11,7 +11,7 @@ with `npm --prefix apps/client run typegen`.
 | `GET /foods` | `query` (optional text, at most 120 characters), `limit` (1–30, default 20) | `200 { foods: Food[] }` |
 | `POST /drafts` | `DocumentInput` | `201 Draft`, mounted draft URL in `Location` |
 | `GET /drafts/{draftId}` | — | `200 Draft` |
-| `PATCH /drafts/{draftId}` | `{ expectedRevision, document: DocumentInput }` | `200 Draft`, incremented revision |
+| `PATCH /drafts/{draftId}` | `{ expectedRevision, document: DocumentInput, proposalToken? }` | `200 Draft`, incremented revision |
 | `DELETE /drafts/{draftId}` | `?expectedRevision=N` | `204` |
 | `POST /drafts/{draftId}/confirm` | `{ expectedRevision }` and `Idempotency-Key` header | `200 { mealId, version }`, including on a replay |
 | `GET /diary` | Optional `date` (`YYYY-MM-DD`, defaults to today in the account's zone), `limit` (1–50, default 20) | `200 { diaryDate, timeZone, mealCount, totals, meals: MealSummary[], nextCursor }` |
@@ -65,13 +65,13 @@ the draft total unknown; excluded items don't contribute. Confirm requires at
 least one included item and all four values known on every included item.
 
 `origins` has `name`, `portion`, `included`, `group`, `kcalMilli`, `carbsMg`,
-`proteinMg` and `fatMg`: each is `{ kind, pinned }`. W2 uses `manual` / pinned,
-`catalog` / unpinned and `unknown` / unpinned. These are server-owned fields,
-not inputs. A trusted future proposal can add an `estimated` origin without
-treating estimates as user choices or altering pinned values. Photo/chat
-proposals should target the shared draft document and stable item IDs, using
-its expected revision. Saving a proposal or opening a correction never logs
-intake; only the separate confirm operation does.
+`proteinMg` and `fatMg`: each is `{ kind, pinned }`. Kinds are `manual` / pinned,
+`catalog` / unpinned, `unknown` / unpinned and `estimated` / unpinned. These are
+server-owned output fields. Optionally PATCH an exact
+[local inference proposal](../../../docs/inference-w4.md) with its opaque
+`proposalToken` to retain its server-issued IDs and estimate provenance.
+An ordinary PATCH preserves estimate origins on unchanged fields. Saving a
+proposal or opening a correction never logs intake; only confirm does.
 
 ### Offline catalog
 

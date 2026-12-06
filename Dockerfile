@@ -8,6 +8,7 @@ COPY contracts/ /src/contracts/
 RUN BASE_URL="${BASE_URL}" npm run export:web
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0.404-noble@sha256:cf3f65c82e25016f002204a1940137934f5a368b4fa7084b6b744b08a4832eff AS publish
+ARG TARGETARCH
 WORKDIR /src
 COPY global.json Directory.Build.props ./
 COPY src/NomNomCam.Api/NomNomCam.Api.csproj src/NomNomCam.Api/packages.lock.json src/NomNomCam.Api/
@@ -16,7 +17,10 @@ RUN dotnet restore src/NomNomCam.Api/NomNomCam.Api.csproj --locked-mode
 COPY src/ src/
 COPY contracts/ contracts/
 COPY --from=web /src/apps/client/dist/ src/NomNomCam.Api/wwwroot/
-RUN dotnet publish src/NomNomCam.Api/NomNomCam.Api.csproj -c Release --no-restore -o /out /p:UseAppHost=false
+RUN dotnet publish src/NomNomCam.Api/NomNomCam.Api.csproj -c Release --no-restore -o /out /p:UseAppHost=false && \
+    case "${TARGETARCH:-amd64}" in amd64) rid=linux-x64 ;; arm64) rid=linux-arm64 ;; *) exit 1 ;; esac && \
+    test -f "/out/runtimes/$rid/native/libSkiaSharp.so" && \
+    find /out/runtimes -mindepth 1 -maxdepth 1 -type d ! -name "$rid" -exec rm -rf {} +
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.15-noble@sha256:446dbac5f41166b69462c29c109999b5bfc893993c4fe112cfe4a25e953272c5
 ARG BASE_URL=/nomnomcam

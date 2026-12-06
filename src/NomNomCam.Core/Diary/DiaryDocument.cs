@@ -36,6 +36,7 @@ public sealed record DiaryDocumentInput(
 
 public sealed record FieldOrigin(string Kind, bool Pinned)
 {
+    public static readonly FieldOrigin Estimated = new("estimated", false);
     internal static readonly FieldOrigin Manual = new("manual", true);
     internal static readonly FieldOrigin Catalog = new("catalog", false);
     internal static readonly FieldOrigin Unknown = new("unknown", false);
@@ -190,13 +191,20 @@ public static class DiaryEditor
             nutrition = manual.Scale(portion.Quantity);
         }
 
-        var origins = new ItemOrigins(food is null ? FieldOrigin.Manual : FieldOrigin.Catalog,
-            FieldOrigin.Manual, FieldOrigin.Manual, FieldOrigin.Manual,
+        var origins = new ItemOrigins(KeepEstimate(before?.Origins.Name,
+                before?.Name == name && before.Food?.FoodId == food?.FoodId && before.Food?.Version == food?.Version,
+                food is null ? FieldOrigin.Manual : FieldOrigin.Catalog),
+            KeepEstimate(before?.Origins.Portion, before?.Portion == new Portion(portion.Quantity, unit), FieldOrigin.Manual),
+            KeepEstimate(before?.Origins.Included, before?.Included == item.Included, FieldOrigin.Manual),
+            KeepEstimate(before?.Origins.Group, before?.GroupId == item.GroupId && before?.GroupRole == item.GroupRole, FieldOrigin.Manual),
             Origin(nutrition.KcalMilli, food), Origin(nutrition.CarbsMg, food),
             Origin(nutrition.ProteinMg, food), Origin(nutrition.FatMg, food));
         return new DiaryItem(before?.Id ?? Guid.NewGuid().ToString("D"), name, item.Included, new(portion.Quantity, unit),
             weight, item.GroupId, item.GroupRole, food, manual, nutrition, origins);
     }
+
+    private static FieldOrigin KeepEstimate(FieldOrigin? before, bool unchanged, FieldOrigin next) =>
+        unchanged && before == FieldOrigin.Estimated ? FieldOrigin.Estimated : next;
 
     private static FieldOrigin Origin(long? value, FoodSnapshot? food) => food is not null
         ? FieldOrigin.Catalog

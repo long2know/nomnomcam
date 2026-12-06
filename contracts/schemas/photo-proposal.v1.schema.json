@@ -1,23 +1,66 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "PhotoProposalV1",
-  "description": "Planned unconfirmed meal suggestions; W0 does not accept images or perform inference.",
+  "description": "Untrusted estimates from one plate photo. No diary IDs, dates, nutrition values, links, or write commands.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["title", "components"],
+  "required": ["groups", "assumptions", "questions"],
   "properties": {
-    "title": { "type": "string", "minLength": 1 },
-    "components": {
+    "groups": {
       "type": "array",
-      "minItems": 1,
+      "maxItems": 6,
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["name", "quantity", "unit"],
+        "required": ["label", "components"],
         "properties": {
-          "name": { "type": "string", "minLength": 1 },
-          "quantity": { "type": "number", "exclusiveMinimum": 0 },
-          "unit": { "type": "string", "minLength": 1 }
+          "label": { "type": "string", "minLength": 1, "maxLength": 80 },
+          "components": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4,
+            "items": { "$ref": "#/$defs/component" }
+          }
+        }
+      }
+    },
+    "assumptions": { "$ref": "#/$defs/notes" },
+    "questions": { "$ref": "#/$defs/notes" }
+  },
+  "$defs": {
+    "notes": {
+      "type": "array",
+      "maxItems": 4,
+      "items": { "type": "string", "minLength": 1, "maxLength": 160 }
+    },
+    "quantity": { "type": "number", "minimum": 0.001, "maximum": 10000, "multipleOf": 0.001 },
+    "component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "preparation", "placement", "role", "portion"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "preparation": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "placement": { "enum": ["plate", "background"] },
+        "role": { "enum": ["whole", "component"] },
+        "portion": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["quantity", "unit"],
+          "properties": {
+            "quantity": { "$ref": "#/$defs/quantity" },
+            "unit": { "enum": ["g", "cup", "cup_cooked", "tbsp", "tbsp_cooked", "tsp", "piece", "portion"] },
+            "range": {
+              "description": "Optional uncertainty range in the same unit, containing quantity.",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["min", "max"],
+              "properties": {
+                "min": { "$ref": "#/$defs/quantity" },
+                "max": { "$ref": "#/$defs/quantity" }
+              }
+            }
+          }
         }
       }
     }
