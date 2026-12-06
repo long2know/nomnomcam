@@ -206,6 +206,19 @@ stop_app() {
   assert_stopped
 }
 
+restart_app() {
+  local before after active
+  assert_stopped
+  before=$(docker inspect --format '{{.State.StartedAt}}' "$container")
+  "${runtime[@]}" up --no-build --pull never --no-recreate --no-deps --wait --wait-timeout 90 nomnomcam > "$run/compose.log" 2>&1 ||
+    fail "$1"
+  active=$("${runtime[@]}" ps -q nomnomcam)
+  after=$(docker inspect --format '{{.State.StartedAt}}' "$container")
+  [[ $active == "$container" && -n $before && -n $after && $after != "$before" ]] ||
+    fail 'The restart did not actually restart the same web container.'
+  inspect_runtime
+}
+
 audit() {
   docker logs "$container" > "$run/app.log" 2>&1 || fail 'Could not read the isolated application telemetry.'
   node tools/w6/production-probe.mjs audit "$run" "$run/app.log"
@@ -257,23 +270,15 @@ for status in live ready; do
 done
 node tools/w0-smoke.mjs "$W3_URL"
 node tools/w6/production-probe.mjs seed "$run"
-before_restart=$(docker inspect --format '{{.State.StartedAt}}' "$container")
 stop_app
-"${runtime[@]}" start --wait --wait-timeout 90 nomnomcam > "$run/compose.log" 2>&1 ||
-  fail 'The same container/bind did not become healthy after restart.'
-[[ $("${runtime[@]}" ps -q nomnomcam) == "$container" &&
-   $(docker inspect --format '{{.State.StartedAt}}' "$container") != "$before_restart" ]] ||
-  fail 'The restart did not actually restart the same web container.'
-inspect_runtime
+restart_app 'The same container/bind did not become healthy after restart.'
 node tools/w6/production-probe.mjs after-restart "$run"
 stop_app
 # shellcheck disable=SC2024 # Only tar's read needs privilege; the archive belongs to the runner.
 sudo -n tar --create --numeric-owner --file=- --directory="$DOCKER_DATA/nomnomcam" data secrets/identity.key > "$run/snapshot.tar"
 sudo -n python3 -B tools/w6/storage.py snapshot "$DOCKER_DATA/nomnomcam" "$run" "$W6_MANIFEST_DIGEST" "$W6_CANDIDATE_ID"
 
-"${runtime[@]}" start --wait --wait-timeout 90 nomnomcam > "$run/compose.log" 2>&1 ||
-  fail 'The original bind did not become healthy for the later deletion.'
-inspect_runtime
+restart_app 'The original bind did not become healthy for the later deletion.'
 node tools/w6/production-probe.mjs delete-after-backup "$run"
 stop_app
 audit
