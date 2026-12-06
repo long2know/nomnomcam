@@ -3,7 +3,7 @@
   "info": {
     "title": "NomNomCam v1 API",
     "version": "1.0.0",
-    "description": "Read-only guest sample and passwordless browser identity. No diary, inference, or proposal endpoints."
+    "description": "Read-only guest sample, passwordless browser identity, and a private, server-authoritative diary. No inference or proposal endpoints."
   },
   "servers": [{ "url": "/nomnomcam", "description": "Default build base path" }],
   "paths": {
@@ -36,6 +36,11 @@
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/RiceCorrectionFixture" }
               }
+            }
+          },
+          "500": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
     },
     "/api/v1/auth/session": {
               "get": {
@@ -185,17 +190,281 @@
                   "default": { "$ref": "#/components/responses/ApiProblem" }
                 }
               }
-            }
+    },
+    "/api/v1/foods": {
+      "get": {
+        "operationId": "searchFoods",
+        "summary": "Search the offline prepared food catalog",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "in": "query", "name": "query", "schema": { "type": "string", "maxLength": 120 } },
+          { "in": "query", "name": "limit", "schema": { "type": "integer", "minimum": 1, "maximum": 30, "default": 20 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching catalog food versions and their documented portion units",
+            "headers": {
+              "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FoodSearchV1" } } }
           },
-          "500": {
-            "description": "Unexpected server error",
-            "headers": { "X-Request-ID": { "$ref": "#/components/headers/RequestId" } },
-            "content": {
-              "application/problem+json": {
-                "schema": { "$ref": "#/components/schemas/ApiProblemV1" }
-              }
-            }
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
+    "/api/v1/drafts": {
+      "post": {
+        "operationId": "createDiaryDraft",
+        "summary": "Save a new unconfirmed draft in the account's entry time zone",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DiaryDocumentInputV1" } } }
+        },
+        "responses": {
+          "201": { "$ref": "#/components/responses/DiaryDraftCreated" },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "403": { "$ref": "#/components/responses/ApiProblem" },
+          "422": { "$ref": "#/components/responses/ApiProblem" },
+          "503": { "$ref": "#/components/responses/DiaryBusy" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
+    "/api/v1/drafts/{draftId}": {
+      "parameters": [{ "$ref": "#/components/parameters/DraftId" }],
+      "get": {
+        "operationId": "getDiaryDraft",
+        "summary": "Read the current unconfirmed draft; unavailable after expiry, discard or confirmation",
+        "security": [{ "nomNomCamSession": [] }],
+        "responses": {
+          "200": {
+            "description": "Owned draft and derived preview, including its current revision",
+            "headers": {
+              "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DiaryDraftV1" } } }
+          },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "404": { "$ref": "#/components/responses/DiaryNotFound" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      },
+      "patch": {
+        "operationId": "updateDiaryDraft",
+        "summary": "Replace the editable draft document at the expected revision",
+        "description": "This saves a draft only. Existing item IDs are preserved and the server computes all effective nutrition.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DiaryDraftUpdateV1" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved draft with incremented revision and renewed expiry",
+            "headers": {
+              "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DiaryDraftV1" } } }
+          },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "403": { "$ref": "#/components/responses/ApiProblem" },
+          "404": { "$ref": "#/components/responses/DiaryNotFound" },
+          "409": { "$ref": "#/components/responses/DiaryConflict" },
+          "422": { "$ref": "#/components/responses/ApiProblem" },
+          "503": { "$ref": "#/components/responses/DiaryBusy" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      },
+      "delete": {
+        "operationId": "discardDiaryDraft",
+        "summary": "Discard an unconfirmed draft at the expected revision",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" },
+          { "in": "query", "name": "expectedRevision", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "responses": {
+          "204": { "$ref": "#/components/responses/NoContent" },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "403": { "$ref": "#/components/responses/ApiProblem" },
+          "404": { "$ref": "#/components/responses/DiaryNotFound" },
+          "409": { "$ref": "#/components/responses/DiaryConflict" },
+          "503": { "$ref": "#/components/responses/DiaryBusy" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
+    "/api/v1/drafts/{draftId}/confirm": {
+      "post": {
+        "operationId": "confirmDiaryDraft",
+        "summary": "Atomically confirm a draft or replace the version it corrects",
+        "description": "Retrying the same account/key and draft revision returns the original meal ID and version. A different key for an already confirmed revision also replays it. No receipt contains meal details.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/DraftId" },
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" },
+          {
+            "in": "header", "name": "Idempotency-Key", "required": true,
+            "description": "Unique key per intended draft ID and revision. Reuse it for retries.",
+            "schema": { "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,128}$" }
           }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DiaryDraftRevisionV1" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Opaque confirmation receipt; fetch the current meal separately for details",
+            "headers": {
+              "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MealConfirmationV1" } } }
+          },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "403": { "$ref": "#/components/responses/ApiProblem" },
+          "404": { "$ref": "#/components/responses/DiaryNotFound" },
+          "409": { "$ref": "#/components/responses/DiaryConflict" },
+          "422": { "$ref": "#/components/responses/ApiProblem" },
+          "503": { "$ref": "#/components/responses/DiaryBusy" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
+    "/api/v1/diary": {
+      "get": {
+        "operationId": "getDiaryDay",
+        "summary": "Read a day of confirmed diary intake, with a paginated first page",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          {
+            "in": "query", "name": "date",
+            "description": "Stored diary date. Defaults to today in the account's current IANA time zone.",
+            "schema": { "type": "string", "format": "date" }
+          },
+          { "$ref": "#/components/parameters/DiaryPageLimit" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stored-day totals and meal count, independent of the page size",
+            "headers": {
+              "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DiaryDayV1" } } }
+          },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
+    "/api/v1/meals": {
+      "get": {
+        "operationId": "listDiaryMeals",
+        "summary": "List owned meals in descending diary date, UTC instant, and meal ID order",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "in": "query", "name": "from", "description": "Inclusive earliest diary date.", "schema": { "type": "string", "format": "date" } },
+          { "in": "query", "name": "to", "description": "Inclusive latest diary date.", "schema": { "type": "string", "format": "date" } },
+          {
+            "in": "query", "name": "cursor",
+            "description": "Opaque continuation returned by the prior page. Use the same date bounds; a diary-day cursor requires from=to=diaryDate.",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 128 }
+          },
+          { "$ref": "#/components/parameters/DiaryPageLimit" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page of owned confirmed meal summaries",
+            "headers": {
+              "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DiaryHistoryPageV1" } } }
+          },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
+    "/api/v1/meals/{mealId}": {
+      "parameters": [{ "$ref": "#/components/parameters/MealId" }],
+      "get": {
+        "operationId": "getDiaryMeal",
+        "summary": "Read the current confirmed snapshot of an owned meal",
+        "security": [{ "nomNomCamSession": [] }],
+        "responses": {
+          "200": {
+            "description": "Owned meal detail at its current confirmed version",
+            "headers": {
+              "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DiaryMealV1" } } }
+          },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "404": { "$ref": "#/components/responses/DiaryNotFound" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteDiaryMeal",
+        "summary": "Delete the expected confirmed meal version, its snapshot and any open correction drafts",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" },
+          { "in": "query", "name": "expectedVersion", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "responses": {
+          "204": { "$ref": "#/components/responses/NoContent" },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "403": { "$ref": "#/components/responses/ApiProblem" },
+          "404": { "$ref": "#/components/responses/DiaryNotFound" },
+          "409": { "$ref": "#/components/responses/DiaryConflict" },
+          "503": { "$ref": "#/components/responses/DiaryBusy" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
+    "/api/v1/meals/{mealId}/edit-draft": {
+      "post": {
+        "operationId": "openMealEditDraft",
+        "summary": "Copy a confirmed meal into an editable correction draft at the expected meal version",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/MealId" },
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DiaryMealVersionV1" } } }
+        },
+        "responses": {
+          "201": { "$ref": "#/components/responses/DiaryDraftCreated" },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "403": { "$ref": "#/components/responses/ApiProblem" },
+          "404": { "$ref": "#/components/responses/DiaryNotFound" },
+          "409": { "$ref": "#/components/responses/DiaryConflict" },
+          "503": { "$ref": "#/components/responses/DiaryBusy" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
         }
       }
     }
@@ -232,6 +501,18 @@
         "required": true,
         "description": "Current antiforgery request token from GET /api/v1/auth/session.",
         "schema": { "type": "string" }
+      },
+      "DraftId": {
+        "in": "path", "name": "draftId", "required": true,
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "MealId": {
+        "in": "path", "name": "mealId", "required": true,
+        "schema": { "type": "string", "format": "uuid" }
+      },
+      "DiaryPageLimit": {
+        "in": "query", "name": "limit",
+        "schema": { "type": "integer", "minimum": 1, "maximum": 50, "default": 20 }
       }
     },
     "responses": {
@@ -272,6 +553,32 @@
           "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
           "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
         }
+      },
+      "DiaryDraftCreated": {
+        "description": "Unconfirmed draft created; no intake has changed",
+        "headers": {
+          "Location": { "description": "Draft URL relative to the origin, including the application mount.", "schema": { "type": "string", "format": "uri-reference" } },
+          "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+          "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+        },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DiaryDraftV1" } } }
+      },
+      "DiaryNotFound": {
+        "$ref": "#/components/responses/ApiProblem",
+        "description": "not_found: unavailable or not owned by the current account"
+      },
+      "DiaryConflict": {
+        "$ref": "#/components/responses/ApiProblem",
+        "description": "draft_revision_conflict, meal_version_conflict, or idempotency_conflict"
+      },
+      "DiaryBusy": {
+        "description": "diary_busy: bounded SQLite lock wait exhausted; retry confirmation with the same idempotency key",
+        "headers": {
+          "Retry-After": { "schema": { "type": "integer", "minimum": 1 } },
+          "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+          "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+        },
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ApiProblemV1" } } }
       }
     },
     "schemas": {
@@ -394,6 +701,289 @@
           "fatMg": { "type": "integer", "minimum": 0 }
         }
       },
+      "FoodServingV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["unit", "label", "milligramsPerUnit"],
+        "properties": {
+          "unit": { "type": "string" },
+          "label": { "type": "string" },
+          "milligramsPerUnit": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "FoodAttributionV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["publisher", "dataset", "publishedOn", "url"],
+        "properties": {
+          "publisher": { "type": "string" },
+          "dataset": { "type": "string" },
+          "publishedOn": { "type": "string", "format": "date" },
+          "url": { "type": "string", "format": "uri" }
+        }
+      },
+      "FoodV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["foodId", "version", "name", "preparation", "per100Grams", "servings", "source"],
+        "properties": {
+          "foodId": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "version": { "type": "integer", "minimum": 1 },
+          "name": { "type": "string" },
+          "preparation": { "type": "string" },
+          "per100Grams": { "$ref": "#/components/schemas/Nutrition" },
+          "servings": { "type": "array", "items": { "$ref": "#/components/schemas/FoodServingV1" } },
+          "source": { "$ref": "#/components/schemas/FoodAttributionV1" }
+        }
+      },
+      "FoodSearchV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["foods"],
+        "properties": {
+          "foods": { "type": "array", "maxItems": 30, "items": { "$ref": "#/components/schemas/FoodV1" } }
+        }
+      },
+      "DiaryPortionV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["quantity", "unit"],
+        "properties": {
+          "quantity": { "type": "number", "exclusiveMinimum": 0, "maximum": 10000, "multipleOf": 0.001 },
+          "unit": { "type": "string", "minLength": 1, "maxLength": 32, "description": "Catalog portions require an exact unit from that food version's servings." }
+        }
+      },
+      "DiaryManualNutritionInputV1": {
+        "type": "object",
+        "description": "Manual nutrition per one specified unit. Null or omitted fields are unknown. Numeric zero is known.",
+        "additionalProperties": false,
+        "properties": {
+          "kcalMilli": { "type": ["integer", "null"], "minimum": 0, "maximum": 100000000 },
+          "carbsMg": { "type": ["integer", "null"], "minimum": 0, "maximum": 100000000 },
+          "proteinMg": { "type": ["integer", "null"], "minimum": 0, "maximum": 100000000 },
+          "fatMg": { "type": ["integer", "null"], "minimum": 0, "maximum": 100000000 }
+        }
+      },
+      "DiaryNutritionFieldsV1": {
+        "type": "object",
+        "description": "Energy in thousandths of a kcal; each macronutrient in milligrams. Null means unknown, not zero.",
+        "additionalProperties": false,
+        "required": ["kcalMilli", "carbsMg", "proteinMg", "fatMg"],
+        "properties": {
+          "kcalMilli": { "type": ["integer", "null"], "minimum": 0 },
+          "carbsMg": { "type": ["integer", "null"], "minimum": 0 },
+          "proteinMg": { "type": ["integer", "null"], "minimum": 0 },
+          "fatMg": { "type": ["integer", "null"], "minimum": 0 }
+        }
+      },
+      "DiaryNoteV1": {
+        "type": "string", "minLength": 1, "maxLength": 200
+      },
+      "DiaryItemInputV1": {
+        "type": "object",
+        "description": "A manual item uses name and optional manualPerUnit. A catalog item uses both foodId and foodVersion, never name or manual nutrition. Provide groupId and groupRole together, or omit both.",
+        "additionalProperties": false,
+        "required": ["included", "portion"],
+        "properties": {
+          "id": { "type": ["string", "null"], "format": "uuid", "description": "Omit for a new item. Reuse an existing ID only in its owning draft." },
+          "included": { "type": "boolean" },
+          "portion": { "$ref": "#/components/schemas/DiaryPortionV1" },
+          "name": { "type": ["string", "null"], "minLength": 1, "maxLength": 160 },
+          "foodId": { "type": ["string", "null"], "minLength": 1, "maxLength": 64 },
+          "foodVersion": { "type": ["integer", "null"], "minimum": 1 },
+          "manualPerUnit": { "oneOf": [{ "$ref": "#/components/schemas/DiaryManualNutritionInputV1" }, { "type": "null" }] },
+          "groupId": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+          "groupRole": { "enum": ["whole", "component", null] }
+        },
+        "oneOf": [
+          {
+            "required": ["name"],
+            "properties": { "name": { "type": "string" }, "foodId": { "type": "null" }, "foodVersion": { "type": "null" } }
+          },
+          {
+            "required": ["foodId", "foodVersion"],
+            "properties": {
+              "foodId": { "type": "string" }, "foodVersion": { "type": "integer" },
+              "name": { "type": "null" }, "manualPerUnit": { "type": "null" }
+            }
+          }
+        ]
+      },
+      "DiaryDocumentInputV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "eatenAtUtc", "diaryDate", "items"],
+        "properties": {
+          "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "eatenAtUtc": {
+            "type": "string", "format": "date-time",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,7})?(Z|\\+00:00)$"
+          },
+          "diaryDate": { "type": "string", "format": "date", "description": "Must match the instant in the captured entry time zone." },
+          "items": { "type": "array", "maxItems": 100, "items": { "$ref": "#/components/schemas/DiaryItemInputV1" } },
+          "assumptions": { "type": ["array", "null"], "maxItems": 12, "items": { "$ref": "#/components/schemas/DiaryNoteV1" } },
+          "questions": { "type": ["array", "null"], "maxItems": 12, "items": { "$ref": "#/components/schemas/DiaryNoteV1" } }
+        }
+      },
+      "DiaryFieldOriginV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "pinned"],
+        "properties": {
+          "kind": { "type": "string", "enum": ["manual", "catalog", "unknown"] },
+          "pinned": { "type": "boolean", "description": "The field reflects an explicit editor choice." }
+        }
+      },
+      "DiaryItemOriginsV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "portion", "included", "group", "kcalMilli", "carbsMg", "proteinMg", "fatMg"],
+        "properties": {
+          "name": { "$ref": "#/components/schemas/DiaryFieldOriginV1" },
+          "portion": { "$ref": "#/components/schemas/DiaryFieldOriginV1" },
+          "included": { "$ref": "#/components/schemas/DiaryFieldOriginV1" },
+          "group": { "$ref": "#/components/schemas/DiaryFieldOriginV1" },
+          "kcalMilli": { "$ref": "#/components/schemas/DiaryFieldOriginV1" },
+          "carbsMg": { "$ref": "#/components/schemas/DiaryFieldOriginV1" },
+          "proteinMg": { "$ref": "#/components/schemas/DiaryFieldOriginV1" },
+          "fatMg": { "$ref": "#/components/schemas/DiaryFieldOriginV1" }
+        }
+      },
+      "DiaryItemV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "included", "portion", "weightMg", "groupId", "groupRole", "food", "manualPerUnit", "nutrition", "origins"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "included": { "type": "boolean" },
+          "portion": { "$ref": "#/components/schemas/DiaryPortionV1" },
+          "weightMg": { "type": ["integer", "null"], "minimum": 1 },
+          "groupId": { "type": ["string", "null"] },
+          "groupRole": { "enum": ["whole", "component", null] },
+          "food": { "oneOf": [{ "$ref": "#/components/schemas/FoodV1" }, { "type": "null" }] },
+          "manualPerUnit": { "oneOf": [{ "$ref": "#/components/schemas/DiaryNutritionFieldsV1" }, { "type": "null" }] },
+          "nutrition": { "$ref": "#/components/schemas/DiaryNutritionFieldsV1" },
+          "origins": { "$ref": "#/components/schemas/DiaryItemOriginsV1" }
+        }
+      },
+      "DiaryDocumentV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "eatenAtUtc", "entryTimeZone", "diaryDate", "items", "assumptions", "questions", "totals"],
+        "properties": {
+          "title": { "type": "string" },
+          "eatenAtUtc": { "type": "string", "format": "date-time" },
+          "entryTimeZone": { "type": "string", "description": "IANA time zone captured on draft creation; does not change on travel or correction." },
+          "diaryDate": { "type": "string", "format": "date" },
+          "items": { "type": "array", "maxItems": 100, "items": { "$ref": "#/components/schemas/DiaryItemV1" } },
+          "assumptions": { "type": "array", "maxItems": 12, "items": { "$ref": "#/components/schemas/DiaryNoteV1" } },
+          "questions": { "type": "array", "maxItems": 12, "items": { "$ref": "#/components/schemas/DiaryNoteV1" } },
+          "totals": { "$ref": "#/components/schemas/DiaryNutritionFieldsV1" }
+        }
+      },
+      "DiaryCorrectionTargetV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mealId", "expectedVersion"],
+        "properties": {
+          "mealId": { "type": "string", "format": "uuid" },
+          "expectedVersion": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "DiaryDraftV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["draftId", "revision", "expiresAtUtc", "correction", "document"],
+        "properties": {
+          "draftId": { "type": "string", "format": "uuid" },
+          "revision": { "type": "integer", "minimum": 1 },
+          "expiresAtUtc": { "type": "string", "format": "date-time", "description": "Seven days after the last save." },
+          "correction": { "oneOf": [{ "$ref": "#/components/schemas/DiaryCorrectionTargetV1" }, { "type": "null" }] },
+          "document": { "$ref": "#/components/schemas/DiaryDocumentV1" }
+        }
+      },
+      "DiaryDraftUpdateV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedRevision", "document"],
+        "properties": {
+          "expectedRevision": { "type": "integer", "minimum": 1 },
+          "document": { "$ref": "#/components/schemas/DiaryDocumentInputV1" }
+        }
+      },
+      "DiaryDraftRevisionV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedRevision"],
+        "properties": {
+          "expectedRevision": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "DiaryMealVersionV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedVersion"],
+        "properties": {
+          "expectedVersion": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "MealConfirmationV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mealId", "version"],
+        "properties": {
+          "mealId": { "type": "string", "format": "uuid" },
+          "version": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "DiaryMealV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mealId", "version", "confirmedAtUtc", "document"],
+        "properties": {
+          "mealId": { "type": "string", "format": "uuid" },
+          "version": { "type": "integer", "minimum": 1 },
+          "confirmedAtUtc": { "type": "string", "format": "date-time" },
+          "document": { "$ref": "#/components/schemas/DiaryDocumentV1" }
+        }
+      },
+      "DiaryMealSummaryV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mealId", "version", "title", "eatenAtUtc", "entryTimeZone", "diaryDate", "totals"],
+        "properties": {
+          "mealId": { "type": "string", "format": "uuid" },
+          "version": { "type": "integer", "minimum": 1 },
+          "title": { "type": "string" },
+          "eatenAtUtc": { "type": "string", "format": "date-time" },
+          "entryTimeZone": { "type": "string" },
+          "diaryDate": { "type": "string", "format": "date" },
+          "totals": { "$ref": "#/components/schemas/Nutrition" }
+        }
+      },
+      "DiaryHistoryPageV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["meals", "nextCursor"],
+        "properties": {
+          "meals": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/DiaryMealSummaryV1" } },
+          "nextCursor": { "type": ["string", "null"], "description": "Null at the end of the range." }
+        }
+      },
+      "DiaryDayV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["diaryDate", "timeZone", "mealCount", "totals", "meals", "nextCursor"],
+        "properties": {
+          "diaryDate": { "type": "string", "format": "date" },
+          "timeZone": { "type": "string", "description": "The account's current IANA time zone." },
+          "mealCount": { "type": "integer", "minimum": 0 },
+          "totals": { "$ref": "#/components/schemas/Nutrition" },
+          "meals": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/DiaryMealSummaryV1" } },
+          "nextCursor": { "type": ["string", "null"], "description": "Continue via meals with from and to both equal to diaryDate." }
+        }
+      },
       "ApiProblemV1": {
         "type": "object",
         "description": "Problem details for errors in the mounted API namespace, including unknown routes.",
@@ -403,7 +993,8 @@
           "title": { "type": "string" },
           "status": { "type": "integer" },
           "code": { "type": "string" },
-          "requestId": { "type": "string", "minLength": 1 }
+          "requestId": { "type": "string", "minLength": 1 },
+          "detail": { "type": "string" }
         }
       }
     }
