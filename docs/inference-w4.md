@@ -127,6 +127,10 @@ timings, not photo data, text, OTPs, raw models' responses or endpoint URLs.
 
 ### Dedicated Compose profile (CPU)
 
+For an approved published app digest, follow the
+[production runbook](operations.md#optional-local-inference) instead of
+the development commands below.
+
 `compose.ollama.yaml` provides a CPU-first, digest-pinned Ollama on an internal
 bridge, its own volume and **no published Ollama port**. Model storage is not
 shared with the diary. Seed it manually while the inference service is
@@ -149,13 +153,11 @@ NOMNOMCAM_LOCAL_AI_ENABLED=true docker compose --env-file .env.example \
   -f compose.yaml -f compose.ollama.yaml --profile local-ai up --build --wait
 ```
 
-For an already managed DevBox Ollama, use your own overlay **instead** of
-starting the Ollama profile. Add the NomNomCam container to the existing
-dedicated private bridge (in Compose, `external: true` and
-`name: ${DEVBOX_OLLAMA_BRIDGE}`) as well as `default`, and set the profile
-endpoint to its operator-provided bridge alias, e.g.
-`http://devbox-ollama:11434`. Keep DevBox's network and service unchanged. Do
-not attach to a public/shared multi-tenant bridge or expose port 11434.
+For an already managed DevBox Ollama, use the
+[private bridge option](operations.md#existing-devbox-daemon-on-a-named-private-bridge)
+**instead**. The app talks to the actual daemon at
+`http://desktop-ollama:11434` on the named private bridge, not to the
+desktop loopback relay.
 
 ### Known-image smoke
 

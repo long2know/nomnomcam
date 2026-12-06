@@ -52,17 +52,19 @@ class ProductionComposeTests(unittest.TestCase):
             "NOMNOMCAM_SMTP_USERNAME": "fixture",
         }
 
-    def compose(self, authenticated=False, override=None):
+    def compose(self, authenticated=False, override=None, profile=None):
         args = ["docker", "compose", "--env-file", "/dev/null", "-f", "compose.production.yaml"]
         if authenticated:
             args += ["-f", "deploy/compose.production.smtp.yaml"]
         if override:
             args += ["-f", override]
+        if profile:
+            args += ["--profile", profile]
         return subprocess.run(args + ["config", "--no-path-resolution", "--format", "json"],
                               cwd=ROOT, env=self.env, text=True, capture_output=True)
 
-    def rendered(self, authenticated=False):
-        result = self.compose(authenticated)
+    def rendered(self, authenticated=False, override=None, profile=None):
+        result = self.compose(authenticated, override, profile)
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
@@ -95,6 +97,7 @@ class ProductionComposeTests(unittest.TestCase):
                          [("127.0.0.1", "8920", 8080)])
         self.assertEqual(app["healthcheck"]["test"], ["CMD", "dotnet", "NomNomCam.Api.dll", "--health-probe"])
         self.assertEqual(app["environment"]["BASE_URL"], "/nomnomcam")
+        self.assertNotIn("NomNomCam__AI__Enabled", app["environment"])
         self.assertNotIn("NomNomCam__Identity__Smtp__Username", app["environment"])
         self.assertNotIn("NomNomCam__Identity__Smtp__PasswordFile", app["environment"])
         self.assertEqual([mount["target"] for mount in app["volumes"]], ["/data", "/run/nomnomcam/identity.key"])
@@ -144,6 +147,55 @@ class ProductionComposeTests(unittest.TestCase):
         self.key.write_bytes(b"not-a-base64-32-byte-key")
         with self.assertRaisesRegex(ValueError, "base64-encoded 32-byte key"):
             self.check_fixture(self.rendered())
+
+    def check_model_app(self, config, base):
+        self.check_fixture(config)
+        app = config["services"]["nomnomcam"]
+        for field in ("image", "ports", "user", "volumes"):
+            self.assertEqual(app[field], base[field], field)
+        self.assertNotIn("build", app)
+        self.assertEqual(app["environment"]["NomNomCam__AI__CloudAllowed"], "false")
+        return app
+
+    def test_dedicated_model_overlay_keeps_published_app_and_no_model_ports(self):
+        self.env.pop("NOMNOMCAM_LOCAL_AI_ENABLED", None)
+        base = self.rendered()["services"]["nomnomcam"]
+        config = self.rendered(override="compose.ollama.yaml", profile="local-ai")
+        app = self.check_model_app(config, base)
+        self.assertEqual(set(app["networks"]), {"default", "inference"})
+        self.assertEqual(app["environment"]["NomNomCam__AI__Enabled"], "false")
+        self.assertEqual(app["environment"]["NomNomCam__AI__Profiles__local__Endpoint"], "http://ollama:11434")
+        ollama = config["services"]["ollama"]
+        self.assertRegex(ollama["image"], r"^ollama/ollama:[0-9.]+@sha256:[0-9a-f]{64}$")
+        self.assertIn("local-ai", ollama["profiles"])
+        self.assertFalse(ollama.get("ports"), "Ollama must not publish a host port")
+        self.assertEqual(set(ollama["networks"]), {"inference"})
+        self.assertTrue(config["networks"]["inference"]["internal"])
+        self.assertEqual(ollama["environment"]["OLLAMA_NO_CLOUD"], "1")
+
+    def test_devbox_model_overlay_joins_only_operator_named_bridge_and_default(self):
+        self.env.pop("NOMNOMCAM_LOCAL_AI_ENABLED", None)
+        self.env.update(DEVBOX_OLLAMA_BRIDGE="synthetic-private-model-bridge",
+                        NOMNOMCAM_OLLAMA_MODEL="fixture:model",
+                        NOMNOMCAM_OLLAMA_DIGEST="sha256:" + "b" * 64)
+        override = "deploy/compose.production.devbox-ollama.yaml"
+        base = self.rendered(authenticated=True)["services"]["nomnomcam"]
+        config = self.rendered(authenticated=True, override=override)
+        app = self.check_model_app(config, base)
+        self.assertEqual(set(config["services"]), {"nomnomcam"})
+        self.assertEqual(set(app["networks"]), {"default", "devbox-inference"})
+        bridge = config["networks"]["devbox-inference"]
+        self.assertTrue(bridge["external"])
+        self.assertEqual(bridge["name"], "synthetic-private-model-bridge")
+        env = app["environment"]
+        self.assertEqual(env["NomNomCam__AI__Enabled"], "false")
+        self.assertEqual(env["NomNomCam__AI__Profiles__local__Endpoint"], "http://desktop-ollama:11434")
+        self.assertEqual(env["NomNomCam__AI__Profiles__local__Model"], "fixture:model")
+        self.assertEqual(env["NomNomCam__AI__Profiles__local__Digest"], self.env["NOMNOMCAM_OLLAMA_DIGEST"])
+        del self.env["DEVBOX_OLLAMA_BRIDGE"]
+        result = self.compose(authenticated=True, override=override)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Set the name of the private DevBox Ollama bridge", result.stderr)
 
     def test_test_only_overlay_uses_loaded_runtime_and_stays_on_loopback(self):
         self.env.update(W6_CANDIDATE_ID=DIGEST, W6_RUN_DIR=str(self.install.parent), NOMNOMCAM_PORT="0")

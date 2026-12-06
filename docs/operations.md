@@ -38,9 +38,9 @@ Use a local rootful Linux Docker Engine with recent Compose v2+, Bash, OpenSSL,
 and Python 3 for preflight. Run the host filesystem steps with an operator
 account that can provision and read the private binds and can use this Docker
 daemon. Use local disk with SQLite locking (encrypted at rest); **no NFS,
-shared database, shared DevBox network override, or second writer**. Only this
-NomNomCam installation owns `${DOCKER_DATA}/nomnomcam`. The host proxy and
-Docker daemon are part of the trust boundary.
+shared database, host networking, or second writer**. Only this NomNomCam
+installation owns `${DOCKER_DATA}/nomnomcam`. The host proxy and Docker
+daemon are part of the trust boundary.
 
 These are example shell settings, not live files. Start in the release checkout.
 If persisting non-secret settings, keep them in an access-controlled location
@@ -92,9 +92,9 @@ recovery vault. Losing it breaks email lookups and established sessions.
 The relay must advertise STARTTLS on the configured port (not implicit TLS
 on port 465). Core health does not depend on relay delivery or model services;
 verify real delivery separately. No `AllowLoopbackHttp`, development Mailpit
-overlay, provider host, or model port belongs in the production mount.
-Portion Scout owns optional inference overlays; use only the independent manual
-deployment unless deliberately qualifying those overlays separately.
+overlay, provider host, or model port belongs in the base production mount.
+Use the independent manual deployment unless deliberately qualifying one
+of the [optional local inference overlays](#optional-local-inference).
 
 ### Upgrade an existing 1A-only named volume
 
@@ -183,6 +183,113 @@ deep link, check sign-in availability and delivery, confirm cookies are
 `Secure`, `HttpOnly`, and scoped under `/nomnomcam/api`, and verify auth
 responses aren't cached. Do not log request bodies, raw cookies, or mail codes.
 Leave inference off for the independent core check.
+
+## Optional local inference
+
+Choose **one** option below. Both extend the production `compose` array
+(including its SMTP overlay, if used) and keep the approved GHCR app digest,
+private bind, and default network. Neither builds the app, publishes a model
+port, or enables cloud inference or automatic model downloads. Start with
+inference disabled. Before enabling for users, run the
+[known-image smoke](inference-w4.md#known-image-smoke) on a disposable install
+of the same app digest and approved model settings. Use a separate data
+root, loopback port and test inbox. Run the enabled `up` command below only
+with that test project's Compose array while qualifying. Check both route
+statuses, a synthetic photo, a single-row chat correction, and no unconfirmed
+writes. Stop the test install before enabling the serving app.
+Do not use the holdout or any real account or photo for this smoke. If it
+fails, leave the serving app disabled. For photos, size proxy limits for
+the app's 10 MiB upload cap plus multipart framing and its 120-second photo
+budget; do not make those limits unbounded.
+
+### Dedicated pinned Ollama
+
+Layer [compose.ollama.yaml](../compose.ollama.yaml) over production, not over
+the source-building development Compose. Its daemon has a pinned image,
+an internal-only inference bridge, and a separate model volume. For the
+checked-in default model, start with these settings:
+
+```bash
+export NOMNOMCAM_LOCAL_AI_ENABLED=false
+export NOMNOMCAM_OLLAMA_MODEL=qwen3-vl:2b-instruct
+export NOMNOMCAM_OLLAMA_DIGEST=sha256:afc393e3572c07db0bc84aa460d928a16c75f3fbb9ca9e0dccc4fbd2dafb573e
+dedicated=("${compose[@]}" -f compose.ollama.yaml --profile local-ai)
+"${dedicated[@]}" config --no-path-resolution --format json | python3 tools/check-production-config.py
+"${dedicated[@]}" pull ollama
+"${dedicated[@]}" stop ollama
+"${dedicated[@]}" create --no-build --pull never ollama
+ollama_image="$("${dedicated[@]}" config --format json |
+  python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["ollama"]["image"])')"
+docker run --rm --pull never \
+  -e OLLAMA_HOST=127.0.0.1:11434 -e OLLAMA_NO_CLOUD=1 \
+  --mount type=volume,source=nomnomcam-ollama-models,target=/root/.ollama \
+  --entrypoint /bin/sh "$ollama_image" \
+  -ec 'ollama serve & server=$!; trap "kill $server" EXIT
+       for try in 1 2 3 4 5; do ollama list >/dev/null 2>&1 && break; sleep 1; done
+       ollama pull "$1"
+       ollama show "$1"' -- "$NOMNOMCAM_OLLAMA_MODEL"
+```
+
+Only the one-off installer needs registry egress. It binds its own loopback
+and publishes nothing. Keep the dedicated daemon stopped while seeding so
+there is one writer to the model volume. If qualifying this model in a
+separate project on the same host, do not run two daemons against the same
+model volume. Check the full installed digest during the synthetic smoke
+(not just the abbreviated `ollama list` ID). Once the known-image check
+passes and the approved app image has been pulled by digest, enable:
+
+```bash
+NOMNOMCAM_LOCAL_AI_ENABLED=true "${dedicated[@]}" up --no-build --pull never --wait --wait-timeout 90
+```
+
+### Existing DevBox daemon on a named private bridge
+
+Use the [DevBox overlay](../deploy/compose.production.devbox-ollama.yaml)
+**instead** of the dedicated profile. The desktop's loopback relay is not
+the Ollama daemon or a reachable app endpoint. Inside the app, the endpoint
+is `http://desktop-ollama:11434`, where `desktop-ollama` is the network
+alias of the **actual daemon container** on the explicitly named bridge.
+Both containers must be on the same Docker Engine. Do not use loopback,
+host networking, the desktop relay, or a host-published `11434`.
+
+Choose the private bridge by name, and verify that it is an internal bridge
+with no unrelated members. Do not change either container's original
+networks. Attach only the actual daemon and one NomNomCam app at a time,
+including during qualification. Require the existing daemon to listen on the
+bridge with `OLLAMA_NO_CLOUD=1`, no payload logging, no host port mapping
+for `11434`, and the approved local model already installed. No relay or
+daemon settings changes are part of this example.
+
+```bash
+export DEVBOX_OLLAMA_BRIDGE='REPLACE_WITH_APPROVED_PRIVATE_BRIDGE_NAME'
+export DEVBOX_OLLAMA_CONTAINER='REPLACE_WITH_ACTUAL_DAEMON_CONTAINER'
+export NOMNOMCAM_LOCAL_AI_ENABLED=false
+export NOMNOMCAM_OLLAMA_MODEL='REPLACE_WITH_APPROVED_LOCAL_TAG'
+export NOMNOMCAM_OLLAMA_DIGEST='sha256:REPLACE_WITH_FULL_APPROVED_MODEL_DIGEST'
+# For a deliberately new bridge only:
+# docker network create --driver bridge --internal "$DEVBOX_OLLAMA_BRIDGE"
+docker network inspect --format '{{.Name}} driver={{.Driver}} internal={{.Internal}} {{range .Containers}}{{println .Name}}{{end}}' "$DEVBOX_OLLAMA_BRIDGE"
+# If not already attached with this alias, attach the actual daemon once:
+docker network connect --alias desktop-ollama "$DEVBOX_OLLAMA_BRIDGE" "$DEVBOX_OLLAMA_CONTAINER"
+docker exec "$DEVBOX_OLLAMA_CONTAINER" ollama show "$NOMNOMCAM_OLLAMA_MODEL"
+shared=("${compose[@]}" -f deploy/compose.production.devbox-ollama.yaml)
+"${shared[@]}" config --no-path-resolution --format json | python3 tools/check-production-config.py
+```
+
+Compose adds the app to the external bridge while keeping its `default`
+network for the proxy and relay. It neither creates the bridge nor manages
+or pulls the daemon. If the daemon is already attached, verify its alias
+instead of reconnecting other networks. Verify the approved full digest
+and finish the disposable known-image check before enabling the serving app:
+
+```bash
+NOMNOMCAM_LOCAL_AI_ENABLED=true "${shared[@]}" up --no-build --pull never --wait --wait-timeout 90
+```
+
+For either option, confirm both route statuses after deployment. To return to
+manual-only mode, start `nomnomcam` with the original `compose` array (no AI
+overlay), and stop the optional dedicated daemon if you started it. Leave the
+existing DevBox daemon, its networks, and the desktop relay alone.
 
 ## Cold backup, deletion ledger, and restore
 
@@ -391,8 +498,9 @@ do not rebuild, and clean up even on failure.
   before publication.
 
 Daemon-free deployment checks: `python3 -B tools/test_release_operations.py`.
-These render the actual relay/authenticated Compose plans with synthetic bind
-files and simulated POSIX ownership/modes. They also check the test-only
-overlay, run the proxy over loopback TLS (Node and OpenSSL required), and
-exercise ledger freshness and publication guards. They do not replace a
-hosted gate, actual authenticated/public pull checks, or an app restore drill.
+These render the actual relay, authenticated, and optional local model Compose
+plans with synthetic bind files and simulated POSIX ownership/modes. They
+also check the test-only overlay, run the proxy over loopback TLS (Node and
+OpenSSL required), and exercise ledger freshness and publication guards.
+They do not replace a hosted gate, actual authenticated/public pull checks,
+or an app restore drill.
