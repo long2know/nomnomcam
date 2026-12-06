@@ -1,27 +1,32 @@
-using System.Net;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 
 namespace NomNomCam.Api.Identity;
 
-internal sealed class IdentityFlow(IdentityDbContext db, IdentitySecrets secrets, IIdentityMail mail, TimeProvider time)
+internal sealed class IdentityFlow(IdentityDbContext db, IdentitySecrets secrets, IIdentityMail mail,
+    IdentitySettings settings, TimeProvider time)
 {
     internal const string DefaultZone = "Etc/UTC";
     internal const int LifetimeSeconds = 600;
     private const int MaxAttempts = 5;
     private const long Hour = 3_600_000;
 
-    internal bool IsConfigured => secrets.IsConfigured && mail.IsConfigured;
+    internal bool CanVerifySignIn => secrets.IsConfigured && settings.AccountsEnabled;
 
-    internal async Task<CodeIssue> IssueAsync(string address, string browser, IPAddress? remote, ChallengePurpose purpose,
+    internal bool CanIssue(HttpRequest request, ChallengePurpose purpose) =>
+        secrets.IsConfigured && mail.IsConfigured && (purpose != ChallengePurpose.SignIn || settings.AccountsEnabled) &&
+        (!mail.RequiresLoopbackRequest || (IdentityCookies.IsLoopbackHost(request.Host.Host) &&
+            IdentitySecurity.IsPrivatePeer(request.HttpContext.Connection.RemoteIpAddress)));
+
+    internal async Task<CodeIssue> IssueAsync(HttpRequest request, string address, string browser, ChallengePurpose purpose,
         string? sessionId, CancellationToken cancellationToken)
     {
-        if (!IsConfigured)
+        if (!CanIssue(request, purpose))
             return new(Error: IdentityError.Unavailable);
 
         var email = secrets.AddressDigest(address);
         var client = secrets.BrowserDigest(browser);
-        var network = secrets.NetworkDigest(remote);
+        var network = secrets.NetworkDigest(request.HttpContext.Connection.RemoteIpAddress);
         var id = Guid.NewGuid().ToString("D");
         var code = IdentitySecrets.NewCode();
         await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
@@ -156,14 +161,9 @@ internal sealed class IdentityFlow(IdentityDbContext db, IdentitySecrets secrets
             return IdentityError.InvalidChallenge;
         }
 
-        // Keep only temporary client/network quota data. No pending login code survives account deletion.
-        await db.Challenges.Where(row => row.EmailDigest == account.EmailDigest)
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(row => row.EmailDigest, (string?)null)
-                .SetProperty(row => row.AccountId, (string?)null)
-                .SetProperty(row => row.SessionId, (string?)null)
-                .SetProperty(row => row.CodeDigest, (byte[]?)null), cancellationToken);
-        await db.Accounts.Where(row => row.Id == accountId).ExecuteDeleteAsync(cancellationToken);
+        await AccountPrivacy.EraseAsync(db, account.Id, cancellationToken);
+        db.Deletions.Add(new DeletionTombstone(account.Id, now));
+        await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return IdentityError.None;
     }

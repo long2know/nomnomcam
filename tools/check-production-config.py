@@ -1,0 +1,91 @@
+"""Check rendered production Compose configuration and its host mounts before startup."""
+
+import json
+import re
+import stat
+import sys
+from pathlib import Path
+
+IMAGE = r"ghcr\.io/long2know/nomnomcam(?::(?:latest|v[0-9]+\.[0-9]+\.[0-9]+|sha-[0-9a-f]{40})|@sha256:[0-9a-f]{64})"
+SMTP = "NomNomCam__Smtp__"
+PASSWORD_FILE = "/run/nomnomcam/smtp.password"
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def host_mount(service, target, read_only):
+    mounts = [mount for mount in service["volumes"] if mount["target"] == target]
+    require(len(mounts) == 1, f"Expected exactly one bind for {target}.")
+    mount = mounts[0]
+    # Compose v2 can omit an explicit false from its normalized bind options.
+    bind = mount.get("bind", {})
+    require(mount.get("type") == "bind" and mount.get("read_only", False) is read_only
+            and isinstance(bind, dict) and bind.get("create_host_path", False) is False,
+            f"{target} must use a precreated {'read-only' if read_only else 'writable'} bind.")
+    source = Path(mount["source"])
+    try:
+        require(source.is_absolute() and source.resolve(strict=True) == source,
+                f"{target} must use an absolute, non-symlink path.")
+    except OSError:
+        raise ValueError(f"Precreate the host path for {target} before startup.") from None
+    return source
+
+
+def check_permissions(path, kind, modes, target, owner):
+    info = path.stat()
+    require(not path.is_symlink() and kind(info.st_mode) and (info.st_uid, info.st_gid) == owner
+            and stat.S_IMODE(info.st_mode) in modes, f"Incorrect file type, UID/GID or mode for {target}.")
+
+
+def check(config):
+    service = config["services"]["nomnomcam"]
+    env = service["environment"]
+    require(re.fullmatch(IMAGE, service["image"]) and "build" not in service and service["platform"] == "linux/amd64",
+            "Use the published linux/amd64 NomNomCam image with latest, an immutable release tag, or a full sha256 digest.")
+    user = re.fullmatch(r"([1-9][0-9]{0,9}):([1-9][0-9]{0,9})", service["user"])
+    require(user, "NomNomCam requires numeric non-root UID and GID.")
+    owner = tuple(map(int, user.groups()))
+    require(max(owner) <= 4294967294, "Invalid NomNomCam UID/GID.")
+    require(env["NomNomCam__BehindHttpsProxy"] == "true" and not any(
+        name.casefold().startswith(("nomnomcam__trustedproxies", "nomnomcam__identity__")) for name in env),
+        "Use only the private HTTPS proxy mode and generated identity key in production.")
+    toggles = (env["NomNomCam__Accounts__Enabled"], env[SMTP + "Enabled"])
+    require(all(value.casefold() in {"true", "false"} for value in toggles), "Accounts and SMTP flags must be booleans.")
+    username, password = env[SMTP + "Username"], env[SMTP + "Password"]
+    password_file = env.get(SMTP + "PasswordFile")
+    if toggles[1].casefold() == "true":
+        port = env[SMTP + "Port"]
+        require(env[SMTP + "Security"].casefold() in {"starttls", "tls"}, "The production SMTP relay requires STARTTLS or TLS.")
+        require(re.fullmatch(r"[0-9]{1,5}", port) and 1 <= int(port) <= 65535, "Invalid SMTP port.")
+        require(re.fullmatch(r"[a-zA-Z0-9.:-]+", env[SMTP + "Host"]), "Use a relay hostname or IP, not a URL.")
+        require(re.fullmatch(r"[^<>()\"@,;:\s]+@[a-zA-Z0-9.-]+", env[SMTP + "From"]), "Use a bare SMTP sender address.")
+        require(bool(username) == bool(password or password_file), "Authenticated SMTP requires a username and password.")
+    require(env["NomNomCam__DataDirectory"] == "/data", "Use the production data bind.")
+    require(len(service["volumes"]) == (2 if password_file else 1), "Use one private data bind, plus only the optional SMTP password file.")
+    data = host_mount(service, "/data", False)
+    require(data.parts[-2:] == ("nomnomcam", "data"), "Use ${DOCKER_DATA}/nomnomcam/data.")
+    check_permissions(data, stat.S_ISDIR, {0o700}, "/data", owner)
+    for leaf, kind, mode in (("keys", stat.S_ISDIR, 0o700), ("identity.lookup.v1", stat.S_ISREG, 0o600)):
+        path = data / leaf
+        if path.exists() or path.is_symlink():
+            check_permissions(path, kind, {mode}, f"/data/{leaf}", owner)
+    if password_file is not None:
+        require(password_file == PASSWORD_FILE and username.strip() and not password,
+                "Use the mounted SMTP password file with a username and no environment password.")
+        path = host_mount(service, PASSWORD_FILE, True)
+        require(path == data.parent / "secrets" / "smtp.password", "Use the installation's separate SMTP password file.")
+        check_permissions(path, stat.S_ISREG, {0o400, 0o600}, PASSWORD_FILE, owner)
+        require(bool(path.read_text(encoding="utf-8").rstrip("\r\n")), "The SMTP password file is empty.")
+
+
+if __name__ == "__main__":
+    try:
+        check(json.load(sys.stdin))
+    except (OSError, KeyError, TypeError, UnicodeError, json.JSONDecodeError):
+        sys.exit("Could not read the production Compose config or its host mounts.")
+    except ValueError as error:
+        sys.exit(str(error))
+    print("Production Compose config and host mounts passed preflight.")

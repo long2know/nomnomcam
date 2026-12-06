@@ -1,7 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Net.Http.Headers;
 using NomNomCam.Api.Identity;
 using Xunit;
@@ -103,6 +107,64 @@ public sealed class IdentityApiTests
             Assert.Equal(trusted, response.Response.Headers.SetCookie.Any(header =>
                 header!.StartsWith($"{BrowserCookie}=", StringComparison.Ordinal) && header.Contains("; secure", StringComparison.OrdinalIgnoreCase)));
         }
+    }
+
+    [Fact]
+    public async Task DeclaredHttpsProxyUsesOnlyThePrivatePeerAndPreservedHost()
+    {
+        using var site = new IdentityTestSite();
+        var peer = IPAddress.Parse("::ffff:172.31.5.1");
+        using var app = site.StartWith(services => services.AddSingleton<IStartupFilter>(
+            new SimulatedHttpPeer(peer)), ("NomNomCam:BehindHttpsProxy", "true"));
+        using var browser = IdentityTestSite.Browser(app);
+        Assert.True((await browser.BootstrapAsync()).GetProperty("available").GetBoolean());
+        Assert.True(browser.Cookie(BrowserCookie)!.Secure);
+        Assert.True(browser.Cookie(".NomNomCam.Antiforgery.v1")!.Secure);
+
+        var input = new { email = "private-hop@example.test" };
+        await AssertProblem(HttpStatusCode.Forbidden, "invalid_origin", await browser.SendAsync(HttpMethod.Post, "/auth/code",
+            input, request => ReplaceHeader(request, "Origin", "https://not-approved.test")));
+        await AssertProblem(HttpStatusCode.Forbidden, "invalid_csrf", await browser.SendAsync(HttpMethod.Post, "/auth/code",
+            input, request => request.Headers.Remove("X-CSRF-Token")));
+        await AssertProblem(HttpStatusCode.Forbidden, "invalid_csrf", await browser.SendAsync(HttpMethod.Post, "/auth/code",
+            input, request => ReplaceHeader(request, "X-CSRF-Token", "invalid")));
+        Assert.Equal(0, site.Mail.Count);
+
+        using var challenge = await browser.SendAsync(HttpMethod.Post, "/auth/code", input, request =>
+        {
+            request.Headers.Add("Forwarded", "host=not-approved.test;proto=http;for=198.51.100.10");
+            request.Headers.Add("X-Forwarded-Host", "not-approved.test");
+            request.Headers.Add("X-Forwarded-Proto", "http");
+            request.Headers.Add("X-Forwarded-For", "198.51.100.10");
+        });
+        Assert.Equal(HttpStatusCode.Accepted, challenge.StatusCode);
+        using (var db = IdentityTestSite.OpenDatabase(app))
+            Assert.Equal(app.Services.GetRequiredService<IdentitySecrets>().NetworkDigest(peer),
+                Scalar(db, "SELECT network_digest FROM auth_challenges"));
+        var body = await challenge.Content.ReadFromJsonAsync<JsonElement>();
+        using var verified = await VerifyAsync(browser, new(body.GetProperty("challengeId").GetString()!,
+            site.Mail.Code(input.email, ChallengePurpose.SignIn)));
+        Assert.Equal(HttpStatusCode.OK, verified.StatusCode);
+        AssertCookie(verified, SessionCookie, secure: true);
+
+        using var publicApp = site.StartWith(services => services.AddSingleton<IStartupFilter>(
+            new SimulatedHttpPeer(IPAddress.Parse("198.51.100.10"))), ("NomNomCam:BehindHttpsProxy", "true"));
+        using var publicClient = IdentityTestSite.Browser(publicApp);
+        using var refused = await publicClient.SendAsync(HttpMethod.Get, "/auth/session", change: request =>
+            request.Headers.Add("X-Forwarded-For", "127.0.0.1"));
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.False(refused.Headers.Contains("Set-Cookie"));
+    }
+
+    [Theory]
+    [InlineData("maybe", "NomNomCam:Other")]
+    [InlineData("true", "NomNomCam:TrustedProxies:0")]
+    public void InvalidOrConflictingProxyConfigurationFailsBeforeStorageSetup(string setting, string other)
+    {
+        using var site = new IdentityTestSite();
+        using var app = site.Start(("NomNomCam:BehindHttpsProxy", setting), (other, "127.0.0.1"));
+        Assert.Contains("BehindHttpsProxy", Assert.Throws<InvalidOperationException>(() => IdentityTestSite.Browser(app)).Message);
+        Assert.False(Directory.Exists(site.DataDirectory));
     }
 
     [Fact]
@@ -279,11 +341,13 @@ public sealed class IdentityApiTests
         Assert.True((await browser.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
     }
 
-    [Fact]
-    public async Task SessionSurvivesProcessRestartButCannotBeReplayedAfterSignOutOrExpiry()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SessionSurvivesProcessRestartButCannotBeReplayedAfterSignOutOrExpiry(bool legacy)
     {
         using var site = new IdentityTestSite();
-        var firstHost = site.Start();
+        var firstHost = site.Start(("NomNomCam:Identity:KeyFile", legacy ? site.LegacyKeyFile : ""));
         using var first = IdentityTestSite.Browser(firstHost);
         using var second = IdentityTestSite.Browser(firstHost);
         await SignInAsync(first, site.Mail, "persist@example.test");
@@ -291,12 +355,42 @@ public sealed class IdentityApiTests
         await SignInAsync(second, site.Mail, "persist@example.test");
         var token = first.Cookie(SessionCookie)!.Value;
         var browserToken = first.Cookie(BrowserCookie)!.Value;
+        var preRestartCsrf = first.Csrf!;
+        var keys = Path.Combine(site.DataDirectory, "keys");
+        var originalKey = Assert.Single(Directory.GetFiles(keys, "key-*.xml"));
+        var lookupFile = Path.Combine(site.DataDirectory, "identity.lookup.v1");
+        Assert.Equal(!legacy, File.Exists(lookupFile));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(keys));
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(originalKey));
+            if (!legacy)
+                Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(lookupFile));
+        }
+        string originalAccount;
+        using (var db = IdentityTestSite.OpenDatabase(firstHost))
+            originalAccount = Assert.IsType<string>(Scalar(db, "SELECT id FROM accounts"));
         firstHost.Dispose();
 
-        var restarted = site.Start();
+        using var newContentRoot = new IdentityTestSite(site.Clock.GetUtcNow());
+        var restarted = newContentRoot.Start(("NomNomCam:DataDirectory", site.DataDirectory),
+            ("NomNomCam:Identity:KeyFile", legacy ? site.LegacyKeyFile : ""));
         using var afterRestart = IdentityTestSite.Browser(restarted, cookies: first.Cookies);
         using var afterRestartSecond = IdentityTestSite.Browser(restarted, cookies: second.Cookies);
+        using var saved = await afterRestart.SendAsync(Patch, "/account/preferences", new { timeZone = "America/New_York" },
+            request => request.Headers.Add("X-CSRF-Token", preRestartCsrf));
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        Assert.Equal(originalKey, Assert.Single(Directory.GetFiles(keys, "key-*.xml")));
         Assert.True((await afterRestart.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
+
+        using var newBrowser = IdentityTestSite.Browser(restarted);
+        newContentRoot.Clock.Advance(TimeSpan.FromMinutes(1));
+        await SignInAsync(newBrowser, newContentRoot.Mail, "persist@example.test");
+        using (var db = IdentityTestSite.OpenDatabase(restarted))
+        {
+            Assert.Equal(1L, Scalar(db, "SELECT count(*) FROM accounts"));
+            Assert.Equal(originalAccount, Scalar(db, "SELECT id FROM accounts"));
+        }
         using var signedOut = await afterRestart.SendAsync(HttpMethod.Post, "/auth/sign-out");
         Assert.Equal(HttpStatusCode.NoContent, signedOut.StatusCode);
         AssertPrivate(signedOut);
@@ -306,10 +400,113 @@ public sealed class IdentityApiTests
         Assert.False((await replayed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("authenticated").GetBoolean());
 
         Assert.True((await afterRestartSecond.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
-        site.Clock.Advance(TimeSpan.FromDays(30));
+        newContentRoot.Clock.Advance(TimeSpan.FromDays(30));
         Assert.False((await afterRestartSecond.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
         await AssertProblem(HttpStatusCode.Unauthorized, "authentication_required",
             await afterRestartSecond.SendAsync(Patch, "/account/preferences", new { timeZone = "America/New_York" }));
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("corrupt")]
+    [InlineData("public")]
+    [InlineData("keyring")]
+    public async Task BadLookupMaterialCannotStartAnotherAccountNamespace(string scenario)
+    {
+        if (scenario == "public" && OperatingSystem.IsWindows())
+            return;
+
+        using var site = new IdentityTestSite();
+        var app = site.Start();
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, "existing@example.test");
+        app.Dispose();
+
+        var lookup = Path.Combine(site.DataDirectory, "identity.lookup.v1");
+        switch (scenario)
+        {
+            case "missing":
+                File.Delete(lookup);
+                break;
+            case "corrupt":
+                File.WriteAllText(lookup, "not a protected key");
+                break;
+            case "public" when !OperatingSystem.IsWindows():
+                File.SetUnixFileMode(lookup, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead);
+                break;
+            case "keyring":
+                File.Delete(Assert.Single(Directory.GetFiles(Path.Combine(site.DataDirectory, "keys"), "key-*.xml")));
+                break;
+        }
+
+        var before = File.Exists(lookup) ? File.ReadAllBytes(lookup) : null;
+        using var restarted = site.Start();
+        Assert.Contains("identity lookup key", Assert.Throws<InvalidOperationException>(() => IdentityTestSite.Browser(restarted)).Message);
+        if (before is null)
+            Assert.False(File.Exists(lookup));
+        else
+            Assert.Equal(before, File.ReadAllBytes(lookup));
+    }
+
+    [Fact]
+    public async Task InstallationKeysDoNotShareEmailDigestsOrAuthenticateForeignCookies()
+    {
+        using var firstSite = new IdentityTestSite();
+        using var secondSite = new IdentityTestSite();
+        using var first = firstSite.Start();
+        using var second = secondSite.Start();
+        using var firstBrowser = IdentityTestSite.Browser(first);
+        using var secondBrowser = IdentityTestSite.Browser(second);
+        const string address = "independent@example.test";
+        await SignInAsync(firstBrowser, firstSite.Mail, address);
+        await SignInAsync(secondBrowser, secondSite.Mail, address);
+
+        using var firstDb = IdentityTestSite.OpenDatabase(first);
+        using var secondDb = IdentityTestSite.OpenDatabase(second);
+        Assert.NotEqual(Scalar(firstDb, "SELECT email_digest FROM accounts"), Scalar(secondDb, "SELECT email_digest FROM accounts"));
+        using var foreignCookies = IdentityTestSite.Browser(second, cookies: firstBrowser.Cookies);
+        Assert.False((await foreignCookies.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
+    }
+
+    [Fact]
+    public async Task DisablingNewSignInKeepsSessionsSignOutAndFreshEmailDeletion()
+    {
+        using var site = new IdentityTestSite();
+        var app = site.Start();
+        using var browser = IdentityTestSite.Browser(app);
+        using var other = IdentityTestSite.Browser(app);
+        const string address = "closed-sign-in@example.test";
+        await SignInAsync(browser, site.Mail, address);
+        site.Clock.Advance(TimeSpan.FromMinutes(1));
+        await SignInAsync(other, site.Mail, address);
+        site.Clock.Advance(TimeSpan.FromMinutes(1));
+        var oldSignIn = await IssueAsync(browser, site.Mail, address);
+        app.Dispose();
+
+        using var disabled = site.Start(("NomNomCam:Accounts:Enabled", "false"));
+        using var existing = IdentityTestSite.Browser(disabled, cookies: browser.Cookies);
+        var state = await existing.BootstrapAsync();
+        Assert.True(state.GetProperty("authenticated").GetBoolean());
+        Assert.False(state.GetProperty("available").GetBoolean());
+        await AssertProblem(HttpStatusCode.ServiceUnavailable, "auth_unavailable",
+            await existing.SendAsync(HttpMethod.Post, "/auth/code", new { email = address }));
+        await AssertProblem(HttpStatusCode.ServiceUnavailable, "auth_unavailable", await VerifyAsync(existing, oldSignIn));
+        await AssertProblem(HttpStatusCode.BadRequest, "invalid_challenge", await DeleteAsync(existing, oldSignIn));
+        Assert.Equal(3, site.Mail.Count);
+
+        using var signOut = IdentityTestSite.Browser(disabled, cookies: other.Cookies);
+        Assert.True((await signOut.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
+        using var signedOut = await signOut.SendAsync(HttpMethod.Post, "/auth/sign-out");
+        Assert.Equal(HttpStatusCode.NoContent, signedOut.StatusCode);
+        Assert.False((await signOut.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
+
+        site.Clock.Advance(TimeSpan.FromMinutes(1));
+        var deletion = await IssueAsync(existing, site.Mail, address, ChallengePurpose.DeleteAccount);
+        await AssertProblem(HttpStatusCode.BadRequest, "invalid_challenge",
+            await DeleteAsync(existing, deletion with { Code = deletion.Code == "000000" ? "000001" : "000000" }));
+        using var erased = await DeleteAsync(existing, deletion);
+        Assert.Equal(HttpStatusCode.NoContent, erased.StatusCode);
+        Assert.False((await existing.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
     }
 
     [Fact]
@@ -334,7 +531,8 @@ public sealed class IdentityApiTests
         using var db = IdentityTestSite.OpenDatabase(app);
         Assert.Equal(1L, Scalar(db, "PRAGMA foreign_keys"));
         Assert.Equal("wal", Scalar(db, "PRAGMA journal_mode"));
-        Assert.Equal(1L, Scalar(db, "SELECT count(*) FROM __identity_migrations"));
+        Assert.Equal("20261206063000_AccountDeletionTombstones",
+            Scalar(db, "SELECT max(MigrationId) FROM __identity_migrations"));
         Assert.Matches("^[0-9A-F]{64}$", Assert.IsType<string>(Scalar(db, "SELECT email_digest FROM auth_challenges")));
         Assert.Equal(DBNull.Value, Scalar(db, "SELECT code_digest FROM auth_challenges"));
         Exec(db, "DROP TABLE auth_challenges");
@@ -351,7 +549,7 @@ public sealed class IdentityApiTests
         Assert.NotEmpty(response.Headers.GetValues("X-Request-ID").Single());
     }
 
-    private static async Task AssertProblem(HttpStatusCode status, string code, HttpResponseMessage response)
+    internal static async Task AssertProblem(HttpStatusCode status, string code, HttpResponseMessage response)
     {
         using (response)
         {
@@ -429,6 +627,20 @@ public sealed class IdentityApiTests
         using var command = connection.CreateCommand();
         command.CommandText = sql;
         command.ExecuteNonQuery();
+    }
+
+    private sealed class SimulatedHttpPeer(IPAddress address) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use((HttpContext context, RequestDelegate nextRequest) =>
+            {
+                context.Connection.RemoteIpAddress = address;
+                context.Request.Scheme = "http";
+                return nextRequest(context);
+            });
+            next(app);
+        };
     }
 
     private sealed record CodeForTest(string ChallengeId, string Code);

@@ -277,29 +277,25 @@ public sealed class InferenceApiTests
     }
 
     [Fact]
-    public async Task ProviderDeadlineAndClientDisconnectCancelOngoingWorkWithoutMutation()
+    public async Task ClientDisconnectCancelsProviderAndReleasesAdmissionWithoutMutation()
     {
         using var site = new IdentityTestSite();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var providerCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var requestFinished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var fake = new FakeProvider
         {
-            Edit = async (_, cancellation) =>
+            Edit = (_, cancellation) =>
             {
                 entered.TrySetResult();
-                try
-                {
-                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellation);
-                    return "";
-                }
-                finally
-                {
-                    stopped.TrySetResult();
-                }
+                return AwaitCancellation(providerCancelled, cancellation);
             }
         };
-        var limits = InferenceLimits.Default with { Chat = TimeSpan.FromSeconds(2) };
-        using var app = site.StartWith(Services(fake, limits), Config);
+        using var app = site.StartWith(services =>
+        {
+            Services(fake)(services);
+            services.AddSingleton<IStartupFilter>(new ObserveDisconnect(requestFinished));
+        }, Config);
         using var browser = IdentityTestSite.Browser(app);
         await SignInAsync(browser, site.Mail, Alice);
         var draft = await CreateDraftAsync(browser, Lunch);
@@ -309,14 +305,35 @@ public sealed class InferenceApiTests
         await entered.Task.WaitAsync(Wait);
         await disconnect.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
-        await stopped.Task.WaitAsync(Wait);
+        // The normal chat deadline is longer than these waits; it cannot satisfy this assertion.
+        await providerCancelled.Task.WaitAsync(Wait);
+        await requestFinished.Task.WaitAsync(Wait);
 
-        using var another = IdentityTestSite.Browser(app);
-        await SignInAsync(another, site.Mail, Bob);
-        var otherDraft = await CreateDraftAsync(another, Lunch);
-        await ProblemAsync(Chat(another, PathFor(otherDraft), Message(otherDraft)), HttpStatusCode.GatewayTimeout, "ai_timeout");
+        fake.Edit = (scope, _) => Task.FromResult(PortionOperation(scope.ItemId!, scope.Portion!));
+        Assert.Equal("proposal", Text(await JsonAsync(Chat(browser, path, Message(draft))), "decision"));
+        Assert.Equal(2, fake.Generations);
         Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
-        Assert.Equal(otherDraft.GetRawText(), (await JsonAsync(another.SendAsync(HttpMethod.Get, PathFor(otherDraft)))).GetRawText());
+        await AssertNoMeal(browser);
+    }
+
+    [Fact]
+    public async Task ProviderDeadlineCancelsOngoingWorkWithoutMutation()
+    {
+        using var site = new IdentityTestSite();
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fake = new FakeProvider
+        {
+            Edit = (_, cancellation) => AwaitCancellation(stopped, cancellation)
+        };
+        var limits = InferenceLimits.Default with { Chat = TimeSpan.FromSeconds(2) };
+        using var app = site.StartWith(Services(fake, limits), Config);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var draft = await CreateDraftAsync(browser, Lunch);
+        var path = PathFor(draft);
+        await ProblemAsync(Chat(browser, path, Message(draft)), HttpStatusCode.GatewayTimeout, "ai_timeout");
+        Assert.True(stopped.Task.IsCompletedSuccessfully);
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
         await AssertNoMeal(browser);
     }
 
@@ -551,6 +568,40 @@ public sealed class InferenceApiTests
 
     private static string PortionOperation(string id, Portion portion) => JsonSerializer.Serialize(
         new { operations = new[] { new { kind = "setPortion", itemId = id, portion } } }, ProposalContracts.StrictJson);
+
+    private static async Task<string> AwaitCancellation(TaskCompletionSource stopped, CancellationToken cancellation)
+    {
+        try
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellation);
+            return "";
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            stopped.TrySetResult();
+            throw;
+        }
+    }
+
+    private sealed class ObserveDisconnect(TaskCompletionSource finished) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (http, run) =>
+            {
+                try
+                {
+                    await run(http);
+                }
+                finally
+                {
+                    if (http.RequestAborted.IsCancellationRequested)
+                        finished.TrySetResult();
+                }
+            });
+            next(app);
+        };
+    }
 
     private sealed class SlowBodyFilter(bool transportTimeout) : IStartupFilter
     {

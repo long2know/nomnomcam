@@ -1,0 +1,39 @@
+name: nomnomcam-production
+services:
+  nomnomcam:
+    image: ${NOMNOMCAM_PRODUCTION_IMAGE:-ghcr.io/long2know/nomnomcam:latest}
+    platform: linux/amd64
+    pull_policy: ${NOMNOMCAM_PULL_POLICY:-always}
+    user: "${NOMNOMCAM_UID:-1000}:${NOMNOMCAM_GID:-1000}"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      BASE_URL: ${NOMNOMCAM_BASE_URL:-/nomnomcam}
+      NomNomCam__Accounts__Enabled: "${NOMNOMCAM_ACCOUNTS_ENABLED:-false}"
+      NomNomCam__Smtp__Enabled: "${NomNomCam__Smtp__Enabled-${NOMNOMCAM_SMTP_ENABLED:-false}}"
+      NomNomCam__Smtp__Host: "${NomNomCam__Smtp__Host-${NOMNOMCAM_SMTP_HOST:-mail.gmx.com}}"
+      NomNomCam__Smtp__Port: "${NomNomCam__Smtp__Port-${NOMNOMCAM_SMTP_PORT:-587}}"
+      NomNomCam__Smtp__Security: "${NomNomCam__Smtp__Security-${NOMNOMCAM_SMTP_SECURITY:-starttls}}"
+      NomNomCam__Smtp__Username: "${NomNomCam__Smtp__Username-${NOMNOMCAM_SMTP_USERNAME:-}}"
+      NomNomCam__Smtp__Password: "${NomNomCam__Smtp__Password-${NOMNOMCAM_SMTP_PASSWORD:-}}"
+      NomNomCam__Smtp__From: "${NomNomCam__Smtp__From-${NOMNOMCAM_SMTP_FROM:-}}"
+      NomNomCam__DataDirectory: /data
+      NomNomCam__BehindHttpsProxy: "true"
+    ports:
+      - "127.0.0.1:${NOMNOMCAM_HOST_PORT:-8920}:8080"
+    volumes:
+      - type: bind
+        source: ${DOCKER_DATA:?Set DOCKER_DATA in .env}/nomnomcam/data
+        target: /data
+        bind:
+          create_host_path: false
+    restart: unless-stopped
+    stop_grace_period: 30s
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "dotnet", "NomNomCam.Api.dll", "--health-probe"]
+      interval: 10s
+      timeout: 4s
+      start_period: 10s
+      retries: 5

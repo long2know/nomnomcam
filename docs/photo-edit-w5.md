@@ -58,5 +58,12 @@ provide that directory to both the fake and the test runner. Use `W5_URL`
 or `webkit`. Both service URLs must be loopback. `W5_VISUALS=1` writes only
 local, ignored synthetic screenshots; CI does not collect them.
 
+Both browsers must abort their pending fetch on a manual edit, even after
+browser garbage collection, and discard a valid late proposal without
+changing the saved draft or diary. A browser fetch abort does not guarantee
+an immediate HTTP disconnect at the server.
+The API tests separately require a server-observed disconnect to cancel the
+provider and release the account's inference slot.
+
 The harness checks HTTP, schema, privacy and diary behavior. It does not
 measure estimate quality or qualify the beta for promotion.

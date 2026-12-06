@@ -1,0 +1,525 @@
+{
+  "schema_version": 1,
+  "mode": "local_ollama",
+  "run": {
+    "app_revision": "cd90227b433470edaa41d33bbd76235284ee1221",
+    "app_tree": "9ef3287b1f4883ba738bd75ea7349047a9a31d07",
+    "ollama_version": "0.40.19",
+    "model": "qwen3-vl:2b-instruct",
+    "model_digest": "sha256:afc393e3572c07db0bc84aa460d928a16c75f3fbb9ca9e0dccc4fbd2dafb573e",
+    "hardware": "AMD Ryzen 7 5800X; CPU taskset 0-3; four workers",
+    "settings": "W4 defaults; Q4_K_M; CPU preload with zero VRAM; GPU backends disabled; Ollama one loaded model and one parallel job; cloud disabled; one synthetic session; images only; serial submits >=21 seconds apart; no retries; one exact gram chat for a unique included target.",
+    "manifest_sha256": "4508c07ef1488463bdb590f5a08e420cfa63230eec114c85bb6317fc2d265196",
+    "openapi_sha256": "82aece2c5ba62c7cb7754a02c2238eab85734994739111bbf7dd25db3d8756e4"
+  },
+  "observations": [
+    {
+      "dish_id": "dish_1563984167",
+      "photo_sha256": "25198655909dc7bb2e70ce4c0f78db612f9bb63323777d7d9cd6e15af6699b76",
+      "analyze": {
+        "http_status": 200,
+        "elapsed_ms": 33617
+      },
+      "target_candidates": 0,
+      "before": {
+        "elapsed_ms": 33617,
+        "items": [
+          {"id": "row-1", "name": "label-1", "state": 1, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-2", "name": "label-2", "state": 2, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null}
+        ],
+        "ambiguous_match_rows": 0
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1561667238",
+      "photo_sha256": "3daffc57eb56b5dae0daba956e65aac82c6c449c93205bcb9ebeacd0299ce641",
+      "analyze": {
+        "http_status": 200,
+        "elapsed_ms": 40092
+      },
+      "target_candidates": 0,
+      "before": {
+        "elapsed_ms": 40092,
+        "items": [
+          {"id": "row-1", "name": "label-1", "state": 1, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-2", "name": "label-2", "state": 2, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-3", "name": "label-3", "state": 3, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-4", "name": "label-4", "state": 4, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-5", "name": "label-5", "state": 5, "included": false, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null}
+        ],
+        "ambiguous_match_rows": 0
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1562788536",
+      "photo_sha256": "7f6f6160cb436d3559a9302e751e7ccde20b5071b292411ea33df246c991700a",
+      "analyze": {
+        "http_status": 200,
+        "elapsed_ms": 34585
+      },
+      "target_candidates": 0,
+      "before": {
+        "elapsed_ms": 34585,
+        "items": [
+          {"id": "row-1", "name": "label-1", "state": 1, "included": true, "grams": 100.0, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-2", "name": "label-2", "state": 2, "included": true, "grams": 20.0, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-3", "name": "label-3", "state": 3, "included": true, "grams": 20.0, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-4", "name": "label-3", "state": 4, "included": true, "grams": 20.0, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null}
+        ],
+        "ambiguous_match_rows": 0
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1560368464",
+      "photo_sha256": "945e8dab888a689973a7065ef17e20d0839066189ac4501ce9164360b176c0df",
+      "analyze": {
+        "http_status": 200,
+        "elapsed_ms": 43565
+      },
+      "target_candidates": 0,
+      "before": {
+        "elapsed_ms": 43565,
+        "items": [
+          {"id": "row-1", "name": "label-1", "state": 1, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-2", "name": "label-1", "state": 2, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-3", "name": "label-1", "state": 3, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-4", "name": "label-1", "state": 4, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-5", "name": "label-2", "state": 5, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-6", "name": "label-2", "state": 6, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-7", "name": "label-2", "state": 7, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-8", "name": "label-2", "state": 8, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null}
+        ],
+        "ambiguous_match_rows": 0
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1566851584",
+      "photo_sha256": "06bcdc330732579d91fb8a0b159f8a826800d835cd3451b4b469a7695cc93937",
+      "analyze": {
+        "http_status": 200,
+        "elapsed_ms": 31609
+      },
+      "target_candidates": 0,
+      "before": {
+        "elapsed_ms": 31609,
+        "items": [
+          {"id": "row-1", "name": "label-1", "state": 1, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-2", "name": "label-2", "state": 2, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null}
+        ],
+        "ambiguous_match_rows": 0
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1562172643",
+      "photo_sha256": "064ecc3ccf41d3ac1b866519caa44acfd75a266e8028dd53ae4d073eb7ed4c17",
+      "analyze": {
+        "http_status": 200,
+        "elapsed_ms": 35574
+      },
+      "target_candidates": 0,
+      "before": {
+        "elapsed_ms": 35574,
+        "items": [
+          {"id": "row-1", "name": "label-1", "state": 1, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-2", "name": "label-2", "state": 2, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000004"},
+          {"id": "row-3", "name": "label-3", "state": 3, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000433"},
+          {"id": "row-4", "name": "label-4", "state": 4, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null}
+        ],
+        "ambiguous_match_rows": 0
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1565894910",
+      "photo_sha256": "12cb7085a4a5b3731d117411b0be24babc4d783a2157dece1a462ab133bbe2d0",
+      "analyze": {
+        "http_status": 200,
+        "elapsed_ms": 33591
+      },
+      "target_candidates": 0,
+      "before": {
+        "elapsed_ms": 33591,
+        "items": [
+          {"id": "row-1", "name": "label-1", "state": 1, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-2", "name": "label-1", "state": 2, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-3", "name": "label-1", "state": 3, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-4", "name": "label-2", "state": 4, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null}
+        ],
+        "ambiguous_match_rows": 0
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1564427455",
+      "photo_sha256": "2fba0db0e8e5dd9a8598a65d2b0ea9b7cc42bc15724c15ca91788be318c556fe",
+      "analyze": {
+        "http_status": 200,
+        "elapsed_ms": 39932
+      },
+      "status": "unresolved",
+      "reason": "analyze:photo_needs_clarification"
+    },
+    {
+      "dish_id": "dish_1561405389",
+      "photo_sha256": "61e83ad2bcb9e9904ea29015e460652e03d9e72b3183625b183784c0de847269",
+      "analyze": {
+        "http_status": 200,
+        "elapsed_ms": 42637
+      },
+      "target_candidates": 0,
+      "before": {
+        "elapsed_ms": 42637,
+        "items": [
+          {"id": "row-1", "name": "label-1", "state": 1, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-2", "name": "label-2", "state": 2, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000027"},
+          {"id": "row-3", "name": "label-3", "state": 3, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000515"},
+          {"id": "row-4", "name": "label-4", "state": 4, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000187"},
+          {"id": "row-5", "name": "label-5", "state": 5, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-6", "name": "label-6", "state": 6, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null}
+        ],
+        "ambiguous_match_rows": 0
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1564588859",
+      "photo_sha256": "c8af4c342d0305fc037be895c9f5f3fd7f58f98cc8b8eb4283868e9854be4c0c",
+      "analyze": {
+        "http_status": 200,
+        "elapsed_ms": 44006
+      },
+      "target_candidates": 0,
+      "before": {
+        "elapsed_ms": 44006,
+        "items": [
+          {"id": "row-1", "name": "label-1", "state": 1, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-2", "name": "label-2", "state": 2, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-3", "name": "label-2", "state": 3, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-4", "name": "label-2", "state": 4, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-5", "name": "label-2", "state": 5, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-6", "name": "label-2", "state": 6, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null}
+        ],
+        "ambiguous_match_rows": 0
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1562168800",
+      "photo_sha256": "1c9bb1856fe11502c5992d6ee46c61f5b838522d1a8c41f2b7d52981e2005f80",
+      "analyze": {
+        "http_status": 200,
+        "elapsed_ms": 76336
+      },
+      "target_candidates": 4,
+      "before": {
+        "elapsed_ms": 76336,
+        "items": [
+          {"id": "row-1", "name": "label-1", "state": 1, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000433"},
+          {"id": "row-2", "name": "label-1", "state": 2, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-3", "name": "label-1", "state": 3, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-4", "name": "label-1", "state": 4, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-5", "name": "label-2", "state": 5, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-6", "name": "label-2", "state": 6, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-7", "name": "label-2", "state": 7, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-8", "name": "label-2", "state": 8, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-9", "name": "label-3", "state": 9, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-10", "name": "label-3", "state": 10, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-11", "name": "label-3", "state": 11, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-12", "name": "label-3", "state": 12, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-13", "name": "label-4", "state": 13, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-14", "name": "label-4", "state": 14, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-15", "name": "label-4", "state": 15, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-16", "name": "label-4", "state": 16, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-17", "name": "label-5", "state": 17, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-18", "name": "label-5", "state": 18, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-19", "name": "label-5", "state": 19, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-20", "name": "label-5", "state": 20, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-21", "name": "label-6", "state": 21, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null}
+        ],
+        "ambiguous_match_rows": 0
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_ambiguous"
+    },
+    {
+      "dish_id": "dish_1561578865",
+      "photo_sha256": "116508964c2284761256bc9435622c027c92bafc4067ae05d2bd473f41eff732",
+      "analyze": {
+        "http_status": 502,
+        "elapsed_ms": 45193
+      },
+      "status": "malformed",
+      "reason": "analyze:ai_invalid_output"
+    },
+    {
+      "dish_id": "dish_1563221157",
+      "photo_sha256": "4b8ca73536b643b7cb0f6a080a83cc6d800eacbe2893e206701c833c6c786ca0",
+      "analyze": {
+        "http_status": 200,
+        "elapsed_ms": 45843
+      },
+      "target_candidates": 0,
+      "before": {
+        "elapsed_ms": 45843,
+        "items": [
+          {"id": "row-1", "name": "label-1", "state": 1, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000027"},
+          {"id": "row-2", "name": "label-2", "state": 2, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-3", "name": "label-3", "state": 3, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000036"},
+          {"id": "row-4", "name": "label-4", "state": 4, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-5", "name": "label-5", "state": 5, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-6", "name": "label-6", "state": 6, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-7", "name": "label-7", "state": 7, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-8", "name": "label-8", "state": 8, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null}
+        ],
+        "ambiguous_match_rows": 0
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1565896745",
+      "photo_sha256": "6818621ee1d156a30447574c0c4889803c1fd14cf681b92eb59dfb8585ad3a66",
+      "analyze": {
+        "http_status": 200,
+        "elapsed_ms": 37439
+      },
+      "target_candidates": 1,
+      "before": {
+        "elapsed_ms": 37439,
+        "items": [
+          {"id": "row-1", "name": "label-1", "state": 1, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000010"},
+          {"id": "row-2", "name": "label-2", "state": 2, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-3", "name": "label-3", "state": 3, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-4", "name": "label-4", "state": 4, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-5", "name": "label-5", "state": 5, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null}
+        ],
+        "ambiguous_match_rows": 0
+      },
+      "chat": {
+        "http_status": 200,
+        "elapsed_ms": 3466
+      },
+      "correction": {
+        "item_id": "row-1",
+        "grams": 93
+      },
+      "after": {
+        "elapsed_ms": 3466,
+        "items": [
+          {"id": "row-1", "name": "label-1", "state": 6, "included": true, "grams": 93.0, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000010"},
+          {"id": "row-2", "name": "label-2", "state": 2, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-3", "name": "label-3", "state": 3, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-4", "name": "label-4", "state": 4, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-5", "name": "label-5", "state": 5, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null}
+        ],
+        "ambiguous_match_rows": 0
+      },
+      "status": "ok"
+    },
+    {
+      "dish_id": "dish_1563996509",
+      "photo_sha256": "0b63667857ca23483b7392a46f366759dc9624e2c125bd36c6e2a53d4a3e0a1e",
+      "analyze": {
+        "http_status": 200,
+        "elapsed_ms": 37451
+      },
+      "target_candidates": 1,
+      "before": {
+        "elapsed_ms": 37451,
+        "items": [
+          {"id": "row-1", "name": "label-1", "state": 1, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000515"},
+          {"id": "row-2", "name": "label-2", "state": 2, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000007"},
+          {"id": "row-3", "name": "label-3", "state": 3, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000433"},
+          {"id": "row-4", "name": "label-4", "state": 4, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000028"},
+          {"id": "row-5", "name": "label-5", "state": 5, "included": false, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null}
+        ],
+        "ambiguous_match_rows": 0
+      },
+      "chat": {
+        "http_status": 200,
+        "elapsed_ms": 2799
+      },
+      "correction": {
+        "item_id": "row-4",
+        "grams": 90
+      },
+      "after": {
+        "elapsed_ms": 2799,
+        "items": [
+          {"id": "row-1", "name": "label-1", "state": 1, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000515"},
+          {"id": "row-2", "name": "label-2", "state": 2, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000007"},
+          {"id": "row-3", "name": "label-3", "state": 3, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000433"},
+          {"id": "row-4", "name": "label-4", "state": 6, "included": true, "grams": 90.0, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000028"},
+          {"id": "row-5", "name": "label-5", "state": 5, "included": false, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null}
+        ],
+        "ambiguous_match_rows": 0
+      },
+      "status": "ok"
+    },
+    {
+      "dish_id": "dish_1565020926",
+      "photo_sha256": "9360ec4c10ac85519153a072d4130cbe90d696ff13242b9a6b0a358fe4e77aba",
+      "analyze": {
+        "http_status": 200,
+        "elapsed_ms": 49751
+      },
+      "target_candidates": 0,
+      "before": {
+        "elapsed_ms": 49751,
+        "items": [
+          {"id": "row-1", "name": "label-1", "state": 1, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-2", "name": "label-2", "state": 2, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-3", "name": "label-3", "state": 3, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-4", "name": "label-1", "state": 4, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-5", "name": "label-4", "state": 5, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-6", "name": "label-3", "state": 6, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-7", "name": "label-5", "state": 7, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-8", "name": "label-5", "state": 8, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-9", "name": "label-5", "state": 9, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null}
+        ],
+        "ambiguous_match_rows": 0
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1566502573",
+      "photo_sha256": "8a4c84ffb340e44794d0f9af35a037c8e477f7e2f39c36f6e6d6c2d2964b613c",
+      "analyze": {
+        "http_status": 200,
+        "elapsed_ms": 45082
+      },
+      "target_candidates": 0,
+      "before": {
+        "elapsed_ms": 45082,
+        "items": [
+          {"id": "row-1", "name": "label-1", "state": 1, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000187"},
+          {"id": "row-2", "name": "label-2", "state": 2, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-3", "name": "label-3", "state": 3, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-4", "name": "label-4", "state": 4, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-5", "name": "label-5", "state": 5, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-6", "name": "label-6", "state": 6, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-7", "name": "label-7", "state": 7, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000036"},
+          {"id": "row-8", "name": "label-8", "state": 8, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null}
+        ],
+        "ambiguous_match_rows": 0
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1565811139",
+      "photo_sha256": "380e29ea308b6d9bb45597ffb49781b87ff6dded4daeb9f0a59a1d6916a3e7fe",
+      "analyze": {
+        "http_status": 200,
+        "elapsed_ms": 37698
+      },
+      "status": "unresolved",
+      "reason": "analyze:photo_needs_clarification"
+    },
+    {
+      "dish_id": "dish_1564773976",
+      "photo_sha256": "caf58950addc1c10178302134878f9cbd37c7fe20c691582d2897409db3ad9e4",
+      "analyze": {
+        "http_status": 200,
+        "elapsed_ms": 56670
+      },
+      "target_candidates": 1,
+      "before": {
+        "elapsed_ms": 56670,
+        "items": [
+          {"id": "row-1", "name": "label-1", "state": 1, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-2", "name": "label-2", "state": 2, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000038"},
+          {"id": "row-3", "name": "label-3", "state": 3, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-4", "name": "label-4", "state": 4, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-5", "name": "label-5", "state": 5, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-6", "name": "label-6", "state": 6, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000027"},
+          {"id": "row-7", "name": "label-6", "state": 7, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-8", "name": "label-7", "state": 8, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-9", "name": "label-8", "state": 9, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null}
+        ],
+        "ambiguous_match_rows": 0
+      },
+      "chat": {
+        "http_status": 200,
+        "elapsed_ms": 4660
+      },
+      "correction": {
+        "item_id": "row-2",
+        "grams": 117
+      },
+      "after": {
+        "elapsed_ms": 4660,
+        "items": [
+          {"id": "row-1", "name": "label-1", "state": 1, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-2", "name": "label-2", "state": 10, "included": true, "grams": 117.0, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000038"},
+          {"id": "row-3", "name": "label-3", "state": 3, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-4", "name": "label-4", "state": 4, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-5", "name": "label-5", "state": 5, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-6", "name": "label-6", "state": 6, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000027"},
+          {"id": "row-7", "name": "label-6", "state": 7, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-8", "name": "label-7", "state": 8, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-9", "name": "label-8", "state": 9, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null}
+        ],
+        "ambiguous_match_rows": 0
+      },
+      "status": "ok"
+    },
+    {
+      "dish_id": "dish_1563998513",
+      "photo_sha256": "6ee08f797b7367511a4c03882a1676f992ffe04b793d0da5986aa654e6a0ce0c",
+      "analyze": {
+        "http_status": 200,
+        "elapsed_ms": 42953
+      },
+      "target_candidates": 1,
+      "before": {
+        "elapsed_ms": 42953,
+        "items": [
+          {"id": "row-1", "name": "label-1", "state": 1, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000010"},
+          {"id": "row-2", "name": "label-2", "state": 2, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000007"},
+          {"id": "row-3", "name": "label-3", "state": 3, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000433"},
+          {"id": "row-4", "name": "label-4", "state": 4, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-5", "name": "label-5", "state": 5, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000028"},
+          {"id": "row-6", "name": "label-6", "state": 6, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null}
+        ],
+        "ambiguous_match_rows": 0
+      },
+      "chat": {
+        "http_status": 200,
+        "elapsed_ms": 2819
+      },
+      "correction": {
+        "item_id": "row-2",
+        "grams": 278
+      },
+      "after": {
+        "elapsed_ms": 2819,
+        "items": [
+          {"id": "row-1", "name": "label-1", "state": 1, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000010"},
+          {"id": "row-2", "name": "label-2", "state": 7, "included": true, "grams": 278.0, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000007"},
+          {"id": "row-3", "name": "label-3", "state": 3, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000433"},
+          {"id": "row-4", "name": "label-4", "state": 4, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null},
+          {"id": "row-5", "name": "label-5", "state": 5, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": "ingr_0000000028"},
+          {"id": "row-6", "name": "label-6", "state": 6, "included": true, "grams": null, "kcal": null, "fat_g": null, "carbs_g": null, "protein_g": null, "reference_id": null}
+        ],
+        "ambiguous_match_rows": 0
+      },
+      "status": "ok"
+    }
+  ]
+}

@@ -42,10 +42,11 @@ internal static class IdentityEndpoints
         if (!cookies.CanUse(context.Request))
             return Results.Json(new AuthSessionV1(false, false, null, null));
 
-        if (flow.IsConfigured && cookies.Browser(context.Request) is null)
+        var available = flow.CanIssue(context.Request, ChallengePurpose.SignIn);
+        if (available && cookies.Browser(context.Request) is null)
             cookies.RememberBrowser(context, IdentitySecrets.NewToken());
         var tokens = antiforgery.GetAndStoreTokens(context);
-        return Results.Json(new AuthSessionV1(context.User.Identity?.IsAuthenticated == true, flow.IsConfigured,
+        return Results.Json(new AuthSessionV1(context.User.Identity?.IsAuthenticated == true, available,
             tokens.RequestToken, context.User.FindFirstValue(IdentityClaims.TimeZone)));
     }
 
@@ -66,12 +67,12 @@ internal static class IdentityEndpoints
         var session = context.User.FindFirstValue(IdentityClaims.SessionId);
         if (purpose is ChallengePurpose.DeleteAccount && session is null)
             return Error(context, IdentityError.AuthenticationRequired);
-        if (!flow.IsConfigured)
+        if (!flow.CanIssue(context.Request, purpose.Value))
             return Error(context, IdentityError.Unavailable);
         if (cookies.Browser(context.Request) is not { } browser)
             return ApiProblems.Create(context, StatusCodes.Status400BadRequest, "bootstrap_required");
 
-        var result = await flow.IssueAsync(address, browser, context.Connection.RemoteIpAddress, purpose.Value, session,
+        var result = await flow.IssueAsync(context.Request, address, browser, purpose.Value, session,
             context.RequestAborted);
         if (result.Error is not IdentityError.None)
         {
@@ -84,13 +85,12 @@ internal static class IdentityEndpoints
             statusCode: StatusCodes.Status202Accepted);
     }
 
-    private static async Task<IResult> VerifyAsync(HttpContext context, IdentityFlow flow, IdentitySecrets secrets,
-        IdentityCookies cookies)
+    private static async Task<IResult> VerifyAsync(HttpContext context, IdentityFlow flow, IdentityCookies cookies)
     {
         var (input, failure) = await ReadVerificationAsync(context);
         if (failure is not null)
             return failure;
-        if (!secrets.IsConfigured)
+        if (!flow.CanVerifySignIn)
             return Error(context, IdentityError.Unavailable);
         if (cookies.Browser(context.Request) is not { } browser ||
             await flow.VerifyAsync(input!.ChallengeId!, input.Code!, browser, context.User.FindFirstValue(IdentityClaims.SessionId),

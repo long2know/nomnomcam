@@ -1,5 +1,7 @@
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using NomNomCam.Api.Storage;
 
 namespace NomNomCam.Api.Identity;
@@ -8,7 +10,11 @@ internal static class IdentityStorage
 {
     internal static async Task InitializeAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
-        services.GetRequiredService<NomNomCamDatabase>().CreateDirectory();
+        _ = services.GetRequiredService<NomNomCamDataLease>();
+        services.GetRequiredService<NomNomCamDatabase>().PrepareKeyDirectory();
+        _ = services.GetRequiredService<IdentitySecrets>();
+        // Force ASP.NET to read or create its first key before serving traffic.
+        _ = services.GetRequiredService<IDataProtectionProvider>().CreateProtector("NomNomCam.KeyRingStartup").Protect("ready");
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await db.Database.OpenConnectionAsync(cancellationToken);
@@ -19,6 +25,7 @@ internal static class IdentityStorage
         }
 
         await db.Database.MigrateAsync(cancellationToken);
+        await AccountPrivacy.PruneAsync(db, services.GetRequiredService<TimeProvider>(), cancellationToken);
     }
 
     internal static async Task<bool> IsReadyAsync(IdentityDbContext db, CancellationToken cancellationToken)
@@ -38,6 +45,7 @@ internal static class IdentityStorage
             await db.Accounts.AsNoTracking().Take(1).ToListAsync(cancellationToken);
             await db.Challenges.AsNoTracking().Take(1).ToListAsync(cancellationToken);
             await db.Sessions.AsNoTracking().Take(1).ToListAsync(cancellationToken);
+            await db.Deletions.AsNoTracking().Take(1).ToListAsync(cancellationToken);
             return true;
         }
         catch (Exception exception) when (exception is SqliteException or IOException or UnauthorizedAccessException)
@@ -46,9 +54,10 @@ internal static class IdentityStorage
         }
     }
 
-    private static async Task<object?> ReadPragmaAsync(IdentityDbContext db, string sql, CancellationToken cancellationToken)
+    internal static async Task<object?> ReadPragmaAsync(IdentityDbContext db, string sql, CancellationToken cancellationToken)
     {
         await using var command = db.Database.GetDbConnection().CreateCommand();
+        command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
         command.CommandText = sql;
         return await command.ExecuteScalarAsync(cancellationToken);
     }
