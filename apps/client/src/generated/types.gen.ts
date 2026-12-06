@@ -4,6 +4,56 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}/nomnomcam` | (string & {});
 };
 
+export type AuthSessionV1 = {
+    authenticated: boolean;
+    /**
+     * Identity key, SMTP settings, and safe browser transport are configured.
+     */
+    available: boolean;
+    /**
+     * Null on unsupported transport.
+     */
+    csrfToken: string | null;
+    /**
+     * Saved IANA time zone, or null for a guest.
+     */
+    timeZone: string | null;
+};
+
+export type CodeRequestV1 = {
+    /**
+     * Transient delivery address. Trimmed and normalized for lookup and rate limits.
+     */
+    email: string;
+    purpose?: 'sign_in' | 'delete_account';
+};
+
+export type AuthChallengeV1 = {
+    challengeId: string;
+    status: 'requested';
+    /**
+     * Lifetime from challenge creation.
+     */
+    expiresInSeconds: 600;
+};
+
+export type CodeVerificationV1 = {
+    challengeId: string;
+    code: string;
+};
+
+export type AuthVerificationV1 = {
+    status: 'verified';
+    timeZone: string;
+};
+
+export type AccountPreferencesV1 = {
+    /**
+     * Validated, case-sensitive IANA time zone; the default is Etc/UTC.
+     */
+    timeZone: string;
+};
+
 export type RiceCorrectionFixture = {
     title: string;
     components: Array<SampleComponent>;
@@ -51,6 +101,16 @@ export type ApiProblemV1 = {
     code: string;
     requestId: string;
 };
+
+/**
+ * Browser-provided scheme, host, and port must match the request's effective origin.
+ */
+export type SameOrigin = string;
+
+/**
+ * Current antiforgery request token from GET /api/v1/auth/session.
+ */
+export type CsrfToken = string;
 
 export type GetOpenApiData = {
     body?: never;

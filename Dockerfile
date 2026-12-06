@@ -27,9 +27,10 @@ LABEL org.opencontainers.image.title="NomNomCam" \
       org.opencontainers.image.revision="${REVISION}"
 ENV BASE_URL="${BASE_URL}" \
     ASPNETCORE_HTTP_PORTS=8080 \
+    NomNomCam__DataDirectory=/data \
     DOTNET_EnableDiagnostics=0
 WORKDIR /app
-RUN install -d -o "$APP_UID" -g "$APP_UID" /data
+RUN install -d -m 0700 -o "$APP_UID" -g "$APP_UID" /data
 COPY --from=publish /out/ ./
 USER $APP_UID
 EXPOSE 8080
