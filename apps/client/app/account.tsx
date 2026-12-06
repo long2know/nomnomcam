@@ -42,7 +42,7 @@ function PreviewPrivacy() {
   return (
     <Card>
       <Heading level={2}>Browse without an account</Heading>
-      <Body>The practice tray doesn’t send or save changes. This web app doesn’t accept photos.</Body>
+      <Body>The practice tray doesn’t send or save changes. Photo and edit suggestions are for the private diary only.</Body>
       <Action href="/sample" variant="secondary">Try guest sample</Action>
     </Card>
   );
@@ -91,6 +91,11 @@ function AccountSettings({ timeZone, canSendCode }: { timeZone: string; canSendC
             {saved && <Message>Time zone saved.</Message>}
             {error && <Message error>{error}</Message>}
             {pending && <Message>Waiting for the server…</Message>}
+          </Card>
+          <Card>
+            <Heading level={2}>Photo and edit privacy</Heading>
+            <Body>Suggestions are optional. A selected photo stays in this tab until you choose Analyze. The server sends a processed copy to the notebook’s local model, with no cloud fallback, and doesn’t store the image.</Body>
+            <Body>Edit notes aren’t kept as a chat history. Only the changes you apply or enter by hand are saved in the draft. Your diary changes only when you log the meal or save a correction.</Body>
           </Card>
           <Card>
             <Heading level={2}>Delete account</Heading>

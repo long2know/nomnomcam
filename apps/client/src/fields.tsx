@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState, type ComponentRef, type ReactNode, type Ref } from "react";
 import { StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
 import { color, radius, space } from "./tokens";
 import { Action, Caption } from "./ui";
@@ -31,9 +31,9 @@ export function FieldLayout({ label, hint, error, children }: FieldLayoutProps) 
 
 type FieldProps = Pick<TextInputProps,
   "value" | "onChangeText" | "placeholder" | "inputMode" | "autoComplete" | "autoFocus" | "maxLength" | "editable"> &
-  Omit<FieldLayoutProps, "children">;
+  Omit<FieldLayoutProps, "children"> & { inputRef?: Ref<ComponentRef<typeof TextInput>> };
 
-export function Field({ label, hint, error, autoComplete = "off", ...input }: FieldProps) {
+export function Field({ label, hint, error, inputRef, autoComplete = "off", ...input }: FieldProps) {
   const [focused, setFocused] = useState(false);
   const [touched, setTouched] = useState(false);
   const shownError = touched ? error : undefined;
@@ -42,6 +42,7 @@ export function Field({ label, hint, error, autoComplete = "off", ...input }: Fi
       {({ labelId, descriptionId }) => (
         <TextInput
           {...input}
+          ref={inputRef}
           accessibilityLabel={label}
           aria-labelledby={labelId}
           aria-describedby={descriptionId}

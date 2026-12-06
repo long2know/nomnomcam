@@ -20,6 +20,10 @@ draft is not a logged meal. Confirming retries the same draft revision with the
 same idempotency key; corrections and deletions never overwrite a stale version.
 An entry keeps its original time zone, and repeated local times require a choice.
 
+Signed-in users can optionally [review a photo or an edit suggestion](../../docs/photo-edit-w5.md)
+in the same editor. The guest routes remain local, and Apply to draft never logs
+or changes a confirmed meal.
+
 ## Build and verify
 
 From `apps/client`, with Node **24.23.0** and its bundled npm **11.21.3**:
