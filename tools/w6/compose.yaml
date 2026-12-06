@@ -4,12 +4,12 @@ services:
     image: ${W6_CANDIDATE_ID:?Load the qualified candidate}
     pull_policy: never
     environment:
-      SSL_CERT_FILE: /run/nomnomcam/qa-ca.crt
+      SSL_CERT_FILE: /run/nomnomcam/qa-smtp.crt
       SSL_CERT_DIR: /run/nomnomcam
     volumes:
       - type: bind
-        source: ${W6_RUN_DIR}/certs/ca-certificates.crt
-        target: /run/nomnomcam/qa-ca.crt
+        source: ${W6_RUN_DIR}/mailpit/mailpit.crt
+        target: /run/nomnomcam/qa-smtp.crt
         read_only: true
         bind:
           create_host_path: false

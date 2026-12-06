@@ -7,6 +7,7 @@ import select
 import ssl
 import stat
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -281,6 +282,9 @@ class ProductionComposeTests(unittest.TestCase):
         inbox = services["mailpit"]["environment"]
         self.assertEqual(inbox["MP_SMTP_REQUIRE_STARTTLS"], "true")
         self.assertEqual(inbox["MP_SMTP_AUTH"], f'{env["NomNomCam__Smtp__Username"]}:{env["NomNomCam__Smtp__Password"]}')
+        trusted = next(mount for mount in app["volumes"] if mount["target"] == env["SSL_CERT_FILE"])
+        self.assertEqual(trusted["source"], str(self.install.parent / "mailpit/mailpit.crt"))
+        self.assertTrue(trusted["read_only"])
         self.assertEqual({name: [(port["host_ip"], port["target"], str(port.get("published", "0")))
                                  for port in service["ports"]] for name, service in services.items()},
                          {"nomnomcam": [("127.0.0.1", 8080, "0")], "proxy": [("127.0.0.1", 8443, "0")],
@@ -288,6 +292,33 @@ class ProductionComposeTests(unittest.TestCase):
 
 
 class ProductionGateFixtureTests(unittest.TestCase):
+    def test_browser_failure_diagnostics_only_emit_allowlisted_fields(self):
+        with tempfile.TemporaryDirectory(prefix="w6-logs-", dir=ROOT) as directory:
+            tap, app = (Path(directory) / name for name in ("tap.log", "app.log"))
+            tap.write_text("""TAP version 13
+not ok 1 - the private browser diary drafts, logs, corrects and deletes against the real API
+  ---
+  error: Mailpit did not receive the synthetic email fixture@example.test
+  actual: hidden-fixture-password
+  stack: |-
+    at getMailCode (file:///private/runner-path/apps/client/test/e2e-helpers.mjs:59:10)
+    at suite (/private/runner-path/apps/client/test/diary.test.mjs:30:45)
+    at hidden-fixture-password (/private/raw-payload.mjs:123456:1)
+  ...
+not ok 2 - fixture@example.test hidden-fixture-password
+""")
+            app.write_text("warn: NomNomCam.Api.Identity.SmtpIdentityMail[0]\n"
+                           "      NomNomCam email delivery failed.\n"
+                           "      private app data fixture@example.test 123456 hidden-fixture-password\n")
+            result = subprocess.run([sys.executable, "-B", ROOT / "tools/w6/diagnostics.py", tap, app],
+                                    text=True, capture_output=True, check=True)
+            self.assertEqual(result.stdout.splitlines(), [
+                "W6 browser failure: test=private-diary phase=mail-delivery-wait "
+                "source=e2e-helpers.mjs:59:10,diary.test.mjs:30:45",
+                "W6 SMTP warning: delivery-failed",
+            ])
+            self.assertEqual(result.stderr, "")
+
     def test_tls_proxy_preserves_mount_host_origin_and_replaces_the_forwarding_chain(self):
         class Backend(BaseHTTPRequestHandler):
             def do_POST(self):

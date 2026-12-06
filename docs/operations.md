@@ -488,11 +488,12 @@ do not rebuild, and clean up even on failure.
   Compose override runs the exact loaded image ID with `pull_policy: never`,
   separate private default `1000:1000` binds and loopback-published test endpoints.
   It exercises the private HTTPS upstream and authenticated STARTTLS to a
-  disposable Mailpit using synthetic `.env` settings. Chromium and WebKit run
-  the guest and private diary tests against `/nomnomcam`, with certificate
-  verification on and a disposable
-  CA scoped to the test process tree. WebKit on the hosted Linux runner is
-  not a substitute for real Safari or Android device checks.
+  disposable Mailpit using synthetic `.env` settings and an app-only trust
+  anchor for that SMTP fixture. Chromium and WebKit run the guest and private
+  diary tests against `/nomnomcam` with verification on and a separate HTTPS
+  CA scoped to the test process tree. The gate reports allowlisted failure
+  phases and SMTP warning categories, not raw logs. WebKit on the hosted
+  Linux runner is not a substitute for real Safari or Android device checks.
   A separate two-account test checks real mail, secure cookies, manual diary
   persistence across restart, and a cold restore preserving the generated
   lookup key and keyring on a fresh bind. It replays

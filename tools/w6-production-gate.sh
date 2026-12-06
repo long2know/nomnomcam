@@ -82,20 +82,21 @@ ca="$run/certs/ca-certificates.crt"
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=NomNomCam W6 disposable test CA' \
   -addext 'basicConstraints=critical,CA:TRUE,pathlen:0' -addext 'keyUsage=critical,keyCertSign,cRLSign' \
   -keyout "$run/ca.key" -out "$ca" > "$run/cert.log" 2>&1
-for sidecar in proxy mailpit; do
-  name=$([[ $sidecar == proxy ]] && printf 127.0.0.1 || printf mailpit)
-  san=$([[ $sidecar == proxy ]] && printf IP:127.0.0.1 || printf DNS:mailpit)
-  leaf="$run/$sidecar/$sidecar"
-  openssl req -new -newkey rsa:2048 -nodes -subj "/CN=$name" -keyout "$leaf.key" -out "$run/$sidecar.csr" \
-    >> "$run/cert.log" 2>&1
-  printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=%s\n' \
-    "$san" > "$run/extensions"
-  openssl x509 -req -in "$run/$sidecar.csr" -CA "$ca" -CAkey "$run/ca.key" -set_serial "0x$(openssl rand -hex 16)" \
-    -days 1 -extfile "$run/extensions" -out "$leaf.crt" >> "$run/cert.log" 2>&1
-  sudo -n chown -R 1654:1654 -- "$run/$sidecar"
-done
+openssl req -new -newkey rsa:2048 -nodes -subj '/CN=127.0.0.1' \
+  -keyout "$run/proxy/proxy.key" -out "$run/proxy.csr" >> "$run/cert.log" 2>&1
+printf '%s\n' 'basicConstraints=critical,CA:FALSE' 'keyUsage=critical,digitalSignature,keyEncipherment' \
+  'extendedKeyUsage=serverAuth' 'subjectAltName=IP:127.0.0.1' > "$run/extensions"
+openssl x509 -req -in "$run/proxy.csr" -CA "$ca" -CAkey "$run/ca.key" -set_serial "0x$(openssl rand -hex 16)" \
+  -days 1 -extfile "$run/extensions" -out "$run/proxy/proxy.crt" >> "$run/cert.log" 2>&1
 rm -- "$run/ca.key"
-chmod 0644 "$ca"
+
+# MailKit checks revocation for issued leaves. Trust only the single disposable SMTP certificate in the app.
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=mailpit' \
+  -addext 'basicConstraints=critical,CA:FALSE' -addext 'keyUsage=critical,digitalSignature,keyEncipherment' \
+  -addext 'extendedKeyUsage=serverAuth' -addext 'subjectAltName=DNS:mailpit' \
+  -keyout "$run/mailpit/mailpit.key" -out "$run/mailpit/mailpit.crt" >> "$run/cert.log" 2>&1
+chmod 0644 "$ca" "$run/mailpit/mailpit.crt"
+sudo -n chown -R 1654:1654 -- "$run/proxy" "$run/mailpit"
 openssl rehash "$run/certs"
 
 export NODE_EXTRA_CA_CERTS="$ca"
@@ -242,6 +243,15 @@ audit() {
   node tools/w6/production-probe.mjs audit "$run" "$run/app.log"
 }
 
+browser_failure() {
+  if ! docker logs "$container" > "$run/app-failure.log" 2>&1; then
+    rm -f -- "$run/app-failure.log"
+  fi
+  python3 -B tools/w6/diagnostics.py "$run/browser.log" "$run/app-failure.log" >&2 2>/dev/null ||
+    printf 'W6 browser diagnostics unavailable.\n' >&2
+  fail "$engine $1 (raw diagnostics withheld)."
+}
+
 for engine in "${engines[@]}"; do
   export DOCKER_DATA="$run/$engine-store"
   create_bind "$DOCKER_DATA"
@@ -263,11 +273,11 @@ for engine in "${engines[@]}"; do
     "NOMNOMCAM_TEST_BROWSER=$engine" "PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-$repo/apps/client/.browser-cache}" \
     "NODE_EXTRA_CA_CERTS=$ca" "NO_PROXY=$NO_PROXY" \
     "$(command -v node)" --test --test-reporter=tap apps/client/test/web.test.mjs apps/client/test/diary.test.mjs \
-    > "$run/browser.log" 2>&1 || fail "$engine guest/private browser suite failed (private diagnostics not emitted)."
+    > "$run/browser.log" 2>&1 || browser_failure 'guest/private browser suite failed'
   if ! grep -Eq '^ok [0-9]+ - the exported guest notebook is responsive, keyboard-accessible, and read-only$' "$run/browser.log" ||
      ! grep -Eq '^ok [0-9]+ - the private browser diary drafts, logs, corrects and deletes against the real API$' "$run/browser.log" ||
      ! grep -Fxq '# skipped 0' "$run/browser.log"; then
-    fail "$engine did not complete both live app browser suites."
+    browser_failure 'did not complete both live app browser suites'
   fi
   printf 'Mounted guest and private diary passed in %s.\n' "$engine"
   inspect_lookup_key
