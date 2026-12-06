@@ -39,6 +39,12 @@ export function blankDiaryDraft(timeZone: string): DraftFields {
   return { title: "", eatenAt: diaryDateAndTime(new Date(), timeZone), occurrence: null, items: [newDiaryItem()] };
 }
 
+export function hasOnlyBlankItems(fields: DraftFields) {
+  const [item] = fields.items;
+  return !item || (fields.items.length === 1 && item.included && item.mode === "manual" && !item.id && !item.catalog.food &&
+    (Object.keys(emptyManual) as (keyof typeof emptyManual)[]).every((key) => item.manual[key] === emptyManual[key]));
+}
+
 export function editDiaryDraft(document: DiaryDocumentV1): DraftFields {
   const instant = new Date(document.eatenAtUtc);
   const eatenAt = diaryDateAndTime(instant, document.entryTimeZone);
@@ -71,7 +77,6 @@ export class DraftInputError extends Error {}
 export function diaryDocumentInput(fields: DraftFields, timeZone: string, confirming: boolean): DiaryDocumentInputV1 {
   const title = fields.title.trim();
   if (!title) throw new DraftInputError("Enter a meal name.");
-  if (!fields.items.length) throw new DraftInputError("Add at least one item.");
   if (confirming && !fields.items.some(({ included }) => included)) throw new DraftInputError("Include at least one item to log the meal.");
 
   const clock = resolveDiaryTime(fields.eatenAt, timeZone);

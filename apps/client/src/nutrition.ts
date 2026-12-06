@@ -12,11 +12,17 @@ export const nutrients = [
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 
 export function formatPortion(quantity: number, unit: string) {
-  const name = unit.replaceAll("_", " ");
+  return `${number.format(quantity)} ${portionUnitLabel(unit, quantity)}`;
+}
+
+export function portionUnitLabel(unit: string, quantity = 1) {
   const suffix = quantity > 1 ? "s" : "";
-  const label = unit === "cup_cooked" ? `cup${suffix} cooked`
-    : unit === "cup" || unit === "tablespoon" ? `${name}${suffix}` : name;
-  return `${number.format(quantity)} ${label}`;
+  switch (unit) {
+    case "cup_cooked": return `cup${suffix} cooked`;
+    case "tbsp_cooked": return "tbsp cooked";
+    case "cup": case "tablespoon": case "piece": case "portion": return `${unit}${suffix}`;
+    default: return unit.replaceAll("_", " ");
+  }
 }
 
 export function formatNutrition(value: number | null, unit: "g" | "kcal") {

@@ -4,8 +4,9 @@ import type { ApiProblemV1, CsrfToken } from "./generated/types.gen";
 
 export type ApiPath = `/api/v1/${string}`;
 export type ApiOptions = { signal?: AbortSignal } & (
-  | { method?: "GET"; body?: never; idempotencyKey?: never }
-  | { method: "POST" | "PATCH" | "DELETE"; body?: unknown; idempotencyKey?: string }
+  | { method?: "GET"; body?: never; multipart?: never; idempotencyKey?: never }
+  | { method: "POST" | "PATCH" | "DELETE"; body?: unknown; multipart?: never; idempotencyKey?: string }
+  | { method: "POST"; body?: never; multipart: FormData; idempotencyKey?: never }
 );
 
 export class ApiError extends Error {
@@ -25,7 +26,7 @@ export async function webApi<T>(path: ApiPath, options: ApiOptions = {}, csrf?: 
   if (url.origin !== origin || !url.pathname.startsWith(`${mount}/api/v1/`)) {
     throw new ApiError(0, "invalid_api_path");
   }
-  const { method = "GET", signal, body, idempotencyKey } = options;
+  const { method = "GET", signal, body, multipart, idempotencyKey } = options;
   const headers = new Headers({ Accept: "application/json, application/problem+json" });
   if (method !== "GET") {
     if (!csrf) throw new ApiError(0, "bootstrap_required");
@@ -34,28 +35,41 @@ export async function webApi<T>(path: ApiPath, options: ApiOptions = {}, csrf?: 
   if (body !== undefined) headers.set("Content-Type", "application/json");
   if (idempotencyKey) headers.set("Idempotency-Key", idempotencyKey);
 
-  let response: Response;
+  const timeout = AbortSignal.timeout(requestBudget(url.pathname, method));
   try {
-    const timeout = AbortSignal.timeout(15_000);
-    response = await fetch(url, {
+    const response = await fetch(url, {
       method, signal: signal ? AbortSignal.any([signal, timeout]) : timeout, headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: multipart ?? (body === undefined ? undefined : JSON.stringify(body)),
       mode: "same-origin", credentials: "same-origin", redirect: "error", cache: "no-store",
     });
+    if (!response.ok) {
+      const problem: Partial<ApiProblemV1> | null = await response.json().catch(() => null);
+      signal?.throwIfAborted();
+      timeout.throwIfAborted();
+      throw new ApiError(response.status, typeof problem?.code === "string" ? problem.code : "request_failed",
+        retryDeadline(response.headers.get("Retry-After")));
+    }
+    if (response.status === 204) return undefined as T;
+    if (!response.headers.get("Content-Type")?.toLowerCase().startsWith("application/json")) {
+      throw new ApiError(response.status, "invalid_response");
+    }
+    return await response.json();
   } catch (error) {
     if (signal?.aborted) throw error;
+    if (timeout.aborted) throw new ApiError(0, "request_timeout");
+    if (error instanceof ApiError) throw error;
+    if (error instanceof SyntaxError) throw new ApiError(0, "invalid_response");
     throw new ApiError(0, "offline");
   }
-  if (!response.ok) {
-    const problem: Partial<ApiProblemV1> | null = await response.json().catch(() => null);
-    throw new ApiError(response.status, typeof problem?.code === "string" ? problem.code : "request_failed",
-      retryDeadline(response.headers.get("Retry-After")));
+}
+
+function requestBudget(path: string, method: string) {
+  // Give W4's 120s photo / 45s chat server deadlines time to return their problem response.
+  if (method === "POST") {
+    if (/\/api\/v1\/drafts\/[^/]+\/analyze$/.test(path)) return 125_000;
+    if (/\/api\/v1\/drafts\/[^/]+\/chat$/.test(path)) return 50_000;
   }
-  if (response.status === 204) return undefined as T;
-  if (!response.headers.get("Content-Type")?.toLowerCase().startsWith("application/json")) {
-    throw new ApiError(response.status, "invalid_response");
-  }
-  return response.json();
+  return 15_000;
 }
 
 function retryDeadline(header: string | null) {

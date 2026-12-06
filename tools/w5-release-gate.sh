@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root"
+
+die() { printf '%s\n' "$1" >&2; exit 1; }
+: "${W6_CANDIDATE_IMAGE:?Supply the already loaded candidate reference}"
+: "${W6_CANDIDATE_ID:?Supply the exact candidate image ID}"
+[[ "$W6_CANDIDATE_ID" =~ ^sha256:[0-9a-f]{64}$ ]] || die 'W6_CANDIDATE_ID must be the full image ID.'
+[[ "${W6_BROWSERS:-}" == chromium,webkit ]] || die 'W5 requires W6_BROWSERS=chromium,webkit.'
+if [[ "${W5_PR_SMOKE:-0}" == 1 ]]; then
+  [[ -z "${W6_MANIFEST_DIGEST:-}" ]] || die 'PR smoke must not substitute for a release manifest.'
+  [[ "${CI:-}" != true || "${GITHUB_EVENT_NAME:-}" == pull_request ]] || die 'Use PR smoke only for a locally built PR candidate.'
+else
+  [[ "${W6_MANIFEST_DIGEST:-}" =~ ^sha256:[0-9a-f]{64}$ ]] || die 'Supply the W6 candidate manifest digest or explicitly use W5_PR_SMOKE=1.'
+fi
+
+actual_id="$(docker image inspect --format '{{.Id}}' -- "$W6_CANDIDATE_IMAGE")"
+[[ "$actual_id" == "$W6_CANDIDATE_ID" ]] || die 'The loaded image ID differs from the provided candidate.'
+export W6_CANDIDATE_IMAGE
+
+nonce="$(node -p 'require("node:crypto").randomUUID().replaceAll("-", "")')"
+work="${W6_WORK_ROOT:-"$root/artifacts"}/w5-${nonce}"
+mkdir -p -- "$(dirname -- "$work")"
+mkdir -- "$work"
+work="$(cd -- "$work" && pwd)"
+export W5_FIXTURE_CONTROL="$work/control"
+mkdir -- "$W5_FIXTURE_CONTROL" "$work/scratch"
+printf 'ready\n' > "$W5_FIXTURE_CONTROL/mode"
+export W5_TEST_MODEL="$(node -p 'require("./tools/w5-fixtures/profile.json").model')"
+export W5_TEST_DIGEST="$(node -p 'require("./tools/w5-fixtures/profile.json").digest')"
+export W5_TEST_THREADS="$(node -p 'require("./tools/w5-fixtures/profile.json").threads')"
+export TMPDIR="$work/scratch"
+export W5_VISUALS=0
+
+compose=(docker compose --env-file /dev/null --project-directory "$root"
+  --project-name "nomnomcam-w5-${nonce}" -f "$root/tools/w5-fixtures/compose.yaml")
+cleanup() {
+  local result=$?
+  trap - EXIT INT TERM
+  "${compose[@]}" down --volumes --remove-orphans >/dev/null || result=1
+  rm -rf -- "$work"
+  exit "$result"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+"${compose[@]}" run --rm --no-deps --entrypoint sh app -eu -c \
+  'umask 077; head -c 32 /dev/urandom | base64 > /data/identity.key'
+"${compose[@]}" up --no-build --wait --wait-timeout 75
+container="$("${compose[@]}" ps -q app)"
+[[ "$(docker inspect --format '{{.Image}}' "$container")" == "$W6_CANDIDATE_ID" ]] ||
+  die 'Compose did not start the supplied image ID.'
+"${compose[@]}" exec -T app sh -eu -c '
+  test ! -e /fixture-src
+  for executable in node ollama; do
+    if command -v "$executable" >/dev/null; then exit 1; fi
+  done'
+app_port="$("${compose[@]}" port app 8080)"
+mailpit_port="$("${compose[@]}" port mailpit 8025)"
+[[ "$app_port" == 127.0.0.1:* && "$mailpit_port" == 127.0.0.1:* ]] || die 'Browser and SMTP fixtures must stay on loopback.'
+mount="${BASE_URL:-/nomnomcam}"
+export W5_URL="http://${app_port}${mount%/}"
+export W5_MAILPIT_URL="http://${mailpit_port}"
+curl --silent --show-error --fail --max-time 5 "$W5_URL/health/ready" >/dev/null
+curl --silent --show-error --fail --max-time 5 --retry 8 --retry-connrefused "$W5_MAILPIT_URL/readyz" >/dev/null
+printf 'Testing candidate %s with isolated W5 fixtures.\n' "$W6_CANDIDATE_ID"
+
+for browser in chromium webkit; do
+  NOMNOMCAM_TEST_BROWSER="$browser" node --test --test-reporter=tap apps/client/test/inference.test.mjs | tee "$work/$browser.tap"
+  grep -qx '# pass 1' "$work/$browser.tap" && grep -qx '# skipped 0' "$work/$browser.tap" ||
+    die "W5 live acceptance did not execute on $browser."
+  printf 'W5 live acceptance passed on %s.\n' "$browser"
+done

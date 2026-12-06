@@ -1,0 +1,175 @@
+import { StyleSheet, View, useWindowDimensions } from "react-native";
+import { MealRow, NutritionSummary } from "./diary";
+import { isProposal, type DraftAnswer } from "./draft-inference";
+import type { DiaryDraftV1, DiaryItemV1, PhotoComponentV1 } from "./generated/types.gen";
+import { formatPortion } from "./nutrition";
+import { color, radius, space } from "./tokens";
+import { Action, ActionGroup, Body, Caption, Heading, Kicker } from "./ui";
+
+type Props = {
+  answer: DraftAnswer;
+  draft: DiaryDraftV1;
+  disabled: boolean;
+  onApply: () => void;
+  onDismiss: () => void;
+};
+
+const portion = (item: DiaryItemV1) => formatPortion(item.portion.quantity, item.portion.unit);
+
+function nutritionSource(item: DiaryItemV1) {
+  return item.food ? "Catalog nutrition" : Object.values(item.nutrition).some((amount) => amount === null)
+    ? "Nutrition unknown" : "Manual nutrition";
+}
+
+export function ProposalReview({ answer, draft, disabled, onApply, onDismiss }: Props) {
+  const wide = useWindowDimensions().width >= 820;
+  const { reply } = answer;
+  if (!isProposal(reply)) return null;
+  const before = draft.document.items;
+  const photo = reply.schemaVersion === "photo-proposal.v1";
+  return (
+    <View testID="proposal-review" style={[styles.review, wide && styles.roomy]}>
+      <View style={styles.copy}>
+        <Kicker>{photo ? "Photo review" : "Edit review"} · Not applied</Kicker>
+        <Heading level={2}>{photo ? "Check what’s on the plate" : "Review one change"}</Heading>
+        <Body>{photo ? "These are estimates. Applying adds these rows without changing what’s already in your draft."
+          : "Only the row shown below would change. Applying does not update your diary totals."}</Body>
+      </View>
+      <View style={[styles.sheet, wide && styles.split]}>
+        <View style={[styles.copy, wide && styles.changes]}>
+          {reply.schemaVersion === "photo-proposal.v1"
+            ? <PhotoReview groups={reply.proposal.groups} added={reply.preview.items.slice(before.length)} />
+            : <EditReview before={before} after={reply.preview.items} operation={reply.proposal.operations[0]} />}
+          {reply.schemaVersion === "photo-proposal.v1" && (
+            <View style={styles.copy} testID="photo-uncertainty">
+              <ReviewNotes title="Assumptions" notes={reply.proposal.assumptions} />
+              <ReviewNotes title="Things to check" notes={reply.proposal.questions} />
+            </View>
+          )}
+        </View>
+        <View style={[styles.copy, wide && styles.totals]}>
+          <NutritionSummary title="Projected draft total" nutrition={reply.preview.totals} testID="projected-totals" />
+          {reply.preview.items.some((item) => item.included && Object.values(item.nutrition).some((value) => value === null)) &&
+            <Caption>Unknowns aren’t zero. Add nutrition or exclude those items before logging.</Caption>}
+        </View>
+      </View>
+      <View style={styles.footer}>
+        <ActionGroup>
+          <Action onPress={onApply} disabled={disabled}>Apply to draft</Action>
+          <Action variant="secondary" onPress={onDismiss} disabled={disabled}>Dismiss</Action>
+        </ActionGroup>
+        <Caption>You’ll still choose when to log or save the correction.</Caption>
+      </View>
+    </View>
+  );
+}
+
+function PhotoReview({ groups, added }: {
+  groups: { label: string; components: PhotoComponentV1[] }[];
+  added: DiaryItemV1[];
+}) {
+  let offset = 0;
+  return (
+    <View style={styles.blocks}>
+      {groups.map((group, index) => {
+        const rows = added.slice(offset, offset + group.components.length);
+        offset += rows.length;
+        const included = rows.map((row, i) => ({ row, candidate: group.components[i] })).filter(({ row }) => row.included);
+        const excluded = rows.map((row, i) => ({ row, candidate: group.components[i] })).filter(({ row }) => !row.included);
+        return (
+          <View key={index} style={styles.group}>
+            <Heading level={3}>{group.label}</Heading>
+            {included.map(({ row, candidate }) => <PhotoRow key={row.id} row={row} candidate={candidate} />)}
+            {excluded.length > 0 && (
+              <View style={styles.aside}>
+                <Kicker>Not counted</Kicker>
+                {excluded.map(({ row, candidate }) => <PhotoRow key={row.id} row={row} candidate={candidate} />)}
+              </View>
+            )}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+function PhotoRow({ row, candidate }: { row: DiaryItemV1; candidate: PhotoComponentV1 }) {
+  const range = candidate.portion.range;
+  const { unit } = row.portion;
+  return (
+    <MealRow title={row.name} nutrition={row.included && Object.values(row.nutrition).some((amount) => amount !== null) ? row.nutrition : undefined}
+      detail={[
+        candidate.preparation, `${portion(row)} estimated`, row.included ? nutritionSource(row)
+          : candidate.placement === "background" ? "Background · excluded" : "Alternative whole · excluded",
+      ].join(" · ")}
+      action={range && <Caption>Estimated range: {formatPortion(range.min, unit)} to {formatPortion(range.max, unit)}</Caption>} />
+  );
+}
+
+function ReviewNotes({ title, notes }: { title: string; notes: string[] }) {
+  if (!notes.length) return null;
+  return (
+    <View style={styles.notes}>
+      <Heading level={3}>{title}</Heading>
+      {notes.map((note, index) => <Caption key={index}>• {note}</Caption>)}
+    </View>
+  );
+}
+
+type Operation = NonNullable<Extract<DraftAnswer["reply"], { schemaVersion: "edit-proposal.v1" }>["proposal"]>["operations"][0];
+
+function EditReview({ before, after, operation }: { before: DiaryItemV1[]; after: DiaryItemV1[]; operation: Operation }) {
+  const previous = operation.kind === "addItem" ? undefined : before.find((row) => row.id === operation.itemId);
+  const next = operation.kind === "addItem" ? after.find((row) => !before.some((old) => old.id === row.id))
+    : after.find((row) => row.id === operation.itemId);
+  const excludedNeighbors = after.filter((row) => !row.included && row.id !== next?.id);
+  return (
+    <View style={styles.blocks}>
+      <View style={styles.compare}>
+        <Compare label="Before" item={previous} testID="proposal-before" fallback="Not in the draft" />
+        <Compare label="After" item={next} testID="proposal-after" fallback="Removed from the draft" />
+      </View>
+      {excludedNeighbors.length > 0 &&
+        <Caption>Still excluded: {excludedNeighbors.map((row) => row.name).join(", ")}.</Caption>}
+    </View>
+  );
+}
+
+function Compare({ label, item, fallback, testID }: { label: string; item?: DiaryItemV1; fallback: string; testID: string }) {
+  return (
+    <View style={[styles.compareCard, label === "After" && styles.after]} testID={testID}>
+      <Kicker>{label}</Kicker>
+      {item
+        ? <MealRow title={item.name} detail={`${portion(item)} · ${item.included ? "Included" : "Excluded"}`}
+            nutrition={item.included ? item.nutrition : undefined} />
+        : <Caption>{fallback}</Caption>}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  review: {
+    gap: space.l, padding: space.l, backgroundColor: color.neutralBackground1, borderRadius: radius.large,
+    borderWidth: 1, borderColor: color.subtleStroke, borderTopWidth: 3, borderTopColor: color.brandBackground,
+  },
+  roomy: { padding: space.xl, gap: space.xl },
+  copy: { gap: space.s, minWidth: 0 },
+  sheet: { gap: space.l },
+  split: { flexDirection: "row", alignItems: "flex-start", gap: space.xl },
+  changes: { flex: 2 },
+  totals: { flex: 1, minWidth: 270 },
+  blocks: { gap: space.m },
+  group: { gap: space.xs, padding: space.m, backgroundColor: color.paper, borderRadius: radius.medium },
+  aside: {
+    gap: space.xs, marginTop: space.m, padding: space.m, backgroundColor: color.neutralBackground1,
+    borderRadius: radius.medium, borderWidth: 1, borderColor: color.subtleStroke,
+  },
+  notes: { paddingVertical: space.s, gap: space.xs },
+  compare: { flexDirection: "row", flexWrap: "wrap", gap: space.s },
+  compareCard: {
+    flex: 1, flexBasis: 185, minWidth: 0, gap: space.xs, padding: space.m,
+    borderRadius: radius.medium, backgroundColor: color.paper,
+  },
+  after: { backgroundColor: color.brandBackground2 },
+  footer: { gap: space.s, borderTopWidth: 1, borderTopColor: color.subtleStroke, paddingTop: space.l },
+});

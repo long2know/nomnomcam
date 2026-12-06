@@ -83,6 +83,7 @@ export function diaryError(error: unknown) {
       case "diary_busy": return "The diary is busy. Wait a moment, then try again.";
       case "authentication_required": return "Sign in again to view your diary.";
       case "offline": return "The diary couldn’t be reached. Check your connection and try again.";
+      case "request_timeout": return "The diary didn’t answer in time. Please try again.";
     }
   }
   return "The diary request didn’t complete. Please try again.";

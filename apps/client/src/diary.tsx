@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { formatNutrition, formatNutritionAmount, nutrients, type DisplayNutrition } from "./nutrition";
 import { color, space } from "./tokens";
 import { Body, Caption, Card, Heading } from "./ui";
@@ -9,6 +9,7 @@ export function NutritionSummary({ title, nutrition, announce, testID }: {
 }) {
   const [energy, ...macros] = nutrients;
   const calories = nutrition[energy.key];
+  const narrowUnknown = useWindowDimensions().width < 380 && macros.some(({ key }) => nutrition[key] === null);
   return (
     <Card testID={testID}>
       <Heading level={2}>{title}</Heading>
@@ -20,9 +21,9 @@ export function NutritionSummary({ title, nutrition, announce, testID }: {
             {calories !== null && <Text style={styles.energyUnit}>{energy.unit}</Text>}
           </Text>
         </View>
-        <View style={styles.macroGrid}>
+        <View style={[styles.macroGrid, narrowUnknown && styles.macroRows]}>
           {macros.map(({ key, label, unit }) => (
-            <View key={key} style={styles.macro} testID={`summary-${key}`}>
+            <View key={key} style={[styles.macro, narrowUnknown && styles.macroRow]} testID={`summary-${key}`}>
               <Caption>{label}</Caption>
               <Text style={styles.macroValue}>{formatNutrition(nutrition[key], unit)}</Text>
             </View>
@@ -80,7 +81,9 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: color.subtleStroke,
   },
+  macroRows: { flexDirection: "column" },
   macro: { flex: 1, minWidth: 0 },
+  macroRow: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: space.s },
   macroValue: {
     fontSize: 16,
     lineHeight: 24,

@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import { readFile, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+
+const json = async (path) => JSON.parse(await readFile(new URL(path, import.meta.url), "utf8"));
+const profile = await json("./profile.json");
+const photoFormat = await json("../../contracts/schemas/photo-proposal.v1.schema.json");
+const editFormat = await json("../../contracts/schemas/edit-proposal.v1.schema.json");
+const controlDir = process.env.W5_FIXTURE_CONTROL;
+assert.ok(controlDir, "W5 fixture requires a disposable control directory");
+
+const state = (file) => join(controlDir, file);
+const ready = () => readFile(state("mode"), "utf8").then((value) => value.trim());
+const mark = (file) => writeFile(state(file), "1");
+const component = (name, preparation, unit, placement = "plate", range) =>
+  ({ name, preparation, placement, role: "component", portion: { quantity: 1, unit, range } });
+const tray = {
+  groups: [
+    { label: "Lunch tray", components: [
+      component("White rice", "cooked", "cup_cooked", "plate", { min: 0.75, max: 1.25 }),
+      component("Vegetable curry", "stewed", "cup"),
+      component("Mango chutney", "preserved", "tbsp"),
+    ] },
+    { label: "Beyond the plate", components: [
+      component("Iced tea", "chilled", "cup", "background"),
+      component("Bread roll", "baked", "piece", "background"),
+    ] },
+  ],
+  assumptions: ["The rice estimate is approximate without a scale."],
+  questions: ["Was there added oil in the curry?"],
+};
+
+const server = createServer(async (req, res) => {
+  const respond = (status, body) => res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
+  const scope = new AbortController();
+  res.once("close", () => scope.abort());
+  try {
+    if (req.method === "GET" && req.url === "/health") return respond(200, {});
+    const mode = await ready();
+    if (mode === "offline") return respond(503, {});
+    if (req.method === "GET" && req.url === "/api/tags") {
+      return respond(200, { models: [{ model: profile.model, digest: profile.digest }] });
+    }
+    if (req.method === "POST" && req.url === "/api/show") {
+      assert.equal((await readJson(req)).model, profile.model);
+      return respond(200, { capabilities: mode === "no-vision" ? ["completion"] : ["completion", "vision"] });
+    }
+    if (req.method !== "POST" || req.url !== "/api/chat") return respond(404, {});
+    const input = await readJson(req);
+    assert.ok(input.model === profile.model && input.stream === false && input.think === false &&
+      input.options.num_thread === profile.threads && input.messages.length === 2);
+    const { images, content } = input.messages[1];
+    let output;
+    if (images) {
+      assert.deepEqual(input.format, photoFormat);
+      assert.equal(images.length, 1);
+      const jpeg = Buffer.from(images[0], "base64");
+      assert.ok(jpeg[0] === 255 && jpeg[1] === 216 && jpeg.length > 200, "W4 must sanitize the browser PNG to JPEG");
+      output = tray;
+    } else {
+      assert.deepEqual(input.format, editFormat);
+      const edit = JSON.parse(content);
+      assert.ok(edit.intent === "setPortion" && edit.itemId && /rice/i.test(edit.target.name));
+      assert.deepEqual(edit.approvedPortion, { quantity: 0.5, unit: "cup_cooked" });
+      if (mode === "pause-edit") {
+        await mark("edit-started");
+        try {
+          await delay(6_000, undefined, { signal: scope.signal });
+        } catch (error) {
+          if (!scope.signal.aborted) throw error;
+          await mark("edit-aborted");
+          return;
+        }
+      }
+      output = { operations: [{ kind: edit.intent, itemId: edit.itemId, portion: edit.approvedPortion }] };
+    }
+    respond(200, { model: profile.model, done: true, done_reason: "stop",
+      message: { role: "assistant", content: JSON.stringify(output) } });
+  } catch {
+    if (!scope.signal.aborted) {
+      await mark("rejected-request");
+      respond(422, {});
+    }
+  }
+});
+
+server.listen(Number(process.env.W5_FIXTURE_PORT ?? 11434), process.env.W5_FIXTURE_BIND ?? "127.0.0.1");
+
+async function readJson(request) {
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of request) {
+    bytes += chunk.length;
+    if (bytes > 8 * 1024 * 1024) throw new Error("Fixture request exceeds the test limit");
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
