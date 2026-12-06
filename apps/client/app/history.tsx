@@ -1,12 +1,15 @@
-import { Body, Card, Heading, Page } from "../src/ui";
+import { DiaryNotice } from "../src/diary";
+import { Action, Page, accountHref } from "../src/ui";
 
 export default function History() {
   return (
-    <Page title="History" description="When meal logging is available, this page will show your confirmed meals.">
-      <Card>
-        <Heading level={2}>No meals to show</Heading>
-        <Body>This preview doesn’t record meals, so there’s no diary history to display.</Body>
-      </Card>
+    <Page title="History" eyebrow="Kitchen notebook" description="Only confirmed meals belong in your diary history.">
+      <DiaryNotice
+        kind="unavailable"
+        detail="This preview isn’t connected to a diary, so it can’t show your meal history."
+        action={<Action href={accountHref}>Sign in</Action>}
+      />
+      <Action href="/sample" variant="secondary">Try guest sample</Action>
     </Page>
   );
 }

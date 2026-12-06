@@ -8,6 +8,7 @@ import { resolveBaseUrl } from "../scripts/base-url.cjs";
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const temp = fileURLToPath(new URL("../.cache/tmp/", import.meta.url));
+const screenshots = fileURLToPath(new URL("../.cache/screenshots/", import.meta.url));
 const routes = new Set(["/", "/add-meal", "/history", "/sample"]);
 const contentTypes = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 
@@ -20,7 +21,7 @@ test("build base normalizes a path and rejects non-path inputs", () => {
   }
 });
 
-test("the exported SPA navigates and corrects only the sample rice", { timeout: 45_000 }, async (t) => {
+test("the exported guest notebook is responsive, keyboard-accessible, and read-only", { timeout: 60_000 }, async (t) => {
   const target = process.env.W0_URL ? new URL(process.env.W0_URL) : undefined;
   const baseUrl = resolveBaseUrl(target?.pathname ?? process.env.BASE_URL);
   const prefix = baseUrl === "/" ? "" : baseUrl;
@@ -56,21 +57,26 @@ test("the exported SPA navigates and corrects only the sample rice", { timeout: 
   const { chromium } = await import("playwright-core");
   const browser = await chromium.launch({ executablePath: process.env.W0_BROWSER ?? process.env.CHROMIUM_PATH });
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 320, height: 720 } });
   const requests = [];
   const failed = [];
   const pageErrors = [];
-  page.on("request", (request) => requests.push(request));
-  page.on("response", (response) => {
-    if (response.status() >= 400) failed.push(`${response.status()} ${response.url()}`);
-  });
-  page.on("pageerror", (error) => pageErrors.push(error.message));
-
+  async function openPage(viewport) {
+    const page = await browser.newPage({ viewport, locale: "en-US", timezoneId: "America/Los_Angeles" });
+    page.setDefaultTimeout(7_000);
+    page.on("request", (request) => requests.push(request));
+    page.on("response", (response) => {
+      if (response.status() >= 400) failed.push(`${response.status()} ${response.url()}`);
+    });
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    await page.clock.setFixedTime(new Date("2026-01-02T03:04:00Z"));
+    return page;
+  }
+  const page = await openPage({ width: 320, height: 720 });
   const main = page.getByRole("main");
   const nav = page.getByRole("navigation", { name: "Primary" });
-  const heading = (name) => main.getByRole("heading", { name, level: 1, exact: true })
-    .waitFor({ state: "visible", timeout: 7_000 });
+  const heading = (name) => pageHeading(page, name).waitFor({ state: "visible", timeout: 7_000 });
   const sampleLink = () => main.getByRole("link", { name: "Try guest sample" });
+  const signIn = () => main.getByRole("link", { name: "Sign in", exact: true });
   const assertPath = (path) => assert.equal(new URL(page.url()).pathname, `${prefix}${path}`);
 
   await page.goto(`${origin}${baseUrl}`);
@@ -78,22 +84,47 @@ test("the exported SPA navigates and corrects only the sample rice", { timeout: 
   await page.getByRole("banner").getByText("NomNomCam", { exact: true }).waitFor();
   assert.equal(await nav.getByRole("link", { name: "Today" }).getAttribute("aria-current"), "page");
   assert.equal(await sampleLink().getAttribute("href"), `${prefix}/sample`);
+  await main.getByText("Thursday, January 1, 2026", { exact: true }).waitFor();
+  await expectSummary(main.getByTestId("today-example-totals"), ["475 kcal", "80 g", "12.2 g", "11.5 g"]);
+  const mobileHeading = await pageHeading(page, "Today").boundingBox();
+  assert.equal(mobileHeading?.x, 16, "320px layout should keep a full left gutter");
+  await assertNoOverflow(page);
+  await screenshot(page, "today-320.png");
+  const todayLink = nav.getByRole("link", { name: "Today" });
   const initialDocument = await page.evaluate(() => performance.timeOrigin);
 
-  await nav.getByRole("link", { name: "Today" }).focus();
+  const accountUrl = new URL(await signIn().getAttribute("href"), origin);
+  assert.equal(accountUrl.pathname.replace(/\/$/, ""), prefix);
+  assert.equal(accountUrl.search, "?view=account");
+  await signIn().click();
+  await heading("Account");
+  assert.equal(await nav.getByRole("link", { name: "Account" }).getAttribute("aria-current"), "page");
+  assert.equal(await todayLink.getAttribute("aria-current"), null);
+  assert.equal(await page.evaluate(() => performance.timeOrigin), initialDocument);
+  await page.reload();
+  await heading("Account");
+  await main.getByRole("heading", { name: "Sign-in is unavailable", level: 2 }).waitFor();
+  await assertNoOverflow(page);
+  await todayLink.click();
+  await heading("Today");
+  assert.equal(new URL(page.url()).search, "");
+
+  await todayLink.focus();
   await page.keyboard.press("Tab");
   const addMeal = nav.getByRole("link", { name: "Add Meal" });
-  assert.ok(await addMeal.evaluate((link) => {
-    const { borderTopColor, borderTopWidth } = getComputedStyle(link);
-    return link === document.activeElement && !["rgba(0, 0, 0, 0)", "transparent"].includes(borderTopColor) &&
-      Number.parseFloat(borderTopWidth) >= 2;
-  }), "The keyboard-focused navigation link must have a visible focus ring");
+  await assertVisibleFocus(addMeal);
+  const accountDocument = await page.evaluate(() => performance.timeOrigin);
   await page.keyboard.press("Enter");
   await heading("Add Meal");
   assertPath("/add-meal");
-  assert.equal(await page.evaluate(() => performance.timeOrigin), initialDocument, "Router links must not reload the SPA");
+  assert.equal(await page.evaluate(() => performance.timeOrigin), accountDocument, "Router links must not reload the SPA");
   await page.reload();
   await heading("Add Meal");
+  await exerciseDraft(page);
+  await page.reload();
+  await heading("Add Meal");
+  assert.equal(await main.getByLabel("Food name", { exact: true }).inputValue(), "");
+  assert.equal(await main.getByLabel("Eaten date", { exact: true }).inputValue(), "2026-01-01");
 
   await sampleLink().click();
   await heading("Guest sample");
@@ -106,18 +137,24 @@ test("the exported SPA navigates and corrects only the sample rice", { timeout: 
   assert.match(otherItems[0], /Vegetable curry/);
   assert.match(otherItems[1], /Mango chutney/);
   await expectText(rice, ["1 cup cooked", "Calories: 200 kcal", "Carbs: 44 g", "Protein: 4 g", "Fat: 0.4 g"]);
-  await expectText(totals, ["Calories: 475 kcal", "Carbs: 80 g", "Protein: 12.2 g", "Fat: 11.5 g"]);
+  await expectSummary(totals, ["475 kcal", "80 g", "12.2 g", "11.5 g"]);
 
-  await page.getByRole("button", { name: "Apply rice correction" }).click();
+  const apply = main.getByRole("button", { name: "Apply rice correction" });
+  await apply.focus();
+  await assertVisibleFocus(apply);
+  await page.keyboard.press("Enter");
   await rice.getByText("0.5 cup cooked", { exact: true }).waitFor();
   await expectText(rice, ["Calories: 100 kcal", "Carbs: 22 g", "Protein: 2 g", "Fat: 0.2 g"]);
-  await expectText(totals.locator('[aria-live="polite"]'), ["Calories: 375 kcal", "Carbs: 58 g", "Protein: 10.2 g", "Fat: 11.3 g"]);
+  await expectSummary(totals.getByRole("status").and(totals.locator('[aria-live="polite"]')), ["375 kcal", "58 g", "10.2 g", "11.3 g"]);
   assert.deepEqual([await curry.innerText(), await chutney.innerText()], otherItems);
-  assert.ok(await main.evaluate((element) => element.scrollWidth <= element.clientWidth));
-  await page.getByRole("button", { name: "Reset sample" }).click();
+  await assertNoOverflow(page);
+  await assertMacroGrid(totals);
+  const reset = main.getByRole("button", { name: "Reset sample" });
+  await assertVisibleFocus(reset);
+  await page.keyboard.press("Space");
   await rice.getByText("1 cup cooked", { exact: true }).waitFor();
-  await expectText(totals, ["Calories: 475 kcal", "Carbs: 80 g", "Protein: 12.2 g", "Fat: 11.5 g"]);
-  await page.getByRole("button", { name: "Apply rice correction" }).click();
+  await expectSummary(totals, ["475 kcal", "80 g", "12.2 g", "11.5 g"]);
+  await apply.click();
   await page.reload();
   await heading("Guest sample");
   await rice.getByText("1 cup cooked", { exact: true }).waitFor();
@@ -131,23 +168,179 @@ test("the exported SPA navigates and corrects only the sample rice", { timeout: 
   await heading("History");
   await page.reload();
   await heading("History");
-  await main.getByRole("heading", { name: "No meals to show", level: 2 }).waitFor();
+  await main.getByRole("heading", { name: "Diary unavailable", level: 2 }).waitFor();
+  assert.equal(await main.getByRole("heading", { name: "No meals to show" }).count(), 0, "Signed-out history is not an empty diary");
+  await assertNoOverflow(page);
+
+  assert.deepEqual(await page.evaluate(async () => ({
+    local: Object.keys(localStorage),
+    session: Object.keys(sessionStorage),
+    databases: (await indexedDB.databases()).map(({ name }) => name),
+  })), { local: [], session: [], databases: [] }, "Guest data must not be persisted by the SPA");
+  if (!target) assert.deepEqual(await page.context().cookies(), []);
+
+  const desktop = await openPage({ width: 1440, height: 900 });
+  await desktop.goto(`${origin}${baseUrl}`);
+  await pageHeading(desktop, "Today").waitFor();
+  const frame = await desktop.getByTestId("notebook-frame").boundingBox();
+  const summary = await desktop.getByTestId("today-example-totals").boundingBox();
+  const meals = await desktop.getByTestId("today-example-meals").boundingBox();
+  assert.equal(frame?.width, 1040, "desktop diary should use the capped notebook frame");
+  assert.equal(frame?.x, (1440 - 1040) / 2);
+  assert.ok(summary && meals && summary.y === meals.y && summary.x + summary.width < meals.x,
+    "desktop diary should place totals and meals in aligned columns");
+  await assertNoOverflow(desktop);
+  await screenshot(desktop, "today-desktop.png");
+
+  await desktop.goto(`${origin}${prefix}/sample`);
+  await pageHeading(desktop, "Guest sample").waitFor();
+  await expectSummary(desktop.getByTestId("sample-totals"), ["475 kcal", "80 g", "12.2 g", "11.5 g"]);
+  await assertNoOverflow(desktop);
+  await screenshot(desktop, "sample-desktop.png");
+  await desktop.goto(`${origin}${prefix}/add-meal`);
+  await pageHeading(desktop, "Add Meal").waitFor();
+  await assertNoOverflow(desktop);
+  await screenshot(desktop, "editor-desktop.png");
+  if (process.env.W3_SCREENSHOTS === "1") {
+    await page.goto(`${origin}${prefix}/sample`);
+    await heading("Guest sample");
+    await page.setViewportSize({ width: 320, height: 970 });
+    await screenshot(page, "sample-320.png");
+  }
 
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(failed, []);
-  for (const request of requests.filter((request) => request.resourceType() === "script")) {
-    assert.ok(new URL(request.url()).pathname.startsWith(`${prefix}/_expo/`), request.url());
-  }
   assert.deepEqual(
     requests.filter((request) => {
       const url = new URL(request.url());
-      return url.origin !== origin || url.pathname.startsWith(`${prefix}/api/`) ||
-        request.method() !== "GET" || ["xhr", "fetch"].includes(request.resourceType());
+      const type = request.resourceType();
+      const route = url.pathname === baseUrl || (url.pathname.startsWith(prefix) && routes.has(url.pathname.slice(prefix.length)));
+      const asset = ["script", "stylesheet"].includes(type) && url.pathname.startsWith(`${prefix}/_expo/`);
+      return url.origin !== origin || request.method() !== "GET" || !(type === "document" ? route : asset);
     }).map((request) => `${request.method()} ${request.url()}`),
     [],
     "The guest demo must not contact an API, submit a meal, or load a third-party resource",
   );
 });
+
+async function exerciseDraft(page) {
+  const main = page.getByRole("main");
+  const date = main.getByLabel("Eaten date", { exact: true });
+  const time = main.getByLabel("Eaten time", { exact: true });
+  const name = main.getByLabel("Food name", { exact: true });
+  const calories = main.getByLabel("Calories (kcal)", { exact: true });
+  const carbs = main.getByLabel("Carbs (g)", { exact: true });
+  const log = main.getByRole("button", { name: "Log meal", exact: true });
+
+  assert.equal(await date.inputValue(), "2026-01-01", "the default date should use device time, not UTC");
+  assert.equal(await time.inputValue(), "19:04");
+  assert.equal(await name.inputValue(), "");
+  assert.equal(await calories.inputValue(), "", "unknown nutrition starts blank, not zero");
+  assert.ok(await log.isDisabled(), "the guest editor must not allow logging");
+  await date.fill("2025-12-29");
+  await name.fill("Toast");
+  await calories.fill("0");
+  await carbs.fill("-1");
+  await name.focus();
+  await assertVisibleFocus(name);
+  await main.getByRole("alert").getByText("Enter zero or a positive number.").waitFor();
+  assert.equal(await carbs.getAttribute("aria-invalid"), "true");
+  await carbs.fill("");
+  await assertNoOverflow(page);
+
+  const manual = main.getByRole("button", { name: "Manual", exact: true });
+  const lookup = main.getByRole("button", { name: "Sample foods", exact: true });
+  await lookup.click();
+  assert.equal(await lookup.getAttribute("aria-pressed"), "true");
+  const search = main.getByLabel("Search sample foods", { exact: true });
+  await search.fill("not a fixture food");
+  await main.getByText("No bundled foods match your search.").waitFor();
+  await search.fill("rice");
+  assert.equal(await main.getByRole("button", { name: "Vegetable curry", exact: true }).count(), 0);
+  await main.getByRole("button", { name: "Cooked rice", exact: true }).click();
+  const quantity = main.getByLabel("Quantity", { exact: true });
+  const decrease = main.getByRole("button", { name: "Decrease quantity by 0.5" });
+  assert.equal(await quantity.inputValue(), "1");
+  const stepBox = await decrease.boundingBox();
+  assert.ok(stepBox && stepBox.width >= 44 && stepBox.height >= 44);
+  await decrease.click();
+  assert.equal(await quantity.inputValue(), "0.5");
+  assert.ok(await decrease.isDisabled(), "the quantity control must not step down to zero");
+  await assertNoOverflow(page);
+  await manual.click();
+  assert.equal(await name.inputValue(), "Toast", "switching entry modes should preserve the in-memory draft");
+  assert.equal(await calories.inputValue(), "0");
+  assert.equal(await carbs.inputValue(), "");
+  assert.equal(await date.inputValue(), "2025-12-29");
+  await assertNoOverflow(page);
+
+  const discard = main.getByRole("button", { name: "Discard draft" });
+  await discard.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Discard this draft?" });
+  const cancel = dialog.getByRole("button", { name: "Cancel" });
+  const confirm = dialog.getByRole("button", { name: "Discard draft" });
+  await dialog.waitFor();
+  await cancel.and(page.locator(":focus")).waitFor();
+  await page.keyboard.press("Tab");
+  await confirm.and(page.locator(":focus")).waitFor();
+  await page.keyboard.press("Tab");
+  await cancel.and(page.locator(":focus")).waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await discard.and(page.locator(":focus")).waitFor();
+  assert.equal(await name.inputValue(), "Toast", "Cancel must preserve the draft");
+
+  await discard.click();
+  await confirm.click();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(await name.inputValue(), "");
+  assert.equal(await calories.inputValue(), "");
+  assert.equal(await date.inputValue(), "2026-01-01");
+  await name.fill("Draft to reload");
+  await date.fill("2025-12-30");
+}
+
+function pageHeading(page, name) {
+  return page.getByRole("main").getByRole("heading", { name, level: 1, exact: true });
+}
+
+async function assertVisibleFocus(locator) {
+  assert.ok(await locator.evaluate((element) => {
+    const { borderTopColor, borderTopWidth } = getComputedStyle(element);
+    return element === document.activeElement && borderTopColor === "rgb(36, 36, 36)" && Number.parseFloat(borderTopWidth) >= 2;
+  }), "The keyboard-focused control must have a visible focus ring");
+}
+
+async function assertNoOverflow(page) {
+  const overflow = await page.getByRole("main").evaluate((element) => ({
+    frame: element.scrollWidth - element.clientWidth,
+    page: document.documentElement.scrollWidth - window.innerWidth,
+  }));
+  assert.ok(overflow.frame <= 0 && overflow.page <= 0, `Unexpected horizontal overflow: ${JSON.stringify(overflow)}`);
+}
+
+const macroCells = [["carbsMg", "Carbs"], ["proteinMg", "Protein"], ["fatMg", "Fat"]];
+
+async function expectSummary(locator, [kcal, ...macros]) {
+  await expectText(locator, ["Calories", kcal]);
+  for (const [index, [key, label]] of macroCells.entries()) {
+    assert.deepEqual((await locator.getByTestId(`summary-${key}`).innerText()).split("\n"), [label, macros[index]]);
+  }
+}
+
+async function assertMacroGrid(summary) {
+  const [carbs, protein, fat] = await Promise.all(macroCells.map(([key]) => summary.getByTestId(`summary-${key}`).boundingBox()));
+  assert.ok(carbs && protein && fat && carbs.y === protein.y && protein.y === fat.y &&
+    carbs.x < protein.x && protein.x < fat.x && Math.abs(carbs.width - fat.width) < 1,
+  "even the 320px layout should keep three aligned macro columns");
+}
+
+async function screenshot(page, name) {
+  if (process.env.W3_SCREENSHOTS !== "1") return;
+  await mkdir(screenshots, { recursive: true });
+  await page.screenshot({ path: join(screenshots, name) });
+}
 
 async function serveExport(t, prefix) {
   const server = createServer(async (request, response) => {

@@ -1,10 +1,16 @@
-# NomNomCam W0 client
+# NomNomCam web client
 
-This Expo Router project exports a browser-only SPA for W0. The Today, Add Meal,
-and History pages are shells; the guest sample illustrates a correction without
-calling an API or changing the diary. It bundles the versioned example in
-`../../contracts/examples/` and does its illustration math locally. A real diary
-will use authoritative server totals.
+This Expo Router project exports a browser-only SPA. The guest notebook works
+without an API or account. Today shows a clearly labeled sample, Add Meal lets
+guests try input controls without logging, and History and Account explain that
+the diary and sign-in are unavailable. Reloading clears all guest edits.
+
+The sample bundles the versioned example in `../../contracts/examples/` and
+calculates the rice-only correction locally. The editor’s food lookup is limited
+to that example. The reusable `NutritionSummary` and `MealRow` display values
+they receive; a real diary will pass authoritative server totals, not recalculate
+them here. The controlled meal editor fields and confirmation dialog do not
+perform requests or persist drafts.
 
 ## Build and verify
 
@@ -19,8 +25,10 @@ CHROMIUM_PATH=/path/to/chromium npm run test:web
 ```
 
 The browser check serves the actual export on loopback at its base path. It
-checks keyboard focus, navigation and refreshes, the rice-only correction and
-reset, and the absence of API requests. If Chromium isn't installed, run
+checks the 320px and desktop layouts, keyboard focus, navigation and refreshes,
+draft discard, the rice-only correction and reset, and the absence of guest
+requests or persistence. Set `W3_SCREENSHOTS=1` to write local evidence under
+`.cache/screenshots/`. If Chromium isn't installed, run
 `PLAYWRIGHT_BROWSERS_PATH="$PWD/.browser-cache" npm exec -- playwright-core install chromium --only-shell`
 and then `npm run test:web`.
 
@@ -36,7 +44,9 @@ editing `../../contracts/openapi.v1.json`.
 `npm run export:web` writes `dist/index.html`, Expo's assets, and
 `dist/build-base.json` (`{"baseUrl":"/nomnomcam"}` by default). Serve the assets
 from the build's base path and serve `index.html` for the Today, Add Meal,
-History, and guest sample SPA routes. No Expo server or SSR runs in production.
+History, and guest sample SPA routes. Account uses `/?view=account` under the same
+base path, so it needs no additional server fallback. No Expo server or SSR runs
+in production.
 
 Set `BASE_URL=/` to build for an origin root, or set a path such as
 `BASE_URL=/preview/nutrition`. Each segment allows only ASCII letters, digits,
