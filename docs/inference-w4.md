@@ -114,8 +114,8 @@ twelve availability requests per account per minute. Queue wait is at most
 two seconds; sending a photo is capped at 20 seconds. Total budgets are 120
 seconds for photo, 45 for chat. Three transient provider failures open a
 profile's breaker for 30 seconds; the next request can probe it. Photos are
-decoded only after size/header checks, rendered to a fresh JPEG (longest edge
-≤1600) and never stored. The app records operational codes and timings, not
+decoded only after size/header checks, oriented and rendered to a fresh JPEG
+(longest edge ≤1600) and never stored. The app records operational codes and timings, not
 photo data, text, OTPs, raw models' responses or endpoint URLs.
 
 ### Dedicated Compose profile (CPU)

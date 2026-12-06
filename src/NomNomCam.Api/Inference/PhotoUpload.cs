@@ -83,7 +83,8 @@ internal sealed class PhotoUpload(int baseRevision, string mediaType, MemoryStre
         {
             throw TooLarge();
         }
-        catch (Exception error) when (!cancellation.IsCancellationRequested && error is IOException or InvalidDataException)
+        catch (Exception error) when (!cancellation.IsCancellationRequested && error is not BadHttpRequestException &&
+            error is IOException or InvalidDataException)
         {
             throw InvalidMultipart();
         }
@@ -116,18 +117,36 @@ internal sealed class PhotoUpload(int baseRevision, string mediaType, MemoryStre
             codec.GetPixels(pixels, decoded.GetPixels(), decoded.RowBytes, SKCodecOptions.Default) != SKCodecResult.Success)
             throw InvalidImage();
         cancellation.ThrowIfCancellationRequested();
-        var scale = Math.Min(1d, (double)LongEdge / Math.Max(width, height));
+        var origin = codec.EncodedOrigin;
+        var (displayWidth, displayHeight) = origin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop or
+            SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom ? (height, width) : (width, height);
+        var scale = Math.Min(1d, (double)LongEdge / Math.Max(displayWidth, displayHeight));
         // Draw pixels into a fresh bitmap: encoded metadata and color profiles are not passed on.
-        using var clean = new SKBitmap(Math.Max(1, (int)Math.Round(width * scale)), Math.Max(1, (int)Math.Round(height * scale)));
+        using var clean = new SKBitmap(Math.Max(1, (int)Math.Round(displayWidth * scale)),
+            Math.Max(1, (int)Math.Round(displayHeight * scale)));
         using var canvas = new SKCanvas(clean);
         canvas.Clear(SKColors.White);
         using var snapshot = SKImage.FromBitmap(decoded);
-        canvas.DrawImage(snapshot, new SKRect(0, 0, clean.Width, clean.Height), new SKSamplingOptions(SKFilterMode.Linear));
+        canvas.Scale((float)clean.Width / displayWidth, (float)clean.Height / displayHeight);
+        canvas.Concat(Orientation(origin, width, height));
+        canvas.DrawImage(snapshot, 0, 0, new SKSamplingOptions(SKFilterMode.Linear));
         canvas.Flush();
         cancellation.ThrowIfCancellationRequested();
         using var encoded = clean.Encode(SKEncodedImageFormat.Jpeg, 85) ?? throw InvalidImage();
         return encoded.ToArray();
     }
+
+    private static SKMatrix Orientation(SKEncodedOrigin origin, int width, int height) => origin switch
+    {
+        SKEncodedOrigin.TopRight => new(-1, 0, width, 0, 1, 0, 0, 0, 1),
+        SKEncodedOrigin.BottomRight => new(-1, 0, width, 0, -1, height, 0, 0, 1),
+        SKEncodedOrigin.BottomLeft => new(1, 0, 0, 0, -1, height, 0, 0, 1),
+        SKEncodedOrigin.LeftTop => new(0, 1, 0, 1, 0, 0, 0, 0, 1),
+        SKEncodedOrigin.RightTop => new(0, -1, height, 1, 0, 0, 0, 0, 1),
+        SKEncodedOrigin.RightBottom => new(0, -1, height, -1, 0, width, 0, 0, 1),
+        SKEncodedOrigin.LeftBottom => new(0, 1, 0, -1, 0, width, 0, 0, 1),
+        _ => SKMatrix.Identity
+    };
 
     internal static void BoundBody(HttpRequest request, int maxBytes)
     {

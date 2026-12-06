@@ -141,10 +141,14 @@ internal static class InferenceEndpoints
         {
             return await read(http.Request, timeout.Token);
         }
+        catch (BadHttpRequestException error) when (error.StatusCode == 408)
+        {
+            throw SlowInput();
+        }
         catch (Exception error) when (!disconnected.IsCancellationRequested && timeout.IsCancellationRequested &&
             error is OperationCanceledException or IOException)
         {
-            throw new DiaryFailure(408, "ai_input_timeout", "Sending the request took too long. Try again or keep editing manually.");
+            throw SlowInput();
         }
     }
 
@@ -214,6 +218,9 @@ internal static class InferenceEndpoints
 
     private static DiaryFailure InvalidChat() => new(400, "invalid_request",
         "Send a positive baseRevision, a message of at most 600 characters and optional row context.");
+
+    private static DiaryFailure SlowInput() =>
+        new(408, "ai_input_timeout", "Sending the request took too long. Try again or keep editing manually.");
 
     private static DiaryFailure Problem(HttpContext http, InferenceReason reason)
     {

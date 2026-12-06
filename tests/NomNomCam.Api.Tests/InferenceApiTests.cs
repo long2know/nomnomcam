@@ -3,6 +3,9 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NomNomCam.Api.Inference;
@@ -369,7 +372,15 @@ public sealed class InferenceApiTests
     {
         var photo = Encode(1650, 660, format);
         if (format == SKEncodedImageFormat.Jpeg)
-            photo = photo[..2].Concat(new byte[] { 0xFF, 0xFE, 0, 15 }).Concat("private-notes"u8.ToArray()).Concat(photo[2..]).ToArray();
+        {
+            byte[] orientation =
+            [
+                0xFF, 0xE1, 0, 34, 69, 120, 105, 102, 0, 0,
+                73, 73, 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0
+            ];
+            photo = photo[..2].Concat(orientation).Concat(new byte[] { 0xFF, 0xFE, 0, 15 })
+                .Concat("private-notes"u8.ToArray()).Concat(photo[2..]).ToArray();
+        }
         using var site = new IdentityTestSite();
         byte[]? sent = null;
         var fake = new FakeProvider
@@ -391,8 +402,9 @@ public sealed class InferenceApiTests
         Assert.NotNull(sent);
         Assert.True(sent.AsSpan().StartsWith(new byte[] { 0xFF, 0xD8, 0xFF }));
         Assert.Equal(-1, sent.AsSpan().IndexOf("private-notes"u8));
+        Assert.Equal(-1, sent.AsSpan().IndexOf("Exif\0\0"u8));
         using var decoded = SKBitmap.Decode(sent);
-        Assert.Equal((1600, 640), (decoded.Width, decoded.Height));
+        Assert.Equal(format == SKEncodedImageFormat.Jpeg ? (640, 1600) : (1600, 640), (decoded.Width, decoded.Height));
         var preview = proposal.GetProperty("preview");
         var rice = Row(preview, 0);
         Assert.Equal("fdc-168878", Text(rice.GetProperty("food"), "foodId"));
@@ -446,6 +458,28 @@ public sealed class InferenceApiTests
         Assert.Equal(0, fake.Qualifications);
         Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
         await AssertNoMeal(browser);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SlowUploadsReportTheSameSafeTimeoutWithOrWithoutATransportDeadline(bool transportTimeout)
+    {
+        using var site = new IdentityTestSite();
+        var fake = new FakeProvider();
+        var limits = InferenceLimits.Default with { Upload = TimeSpan.FromMilliseconds(200) };
+        using var app = site.StartWith(services =>
+        {
+            Services(fake, limits)(services);
+            services.AddSingleton<IStartupFilter>(new SlowBodyFilter(transportTimeout));
+        }, Config);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var draft = await CreateDraftAsync(browser, Lunch);
+        var path = PathFor(draft);
+        await ProblemAsync(Photo(browser, path, []), HttpStatusCode.RequestTimeout, "ai_input_timeout");
+        Assert.Equal(0, fake.Qualifications);
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
     }
 
     private static uint Crc(ReadOnlySpan<byte> bytes)
@@ -517,6 +551,50 @@ public sealed class InferenceApiTests
 
     private static string PortionOperation(string id, Portion portion) => JsonSerializer.Serialize(
         new { operations = new[] { new { kind = "setPortion", itemId = id, portion } } }, ProposalContracts.StrictJson);
+
+    private sealed class SlowBodyFilter(bool transportTimeout) : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (http, run) =>
+            {
+                if (!http.Request.Path.Value!.EndsWith("/analyze", StringComparison.Ordinal))
+                {
+                    await run(http);
+                    return;
+                }
+                using var stalled = new SlowBody(transportTimeout);
+                http.Request.Body = stalled;
+                await run(http);
+            });
+            next(app);
+        };
+    }
+
+    private sealed class SlowBody(bool transportTimeout) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            await ReadAsync(buffer.AsMemory(offset, count), cancellationToken);
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (transportTimeout)
+                throw new BadHttpRequestException("Synthetic transport timeout.", 408);
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return 0;
+        }
+    }
 
     private sealed class FakeProvider : ILocalInference
     {
