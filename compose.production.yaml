@@ -1,0 +1,39 @@
+services:
+  nomnomcam:
+    image: ghcr.io/long2know/nomnomcam@${NOMNOMCAM_IMAGE_DIGEST:?Set the approved sha256 manifest digest}
+    user: "1654:1654"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      BASE_URL: /nomnomcam
+      NomNomCam__DataDirectory: /data
+      NomNomCam__TrustedProxies__0: ${NOMNOMCAM_PROXY_IP:?Set the literal IP of the immediate TLS proxy}
+      NomNomCam__Identity__KeyFile: /run/nomnomcam/identity.key
+      NomNomCam__Identity__Smtp__Host: ${NOMNOMCAM_SMTP_HOST:?Set the SMTP relay hostname}
+      NomNomCam__Identity__Smtp__Port: ${NOMNOMCAM_SMTP_PORT:-587}
+      NomNomCam__Identity__Smtp__From: ${NOMNOMCAM_SMTP_FROM:?Set the allowed SMTP sender}
+      NomNomCam__Identity__Smtp__EnableStartTls: "true"
+    ports:
+      - "127.0.0.1:${NOMNOMCAM_PORT:-8920}:8080"
+    volumes:
+      - type: bind
+        source: ${DOCKER_DATA:?Set the private host storage root}/nomnomcam/data
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${DOCKER_DATA:?Set the private host storage root}/nomnomcam/secrets/identity.key
+        target: /run/nomnomcam/identity.key
+        read_only: true
+        bind:
+          create_host_path: false
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    stop_grace_period: 15s
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "dotnet", "NomNomCam.Api.dll", "--health-probe"]
+      interval: 10s
+      timeout: 4s
+      start_period: 10s
+      retries: 5

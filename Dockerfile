@@ -23,6 +23,7 @@ ARG BASE_URL=/nomnomcam
 ARG VERSION=0.1.0-w0
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="NomNomCam" \
+      org.opencontainers.image.source="https://github.com/long2know/nomnomcam" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
 ENV BASE_URL="${BASE_URL}" \

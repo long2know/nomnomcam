@@ -1,0 +1,12 @@
+services:
+  nomnomcam:
+    environment:
+      NomNomCam__Identity__Smtp__Username: ${NOMNOMCAM_SMTP_USERNAME:?Set the authenticated SMTP username}
+      NomNomCam__Identity__Smtp__PasswordFile: /run/nomnomcam/smtp.password
+    volumes:
+      - type: bind
+        source: ${DOCKER_DATA:?Set the private host storage root}/nomnomcam/secrets/smtp.password
+        target: /run/nomnomcam/smtp.password
+        read_only: true
+        bind:
+          create_host_path: false

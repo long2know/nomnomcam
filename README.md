@@ -16,6 +16,10 @@ and resets on reload. Photo upload, AI inference, and chat are deferred.
 
 ## Run the container
 
+For the approved GHCR image, TLS proxy, private storage, and recovery
+procedures, see the [production operations runbook](docs/operations.md).
+The following instructions are for local development.
+
 Use Docker with Compose v2 (`up --wait`), then open
 <http://127.0.0.1:8920/nomnomcam/>:
 
