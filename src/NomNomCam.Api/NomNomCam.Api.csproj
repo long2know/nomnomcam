@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="[10.0.15]" />
+    <InternalsVisibleTo Include="NomNomCam.Api.Tests" />
     <ProjectReference Include="../NomNomCam.Core/NomNomCam.Core.csproj" />
     <Content Include="../../contracts/examples/rice-correction.v1.json" Link="contracts/rice-correction.v1.json"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

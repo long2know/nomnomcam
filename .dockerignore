@@ -20,5 +20,8 @@
 **/.expo
 **/.cache
 **/.browser-cache
+src/NomNomCam.Api/data
+**/nomnomcam.db*
+**/identity.key
 **/.env
 **/.env.*

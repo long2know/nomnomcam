@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Microsoft.AspNetCore.WebUtilities;
 using NomNomCam.Api;
+using NomNomCam.Api.Identity;
 using NomNomCam.Core;
 
 if (args is ["--health-probe"])
@@ -25,9 +25,13 @@ if (args is ["--health-probe"])
 }
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
+builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.Warning);
+builder.Services.AddIdentityFoundation();
+var app = builder.Build();
 var web = WebBundle.Load(
-    Path.Combine(builder.Environment.ContentRootPath, "wwwroot"), builder.Configuration["BASE_URL"]);
-var contractsDirectory = Path.Combine(builder.Environment.ContentRootPath, "contracts");
+    Path.Combine(app.Environment.ContentRootPath, "wwwroot"), app.Configuration["BASE_URL"]);
+var contractsDirectory = Path.Combine(app.Environment.ContentRootPath, "contracts");
 var fixture = JsonSerializer.Deserialize<RiceCorrectionFixture>(
     File.ReadAllText(Path.Combine(contractsDirectory, "rice-correction.v1.json")),
     new JsonSerializerOptions(JsonSerializerDefaults.Web)
@@ -41,13 +45,16 @@ SampleNutrition.Validate(fixture);
 
 var openApi = File.ReadAllBytes(Path.Combine(contractsDirectory, "openapi.v1.json"));
 JsonDocument.Parse(openApi).Dispose();
-var app = builder.Build();
+await IdentityStorage.InitializeAsync(app.Services, app.Lifetime.ApplicationStopping);
 
+app.UseConfiguredProxy();
 app.Use(async (context, next) =>
 {
     context.Response.OnStarting(() =>
     {
         context.Response.Headers["X-Request-ID"] = context.TraceIdentifier;
+        if (ApiProblems.IsApi(context.Request.Path))
+            context.Response.Headers.CacheControl = "private, no-store";
         return Task.CompletedTask;
     });
 
@@ -56,6 +63,8 @@ app.Use(async (context, next) =>
         if (!context.Request.Path.StartsWithSegments(web.BasePath, StringComparison.Ordinal, out var remainder))
         {
             context.Response.StatusCode = StatusCodes.Status404NotFound;
+            if (ApiProblems.IsApi(context.Request.Path))
+                await ApiProblems.WriteAsync(context);
             return;
         }
 
@@ -66,17 +75,34 @@ app.Use(async (context, next) =>
     await next(context);
 });
 
-app.UseExceptionHandler(branch => branch.Run(context =>
-    IsApi(context.Request.Path) ? WriteApiProblem(context) : Task.CompletedTask));
+app.UseExceptionHandler(new ExceptionHandlerOptions
+{
+    StatusCodeSelector = exception => exception is BadHttpRequestException badRequest
+        ? badRequest.StatusCode : StatusCodes.Status500InternalServerError,
+    SuppressDiagnosticsCallback = _ => true,
+    ExceptionHandler = context =>
+    {
+        if (context.Response.StatusCode == StatusCodes.Status500InternalServerError)
+            app.Logger.LogError("NomNomCam request failed (request {RequestId}).", context.TraceIdentifier);
+        return ApiProblems.IsApi(context.Request.Path) ? ApiProblems.WriteAsync(context) : Task.CompletedTask;
+    }
+});
 app.UseStatusCodePages(page =>
-    IsApi(page.HttpContext.Request.Path) ? WriteApiProblem(page.HttpContext) : Task.CompletedTask);
-app.UseWhen(context => !IsApi(context.Request.Path), branch => branch.UseStaticFiles());
+    ApiProblems.IsApi(page.HttpContext.Request.Path) ? ApiProblems.WriteAsync(page.HttpContext) : Task.CompletedTask);
+app.UseWhen(context => !ApiProblems.IsApi(context.Request.Path), branch => branch.UseStaticFiles());
 app.UseRouting();
+app.UseAuthentication();
+app.Use(IdentitySecurity.ValidateApiWriteAsync);
+app.UseAuthorization();
 
 app.MapGet("/health/live", () => Results.Json(new { status = "live" }));
-app.MapGet("/health/ready", () => Results.Json(new { status = "ready" }));
+app.MapGet("/health/ready", async (IdentityDbContext db, CancellationToken cancellationToken) =>
+    await IdentityStorage.IsReadyAsync(db, cancellationToken)
+        ? Results.Json(new { status = "ready" })
+        : Results.Json(new { status = "not_ready" }, statusCode: StatusCodes.Status503ServiceUnavailable));
 app.MapGet("/api/v1/sample", () => Results.Json(fixture));
 app.MapGet("/api/v1/openapi.json", () => Results.Bytes(openApi, "application/json"));
+app.MapIdentity();
 
 foreach (var route in new[] { "/", "/history", "/add-meal", "/sample" })
 {
@@ -86,21 +112,4 @@ foreach (var route in new[] { "/", "/history", "/add-meal", "/sample" })
 await app.RunAsync();
 return 0;
 
-static bool IsApi(PathString path) => path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase);
-
-static Task WriteApiProblem(HttpContext context)
-{
-    var status = context.Response.StatusCode;
-    var code = status switch
-    {
-        StatusCodes.Status404NotFound => "not_found",
-        StatusCodes.Status405MethodNotAllowed => "method_not_allowed",
-        _ => "internal_error"
-    };
-    return Results.Json(
-        new ApiProblemV1("about:blank", ReasonPhrases.GetReasonPhrase(status), status, code, context.TraceIdentifier),
-        statusCode: status,
-        contentType: "application/problem+json").ExecuteAsync(context);
-}
-
-internal sealed record ApiProblemV1(string Type, string Title, int Status, string Code, string RequestId);
+public partial class Program;
