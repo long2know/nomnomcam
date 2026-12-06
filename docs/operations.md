@@ -62,11 +62,12 @@ sudo install -d -m 0700 -o 1000 -g 1000 "$base/data"
 compose=(docker compose -f compose.production.yaml)
 ```
 
-The stock GHCR `v0.1.0` image is built for `/nomnomcam`. The production
-Compose sample defaults `BASE_URL` to that path; changing the runtime value
-does not rewrite the image's exported assets. For an alternate mount, use a
-custom image built for the same `BASE_URL`, select its approved full digest,
-and configure the TLS proxy for that exact mount. `compose.yaml` passes
+The stock GHCR image (`:latest` and `v0.1.0`) is built for `/nomnomcam`.
+Production maps `NOMNOMCAM_BASE_URL` to the container's `BASE_URL` and ignores
+an unprefixed `.env` setting for a different service. The runtime setting does
+not rewrite the image's exported assets. For an alternate mount, use a custom
+image built for the same path, select its approved full digest, and configure
+the TLS proxy for that exact mount. `compose.yaml` passes
 `BASE_URL` at build and runtime for a local source build, for example
 `BASE_URL=/preview/diary docker compose --env-file .env.example up --build --wait`.
 The app refuses to start if the runtime path and image export disagree.

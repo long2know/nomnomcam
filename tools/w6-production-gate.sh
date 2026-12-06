@@ -37,7 +37,7 @@ export W6_RUN_DIR="$run" DOCKER_DATA="$run/source" BASE_URL=/nomnomcam
 export TMPDIR="$run/tmp"
 export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
 unset NODE_TLS_REJECT_UNAUTHORIZED NODE_OPTIONS W3_SCREENSHOTS W0_BROWSER CHROMIUM_PATH CURL_CA_BUNDLE SSL_CERT_FILE SSL_CERT_DIR
-unset NOMNOMCAM_{PRODUCTION_IMAGE,PULL_POLICY,UID,GID,HOST_PORT,ACCOUNTS_ENABLED}
+unset NOMNOMCAM_{PRODUCTION_IMAGE,PULL_POLICY,UID,GID,HOST_PORT,BASE_URL,ACCOUNTS_ENABLED}
 unset NOMNOMCAM_SMTP_{ENABLED,HOST,PORT,SECURITY,USERNAME,PASSWORD,FROM}
 unset NomNomCam__Smtp__{Enabled,Host,Port,Security,Username,Password,From}
 base=(docker compose --env-file "$run/fixture.env" -p "$project" -f compose.production.yaml)

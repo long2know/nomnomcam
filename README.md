@@ -121,11 +121,11 @@ pin it. The [production runbook](docs/operations.md#provision-the-independent-mo
 covers the private HTTPS proxy, optional GMX SMTP settings and their
 visibility to Docker operators, and safe backup/restore.
 
-The stock GHCR `v0.1.0` image is built for `/nomnomcam`. The Compose sample
-accepts `BASE_URL`, but changing it alone does not remount the stock image.
-An alternate path requires a custom image built for that same path and a
-matching proxy route. The source-build `compose.yaml` already passes
-`BASE_URL` to both build and runtime.
+The stock GHCR image (`:latest` and `v0.1.0`) is built for `/nomnomcam`.
+Production maps `NOMNOMCAM_BASE_URL` to the container's `BASE_URL`, so a shared
+`.env` cannot substitute another service's base path. An alternate path
+requires a custom image built for that same path and a matching proxy route.
+The source-build `compose.yaml` still uses `BASE_URL` at build and runtime.
 
 ## API contracts
 

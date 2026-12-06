@@ -122,8 +122,11 @@ class ProductionComposeTests(unittest.TestCase):
 
     def test_custom_base_changes_only_the_published_app_mount_setting(self):
         baseline = self.rendered()
-        self.env["BASE_URL"] = "/preview/diary"
-        config = self.rendered()
+        self.settings.write_text("BASE_URL=/another-service\n")
+        self.assertEqual(self.rendered(use_settings=True), baseline)
+        with self.settings.open("a") as settings:
+            settings.write("NOMNOMCAM_BASE_URL=/preview/diary\n")
+        config = self.rendered(use_settings=True)
         self.check_fixture(config)
         expected = baseline["services"]["nomnomcam"]
         expected["environment"]["BASE_URL"] = "/preview/diary"
