@@ -1,0 +1,1056 @@
+{
+  "schema_version": 1,
+  "mode": "local_ollama",
+  "run": {
+    "app_revision": "cd90227b433470edaa41d33bbd76235284ee1221",
+    "ollama_version": "0.40.19",
+    "model": "qwen3-vl:2b-instruct",
+    "model_digest": "sha256:afc393e3572c07db0bc84aa460d928a16c75f3fbb9ca9e0dccc4fbd2dafb573e",
+    "hardware": "AMD Ryzen 7 5800X; CPU taskset 0-3; four workers",
+    "settings": "W4 defaults; Q4_K_M; CPU preload with zero VRAM; GPU backends disabled; Ollama one loaded model and one parallel job; cloud disabled; one synthetic session; images only; serial submits >=21 seconds apart; no retries; one exact gram chat for a unique included target."
+  },
+  "qualification": {
+    "status": "not_qualified",
+    "reasons": [
+      "incomplete_or_invalid_pairs"
+    ]
+  },
+  "counts": {
+    "ok": 0,
+    "offline": 0,
+    "unresolved": 15,
+    "malformed": 1,
+    "incomplete": 4,
+    "unsupported": 0,
+    "quota": 0,
+    "expected": 20,
+    "input_issues": 0
+  },
+  "input_issues": [],
+  "summary": {
+    "before": null,
+    "after": null,
+    "available_previews": {
+      "before": {
+        "previews": 17,
+        "kcal_count": 0,
+        "kcal_ape_pct": null,
+        "macro_counts": {
+          "fat_g": 0,
+          "carbs_g": 0,
+          "protein_g": 0
+        },
+        "macro_mae_g": {
+          "fat_g": null,
+          "carbs_g": null,
+          "protein_g": null
+        },
+        "elapsed_ms": {
+          "median": 42637,
+          "p90": 56670
+        },
+        "meals_with_unknown_nutrition": 17,
+        "unknown_nutrition_rows": 110,
+        "excluded_rows": 2,
+        "missing_components": 196,
+        "spurious_components": 89
+      },
+      "after": {
+        "previews": 4,
+        "kcal_count": 0,
+        "kcal_ape_pct": null,
+        "macro_counts": {
+          "fat_g": 0,
+          "carbs_g": 0,
+          "protein_g": 0
+        },
+        "macro_mae_g": {
+          "fat_g": null,
+          "carbs_g": null,
+          "protein_g": null
+        },
+        "elapsed_ms": {
+          "median": 3142.5,
+          "p90": 4660
+        },
+        "meals_with_unknown_nutrition": 4,
+        "unknown_nutrition_rows": 24,
+        "excluded_rows": 1,
+        "missing_components": 74,
+        "spurious_components": 13
+      }
+    },
+    "unrelated_changed_items": 0,
+    "compared_corrections": 4
+  },
+  "meals": [
+    {
+      "dish_id": "dish_1563984167",
+      "stratum": "paired",
+      "before": {
+        "kcal_ape_pct": null,
+        "macro_ae_g": {
+          "fat_g": null,
+          "carbs_g": null,
+          "protein_g": null
+        },
+        "elapsed_ms": 33617,
+        "included_rows": 2,
+        "excluded_rows": 0,
+        "unknown_nutrition_rows": 2,
+        "missing_components": {
+          "count": 2,
+          "reference_ids": [
+            "ingr_0000000037",
+            "ingr_0000000128"
+          ]
+        },
+        "spurious_components": {
+          "count": 2,
+          "item_ids": [
+            "row-1",
+            "row-2"
+          ]
+        }
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1561667238",
+      "stratum": "paired",
+      "before": {
+        "kcal_ape_pct": null,
+        "macro_ae_g": {
+          "fat_g": null,
+          "carbs_g": null,
+          "protein_g": null
+        },
+        "elapsed_ms": 40092,
+        "included_rows": 4,
+        "excluded_rows": 1,
+        "unknown_nutrition_rows": 4,
+        "missing_components": {
+          "count": 9,
+          "reference_ids": [
+            "ingr_0000000006",
+            "ingr_0000000026",
+            "ingr_0000000122",
+            "ingr_0000000291",
+            "ingr_0000000312",
+            "ingr_0000000328",
+            "ingr_0000000462",
+            "ingr_0000000508",
+            "ingr_0000000525"
+          ]
+        },
+        "spurious_components": {
+          "count": 4,
+          "item_ids": [
+            "row-1",
+            "row-2",
+            "row-3",
+            "row-4"
+          ]
+        }
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1562788536",
+      "stratum": "paired",
+      "before": {
+        "kcal_ape_pct": null,
+        "macro_ae_g": {
+          "fat_g": null,
+          "carbs_g": null,
+          "protein_g": null
+        },
+        "elapsed_ms": 34585,
+        "included_rows": 4,
+        "excluded_rows": 0,
+        "unknown_nutrition_rows": 4,
+        "missing_components": {
+          "count": 2,
+          "reference_ids": [
+            "ingr_0000000205",
+            "ingr_0000000413"
+          ]
+        },
+        "spurious_components": {
+          "count": 4,
+          "item_ids": [
+            "row-1",
+            "row-2",
+            "row-3",
+            "row-4"
+          ]
+        }
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1560368464",
+      "stratum": "paired",
+      "before": {
+        "kcal_ape_pct": null,
+        "macro_ae_g": {
+          "fat_g": null,
+          "carbs_g": null,
+          "protein_g": null
+        },
+        "elapsed_ms": 43565,
+        "included_rows": 8,
+        "excluded_rows": 0,
+        "unknown_nutrition_rows": 8,
+        "missing_components": {
+          "count": 15,
+          "reference_ids": [
+            "ingr_0000000023",
+            "ingr_0000000027",
+            "ingr_0000000094",
+            "ingr_0000000112",
+            "ingr_0000000122",
+            "ingr_0000000133",
+            "ingr_0000000161",
+            "ingr_0000000189",
+            "ingr_0000000291",
+            "ingr_0000000312",
+            "ingr_0000000462",
+            "ingr_0000000471",
+            "ingr_0000000520",
+            "ingr_0000000521",
+            "ingr_0000000524"
+          ]
+        },
+        "spurious_components": {
+          "count": 8,
+          "item_ids": [
+            "row-1",
+            "row-2",
+            "row-3",
+            "row-4",
+            "row-5",
+            "row-6",
+            "row-7",
+            "row-8"
+          ]
+        }
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1566851584",
+      "stratum": "paired",
+      "before": {
+        "kcal_ape_pct": null,
+        "macro_ae_g": {
+          "fat_g": null,
+          "carbs_g": null,
+          "protein_g": null
+        },
+        "elapsed_ms": 31609,
+        "included_rows": 2,
+        "excluded_rows": 0,
+        "unknown_nutrition_rows": 2,
+        "missing_components": {
+          "count": 2,
+          "reference_ids": [
+            "ingr_0000000006",
+            "ingr_0000000011"
+          ]
+        },
+        "spurious_components": {
+          "count": 2,
+          "item_ids": [
+            "row-1",
+            "row-2"
+          ]
+        }
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1562172643",
+      "stratum": "composed",
+      "before": {
+        "kcal_ape_pct": null,
+        "macro_ae_g": {
+          "fat_g": null,
+          "carbs_g": null,
+          "protein_g": null
+        },
+        "elapsed_ms": 35574,
+        "included_rows": 4,
+        "excluded_rows": 0,
+        "unknown_nutrition_rows": 4,
+        "missing_components": {
+          "count": 1,
+          "reference_ids": [
+            "ingr_0000000128"
+          ]
+        },
+        "spurious_components": {
+          "count": 2,
+          "item_ids": [
+            "row-1",
+            "row-4"
+          ]
+        }
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1565894910",
+      "stratum": "composed",
+      "before": {
+        "kcal_ape_pct": null,
+        "macro_ae_g": {
+          "fat_g": null,
+          "carbs_g": null,
+          "protein_g": null
+        },
+        "elapsed_ms": 33591,
+        "included_rows": 4,
+        "excluded_rows": 0,
+        "unknown_nutrition_rows": 4,
+        "missing_components": {
+          "count": 3,
+          "reference_ids": [
+            "ingr_0000000011",
+            "ingr_0000000380",
+            "ingr_0000000455"
+          ]
+        },
+        "spurious_components": {
+          "count": 4,
+          "item_ids": [
+            "row-1",
+            "row-2",
+            "row-3",
+            "row-4"
+          ]
+        }
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1564427455",
+      "stratum": "composed",
+      "status": "unresolved",
+      "reason": "analyze:photo_needs_clarification"
+    },
+    {
+      "dish_id": "dish_1561405389",
+      "stratum": "composed",
+      "before": {
+        "kcal_ape_pct": null,
+        "macro_ae_g": {
+          "fat_g": null,
+          "carbs_g": null,
+          "protein_g": null
+        },
+        "elapsed_ms": 42637,
+        "included_rows": 6,
+        "excluded_rows": 0,
+        "unknown_nutrition_rows": 6,
+        "missing_components": {
+          "count": 15,
+          "reference_ids": [
+            "ingr_0000000026",
+            "ingr_0000000028",
+            "ingr_0000000036",
+            "ingr_0000000043",
+            "ingr_0000000122",
+            "ingr_0000000161",
+            "ingr_0000000189",
+            "ingr_0000000213",
+            "ingr_0000000291",
+            "ingr_0000000312",
+            "ingr_0000000508",
+            "ingr_0000000520",
+            "ingr_0000000524",
+            "ingr_0000000535",
+            "ingr_0000000540"
+          ]
+        },
+        "spurious_components": {
+          "count": 3,
+          "item_ids": [
+            "row-1",
+            "row-5",
+            "row-6"
+          ]
+        }
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1564588859",
+      "stratum": "composed",
+      "before": {
+        "kcal_ape_pct": null,
+        "macro_ae_g": {
+          "fat_g": null,
+          "carbs_g": null,
+          "protein_g": null
+        },
+        "elapsed_ms": 44006,
+        "included_rows": 6,
+        "excluded_rows": 0,
+        "unknown_nutrition_rows": 6,
+        "missing_components": {
+          "count": 4,
+          "reference_ids": [
+            "ingr_0000000128",
+            "ingr_0000000502",
+            "ingr_0000000543",
+            "ingr_0000000545"
+          ]
+        },
+        "spurious_components": {
+          "count": 6,
+          "item_ids": [
+            "row-1",
+            "row-2",
+            "row-3",
+            "row-4",
+            "row-5",
+            "row-6"
+          ]
+        }
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1562168800",
+      "stratum": "mixed",
+      "before": {
+        "kcal_ape_pct": null,
+        "macro_ae_g": {
+          "fat_g": null,
+          "carbs_g": null,
+          "protein_g": null
+        },
+        "elapsed_ms": 76336,
+        "included_rows": 21,
+        "excluded_rows": 0,
+        "unknown_nutrition_rows": 21,
+        "missing_components": {
+          "count": 7,
+          "reference_ids": [
+            "ingr_0000000013",
+            "ingr_0000000029",
+            "ingr_0000000040",
+            "ingr_0000000041",
+            "ingr_0000000112",
+            "ingr_0000000294",
+            "ingr_0000000338"
+          ]
+        },
+        "spurious_components": {
+          "count": 20,
+          "item_ids": [
+            "row-10",
+            "row-11",
+            "row-12",
+            "row-13",
+            "row-14",
+            "row-15",
+            "row-16",
+            "row-17",
+            "row-18",
+            "row-19",
+            "row-2",
+            "row-20",
+            "row-21",
+            "row-3",
+            "row-4",
+            "row-5",
+            "row-6",
+            "row-7",
+            "row-8",
+            "row-9"
+          ]
+        }
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_ambiguous"
+    },
+    {
+      "dish_id": "dish_1561578865",
+      "stratum": "mixed",
+      "status": "malformed",
+      "reason": "analyze:ai_invalid_output"
+    },
+    {
+      "dish_id": "dish_1563221157",
+      "stratum": "mixed",
+      "before": {
+        "kcal_ape_pct": null,
+        "macro_ae_g": {
+          "fat_g": null,
+          "carbs_g": null,
+          "protein_g": null
+        },
+        "elapsed_ms": 45843,
+        "included_rows": 8,
+        "excluded_rows": 0,
+        "unknown_nutrition_rows": 8,
+        "missing_components": {
+          "count": 27,
+          "reference_ids": [
+            "ingr_0000000026",
+            "ingr_0000000032",
+            "ingr_0000000047",
+            "ingr_0000000052",
+            "ingr_0000000054",
+            "ingr_0000000094",
+            "ingr_0000000122",
+            "ingr_0000000126",
+            "ingr_0000000148",
+            "ingr_0000000161",
+            "ingr_0000000189",
+            "ingr_0000000203",
+            "ingr_0000000244",
+            "ingr_0000000251",
+            "ingr_0000000291",
+            "ingr_0000000320",
+            "ingr_0000000367",
+            "ingr_0000000434",
+            "ingr_0000000462",
+            "ingr_0000000471",
+            "ingr_0000000473",
+            "ingr_0000000485",
+            "ingr_0000000514",
+            "ingr_0000000515",
+            "ingr_0000000516",
+            "ingr_0000000518",
+            "ingr_0000000524"
+          ]
+        },
+        "spurious_components": {
+          "count": 6,
+          "item_ids": [
+            "row-2",
+            "row-4",
+            "row-5",
+            "row-6",
+            "row-7",
+            "row-8"
+          ]
+        }
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1565896745",
+      "stratum": "mixed",
+      "before": {
+        "kcal_ape_pct": null,
+        "macro_ae_g": {
+          "fat_g": null,
+          "carbs_g": null,
+          "protein_g": null
+        },
+        "elapsed_ms": 37439,
+        "included_rows": 5,
+        "excluded_rows": 0,
+        "unknown_nutrition_rows": 5,
+        "missing_components": {
+          "count": 14,
+          "reference_ids": [
+            "ingr_0000000007",
+            "ingr_0000000072",
+            "ingr_0000000122",
+            "ingr_0000000124",
+            "ingr_0000000126",
+            "ingr_0000000161",
+            "ingr_0000000189",
+            "ingr_0000000201",
+            "ingr_0000000291",
+            "ingr_0000000312",
+            "ingr_0000000367",
+            "ingr_0000000514",
+            "ingr_0000000515",
+            "ingr_0000000517"
+          ]
+        },
+        "spurious_components": {
+          "count": 4,
+          "item_ids": [
+            "row-2",
+            "row-3",
+            "row-4",
+            "row-5"
+          ]
+        }
+      },
+      "after": {
+        "kcal_ape_pct": null,
+        "macro_ae_g": {
+          "fat_g": null,
+          "carbs_g": null,
+          "protein_g": null
+        },
+        "elapsed_ms": 3466,
+        "included_rows": 5,
+        "excluded_rows": 0,
+        "unknown_nutrition_rows": 5,
+        "missing_components": {
+          "count": 14,
+          "reference_ids": [
+            "ingr_0000000007",
+            "ingr_0000000072",
+            "ingr_0000000122",
+            "ingr_0000000124",
+            "ingr_0000000126",
+            "ingr_0000000161",
+            "ingr_0000000189",
+            "ingr_0000000201",
+            "ingr_0000000291",
+            "ingr_0000000312",
+            "ingr_0000000367",
+            "ingr_0000000514",
+            "ingr_0000000515",
+            "ingr_0000000517"
+          ]
+        },
+        "spurious_components": {
+          "count": 4,
+          "item_ids": [
+            "row-2",
+            "row-3",
+            "row-4",
+            "row-5"
+          ]
+        }
+      },
+      "unrelated_changes": {
+        "count": 0,
+        "item_ids": []
+      },
+      "status": "incomplete",
+      "reason": "before: included preview nutrition is incomplete"
+    },
+    {
+      "dish_id": "dish_1563996509",
+      "stratum": "mixed",
+      "before": {
+        "kcal_ape_pct": null,
+        "macro_ae_g": {
+          "fat_g": null,
+          "carbs_g": null,
+          "protein_g": null
+        },
+        "elapsed_ms": 37451,
+        "included_rows": 4,
+        "excluded_rows": 1,
+        "unknown_nutrition_rows": 4,
+        "missing_components": {
+          "count": 20,
+          "reference_ids": [
+            "ingr_0000000046",
+            "ingr_0000000122",
+            "ingr_0000000124",
+            "ingr_0000000126",
+            "ingr_0000000133",
+            "ingr_0000000161",
+            "ingr_0000000189",
+            "ingr_0000000201",
+            "ingr_0000000291",
+            "ingr_0000000312",
+            "ingr_0000000341",
+            "ingr_0000000428",
+            "ingr_0000000441",
+            "ingr_0000000514",
+            "ingr_0000000516",
+            "ingr_0000000517",
+            "ingr_0000000518",
+            "ingr_0000000519",
+            "ingr_0000000520",
+            "ingr_0000000521"
+          ]
+        },
+        "spurious_components": {
+          "count": 0,
+          "item_ids": []
+        }
+      },
+      "after": {
+        "kcal_ape_pct": null,
+        "macro_ae_g": {
+          "fat_g": null,
+          "carbs_g": null,
+          "protein_g": null
+        },
+        "elapsed_ms": 2799,
+        "included_rows": 4,
+        "excluded_rows": 1,
+        "unknown_nutrition_rows": 4,
+        "missing_components": {
+          "count": 20,
+          "reference_ids": [
+            "ingr_0000000046",
+            "ingr_0000000122",
+            "ingr_0000000124",
+            "ingr_0000000126",
+            "ingr_0000000133",
+            "ingr_0000000161",
+            "ingr_0000000189",
+            "ingr_0000000201",
+            "ingr_0000000291",
+            "ingr_0000000312",
+            "ingr_0000000341",
+            "ingr_0000000428",
+            "ingr_0000000441",
+            "ingr_0000000514",
+            "ingr_0000000516",
+            "ingr_0000000517",
+            "ingr_0000000518",
+            "ingr_0000000519",
+            "ingr_0000000520",
+            "ingr_0000000521"
+          ]
+        },
+        "spurious_components": {
+          "count": 0,
+          "item_ids": []
+        }
+      },
+      "unrelated_changes": {
+        "count": 0,
+        "item_ids": []
+      },
+      "status": "incomplete",
+      "reason": "before: included preview nutrition is incomplete"
+    },
+    {
+      "dish_id": "dish_1565020926",
+      "stratum": "complex",
+      "before": {
+        "kcal_ape_pct": null,
+        "macro_ae_g": {
+          "fat_g": null,
+          "carbs_g": null,
+          "protein_g": null
+        },
+        "elapsed_ms": 49751,
+        "included_rows": 9,
+        "excluded_rows": 0,
+        "unknown_nutrition_rows": 9,
+        "missing_components": {
+          "count": 9,
+          "reference_ids": [
+            "ingr_0000000004",
+            "ingr_0000000013",
+            "ingr_0000000128",
+            "ingr_0000000161",
+            "ingr_0000000437",
+            "ingr_0000000440",
+            "ingr_0000000502",
+            "ingr_0000000543",
+            "ingr_0000000545"
+          ]
+        },
+        "spurious_components": {
+          "count": 9,
+          "item_ids": [
+            "row-1",
+            "row-2",
+            "row-3",
+            "row-4",
+            "row-5",
+            "row-6",
+            "row-7",
+            "row-8",
+            "row-9"
+          ]
+        }
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1566502573",
+      "stratum": "complex",
+      "before": {
+        "kcal_ape_pct": null,
+        "macro_ae_g": {
+          "fat_g": null,
+          "carbs_g": null,
+          "protein_g": null
+        },
+        "elapsed_ms": 45082,
+        "included_rows": 8,
+        "excluded_rows": 0,
+        "unknown_nutrition_rows": 8,
+        "missing_components": {
+          "count": 26,
+          "reference_ids": [
+            "ingr_0000000023",
+            "ingr_0000000026",
+            "ingr_0000000028",
+            "ingr_0000000031",
+            "ingr_0000000045",
+            "ingr_0000000094",
+            "ingr_0000000122",
+            "ingr_0000000126",
+            "ingr_0000000161",
+            "ingr_0000000189",
+            "ingr_0000000205",
+            "ingr_0000000291",
+            "ingr_0000000312",
+            "ingr_0000000328",
+            "ingr_0000000457",
+            "ingr_0000000462",
+            "ingr_0000000508",
+            "ingr_0000000515",
+            "ingr_0000000516",
+            "ingr_0000000517",
+            "ingr_0000000520",
+            "ingr_0000000521",
+            "ingr_0000000524",
+            "ingr_0000000525",
+            "ingr_0000000526",
+            "ingr_0000000527"
+          ]
+        },
+        "spurious_components": {
+          "count": 6,
+          "item_ids": [
+            "row-2",
+            "row-3",
+            "row-4",
+            "row-5",
+            "row-6",
+            "row-8"
+          ]
+        }
+      },
+      "status": "unresolved",
+      "reason": "analyze:target_missing"
+    },
+    {
+      "dish_id": "dish_1565811139",
+      "stratum": "complex",
+      "status": "unresolved",
+      "reason": "analyze:photo_needs_clarification"
+    },
+    {
+      "dish_id": "dish_1564773976",
+      "stratum": "complex",
+      "before": {
+        "kcal_ape_pct": null,
+        "macro_ae_g": {
+          "fat_g": null,
+          "carbs_g": null,
+          "protein_g": null
+        },
+        "elapsed_ms": 56670,
+        "included_rows": 9,
+        "excluded_rows": 0,
+        "unknown_nutrition_rows": 9,
+        "missing_components": {
+          "count": 17,
+          "reference_ids": [
+            "ingr_0000000012",
+            "ingr_0000000072",
+            "ingr_0000000081",
+            "ingr_0000000116",
+            "ingr_0000000122",
+            "ingr_0000000133",
+            "ingr_0000000161",
+            "ingr_0000000244",
+            "ingr_0000000291",
+            "ingr_0000000312",
+            "ingr_0000000332",
+            "ingr_0000000357",
+            "ingr_0000000471",
+            "ingr_0000000515",
+            "ingr_0000000520",
+            "ingr_0000000524",
+            "ingr_0000000527"
+          ]
+        },
+        "spurious_components": {
+          "count": 7,
+          "item_ids": [
+            "row-1",
+            "row-3",
+            "row-4",
+            "row-5",
+            "row-7",
+            "row-8",
+            "row-9"
+          ]
+        }
+      },
+      "after": {
+        "kcal_ape_pct": null,
+        "macro_ae_g": {
+          "fat_g": null,
+          "carbs_g": null,
+          "protein_g": null
+        },
+        "elapsed_ms": 4660,
+        "included_rows": 9,
+        "excluded_rows": 0,
+        "unknown_nutrition_rows": 9,
+        "missing_components": {
+          "count": 17,
+          "reference_ids": [
+            "ingr_0000000012",
+            "ingr_0000000072",
+            "ingr_0000000081",
+            "ingr_0000000116",
+            "ingr_0000000122",
+            "ingr_0000000133",
+            "ingr_0000000161",
+            "ingr_0000000244",
+            "ingr_0000000291",
+            "ingr_0000000312",
+            "ingr_0000000332",
+            "ingr_0000000357",
+            "ingr_0000000471",
+            "ingr_0000000515",
+            "ingr_0000000520",
+            "ingr_0000000524",
+            "ingr_0000000527"
+          ]
+        },
+        "spurious_components": {
+          "count": 7,
+          "item_ids": [
+            "row-1",
+            "row-3",
+            "row-4",
+            "row-5",
+            "row-7",
+            "row-8",
+            "row-9"
+          ]
+        }
+      },
+      "unrelated_changes": {
+        "count": 0,
+        "item_ids": []
+      },
+      "status": "incomplete",
+      "reason": "before: included preview nutrition is incomplete"
+    },
+    {
+      "dish_id": "dish_1563998513",
+      "stratum": "complex",
+      "before": {
+        "kcal_ape_pct": null,
+        "macro_ae_g": {
+          "fat_g": null,
+          "carbs_g": null,
+          "protein_g": null
+        },
+        "elapsed_ms": 42953,
+        "included_rows": 6,
+        "excluded_rows": 0,
+        "unknown_nutrition_rows": 6,
+        "missing_components": {
+          "count": 23,
+          "reference_ids": [
+            "ingr_0000000023",
+            "ingr_0000000046",
+            "ingr_0000000122",
+            "ingr_0000000133",
+            "ingr_0000000161",
+            "ingr_0000000189",
+            "ingr_0000000291",
+            "ingr_0000000312",
+            "ingr_0000000341",
+            "ingr_0000000428",
+            "ingr_0000000441",
+            "ingr_0000000448",
+            "ingr_0000000455",
+            "ingr_0000000514",
+            "ingr_0000000515",
+            "ingr_0000000516",
+            "ingr_0000000518",
+            "ingr_0000000519",
+            "ingr_0000000520",
+            "ingr_0000000521",
+            "ingr_0000000522",
+            "ingr_0000000523",
+            "ingr_0000000524"
+          ]
+        },
+        "spurious_components": {
+          "count": 2,
+          "item_ids": [
+            "row-4",
+            "row-6"
+          ]
+        }
+      },
+      "after": {
+        "kcal_ape_pct": null,
+        "macro_ae_g": {
+          "fat_g": null,
+          "carbs_g": null,
+          "protein_g": null
+        },
+        "elapsed_ms": 2819,
+        "included_rows": 6,
+        "excluded_rows": 0,
+        "unknown_nutrition_rows": 6,
+        "missing_components": {
+          "count": 23,
+          "reference_ids": [
+            "ingr_0000000023",
+            "ingr_0000000046",
+            "ingr_0000000122",
+            "ingr_0000000133",
+            "ingr_0000000161",
+            "ingr_0000000189",
+            "ingr_0000000291",
+            "ingr_0000000312",
+            "ingr_0000000341",
+            "ingr_0000000428",
+            "ingr_0000000441",
+            "ingr_0000000448",
+            "ingr_0000000455",
+            "ingr_0000000514",
+            "ingr_0000000515",
+            "ingr_0000000516",
+            "ingr_0000000518",
+            "ingr_0000000519",
+            "ingr_0000000520",
+            "ingr_0000000521",
+            "ingr_0000000522",
+            "ingr_0000000523",
+            "ingr_0000000524"
+          ]
+        },
+        "spurious_components": {
+          "count": 2,
+          "item_ids": [
+            "row-4",
+            "row-6"
+          ]
+        }
+      },
+      "unrelated_changes": {
+        "count": 0,
+        "item_ids": []
+      },
+      "status": "incomplete",
+      "reason": "before: included preview nutrition is incomplete"
+    }
+  ]
+}

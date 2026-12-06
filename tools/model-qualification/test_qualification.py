@@ -126,6 +126,7 @@ class QualificationTests(unittest.TestCase):
         result = score(self.manifest, mock_local_run([*rows, rows[4], {}, {"dish_id": "different-dish"}]))
         self.assertEqual(result["counts"], {
             "expected": 20, "ok": 1, "offline": 1, "unresolved": 1, "malformed": 3, "incomplete": 14, "input_issues": 2,
+            "quota": 0, "unsupported": 0,
         })
         self.assertEqual([item["status"] for item in result["meals"][:7]],
                          ["offline", "unresolved", "incomplete", "malformed", "malformed", "malformed", "ok"])
@@ -137,6 +138,28 @@ class QualificationTests(unittest.TestCase):
         self.assertIn("before", result["meals"][2])
         self.assertEqual(result["summary"]["before"]["kcal_ape_pct"]["median"], result["meals"][6]["before"]["kcal_ape_pct"])
         self.assertEqual(result["qualification"]["reasons"], ["input_issues", "incomplete_or_invalid_pairs"])
+
+    def test_unknown_nutrition_blocks_pair_but_still_compares_excluded_rows(self):
+        unknown, complete = (pair(meal) for meal in self.meals[:2])
+        for record in (unknown, complete):
+            ignored = dict(record["before"]["items"][1], id="ignored", reference_id=None, included=False,
+                           kcal=None, fat_g=None, carbs_g=None, protein_g=None, state=1)
+            for step in ("before", "after"):
+                record[step]["items"].append(ignored.copy())
+        unknown["before"]["items"][0].update(kcal=None, fat_g=None, grams=None)
+        unknown["after"]["items"][0].update(kcal=None, fat_g=None)
+        unknown["after"]["items"][-1]["state"] = 2
+        result = score(self.manifest, mock_local_run([unknown, complete]))
+        partial = result["meals"][0]
+        self.assertEqual(partial["status"], "incomplete")
+        self.assertIsNone(partial["after"]["kcal_ape_pct"])
+        self.assertIsNone(partial["after"]["macro_ae_g"]["fat_g"])
+        self.assertEqual(partial["after"]["spurious_components"]["count"], 0)
+        self.assertEqual(partial["unrelated_changes"], {"count": 1, "item_ids": ["ignored"]})
+        self.assertEqual(result["meals"][1]["status"], "ok")
+        coverage = result["summary"]["available_previews"]["before"]
+        self.assertEqual((coverage["previews"], coverage["kcal_count"], coverage["unknown_nutrition_rows"]), (2, 1, 1))
+        self.assertEqual(coverage["macro_counts"], {"fat_g": 1, "carbs_g": 2, "protein_g": 2})
 
     def test_image_verification_rejects_same_length_wrong_bytes(self):
         meal = self.meals[0]

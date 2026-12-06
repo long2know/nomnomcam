@@ -12,8 +12,8 @@ import sys
 from fixtures import NUTRIENTS, SHA256, has_pattern, is_number, load_manifest
 
 
-ITEM_FIELDS = ("name", "grams", *NUTRIENTS)
-STATUSES = ("ok", "offline", "unresolved", "malformed", "incomplete")
+ITEM_FIELDS = ("name", "grams", *NUTRIENTS, "included", "state")
+STATUSES = ("ok", "offline", "unresolved", "malformed", "incomplete", "unsupported", "quota")
 RUN_FIELDS = ("app_revision", "ollama_version", "model", "model_digest", "hardware", "settings")
 
 
@@ -39,8 +39,10 @@ def text(value, label):
     return value
 
 
-def number(obj, key):
+def number(obj, key, *, nullable=False):
     value = field(obj, key)
+    if nullable and value is None:
+        return None
     if not is_number(value):
         raise ValueError(f"{key} must be a finite number between 0 and 1 billion")
     return value
@@ -57,8 +59,14 @@ def score_stage(stage, meal):
         item_id = text(field(item, "id"), "item id")
         if item_id in rows:
             raise ValueError(f"duplicate item id: {item_id}")
+        included, state = item.get("included", True), item.get("state")
+        if type(included) is not bool or (state is not None and (type(state) is not int or state < 1)):
+            raise ValueError("invalid row inclusion or state identifier")
         match = field(item, "reference_id")
-        if match is None:
+        if not included:
+            if match is not None:
+                raise ValueError("an excluded item cannot claim a component match")
+        elif match is None:
             spurious.append(item_id)
         else:
             match = text(match, "reference_id")
@@ -68,15 +76,24 @@ def score_stage(stage, meal):
         rows[item_id] = {
             "reference_id": match,
             "name": text(field(item, "name"), "item name"),
-            **{key: number(item, key) for key in ITEM_FIELDS[1:]},
+            "included": included,
+            "state": state,
+            **{key: number(item, key, nullable=True) for key in ("grams", *NUTRIENTS)},
         }
-    estimates = {key: math.fsum(item[key] for item in rows.values()) for key in NUTRIENTS}
-    errors = {key: abs(estimates[key] - meal["totals"][key]) for key in NUTRIENTS}
+    included_rows = [item for item in rows.values() if item["included"]]
+    errors = {
+        key: abs(math.fsum(item[key] for item in included_rows) - meal["totals"][key])
+        if included_rows and all(item[key] is not None for item in included_rows) else None
+        for key in NUTRIENTS
+    }
     missing = sorted(reference_ids - matched)
     return {
-        "kcal_ape_pct": errors["kcal"] / meal["totals"]["kcal"] * 100,
+        "kcal_ape_pct": errors["kcal"] / meal["totals"]["kcal"] * 100 if errors["kcal"] is not None else None,
         "macro_ae_g": {key: errors[key] for key in NUTRIENTS[1:]},
         "elapsed_ms": duration,
+        "included_rows": len(included_rows),
+        "excluded_rows": len(rows) - len(included_rows),
+        "unknown_nutrition_rows": sum(any(item[key] is None for key in NUTRIENTS) for item in included_rows),
         "missing_components": {"count": len(missing), "reference_ids": missing},
         "spurious_components": {"count": len(spurious), "item_ids": sorted(spurious)},
     }, rows
@@ -94,17 +111,18 @@ def score_meal(meal, observations):
         status = field(obs, "status")
         if status not in STATUSES:
             raise ValueError("unknown status")
-        if status == "ok" or "before" in obs or "photo_sha256" in obs:
+        if status == "ok" or any(key in obs for key in ("before", "after", "photo_sha256")):
             if field(obs, "photo_sha256") != meal["image"]["sha256"]:
                 raise ValueError("photo_sha256 does not match the held-out PNG")
         if status == "ok" or "before" in obs:
             phase = "before"
             result["before"], before = score_stage(field(obs, "before"), meal)
+        if status == "ok" or "after" in obs:
+            phase = "after"
+            result["after"], after = score_stage(field(obs, "after"), meal)
         if status != "ok":
             return dict(result, status=status, reason=text(field(obs, "reason"), "reason"))
 
-        phase = "after"
-        result["after"], after = score_stage(field(obs, "after"), meal)
         phase = "correction"
         correction = field(obs, "correction")
         target = text(field(correction, "item_id"), "correction item_id")
@@ -128,6 +146,10 @@ def score_meal(meal, observations):
             or corrected.get("reference_id") != reference["reference_id"]
         ):
             raise Unresolved("the same target must accept the prespecified grams in the corrected draft")
+        for step in ("before", "after"):
+            stage = result[step]
+            if not stage["included_rows"] or stage["unknown_nutrition_rows"]:
+                return dict(result, status="incomplete", reason=f"{step}: included preview nutrition is incomplete")
         return dict(result, status="ok")
     except Incomplete as error:
         return dict(result, status="incomplete", reason=f"{phase}: {error}")
@@ -150,6 +172,25 @@ def summarize(stages):
         "macro_mae_g": {key: statistics.mean(stage["macro_ae_g"][key] for stage in stages)
                         for key in NUTRIENTS[1:]},
         "elapsed_ms": median_p90(stage["elapsed_ms"] for stage in stages),
+        **{key: sum(stage[key]["count"] for stage in stages)
+           for key in ("missing_components", "spurious_components")},
+    }
+
+
+def available_previews(stages):
+    kcal = [stage["kcal_ape_pct"] for stage in stages if stage["kcal_ape_pct"] is not None]
+    macros = {key: [stage["macro_ae_g"][key] for stage in stages if stage["macro_ae_g"][key] is not None]
+              for key in NUTRIENTS[1:]}
+    return {
+        "previews": len(stages),
+        "kcal_count": len(kcal),
+        "kcal_ape_pct": median_p90(kcal) if kcal else None,
+        "macro_counts": {key: len(values) for key, values in macros.items()},
+        "macro_mae_g": {key: statistics.mean(values) if values else None for key, values in macros.items()},
+        "elapsed_ms": median_p90(stage["elapsed_ms"] for stage in stages) if stages else None,
+        "meals_with_unknown_nutrition": sum(bool(stage["unknown_nutrition_rows"]) for stage in stages),
+        "unknown_nutrition_rows": sum(stage["unknown_nutrition_rows"] for stage in stages),
+        "excluded_rows": sum(stage["excluded_rows"] for stage in stages),
         **{key: sum(stage[key]["count"] for stage in stages)
            for key in ("missing_components", "spurious_components")},
     }
@@ -196,8 +237,13 @@ def score(manifest, document, read_error=None):
     counts.update(expected=len(expected), input_issues=len(input_issues))
     pairs = [result for result in results if result["status"] == "ok"]
     summary = {step: summarize([result[step] for result in pairs]) for step in ("before", "after")}
+    summary["available_previews"] = {
+        step: available_previews([result[step] for result in results if step in result])
+        for step in ("before", "after")
+    }
     changes = [result["unrelated_changes"]["count"] for result in results if "unrelated_changes" in result]
     summary["unrelated_changed_items"] = sum(changes) if changes else None
+    summary["compared_corrections"] = len(changes)
 
     reasons = []
     if mode != "local_ollama":

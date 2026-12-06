@@ -15,6 +15,8 @@
     "unresolved": 0,
     "malformed": 0,
     "incomplete": 18,
+    "unsupported": 0,
+    "quota": 0,
     "expected": 20,
     "input_issues": 0
   },
@@ -54,7 +56,64 @@
       "missing_components": 1,
       "spurious_components": 1
     },
-    "unrelated_changed_items": 0
+    "available_previews": {
+      "before": {
+        "previews": 1,
+        "kcal_count": 1,
+        "kcal_ape_pct": {
+          "median": 28.003289550270942,
+          "p90": 28.003289550270942
+        },
+        "macro_counts": {
+          "fat_g": 1,
+          "carbs_g": 1,
+          "protein_g": 1
+        },
+        "macro_mae_g": {
+          "fat_g": 0.21599999999999997,
+          "carbs_g": 0.8160000000000007,
+          "protein_g": 24.288002
+        },
+        "elapsed_ms": {
+          "median": 2097,
+          "p90": 2097
+        },
+        "meals_with_unknown_nutrition": 0,
+        "unknown_nutrition_rows": 0,
+        "excluded_rows": 0,
+        "missing_components": 1,
+        "spurious_components": 1
+      },
+      "after": {
+        "previews": 1,
+        "kcal_count": 1,
+        "kcal_ape_pct": {
+          "median": 1.4810775862847663,
+          "p90": 1.4810775862847663
+        },
+        "macro_counts": {
+          "fat_g": 1,
+          "carbs_g": 1,
+          "protein_g": 1
+        },
+        "macro_mae_g": {
+          "fat_g": 0.28400000000000003,
+          "carbs_g": 1.8160000000000007,
+          "protein_g": 10.288001999999999
+        },
+        "elapsed_ms": {
+          "median": 211,
+          "p90": 211
+        },
+        "meals_with_unknown_nutrition": 0,
+        "unknown_nutrition_rows": 0,
+        "excluded_rows": 0,
+        "missing_components": 1,
+        "spurious_components": 1
+      }
+    },
+    "unrelated_changed_items": 0,
+    "compared_corrections": 1
   },
   "meals": [
     {
@@ -68,6 +127,9 @@
           "protein_g": 24.288002
         },
         "elapsed_ms": 2097,
+        "included_rows": 2,
+        "excluded_rows": 0,
+        "unknown_nutrition_rows": 0,
         "missing_components": {
           "count": 1,
           "reference_ids": [
@@ -89,6 +151,9 @@
           "protein_g": 10.288001999999999
         },
         "elapsed_ms": 211,
+        "included_rows": 2,
+        "excluded_rows": 0,
+        "unknown_nutrition_rows": 0,
         "missing_components": {
           "count": 1,
           "reference_ids": [
