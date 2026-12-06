@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { access, constants, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -10,6 +10,7 @@ const photoFormat = await json("../../contracts/schemas/photo-proposal.v1.schema
 const editFormat = await json("../../contracts/schemas/edit-proposal.v1.schema.json");
 const controlDir = process.env.W5_FIXTURE_CONTROL;
 assert.ok(controlDir, "W5 fixture requires a disposable control directory");
+await access(controlDir, constants.R_OK | constants.W_OK | constants.X_OK);
 
 const state = (file) => join(controlDir, file);
 const ready = () => readFile(state("mode"), "utf8").then((value) => value.trim());

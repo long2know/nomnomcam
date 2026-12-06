@@ -43,6 +43,7 @@ services:
     cap_drop: [ALL]
   ollama-fixture:
     image: node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
+    user: ${W5_FIXTURE_USER:?set the disposable fixture owner}
     command: ["node", "/fixture-src/tools/w5-fixtures/fake-ollama.mjs"]
     environment:
       W5_FIXTURE_CONTROL: /fixture-control
