@@ -112,6 +112,32 @@ class ProductionComposeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "mode for /run/nomnomcam/smtp.password"):
             self.check_fixture(config, **{"smtp.password": 0o644})
 
+    def test_precreated_binds_accept_explicit_or_omitted_false_defaults(self):
+        for bind in ({"create_host_path": False}, {}, None):
+            with self.subTest(bind=bind):
+                config = self.rendered(authenticated=True)
+                for mount in config["services"]["nomnomcam"]["volumes"]:
+                    if bind is None:
+                        mount.pop("bind", None)
+                    else:
+                        mount["bind"] = bind
+                self.check_fixture(config)
+
+    def test_precreated_binds_reject_mkdir_and_invalid_mount_settings(self):
+        for override in (
+            {"bind": {"create_host_path": True}},
+            {"bind": {"create_host_path": 0}},
+            {"bind": None},
+            {"type": "volume"},
+            {"read_only": True},
+        ):
+            with self.subTest(override=override):
+                config = self.rendered()
+                data = next(mount for mount in config["services"]["nomnomcam"]["volumes"] if mount["target"] == "/data")
+                data.update(override)
+                with self.assertRaisesRegex(ValueError, "/data must use a precreated writable bind"):
+                    self.check_fixture(config)
+
     def test_missing_mount_cannot_be_implicitly_created(self):
         self.key.unlink()
         with self.assertRaisesRegex(ValueError, "Precreate the host path for /run/nomnomcam/identity.key"):

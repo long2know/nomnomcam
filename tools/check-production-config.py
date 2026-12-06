@@ -26,8 +26,10 @@ def host_mount(service, target, read_only):
     mounts = [mount for mount in service["volumes"] if mount["target"] == target]
     require(len(mounts) == 1, f"Expected exactly one bind for {target}.")
     mount = mounts[0]
-    require(mount["type"] == "bind" and mount.get("read_only", False) == read_only
-            and mount.get("bind", {}).get("create_host_path") is False,
+    # Compose v2 can omit an explicit false from its normalized bind options.
+    bind = mount.get("bind", {})
+    require(mount.get("type") == "bind" and mount.get("read_only", False) is read_only
+            and isinstance(bind, dict) and bind.get("create_host_path", False) is False,
             f"{target} must use a precreated {'read-only' if read_only else 'writable'} bind.")
     source = Path(mount["source"])
     try:
