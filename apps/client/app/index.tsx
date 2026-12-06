@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from "expo-router";
+import { Redirect, useLocalSearchParams } from "expo-router";
 import { formatDiaryDate } from "../src/date-time";
 import { MealRow, NutritionSummary } from "../src/diary";
 import { fixture, getSampleTray } from "../src/meal-sample";
@@ -6,7 +6,7 @@ import { Action, ActionGroup, Body, Callout, Card, Heading, Kicker, NotebookGrid
 
 export default function Today() {
   const { view } = useLocalSearchParams<{ view?: string }>();
-  return view === "account" ? <GuestAccount /> : <GuestToday />;
+  return view === "account" ? <Redirect href={accountHref} /> : <GuestToday />;
 }
 
 function GuestToday() {
@@ -22,7 +22,7 @@ function GuestToday() {
           </ActionGroup>
         )}
       >
-        Your personal meals aren’t available in this preview. The sample doesn’t need an account.
+        Sign in to open your private notebook, or explore a practice tray without an account.
       </Callout>
       <NotebookGrid
         summary={<NutritionSummary title="Example day" nutrition={total} testID="today-example-totals" />}
@@ -35,20 +35,6 @@ function GuestToday() {
           </Card>
         )}
       />
-    </Page>
-  );
-}
-
-function GuestAccount() {
-  return (
-    <Page title="Account" eyebrow="Private diary" description="You’re browsing as a guest.">
-      <Callout heading="Sign-in is unavailable" action={<Action href="/sample">Try guest sample</Action>}>
-        This preview can’t send an email code or connect to a diary.
-      </Callout>
-      <Card>
-        <Heading level={2}>What stays in the preview</Heading>
-        <Body>Sample changes and meal drafts aren’t sent or saved. Reloading clears them. There’s no photo upload in this preview.</Body>
-      </Card>
     </Page>
   );
 }

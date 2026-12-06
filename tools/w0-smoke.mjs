@@ -30,7 +30,7 @@ const html = /^text\/html\b/;
 const index = await (await request(`${basePath}/`, { contentType: html })).text();
 assert.match(index, /<!doctype html>/i);
 assert.match(index, /id=["']root["']/, 'Expo index should contain its React mount');
-for (const route of ['/history', '/add-meal', '/sample', ...(basePath ? [''] : [])]) {
+for (const route of ['/history', '/add-meal', '/sample', '/account', ...(basePath ? [''] : [])]) {
   const direct = await request(`${basePath}${route}`, { contentType: html });
   assert.equal(await direct.text(), index, `${route} must serve the exported SPA entry`);
 }

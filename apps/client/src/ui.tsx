@@ -1,4 +1,4 @@
-import { Link, useGlobalSearchParams, usePathname, type Href } from "expo-router";
+import { Link, usePathname, type Href } from "expo-router";
 import Head from "expo-router/head";
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
@@ -53,8 +53,7 @@ export function Action({ children, label, href, onPress, variant = "primary", cu
   return href ? <Link href={href} asChild>{pressable}</Link> : pressable;
 }
 
-// Keep sign-in directly addressable without requiring a new W0 server fallback route.
-export const accountHref = { pathname: "/", params: { view: "account" } } as const;
+export const accountHref = "/account" as const;
 
 const navigation = [
   { href: "/", label: "Today" },
@@ -62,16 +61,14 @@ const navigation = [
   { href: "/history", label: "History" },
 ] as const;
 
-export function SiteFrame({ children, badge }: { children: ReactNode; badge?: string }) {
+export function SiteFrame({ children, badge, diary = false }: { children: ReactNode; badge?: string; diary?: boolean }) {
   const path = usePathname();
-  const { view } = useGlobalSearchParams<{ view?: string }>();
-  const account = path === "/" && view === "account";
   const compact = useWindowDimensions().width < 600;
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
 
   useEffect(() => {
     scroll.current?.scrollTo({ y: 0, animated: false });
-  }, [path, account]);
+  }, [path]);
 
   return (
     <ScrollView ref={scroll} style={styles.viewport}>
@@ -86,9 +83,9 @@ export function SiteFrame({ children, badge }: { children: ReactNode; badge?: st
           </View>
           <View role="navigation" accessibilityLabel="Primary" style={styles.navigation}>
             {navigation.map(({ href, label }) => (
-              <Action key={href} href={href} variant="nav" current={!account && path === href}>{label}</Action>
+              <Action key={href} href={diary ? { pathname: href, params: { diary: "1" } } : href} variant="nav" current={path === href}>{label}</Action>
             ))}
-            <Action href={accountHref} variant="nav" current={account}>Account</Action>
+            <Action href={accountHref} variant="nav" current={path === accountHref}>Account</Action>
           </View>
         </View>
       </View>
@@ -133,6 +130,14 @@ export function Body({ children }: { children: ReactNode }) {
 
 export function Caption({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "error" }) {
   return <Text style={[styles.caption, tone === "error" && styles.errorText]}>{children}</Text>;
+}
+
+export function Message({ children, error = false }: { children: ReactNode; error?: boolean }) {
+  return (
+    <View role={error ? "alert" : "status"}>
+      <Caption tone={error ? "error" : "neutral"}>{children}</Caption>
+    </View>
+  );
 }
 
 export function Kicker({ children }: { children: ReactNode }) {

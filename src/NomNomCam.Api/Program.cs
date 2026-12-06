@@ -104,7 +104,7 @@ app.MapGet("/api/v1/sample", () => Results.Json(fixture));
 app.MapGet("/api/v1/openapi.json", () => Results.Bytes(openApi, "application/json"));
 app.MapIdentity();
 
-foreach (var route in new[] { "/", "/history", "/add-meal", "/sample" })
+foreach (var route in new[] { "/", "/history", "/add-meal", "/sample", "/account" })
 {
     app.MapMethods(route, [HttpMethods.Get, HttpMethods.Head], () => Results.File(web.IndexFile, "text/html; charset=utf-8"));
 }

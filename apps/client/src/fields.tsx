@@ -29,10 +29,11 @@ export function FieldLayout({ label, hint, error, children }: FieldLayoutProps) 
   );
 }
 
-type FieldProps = Pick<TextInputProps, "value" | "onChangeText" | "placeholder" | "inputMode"> &
+type FieldProps = Pick<TextInputProps,
+  "value" | "onChangeText" | "placeholder" | "inputMode" | "autoComplete" | "autoFocus" | "maxLength" | "editable"> &
   Omit<FieldLayoutProps, "children">;
 
-export function Field({ label, hint, error, ...input }: FieldProps) {
+export function Field({ label, hint, error, autoComplete = "off", ...input }: FieldProps) {
   const [focused, setFocused] = useState(false);
   const [touched, setTouched] = useState(false);
   const shownError = touched ? error : undefined;
@@ -45,7 +46,7 @@ export function Field({ label, hint, error, ...input }: FieldProps) {
           aria-labelledby={labelId}
           aria-describedby={descriptionId}
           aria-invalid={Boolean(shownError)}
-          autoComplete="off"
+          autoComplete={autoComplete}
           autoCapitalize="none"
           onFocus={() => setFocused(true)}
           onBlur={() => { setFocused(false); setTouched(true); }}

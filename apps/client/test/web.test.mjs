@@ -9,7 +9,7 @@ import { resolveBaseUrl } from "../scripts/base-url.cjs";
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const temp = fileURLToPath(new URL("../.cache/tmp/", import.meta.url));
 const screenshots = fileURLToPath(new URL("../.cache/screenshots/", import.meta.url));
-const routes = new Set(["/", "/add-meal", "/history", "/sample"]);
+const routes = new Set(["/", "/add-meal", "/history", "/sample", "/account"]);
 const contentTypes = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 
 test("build base normalizes a path and rejects non-path inputs", () => {
@@ -94,30 +94,17 @@ test("the exported guest notebook is responsive, keyboard-accessible, and read-o
   const initialDocument = await page.evaluate(() => performance.timeOrigin);
 
   const accountUrl = new URL(await signIn().getAttribute("href"), origin);
-  assert.equal(accountUrl.pathname.replace(/\/$/, ""), prefix);
-  assert.equal(accountUrl.search, "?view=account");
-  await signIn().click();
-  await heading("Account");
-  assert.equal(await nav.getByRole("link", { name: "Account" }).getAttribute("aria-current"), "page");
-  assert.equal(await todayLink.getAttribute("aria-current"), null);
-  assert.equal(await page.evaluate(() => performance.timeOrigin), initialDocument);
-  await page.reload();
-  await heading("Account");
-  await main.getByRole("heading", { name: "Sign-in is unavailable", level: 2 }).waitFor();
-  await assertNoOverflow(page);
-  await todayLink.click();
-  await heading("Today");
+  assert.equal(accountUrl.pathname, `${prefix}/account`);
   assert.equal(new URL(page.url()).search, "");
 
   await todayLink.focus();
   await page.keyboard.press("Tab");
   const addMeal = nav.getByRole("link", { name: "Add Meal" });
   await assertVisibleFocus(addMeal);
-  const accountDocument = await page.evaluate(() => performance.timeOrigin);
   await page.keyboard.press("Enter");
   await heading("Add Meal");
   assertPath("/add-meal");
-  assert.equal(await page.evaluate(() => performance.timeOrigin), accountDocument, "Router links must not reload the SPA");
+  assert.equal(await page.evaluate(() => performance.timeOrigin), initialDocument, "Router links must not reload the SPA");
   await page.reload();
   await heading("Add Meal");
   await exerciseDraft(page);
@@ -221,6 +208,28 @@ test("the exported guest notebook is responsive, keyboard-accessible, and read-o
     [],
     "The guest demo must not contact an API, submit a meal, or load a third-party resource",
   );
+
+  const firstAccountRequest = requests.length;
+  const sessionUrl = `${origin}${prefix}/api/v1/auth/session`;
+  const bootstrap = page.waitForResponse(sessionUrl);
+  await nav.getByRole("link", { name: "Account" }).click();
+  await heading("Account");
+  const response = await bootstrap;
+  if (target) {
+    assert.equal(response.status(), 200);
+    const { available } = await response.json();
+    await main.getByRole("heading", { name: available ? "Sign in with email" : "Sign-in is unavailable", level: 2 }).waitFor();
+  } else {
+    assert.equal(response.status(), 404, "The standalone export deliberately has no API");
+    await main.getByRole("heading", { name: "Can’t connect to sign-in", level: 2 }).waitFor();
+  }
+  assert.equal(await nav.getByRole("link", { name: "Account" }).getAttribute("aria-current"), "page");
+  const accountRequests = requests.slice(firstAccountRequest).filter((request) => ["fetch", "xhr"].includes(request.resourceType()));
+  assert.deepEqual(accountRequests.map((request) => `${request.method()} ${request.url()}`), [`GET ${sessionUrl}`]);
+  await assertNoOverflow(page);
+  await main.getByRole("link", { name: "Try guest sample" }).click();
+  await heading("Guest sample");
+  await expectSummary(totals, ["475 kcal", "80 g", "12.2 g", "11.5 g"]);
 });
 
 async function exerciseDraft(page) {
