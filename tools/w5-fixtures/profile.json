@@ -1,0 +1,5 @@
+{
+  "model": "qwen3-vl:2b-instruct",
+  "digest": "sha256:afc393e3572c07db0bc84aa460d928a16c75f3fbb9ca9e0dccc4fbd2dafb573e",
+  "threads": 4
+}

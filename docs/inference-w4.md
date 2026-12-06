@@ -1,8 +1,9 @@
 # Optional local photo and edit proposals (W4)
 
 The private diary works without AI, including readiness, manual editing and
-confirmation. W4 adds authenticated API routes, not a browser UI or an accuracy
-claim. Ollama must be an operator-controlled local service; no fallback,
+confirmation. The [1B browser beta](photo-edit-w5.md) uses these authenticated
+local API routes. This is not an accuracy claim. Ollama must be an
+operator-controlled local service; no fallback,
 automatic download, cloud account, conversation history or tool invocation.
 
 ## Editor contract

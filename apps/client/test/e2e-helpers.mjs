@@ -4,12 +4,15 @@ import { launchTestBrowser } from "./browser-helpers.mjs";
 
 export const runLive = Boolean(process.env.W3_URL || process.env.W3_MAILPIT_URL);
 
-export async function connectToLocalServices(t) {
-  const app = localServiceUrl("W3_URL", ["http:", "https:"]);
-  const mailpit = localServiceUrl("W3_MAILPIT_URL", ["http:"]);
+export async function connectToLocalServices(t, {
+  appVariable = "W3_URL", mailVariable = "W3_MAILPIT_URL", temp,
+} = {}) {
+  const app = localServiceUrl(appVariable, ["http:", "https:"]);
+  const mailpit = localServiceUrl(mailVariable, ["http:"]);
   const prefix = app.pathname.replace(/\/$/, "");
-  const browser = await launchTestBrowser(t, process.env.CHROMIUM_PATH);
-  return { app, prefix, browser, getCode: (email, earlierMessageId) => getMailCode(mailpit, email, earlierMessageId) };
+  const browser = await launchTestBrowser(t, process.env.CHROMIUM_PATH, temp);
+  const engine = browser.browserType().name();
+  return { app, prefix, browser, engine, getCode: (email, earlierMessageId) => getMailCode(mailpit, email, earlierMessageId) };
 }
 
 export function localServiceUrl(name, protocols) {

@@ -472,13 +472,11 @@ gate. Both get `W6_CANDIDATE_IMAGE`, `W6_CANDIDATE_ID`,
 workspace. Use disposable files/mail, check running container image IDs,
 do not rebuild, and clean up even on failure.
 
-- **W5 / Portion Scout and Skillet:** implement `tools/w5-release-gate.sh`.
-  Wire the final W5 browser photo, checked proposal, chat/correction and
-  explicit-confirmation paths to W4's controlled test provider in both browser
-  engines, including offline/disabled inference and manual fallback. Own opt-in
-  model settings, not this base Compose file. If enabling uploads through
-  Nginx, qualify `client_max_body_size` against the finalized app limit; don't
-  remove the limit.
+- **W5 / photo and edit acceptance:** `tools/w5-release-gate.sh` uses the
+  loaded candidate and an isolated fake provider to exercise photo proposals,
+  chat corrections, explicit confirmation, offline inference and manual
+  fallback in Chromium and WebKit. The release preview uses this exact-image
+  gate, not the standalone W5 PR smoke mode.
 - **W6 / Proof:** `tools/w6-production-gate.sh` renders the production Compose
   plans with the candidate manifest and synthetic mounts; it also renders the
   optional Ollama overlay when present without starting it. Its test-only
