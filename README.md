@@ -12,7 +12,9 @@ correction, or delete a meal after confirmation. See the
 The guest notebook works without an account or API. Its sample changes only
 cooked rice from one cup to half a cup: the illustrative estimate falls by
 **100 kcal, 22 g carbs, 2 g protein, and 0.2 g fat**. The sample cannot be logged
-and resets on reload. Photo upload, AI inference, and chat are deferred.
+and resets on reload. The browser remains a manual notebook. The optional
+[local inference API](docs/inference-w4.md) is off by default and is not required
+for manual diary or readiness.
 
 ## Run the container
 

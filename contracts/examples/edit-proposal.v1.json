@@ -1,6 +1,5 @@
 {
-  "baseRevision": 7,
   "operations": [
-    { "kind": "setPortion", "itemId": "rice-1", "quantity": 0.5, "unit": "cup_cooked" }
+    { "kind": "setPortion", "itemId": "f716c1fb-04c6-40ea-bd74-add493e35b1b", "portion": { "quantity": 0.5, "unit": "cup_cooked" } }
   ]
 }

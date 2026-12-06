@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using NomNomCam.Api.Identity;
+using NomNomCam.Api.Inference;
 using NomNomCam.Core.Diary;
 
 namespace NomNomCam.Api.Diary;
@@ -65,8 +66,13 @@ public static class DiaryEndpoints
         async (owner, ct) =>
         {
             var input = await ReadBody<UpdateDraftInput>(http, ct);
-            return Results.Ok(await store.UpdateDraftAsync(owner, ResourceId(draftId),
-                Positive(input.ExpectedRevision, "expectedRevision"), input.Document, ct));
+            var id = ResourceId(draftId);
+            var revision = Positive(input.ExpectedRevision, "expectedRevision");
+            Func<DiaryDocument, DiaryDocument>? accept = input.ProposalToken is { } token
+                ? document => (http.RequestServices.GetService<ProposalProof>() ?? throw ProposalProof.Invalid())
+                    .Apply(token, owner, id, revision, input.Document, document)
+                : null;
+            return Results.Ok(await store.UpdateDraftAsync(owner, id, revision, input.Document, ct, accept));
         });
 
     private static Task<IResult> DiscardDraft(HttpContext http, string draftId, DiaryStore store) => Handle(http,
@@ -130,7 +136,7 @@ public static class DiaryEndpoints
             return Results.NoContent();
         });
 
-    private static async Task<IResult> Handle(HttpContext http, Func<string, CancellationToken, Task<IResult>> action)
+    internal static async Task<IResult> Handle(HttpContext http, Func<string, CancellationToken, Task<IResult>> action)
     {
         http.Response.Headers.CacheControl = "private, no-store";
         var owner = http.User.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -179,7 +185,7 @@ public static class DiaryEndpoints
             : throw new DiaryFailure(401, "authentication_required");
     }
 
-    private static string ResourceId(string id) => Guid.TryParseExact(id, "D", out var parsed)
+    internal static string ResourceId(string id) => Guid.TryParseExact(id, "D", out var parsed)
         ? parsed.ToString("D") : throw DiaryFailure.NotFound();
 
     private static int Limit(HttpContext http, int max)
@@ -259,7 +265,7 @@ public static class DiaryEndpoints
         }
     }
 
-    private sealed record UpdateDraftInput(int ExpectedRevision, DiaryDocumentInput Document);
+    private sealed record UpdateDraftInput(int ExpectedRevision, DiaryDocumentInput Document, string? ProposalToken = null);
     private sealed record ConfirmDraftInput(int ExpectedRevision);
     private sealed record CorrectionInput(int ExpectedVersion);
 }

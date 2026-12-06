@@ -46,18 +46,23 @@ internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
 
     public async Task<Draft> GetDraftAsync(string owner, string draftId, CancellationToken ct)
     {
-        var row = await ActiveDraftAsync(owner, draftId, clock.GetUtcNow(), ct);
+        var now = clock.GetUtcNow().UtcTicks;
+        var row = await db.Drafts.AsNoTracking().SingleOrDefaultAsync(draft =>
+            draft.OwnerId == owner && draft.Id == draftId && draft.ExpiresAtUtcTicks > now, ct)
+            ?? throw DiaryFailure.NotFound();
         return DraftView(row, ReadSnapshot<DiaryDocument>(row.DocumentJson));
     }
 
     public Task<Draft> UpdateDraftAsync(string owner, string draftId, int expectedRevision, DiaryDocumentInput input,
-        CancellationToken ct) => WriteAsync(async () =>
+        CancellationToken ct, Func<DiaryDocument, DiaryDocument>? acceptProposal = null) => WriteAsync(async () =>
         {
             var now = clock.GetUtcNow();
             var row = await ActiveDraftAsync(owner, draftId, now, ct);
             EnsureRevision(row, expectedRevision);
             var prior = ReadSnapshot<DiaryDocument>(row.DocumentJson);
             var document = DiaryEditor.Save(input, prior.EntryTimeZone, prior);
+            if (acceptProposal is not null)
+                document = acceptProposal(document);
             row.DocumentJson = WriteSnapshot(document);
             row.Revision = checked(row.Revision + 1);
             row.ExpiresAtUtcTicks = now.AddDays(7).UtcTicks;
