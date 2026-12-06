@@ -1,12 +1,18 @@
 # NomNomCam
 
-NomNomCam is currently a web preview. The Today, Add Meal, and History
-screens are shells. The guest sample demonstrates changing only cooked rice
-from one cup to half a cup: the illustrative estimate falls by **100 kcal,
-22 g carbs, 2 g protein, and 0.2 g fat**. The sample cannot be logged and resets
-on reload. The API supports [passwordless browser identity](docs/identity-w1.md)
-and a [private diary](src/NomNomCam.Api/Diary/README.md). The preview does not
-yet connect its screens to those APIs or support image upload or inference.
+NomNomCam 1A is a private manual meal diary for the web. Sign in with an email
+code in **Account**, then choose **Open diary**. **Today** shows confirmed meals
+and server-calculated totals in your account’s time zone. **Add Meal** accepts
+manual nutrition or catalog foods and portions. Saving a draft does not log it.
+**History** lets you filter confirmed meals by date, open details, save a
+correction, or delete a meal after confirmation. See the
+[browser identity guide](docs/identity-w1.md) and
+[diary API contract](src/NomNomCam.Api/Diary/README.md).
+
+The guest notebook works without an account or API. Its sample changes only
+cooked rice from one cup to half a cup: the illustrative estimate falls by
+**100 kcal, 22 g carbs, 2 g protein, and 0.2 g fat**. The sample cannot be logged
+and resets on reload. Photo upload, AI inference, and chat are deferred.
 
 ## Run the container
 
@@ -31,7 +37,7 @@ Stop the service with `docker compose --env-file .env.example down`.
 Compose binds loopback only; set
 `NOMNOMCAM_PORT` to override `8920`. The ASP.NET runtime listens on `8080`,
 without root or extra capabilities. The isolated `nomnomcam-data` volume holds
-the application SQLite database. The default preview needs no credentials,
+the application SQLite database. The guest notebook needs no credentials,
 SMTP, or external services; passwordless sign-in is unavailable unless configured.
 
 `BASE_URL` defaults to `/nomnomcam`, can be `/` for the root, and otherwise
@@ -41,8 +47,31 @@ and runtime together, for example
 `BASE_URL=/preview/nutrition docker compose --env-file .env.example up --build --wait`.
 The server refuses to start if the generated `wwwroot/build-base.json` disagrees
 with its runtime base or if the exported entry scripts or fixture are invalid.
-Only home, `/add-meal`, `/history`, and `/sample` are client entry routes;
-missing paths and assets are not routed to the SPA.
+Under `BASE_URL`, the SPA entry is served for `GET` and `HEAD` on `/`,
+`/add-meal`, `/history`, `/sample`, `/account`, and `/meal/<id>` where `<id>` is a
+canonical lowercase, hyphenated UUID. Private Today, Add Meal, and History links
+use `?diary=1` on those same paths. There is no catch-all for unknown paths
+or missing assets.
+
+### Try signed-in 1A locally with Mailpit
+
+Use the development overlay only with disposable local data and synthetic
+addresses such as `me@example.test`. Do not use a release database or key.
+With the pinned browser installed as above, run:
+
+```bash
+compose=(docker compose --env-file .env.example -f compose.yaml -f compose.mailpit.yaml --profile mailpit)
+"${compose[@]}" build
+"${compose[@]}" run --rm --no-deps --entrypoint sh nomnomcam -eu -c \
+  'umask 077; if [ ! -e /data/identity.key ]; then head -c 32 /dev/urandom | base64 > /data/identity.key; fi'
+"${compose[@]}" up --wait
+W3_URL=http://127.0.0.1:8920/nomnomcam W3_MAILPIT_URL=http://127.0.0.1:8025 npm --prefix apps/client run test:e2e
+```
+
+For manual sign-in, open [Account](http://127.0.0.1:8920/nomnomcam/account) and
+get the one-time code from [Mailpit](http://127.0.0.1:8025). The browser tests
+use real mail and the private diary API, including draft, log, correction,
+and deletion flows. Stop the overlay with `"${compose[@]}" down` in the same shell.
 
 ## API contracts
 
@@ -100,7 +129,7 @@ cp -R apps/client/dist/. artifacts/w0-publish/wwwroot/
 
 Run the smoke command above in another terminal. This checks integration but
 does not verify the container. The **W0 foundation** Actions workflow uses
-hosted Linux Docker/Compose and the pinned Chromium headless shell. It
+hosted Linux Docker/Compose, Mailpit, and the pinned Chromium headless shell. It
 attaches the tested `nomnomcam-w0-image.tar.gz` to successful runs for three
 days; load it with `docker image load -i nomnomcam-w0-image.tar.gz`. It does
 not publish to a registry.

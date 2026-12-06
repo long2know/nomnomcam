@@ -1,10 +1,24 @@
-# NomNomCam W0 client
+# NomNomCam web client
 
-This Expo Router project exports a browser-only SPA for W0. The Today, Add Meal,
-and History pages are shells; the guest sample illustrates a correction without
-calling an API or changing the diary. It bundles the versioned example in
-`../../contracts/examples/` and does its illustration math locally. A real diary
-will use authoritative server totals.
+This Expo Router project exports a browser-only SPA. The guest notebook works
+without an API or account. Today shows a labeled sample, Add Meal lets guests
+try input controls without logging, and History distinguishes unavailable data
+from an empty diary. Reloading clears guest edits.
+
+Opening Account checks whether [passwordless email sign-in](../../docs/identity-w1.md)
+is configured. The practice tray never opens an API session. Account uses browser
+cookies with a same-origin request and a memory-only CSRF token. After sign-out
+or verified deletion, the app discards private screen state and checks the new
+session.
+
+The sample bundles the versioned example in `../../contracts/examples/` and
+calculates the rice-only correction locally. The signed-in diary uses the
+[versioned server contract](../../src/NomNomCam.Api/Diary/README.md) for catalog
+food, drafts and confirmed totals. Open it from Account or use a private diary
+link (`?diary=1`); the bare guest routes do not need a session check. A saved
+draft is not a logged meal. Confirming retries the same draft revision with the
+same idempotency key; corrections and deletions never overwrite a stale version.
+An entry keeps its original time zone, and repeated local times require a choice.
 
 ## Build and verify
 
@@ -14,19 +28,34 @@ From `apps/client`, with Node **24.23.0** and its bundled npm **11.21.3**:
 npm ci
 npm run typegen:check
 npm run typecheck
+npm run test:unit
 npm run export:web
 CHROMIUM_PATH=/path/to/chromium npm run test:web
 ```
 
 The browser check serves the actual export on loopback at its base path. It
-checks keyboard focus, navigation and refreshes, the rice-only correction and
-reset, and the absence of API requests. If Chromium isn't installed, run
+checks the 320px and desktop layouts, keyboard focus, navigation and refreshes,
+draft discard, the rice-only correction and reset, and the absence of guest
+requests or persistence. Set `W3_SCREENSHOTS=1` to write local evidence under
+`.cache/screenshots/`. If Chromium isn't installed, run
 `PLAYWRIGHT_BROWSERS_PATH="$PWD/.browser-cache" npm exec -- playwright-core install chromium --only-shell`
 and then `npm run test:web`.
 
 To test an already-running image, set `W0_URL` to its full mounted URL, such as
 `http://127.0.0.1:8080/nomnomcam`, and run `npm run test:web`. This mode needs
 no local export. Set `W0_BROWSER` or `CHROMIUM_PATH` to use an installed Chromium.
+
+With the optional loopback Mailpit setup in the identity guide, test real sign-in,
+time zone changes, sign-out, verified deletion, and the private diary in Chromium:
+
+```sh
+W3_URL=http://127.0.0.1:8920/nomnomcam W3_MAILPIT_URL=http://127.0.0.1:8025 npm run test:e2e
+```
+
+The test uses synthetic `example.test` addresses. It skips unless configured and
+requires both services to be reachable at `127.0.0.1`. It saves and reloads an
+unlogged draft, retries confirmation after a dropped response, then verifies
+history, rice correction, discard and removal against the actual API.
 
 Run `npm run typegen` to regenerate the checked-in TypeScript API types after
 editing `../../contracts/openapi.v1.json`.
@@ -35,8 +64,10 @@ editing `../../contracts/openapi.v1.json`.
 
 `npm run export:web` writes `dist/index.html`, Expo's assets, and
 `dist/build-base.json` (`{"baseUrl":"/nomnomcam"}` by default). Serve the assets
-from the build's base path and serve `index.html` for the Today, Add Meal,
-History, and guest sample SPA routes. No Expo server or SSR runs in production.
+from the build’s base path and serve `index.html` for the Today, Add Meal,
+History, Account and guest sample SPA routes, plus `/meal/<guid>` for private
+meal details. Serve the API under the same base path. No Expo server or SSR runs
+in production.
 
 Set `BASE_URL=/` to build for an origin root, or set a path such as
 `BASE_URL=/preview/nutrition`. Each segment allows only ASCII letters, digits,

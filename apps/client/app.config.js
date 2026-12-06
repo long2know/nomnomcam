@@ -12,6 +12,7 @@ module.exports = {
     bundler: "metro",
     output: "single",
   },
+  extra: { apiMount: baseUrl === "/" ? "" : baseUrl },
   // Expo prepends this to both Router links and exported asset URLs.
   experiments: baseUrl === "/" ? {} : { baseUrl },
 };

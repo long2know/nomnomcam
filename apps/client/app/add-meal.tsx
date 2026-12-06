@@ -1,13 +1,143 @@
-import { Action, Body, Card, Heading, Page } from "../src/ui";
+import { useLocalSearchParams } from "expo-router";
+import { useState } from "react";
+import { StyleSheet, View } from "react-native";
+import { ConfirmationDialog } from "../src/confirmation-dialog";
+import { localDateAndTime } from "../src/date-time";
+import { MealRow } from "../src/diary";
+import { DiaryEditor } from "../src/diary-editor";
+import { useDiaryRead } from "../src/diary-requests";
+import { historyRange, isResourceId, type HistoryRange } from "../src/diary-routes";
+import { Field, PortionControl } from "../src/fields";
+import type { GetDiaryDraftResponse } from "../src/generated/types.gen";
+import { EatenAtEditor, ManualItemEditor, type ManualItemFields } from "../src/meal-editor";
+import { fixture } from "../src/meal-sample";
+import { formatPortion } from "../src/nutrition";
+import { DiaryReadNotice, PrivateDiary } from "../src/private-diary";
+import { color, space } from "../src/tokens";
+import { Action, ActionGroup, Caption, Card, Heading, Kicker, Message, NotebookGrid, Page, accountHref } from "../src/ui";
+
+type PreviewDraft = {
+  eatenAt: ReturnType<typeof localDateAndTime>;
+  mode: "manual" | "lookup";
+  manual: ManualItemFields;
+  query: string;
+  foodId: string | null;
+  quantity: string;
+};
+
+function blankDraft(): PreviewDraft {
+  return {
+    eatenAt: localDateAndTime(),
+    mode: "manual",
+    manual: { name: "", calories: "", carbs: "", protein: "", fat: "" },
+    query: "",
+    foodId: null,
+    quantity: "",
+  };
+}
 
 export default function AddMeal() {
+  const params = useLocalSearchParams<{ diary?: string; draft?: string; from?: string; to?: string }>();
+  if (params.diary === "1") {
+    return (
+      <PrivateDiary title="Add Meal">
+        {(timeZone) => <PrivateEditor timeZone={timeZone} draftId={params.draft} range={historyRange(params)} />}
+      </PrivateDiary>
+    );
+  }
+  return <GuestAddMeal />;
+}
+
+function PrivateEditor({ timeZone, draftId, range }: { timeZone: string; draftId?: string; range: HistoryRange }) {
+  const read = useDiaryRead<GetDiaryDraftResponse>(isResourceId(draftId) ? `/api/v1/drafts/${draftId}` : null);
+  if (!draftId) return <DiaryEditor key="new" timeZone={timeZone} range={range} />;
+  if (!isResourceId(draftId)) return <Page title="Draft"><Message error>This draft link isn’t valid.</Message></Page>;
+  if (read.value) return <DiaryEditor key={draftId} timeZone={timeZone} range={range} startingDraft={read.value} />;
+  return <Page title="Draft"><DiaryReadNotice loading={read.loading} error={read.error} retry={read.reload} /></Page>;
+}
+
+function GuestAddMeal() {
+  const [draft, setDraft] = useState(blankDraft);
+  const [discardOpen, setDiscardOpen] = useState(false);
+  const update = <Key extends keyof PreviewDraft>(key: Key, value: PreviewDraft[Key]) => {
+    setDraft((current) => ({ ...current, [key]: value }));
+  };
+  const selectFood = (foodId: string) => {
+    setDraft((current) => current.foodId === foodId ? current : { ...current, foodId, quantity: "1" });
+  };
+  const results = fixture.components.filter(({ name }) => name.toLowerCase().includes(draft.query.trim().toLowerCase()));
+  const selected = fixture.components.find(({ id }) => id === draft.foodId);
+
   return (
-    <Page title="Add Meal" description="Meal entry isn’t available in this preview. Nothing can be saved here.">
-      <Card>
-        <Heading level={2}>Try an example instead</Heading>
-        <Body>Change a portion on a sample tray to see how its nutrition totals respond.</Body>
-        <Action href="/sample">Try guest sample</Action>
-      </Card>
+    <Page title="Add Meal" eyebrow="Draft — not logged" description="Try the meal editor on this device. Nothing you enter is sent or saved.">
+      <NotebookGrid
+        summary={(
+          <>
+            <Card>
+              <Heading level={2}>When you ate</Heading>
+              <EatenAtEditor value={draft.eatenAt} onChange={(value) => update("eatenAt", value)} />
+              <Caption>Dates and times in this preview use your device time zone.</Caption>
+            </Card>
+            <Action variant="secondary" href="/sample">Try guest sample</Action>
+          </>
+        )}
+        detail={(
+          <Card>
+            <Heading level={2}>Item 1</Heading>
+            <ActionGroup>
+              <Action variant="secondary" selected={draft.mode === "manual"} onPress={() => update("mode", "manual")}>Manual</Action>
+              <Action variant="secondary" selected={draft.mode === "lookup"} onPress={() => update("mode", "lookup")}>Sample foods</Action>
+            </ActionGroup>
+            {draft.mode === "manual" ? (
+              <ManualItemEditor value={draft.manual} onChange={(value) => update("manual", value)} />
+            ) : (
+              <View style={styles.fields}>
+                <Field label="Search sample foods" value={draft.query} onChangeText={(value) => update("query", value)} />
+                {results.length ? (
+                  <ActionGroup>
+                    {results.map(({ id, name }) => (
+                      <Action key={id} variant="secondary" selected={id === draft.foodId} onPress={() => selectFood(id)}>{name}</Action>
+                    ))}
+                  </ActionGroup>
+                ) : <View role="status"><Caption>No bundled foods match your search.</Caption></View>}
+                {selected && (
+                  <>
+                    <MealRow title={selected.name} detail="Nutrition per serving" nutrition={selected.perUnit} />
+                    <PortionControl value={draft.quantity} onChange={(value) => update("quantity", value)} unit={formatPortion(1, selected.unit)} />
+                  </>
+                )}
+              </View>
+            )}
+            <View style={styles.editorFooter}>
+              <Kicker>Draft — not logged</Kicker>
+              <Caption>Logging isn’t available in this preview.</Caption>
+              <ActionGroup>
+                <Action disabled>Log meal</Action>
+                <Action onPress={() => setDiscardOpen(true)} variant="secondary">Discard draft</Action>
+                <Action href={accountHref} variant="nav">Sign in</Action>
+              </ActionGroup>
+            </View>
+          </Card>
+        )}
+      />
+      <ConfirmationDialog
+        open={discardOpen}
+        title="Discard this draft?"
+        description="This clears the fields on this screen. No diary entry has been logged."
+        confirmLabel="Discard draft"
+        onCancel={() => setDiscardOpen(false)}
+        onConfirm={() => { setDraft(blankDraft()); setDiscardOpen(false); }}
+      />
     </Page>
   );
 }
+
+const styles = StyleSheet.create({
+  fields: { gap: space.m },
+  editorFooter: {
+    gap: space.s,
+    paddingTop: space.m,
+    borderTopWidth: 1,
+    borderTopColor: color.subtleStroke,
+  },
+});

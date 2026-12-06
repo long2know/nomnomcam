@@ -1,6 +1,5 @@
 import fixtureData from "../../../contracts/examples/rice-correction.v1.json";
 import type { Nutrition, RiceCorrectionFixture } from "./generated/types.gen";
-export type { Nutrition } from "./generated/types.gen";
 
 export const fixture: RiceCorrectionFixture = {
   ...fixtureData,
@@ -35,18 +34,4 @@ export function getSampleTray(corrected: boolean) {
     return { ...component, quantity, unit, nutrition };
   });
   return { items, total };
-}
-
-const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 });
-
-export function formatPortion(quantity: number, unit: string) {
-  const name = unit.replaceAll("_", " ");
-  const suffix = quantity > 1 ? "s" : "";
-  const label = unit === "cup_cooked" ? `cup${suffix} cooked`
-    : unit === "cup" || unit === "tablespoon" ? `${name}${suffix}` : name;
-  return `${number.format(quantity)} ${label}`;
-}
-
-export function formatNutrition(value: number, unit: "g" | "kcal") {
-  return `${number.format(value / 1000)} ${unit}`;
 }
