@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="[10.0.15]" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="[18.12.0]" />
+    <PackageReference Include="xunit" Version="[2.9.3]" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="[3.1.5]" PrivateAssets="all" />
+    <ProjectReference Include="../../src/NomNomCam.Core/NomNomCam.Core.csproj" />
+    <ProjectReference Include="../../src/NomNomCam.Api/NomNomCam.Api.csproj" />
+    <Content Include="../../contracts/examples/rice-correction.v1.json" Link="rice-correction.v1.json"
+             CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

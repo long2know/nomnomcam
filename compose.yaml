@@ -1,0 +1,30 @@
+services:
+  nomnomcam:
+    image: nomnomcam:w0
+    build:
+      context: .
+      args:
+        BASE_URL: ${BASE_URL:-/nomnomcam}
+        VERSION: ${NOMNOMCAM_VERSION:-0.1.0-w0}
+        REVISION: ${NOMNOMCAM_REVISION:-unknown}
+    environment:
+      BASE_URL: ${BASE_URL:-/nomnomcam}
+    ports:
+      - "127.0.0.1:${NOMNOMCAM_PORT:-8920}:8080"
+    volumes:
+      - nomnomcam-data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 15s
+    healthcheck:
+      test: ["CMD", "dotnet", "NomNomCam.Api.dll", "--health-probe"]
+      interval: 5s
+      timeout: 4s
+      start_period: 5s
+      retries: 5
+
+volumes:
+  nomnomcam-data:
+    name: nomnomcam-data

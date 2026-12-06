@@ -1,0 +1,6 @@
+{
+  "baseRevision": 7,
+  "operations": [
+    { "kind": "setPortion", "itemId": "rice-1", "quantity": 0.5, "unit": "cup_cooked" }
+  ]
+}

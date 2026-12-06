@@ -1,0 +1,112 @@
+name: W0 foundation
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, squad/w0-foundation]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BASE_URL: /nomnomcam
+      NOMNOMCAM_REVISION: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24.23.0
+          cache: npm
+          cache-dependency-path: apps/client/package-lock.json
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          global-json-file: global.json
+
+      - name: Check client and generated types
+        working-directory: apps/client
+        run: |
+          npm ci
+          npm run typegen:check
+          npm run typecheck
+          npm run test:unit
+      - name: Install the pinned Chromium headless shell
+        working-directory: apps/client
+        run: PLAYWRIGHT_BROWSERS_PATH="$PWD/.browser-cache" npm exec -- playwright-core install --with-deps chromium --only-shell
+      - name: Build and test .NET solution
+        run: |
+          dotnet restore NomNomCam.slnx --locked-mode
+          dotnet build NomNomCam.slnx -c Release --no-restore
+          dotnet test NomNomCam.slnx -c Release --no-build
+
+      - name: Build and start the final image
+        run: docker compose --env-file .env.example up --build --wait --wait-timeout 60
+      - name: Verify the running image and compose restrictions
+        run: |
+          container="$(docker compose --env-file .env.example ps -q nomnomcam)"
+          test "$(docker inspect --format '{{.Image}}' "$container")" = "$(docker image inspect --format '{{.Id}}' nomnomcam:w0)"
+          test "$(docker inspect --format '{{.State.Health.Status}}' "$container")" = healthy
+          test "$(docker compose --env-file .env.example port nomnomcam 8080)" = 127.0.0.1:8920
+          test "$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$container")" = nomnomcam-data
+          test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")" = "$GITHUB_SHA"
+          test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$container")" = 0.1.0-w0
+          docker compose --env-file .env.example exec -T nomnomcam sh -eu <<'SH'
+            test "$(awk '/^Uid:/ {print $2}' /proc/1/status)" -ne 0
+            test "$(awk '/^CapEff:/ {print $2}' /proc/1/status)" = 0000000000000000
+            test "$(awk '/^NoNewPrivs:/ {print $2}' /proc/1/status)" = 1
+            test -z "$(dotnet --list-sdks)"
+            for executable in node npm ollama; do
+              if command -v "$executable"; then
+                echo "$executable must not be installed in the runtime image." >&2
+                exit 1
+              fi
+            done
+            dotnet --list-runtimes | grep -E '^Microsoft\.AspNetCore\.App 10\.0\.15 '
+          SH
+      - name: Reject a mismatched runtime mount
+        run: |
+          if output="$(timeout 10s docker run --rm --network none -e BASE_URL=/incorrect nomnomcam:w0 2>&1)"; then
+            echo 'The image started with a BASE_URL that disagrees with its Expo export.'
+            exit 1
+          fi
+          grep -F 'does not match the Expo export in build-base.json' <<< "$output"
+      - name: Smoke test the live container and exported Expo app
+        run: |
+          export W0_URL=http://127.0.0.1:8920/nomnomcam
+          node tools/w0-smoke.mjs "$W0_URL"
+          npm --prefix apps/client run test:web
+      - name: Smoke test passwordless identity and the private browser diary with local Mailpit
+        run: |
+          compose=(docker compose --env-file .env.example -f compose.yaml -f compose.mailpit.yaml --profile mailpit)
+          "${compose[@]}" run --rm --no-deps --entrypoint sh nomnomcam -eu -c \
+            'umask 077; head -c 32 /dev/urandom | base64 > /data/identity.key'
+          "${compose[@]}" up --wait --wait-timeout 60
+          node tools/w1-mail-smoke.mjs
+          W3_URL=http://127.0.0.1:8920/nomnomcam W3_MAILPIT_URL=http://127.0.0.1:8025 npm --prefix apps/client run test:e2e
+      - name: Archive the tested image
+        run: |
+          mkdir -p artifacts
+          docker image save nomnomcam:w0 | gzip -1 > artifacts/nomnomcam-w0-image.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: nomnomcam-w0-image
+          path: artifacts/nomnomcam-w0-image.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+      - name: Log failure
+        if: failure()
+        run: docker compose --env-file .env.example logs --no-color
+      - name: Stop the W0 service
+        if: always()
+        run: docker compose --env-file .env.example -f compose.yaml -f compose.mailpit.yaml --profile mailpit down

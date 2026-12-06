@@ -28,6 +28,13 @@ project.lock.json
 project.fragment.lock.json
 artifacts/
 
+# Local NomNomCam storage and development identity key
+/data/
+/src/NomNomCam.Api/data/
+nomnomcam.db
+nomnomcam.db-*
+identity.key
+
 # ASP.NET Scaffolding
 ScaffoldingReadMe.txt
 
@@ -38,6 +45,14 @@ ScaffoldingReadMe.txt
 
 # dotenv environment variables file
 .env
+.env.*
+!.env.example
+
+# Expo/toolchain outputs
+node_modules/
+.expo/
+dist/
+expo-env.d.ts
 
 # Others
 ~$*

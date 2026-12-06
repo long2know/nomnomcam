@@ -1,0 +1,24 @@
+# Development only. Keep both host port mappings loopback-only.
+services:
+  nomnomcam:
+    environment:
+      NomNomCam__Identity__AllowLoopbackHttp: "true"
+      NomNomCam__Identity__KeyFile: /data/identity.key
+      NomNomCam__Identity__Smtp__Host: mailpit
+      NomNomCam__Identity__Smtp__Port: "1025"
+      NomNomCam__Identity__Smtp__From: nomnomcam@example.test
+      NomNomCam__Identity__Smtp__EnableStartTls: "false"
+    depends_on:
+      - mailpit
+  mailpit:
+    image: axllent/mailpit:v1.30.0@sha256:0059ef81e492a7192af3816281eed6859eb078bd7bdc58b76757c13e10e53a7d
+    profiles: [mailpit]
+    environment:
+      MP_DISABLE_VERSION_CHECK: "true"
+      MP_MAX_MESSAGES: "50"
+    ports:
+      - "127.0.0.1:8025:8025"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

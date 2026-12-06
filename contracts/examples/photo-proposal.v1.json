@@ -1,0 +1,8 @@
+{
+  "title": "Curry, rice, and chutney",
+  "components": [
+    { "name": "Cooked rice", "quantity": 1, "unit": "cup_cooked" },
+    { "name": "Vegetable curry", "quantity": 1, "unit": "cup" },
+    { "name": "Mango chutney", "quantity": 1, "unit": "tablespoon" }
+  ]
+}

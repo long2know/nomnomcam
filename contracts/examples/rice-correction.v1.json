@@ -1,0 +1,33 @@
+{
+  "title": "Curry, rice, and chutney",
+  "components": [
+    {
+      "id": "rice-1",
+      "name": "Cooked rice",
+      "quantity": 1,
+      "unit": "cup_cooked",
+      "perUnit": { "kcalMilli": 200000, "carbsMg": 44000, "proteinMg": 4000, "fatMg": 400 }
+    },
+    {
+      "id": "curry-1",
+      "name": "Vegetable curry",
+      "quantity": 1,
+      "unit": "cup",
+      "perUnit": { "kcalMilli": 240000, "carbsMg": 28000, "proteinMg": 8000, "fatMg": 11000 }
+    },
+    {
+      "id": "chutney-1",
+      "name": "Mango chutney",
+      "quantity": 1,
+      "unit": "tablespoon",
+      "perUnit": { "kcalMilli": 35000, "carbsMg": 8000, "proteinMg": 200, "fatMg": 100 }
+    }
+  ],
+  "correction": {
+    "baseRevision": 7,
+    "operations": [
+      { "kind": "setPortion", "itemId": "rice-1", "quantity": 0.5, "unit": "cup_cooked" }
+    ]
+  },
+  "expectedReduction": { "kcalMilli": 100000, "carbsMg": 22000, "proteinMg": 2000, "fatMg": 200 }
+}
