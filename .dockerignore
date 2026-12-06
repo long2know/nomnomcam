@@ -1,0 +1,24 @@
+# Include only the source and build inputs for the W0 image.
+**
+!Dockerfile
+!global.json
+!Directory.Build.props
+!src/
+!src/NomNomCam.Api/
+!src/NomNomCam.Api/**
+!src/NomNomCam.Core/
+!src/NomNomCam.Core/**
+!contracts/
+!contracts/**
+!apps/
+!apps/client/
+!apps/client/**
+**/[Bb]in
+**/[Oo]bj
+**/node_modules
+**/dist
+**/.expo
+**/.cache
+**/.browser-cache
+**/.env
+**/.env.*

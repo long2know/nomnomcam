@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="src/NomNomCam.Api/NomNomCam.Api.csproj" />
+  <Project Path="src/NomNomCam.Core/NomNomCam.Core.csproj" />
+  <Project Path="tests/NomNomCam.Core.Tests/NomNomCam.Core.Tests.csproj" />
+</Solution>

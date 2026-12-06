@@ -1,0 +1,139 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "NomNomCam W0 public API",
+    "version": "1.0.0",
+    "description": "Read-only illustrative fixture. This milestone has no diary, identity, inference, or proposal write endpoints."
+  },
+  "servers": [{ "url": "/nomnomcam", "description": "Default build base path" }],
+  "paths": {
+    "/api/v1/openapi.json": {
+      "get": {
+        "operationId": "getOpenApi",
+        "summary": "Get this versioned OpenAPI document",
+        "responses": {
+          "200": {
+            "description": "OpenAPI 3.1 document",
+            "headers": { "X-Request-ID": { "$ref": "#/components/headers/RequestId" } },
+            "content": {
+              "application/json": {
+                "schema": { "type": "object" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sample": {
+      "get": {
+        "operationId": "getSample",
+        "summary": "Get the illustrative rice-portion correction",
+        "responses": {
+          "200": {
+            "description": "Bundled example data, not a diary entry",
+            "headers": { "X-Request-ID": { "$ref": "#/components/headers/RequestId" } },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/RiceCorrectionFixture" }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error",
+            "headers": { "X-Request-ID": { "$ref": "#/components/headers/RequestId" } },
+            "content": {
+              "application/problem+json": {
+                "schema": { "$ref": "#/components/schemas/ApiProblemV1" }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "headers": {
+      "RequestId": {
+        "description": "Server-assigned request ID, also present in problem details",
+        "schema": { "type": "string" }
+      }
+    },
+    "schemas": {
+      "RiceCorrectionFixture": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "components", "correction", "expectedReduction"],
+        "properties": {
+          "title": { "type": "string", "minLength": 1 },
+          "components": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "$ref": "#/components/schemas/SampleComponent" }
+          },
+          "correction": { "$ref": "#/components/schemas/SampleCorrection" },
+          "expectedReduction": { "$ref": "#/components/schemas/Nutrition" }
+        }
+      },
+      "SampleComponent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "quantity", "unit", "perUnit"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "quantity": { "type": "number", "exclusiveMinimum": 0 },
+          "unit": { "type": "string", "minLength": 1 },
+          "perUnit": { "$ref": "#/components/schemas/Nutrition" }
+        }
+      },
+      "SampleCorrection": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["baseRevision", "operations"],
+        "properties": {
+          "baseRevision": { "type": "integer", "minimum": 1 },
+          "operations": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "$ref": "#/components/schemas/SetPortion" }
+          }
+        }
+      },
+      "SetPortion": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "itemId", "quantity", "unit"],
+        "properties": {
+          "kind": { "type": "string", "const": "setPortion" },
+          "itemId": { "type": "string", "minLength": 1 },
+          "quantity": { "type": "number", "exclusiveMinimum": 0 },
+          "unit": { "type": "string", "minLength": 1 }
+        }
+      },
+      "Nutrition": {
+        "type": "object",
+        "description": "Energy in thousandths of a kcal; each macronutrient in milligrams.",
+        "additionalProperties": false,
+        "required": ["kcalMilli", "carbsMg", "proteinMg", "fatMg"],
+        "properties": {
+          "kcalMilli": { "type": "integer", "minimum": 0 },
+          "carbsMg": { "type": "integer", "minimum": 0 },
+          "proteinMg": { "type": "integer", "minimum": 0 },
+          "fatMg": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "ApiProblemV1": {
+        "type": "object",
+        "description": "Problem details for errors in the mounted API namespace, including unknown routes.",
+        "required": ["type", "title", "status", "code", "requestId"],
+        "properties": {
+          "type": { "type": "string", "format": "uri-reference" },
+          "title": { "type": "string" },
+          "status": { "type": "integer" },
+          "code": { "type": "string" },
+          "requestId": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}
