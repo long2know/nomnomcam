@@ -1,0 +1,226 @@
+{
+  "schema_version": 1,
+  "mode": "synthetic",
+  "run": null,
+  "qualification": {
+    "status": "not_qualified",
+    "reasons": [
+      "not_measured_local_ollama",
+      "incomplete_or_invalid_pairs"
+    ]
+  },
+  "counts": {
+    "ok": 1,
+    "offline": 1,
+    "unresolved": 0,
+    "malformed": 0,
+    "incomplete": 18,
+    "expected": 20,
+    "input_issues": 0
+  },
+  "input_issues": [],
+  "summary": {
+    "before": {
+      "kcal_ape_pct": {
+        "median": 28.003289550270942,
+        "p90": 28.003289550270942
+      },
+      "macro_mae_g": {
+        "fat_g": 0.21599999999999997,
+        "carbs_g": 0.8160000000000007,
+        "protein_g": 24.288002
+      },
+      "elapsed_ms": {
+        "median": 2097,
+        "p90": 2097
+      },
+      "missing_components": 1,
+      "spurious_components": 1
+    },
+    "after": {
+      "kcal_ape_pct": {
+        "median": 1.4810775862847663,
+        "p90": 1.4810775862847663
+      },
+      "macro_mae_g": {
+        "fat_g": 0.28400000000000003,
+        "carbs_g": 1.8160000000000007,
+        "protein_g": 10.288001999999999
+      },
+      "elapsed_ms": {
+        "median": 211,
+        "p90": 211
+      },
+      "missing_components": 1,
+      "spurious_components": 1
+    },
+    "unrelated_changed_items": 0
+  },
+  "meals": [
+    {
+      "dish_id": "dish_1563984167",
+      "stratum": "paired",
+      "before": {
+        "kcal_ape_pct": 28.003289550270942,
+        "macro_ae_g": {
+          "fat_g": 0.21599999999999997,
+          "carbs_g": 0.8160000000000007,
+          "protein_g": 24.288002
+        },
+        "elapsed_ms": 2097,
+        "missing_components": {
+          "count": 1,
+          "reference_ids": [
+            "ingr_0000000037"
+          ]
+        },
+        "spurious_components": {
+          "count": 1,
+          "item_ids": [
+            "row-b"
+          ]
+        }
+      },
+      "after": {
+        "kcal_ape_pct": 1.4810775862847663,
+        "macro_ae_g": {
+          "fat_g": 0.28400000000000003,
+          "carbs_g": 1.8160000000000007,
+          "protein_g": 10.288001999999999
+        },
+        "elapsed_ms": 211,
+        "missing_components": {
+          "count": 1,
+          "reference_ids": [
+            "ingr_0000000037"
+          ]
+        },
+        "spurious_components": {
+          "count": 1,
+          "item_ids": [
+            "row-b"
+          ]
+        }
+      },
+      "unrelated_changes": {
+        "count": 0,
+        "item_ids": []
+      },
+      "status": "ok"
+    },
+    {
+      "dish_id": "dish_1561667238",
+      "stratum": "paired",
+      "status": "offline",
+      "reason": "Synthetic example of an unavailable provider; no call was made."
+    },
+    {
+      "dish_id": "dish_1562788536",
+      "stratum": "paired",
+      "status": "incomplete",
+      "reason": "no observation for held-out dish"
+    },
+    {
+      "dish_id": "dish_1560368464",
+      "stratum": "paired",
+      "status": "incomplete",
+      "reason": "no observation for held-out dish"
+    },
+    {
+      "dish_id": "dish_1566851584",
+      "stratum": "paired",
+      "status": "incomplete",
+      "reason": "no observation for held-out dish"
+    },
+    {
+      "dish_id": "dish_1562172643",
+      "stratum": "composed",
+      "status": "incomplete",
+      "reason": "no observation for held-out dish"
+    },
+    {
+      "dish_id": "dish_1565894910",
+      "stratum": "composed",
+      "status": "incomplete",
+      "reason": "no observation for held-out dish"
+    },
+    {
+      "dish_id": "dish_1564427455",
+      "stratum": "composed",
+      "status": "incomplete",
+      "reason": "no observation for held-out dish"
+    },
+    {
+      "dish_id": "dish_1561405389",
+      "stratum": "composed",
+      "status": "incomplete",
+      "reason": "no observation for held-out dish"
+    },
+    {
+      "dish_id": "dish_1564588859",
+      "stratum": "composed",
+      "status": "incomplete",
+      "reason": "no observation for held-out dish"
+    },
+    {
+      "dish_id": "dish_1562168800",
+      "stratum": "mixed",
+      "status": "incomplete",
+      "reason": "no observation for held-out dish"
+    },
+    {
+      "dish_id": "dish_1561578865",
+      "stratum": "mixed",
+      "status": "incomplete",
+      "reason": "no observation for held-out dish"
+    },
+    {
+      "dish_id": "dish_1563221157",
+      "stratum": "mixed",
+      "status": "incomplete",
+      "reason": "no observation for held-out dish"
+    },
+    {
+      "dish_id": "dish_1565896745",
+      "stratum": "mixed",
+      "status": "incomplete",
+      "reason": "no observation for held-out dish"
+    },
+    {
+      "dish_id": "dish_1563996509",
+      "stratum": "mixed",
+      "status": "incomplete",
+      "reason": "no observation for held-out dish"
+    },
+    {
+      "dish_id": "dish_1565020926",
+      "stratum": "complex",
+      "status": "incomplete",
+      "reason": "no observation for held-out dish"
+    },
+    {
+      "dish_id": "dish_1566502573",
+      "stratum": "complex",
+      "status": "incomplete",
+      "reason": "no observation for held-out dish"
+    },
+    {
+      "dish_id": "dish_1565811139",
+      "stratum": "complex",
+      "status": "incomplete",
+      "reason": "no observation for held-out dish"
+    },
+    {
+      "dish_id": "dish_1564773976",
+      "stratum": "complex",
+      "status": "incomplete",
+      "reason": "no observation for held-out dish"
+    },
+    {
+      "dish_id": "dish_1563998513",
+      "stratum": "complex",
+      "status": "incomplete",
+      "reason": "no observation for held-out dish"
+    }
+  ]
+}

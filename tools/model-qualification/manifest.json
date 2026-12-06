@@ -1,0 +1,734 @@
+{
+  "schema_version": 1,
+  "dataset": {
+    "name": "Nutrition5k: Towards Automatic Nutritional Understanding of Generic Food",
+    "attribution": "Quin Thames, Arjun Karpur, Wade Norris, Fangting Xia, Liviu Panait, Tobias Weyand, and Jack Sim (CVPR 2021)",
+    "license": "CC-BY-4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "documentation_commit": "c1f80d7227568cd2e3e8dd6ea214f6b08d5cccf1",
+    "documentation_url": "https://github.com/google-research-datasets/Nutrition5k/tree/c1f80d7227568cd2e3e8dd6ea214f6b08d5cccf1",
+    "gcs_root": "https://storage.googleapis.com/nutrition5k_dataset/nutrition5k_dataset/"
+  },
+  "sources": {
+    "dish_ids/splits/depth_test_ids.txt": {
+      "generation": "1623822481337306",
+      "bytes": 8112,
+      "sha256": "6e43a5334a72bd06fa9c0d4b3bc86e2f57e5342b0b260d3fa003a76f7e39eca2"
+    },
+    "metadata/dish_metadata_cafe1.csv": {
+      "generation": "1623822481670671",
+      "bytes": 2206282,
+      "sha256": "881df31f27c2343d0ce219964527e0796f6ddadd60701ce6840fa801e8c2a960"
+    },
+    "metadata/dish_metadata_cafe2.csv": {
+      "generation": "1623822481309779",
+      "bytes": 101817,
+      "sha256": "ef9f800d7b9c2e7e9a9e7cda5cbb4cfe51c760a8c1af4c05786ccf051bf5d77d"
+    }
+  },
+  "meals": [
+    {
+      "dish_id": "dish_1563984167",
+      "cafe": "cafe1",
+      "stratum": "paired",
+      "totals": {
+        "kcal": 291.679993,
+        "fat_g": 1.216,
+        "carbs_g": 14.184,
+        "protein_g": 48.288002,
+        "grams": 608.0
+      },
+      "correction": {
+        "reference_id": "ingr_0000000128",
+        "grams": 472
+      },
+      "components": [
+        {"id": "ingr_0000000128", "name": "egg whites", "grams": 472.0},
+        {"id": "ingr_0000000037", "name": "cantaloupe", "grams": 136.0}
+      ],
+      "image": {
+        "bytes": 377616,
+        "generation": "1623824459441507",
+        "sha256": "25198655909dc7bb2e70ce4c0f78db612f9bb63323777d7d9cd6e15af6699b76"
+      }
+    },
+    {
+      "dish_id": "dish_1561667238",
+      "cafe": "cafe1",
+      "stratum": "paired",
+      "totals": {
+        "kcal": 268.80484,
+        "fat_g": 12.344784,
+        "carbs_g": 15.250226,
+        "protein_g": 23.481403,
+        "grams": 165.0
+      },
+      "correction": {
+        "reference_id": "ingr_0000000462",
+        "grams": 81
+      },
+      "components": [
+        {"id": "ingr_0000000006", "name": "caesar salad", "grams": 44.0},
+        {"id": "ingr_0000000291", "name": "salt", "grams": 0.577566},
+        {"id": "ingr_0000000328", "name": "sugar", "grams": 8.663485},
+        {"id": "ingr_0000000122", "name": "garlic", "grams": 2.887828},
+        {"id": "ingr_0000000508", "name": "soy sauce", "grams": 4.620525},
+        {"id": "ingr_0000000525", "name": "bok choy", "grams": 11.551312},
+        {"id": "ingr_0000000026", "name": "white rice", "grams": 11.551312},
+        {"id": "ingr_0000000462", "name": "pork", "grams": 80.859192},
+        {"id": "ingr_0000000312", "name": "pepper", "grams": 0.288783}
+      ],
+      "image": {
+        "bytes": 357309,
+        "generation": "1623824480940100",
+        "sha256": "3daffc57eb56b5dae0daba956e65aac82c6c449c93205bcb9ebeacd0299ce641"
+      }
+    },
+    {
+      "dish_id": "dish_1562788536",
+      "cafe": "cafe1",
+      "stratum": "paired",
+      "totals": {
+        "kcal": 245.132004,
+        "fat_g": 6.61,
+        "carbs_g": 44.751999,
+        "protein_g": 5.398,
+        "grams": 190.0
+      },
+      "correction": {
+        "reference_id": "ingr_0000000205",
+        "grams": 108
+      },
+      "components": [
+        {"id": "ingr_0000000413", "name": "pilaf", "grams": 82.0},
+        {"id": "ingr_0000000205", "name": "corn on the cob", "grams": 108.0}
+      ],
+      "image": {
+        "bytes": 301116,
+        "generation": "1623824447010986",
+        "sha256": "7f6f6160cb436d3559a9302e751e7ccde20b5071b292411ea33df246c991700a"
+      }
+    },
+    {
+      "dish_id": "dish_1560368464",
+      "cafe": "cafe1",
+      "stratum": "paired",
+      "totals": {
+        "kcal": 349.449951,
+        "fat_g": 18.062435,
+        "carbs_g": 16.807095,
+        "protein_g": 29.051191,
+        "grams": 275.0
+      },
+      "correction": {
+        "reference_id": "ingr_0000000112",
+        "grams": 137
+      },
+      "components": [
+        {"id": "ingr_0000000161", "name": "olive oil", "grams": 2.841699},
+        {"id": "ingr_0000000023", "name": "brown rice", "grams": 14.208494},
+        {"id": "ingr_0000000189", "name": "vinegar", "grams": 0.710425},
+        {"id": "ingr_0000000471", "name": "cherry tomatoes", "grams": 3.552124},
+        {"id": "ingr_0000000112", "name": "honeydew melons", "grams": 137.0},
+        {"id": "ingr_0000000133", "name": "shallots", "grams": 0.710425},
+        {"id": "ingr_0000000524", "name": "parsley", "grams": 0.355212},
+        {"id": "ingr_0000000521", "name": "basil", "grams": 0.355212},
+        {"id": "ingr_0000000520", "name": "lemon juice", "grams": 0.710425},
+        {"id": "ingr_0000000094", "name": "onions", "grams": 1.420849},
+        {"id": "ingr_0000000462", "name": "pork", "grams": 106.563705},
+        {"id": "ingr_0000000312", "name": "pepper", "grams": 1.420849},
+        {"id": "ingr_0000000122", "name": "garlic", "grams": 1.420849},
+        {"id": "ingr_0000000027", "name": "broccoli", "grams": 3.552124},
+        {"id": "ingr_0000000291", "name": "salt", "grams": 0.177606}
+      ],
+      "image": {
+        "bytes": 366454,
+        "generation": "1623824490134534",
+        "sha256": "945e8dab888a689973a7065ef17e20d0839066189ac4501ce9164360b176c0df"
+      }
+    },
+    {
+      "dish_id": "dish_1566851584",
+      "cafe": "cafe1",
+      "stratum": "paired",
+      "totals": {
+        "kcal": 286.294983,
+        "fat_g": 10.867,
+        "carbs_g": 34.366001,
+        "protein_g": 13.904001,
+        "grams": 222.0
+      },
+      "correction": {
+        "reference_id": "ingr_0000000006",
+        "grams": 137
+      },
+      "components": [
+        {"id": "ingr_0000000006", "name": "caesar salad", "grams": 137.0},
+        {"id": "ingr_0000000011", "name": "cheese pizza", "grams": 85.0}
+      ],
+      "image": {
+        "bytes": 386903,
+        "generation": "1623824452944219",
+        "sha256": "06bcdc330732579d91fb8a0b159f8a826800d835cd3451b4b469a7695cc93937"
+      }
+    },
+    {
+      "dish_id": "dish_1562172643",
+      "cafe": "cafe1",
+      "stratum": "composed",
+      "totals": {
+        "kcal": 734.269958,
+        "fat_g": 42.559998,
+        "carbs_g": 17.648001,
+        "protein_g": 62.869999,
+        "grams": 457.0
+      },
+      "correction": {
+        "reference_id": "ingr_0000000128",
+        "grams": 290
+      },
+      "components": [
+        {"id": "ingr_0000000128", "name": "egg whites", "grams": 290.0},
+        {"id": "ingr_0000000433", "name": "roasted potatoes", "grams": 80.0},
+        {"id": "ingr_0000000004", "name": "bacon", "grams": 87.0}
+      ],
+      "image": {
+        "bytes": 399712,
+        "generation": "1623824450292579",
+        "sha256": "064ecc3ccf41d3ac1b866519caa44acfd75a266e8028dd53ae4d073eb7ed4c17"
+      }
+    },
+    {
+      "dish_id": "dish_1565894910",
+      "cafe": "cafe1",
+      "stratum": "composed",
+      "totals": {
+        "kcal": 537.113037,
+        "fat_g": 21.353001,
+        "carbs_g": 67.945007,
+        "protein_g": 18.191,
+        "grams": 179.0
+      },
+      "correction": {
+        "reference_id": "ingr_0000000380",
+        "grams": 105
+      },
+      "components": [
+        {"id": "ingr_0000000380", "name": "pizza", "grams": 105.0},
+        {"id": "ingr_0000000011", "name": "cheese pizza", "grams": 47.0},
+        {"id": "ingr_0000000455", "name": "cookies", "grams": 27.0}
+      ],
+      "image": {
+        "bytes": 366152,
+        "generation": "1623824452547035",
+        "sha256": "12cb7085a4a5b3731d117411b0be24babc4d783a2157dece1a462ab133bbe2d0"
+      }
+    },
+    {
+      "dish_id": "dish_1564427455",
+      "cafe": "cafe1",
+      "stratum": "composed",
+      "totals": {
+        "kcal": 354.26004,
+        "fat_g": 23.956001,
+        "carbs_g": 4.212,
+        "protein_g": 31.222,
+        "grams": 218.0
+      },
+      "correction": {
+        "reference_id": "ingr_0000000105",
+        "grams": 135
+      },
+      "components": [
+        {"id": "ingr_0000000105", "name": "grilled chicken", "grams": 135.0},
+        {"id": "ingr_0000000012", "name": "olives", "grams": 35.0},
+        {"id": "ingr_0000000471", "name": "cherry tomatoes", "grams": 48.0}
+      ],
+      "image": {
+        "bytes": 423813,
+        "generation": "1623824448411457",
+        "sha256": "2fba0db0e8e5dd9a8598a65d2b0ea9b7cc42bc15724c15ca91788be318c556fe"
+      }
+    },
+    {
+      "dish_id": "dish_1561405389",
+      "cafe": "cafe1",
+      "stratum": "composed",
+      "totals": {
+        "kcal": 265.983459,
+        "fat_g": 8.393058,
+        "carbs_g": 12.105439,
+        "protein_g": 34.985947,
+        "grams": 223.0
+      },
+      "correction": {
+        "reference_id": "ingr_0000000028",
+        "grams": 102
+      },
+      "components": [
+        {"id": "ingr_0000000026", "name": "white rice", "grams": 10.181066},
+        {"id": "ingr_0000000187", "name": "chickpeas", "grams": 9.423558},
+        {"id": "ingr_0000000508", "name": "soy sauce", "grams": 0.509053},
+        {"id": "ingr_0000000515", "name": "arugula", "grams": 23.558897},
+        {"id": "ingr_0000000540", "name": "ginger", "grams": 0.509053},
+        {"id": "ingr_0000000036", "name": "spinach (raw)", "grams": 2.545266},
+        {"id": "ingr_0000000524", "name": "parsley", "grams": 0.471178},
+        {"id": "ingr_0000000213", "name": "pears", "grams": 4.711779},
+        {"id": "ingr_0000000027", "name": "broccoli", "grams": 55.545265},
+        {"id": "ingr_0000000122", "name": "garlic", "grams": 1.253695},
+        {"id": "ingr_0000000291", "name": "salt", "grams": 0.181426},
+        {"id": "ingr_0000000312", "name": "pepper", "grams": 2.827068},
+        {"id": "ingr_0000000189", "name": "vinegar", "grams": 0.509053},
+        {"id": "ingr_0000000043", "name": "green beans", "grams": 2.545266},
+        {"id": "ingr_0000000161", "name": "olive oil", "grams": 4.02395},
+        {"id": "ingr_0000000520", "name": "lemon juice", "grams": 1.884712},
+        {"id": "ingr_0000000535", "name": "green onions", "grams": 0.509053},
+        {"id": "ingr_0000000028", "name": "chicken", "grams": 101.810661}
+      ],
+      "image": {
+        "bytes": 443661,
+        "generation": "1623824451997735",
+        "sha256": "61e83ad2bcb9e9904ea29015e460652e03d9e72b3183625b183784c0de847269"
+      }
+    },
+    {
+      "dish_id": "dish_1564588859",
+      "cafe": "cafe1",
+      "stratum": "composed",
+      "totals": {
+        "kcal": 183.586426,
+        "fat_g": 4.754447,
+        "carbs_g": 9.571161,
+        "protein_g": 23.436096,
+        "grams": 257.0
+      },
+      "correction": {
+        "reference_id": "ingr_0000000128",
+        "grams": 156
+      },
+      "components": [
+        {"id": "ingr_0000000128", "name": "egg whites", "grams": 156.0},
+        {"id": "ingr_0000000545", "name": "greek yogurt", "grams": 43.503036},
+        {"id": "ingr_0000000502", "name": "milk", "grams": 46.582897},
+        {"id": "ingr_0000000543", "name": "chia seeds", "grams": 10.914064}
+      ],
+      "image": {
+        "bytes": 330552,
+        "generation": "1623824481286983",
+        "sha256": "c8af4c342d0305fc037be895c9f5f3fd7f58f98cc8b8eb4283868e9854be4c0c"
+      }
+    },
+    {
+      "dish_id": "dish_1562168800",
+      "cafe": "cafe1",
+      "stratum": "mixed",
+      "totals": {
+        "kcal": 237.524826,
+        "fat_g": 9.342677,
+        "carbs_g": 36.314899,
+        "protein_g": 3.826,
+        "grams": 242.0
+      },
+      "correction": {
+        "reference_id": "ingr_0000000433",
+        "grams": 101
+      },
+      "components": [
+        {"id": "ingr_0000000433", "name": "roasted potatoes", "grams": 101.0},
+        {"id": "ingr_0000000029", "name": "mixed greens", "grams": 20.645161},
+        {"id": "ingr_0000000013", "name": "berries", "grams": 68.0},
+        {"id": "ingr_0000000040", "name": "raspberries", "grams": 2.064516},
+        {"id": "ingr_0000000112", "name": "honeydew melons", "grams": 41.0},
+        {"id": "ingr_0000000338", "name": "vinaigrette", "grams": 2.064516},
+        {"id": "ingr_0000000294", "name": "granola", "grams": 5.16129},
+        {"id": "ingr_0000000041", "name": "blackberries", "grams": 2.064516}
+      ],
+      "image": {
+        "bytes": 413323,
+        "generation": "1623824488283989",
+        "sha256": "1c9bb1856fe11502c5992d6ee46c61f5b838522d1a8c41f2b7d52981e2005f80"
+      }
+    },
+    {
+      "dish_id": "dish_1561578865",
+      "cafe": "cafe1",
+      "stratum": "mixed",
+      "totals": {
+        "kcal": 417.185303,
+        "fat_g": 17.301928,
+        "carbs_g": 49.707146,
+        "protein_g": 16.735947,
+        "grams": 246.0
+      },
+      "correction": {
+        "reference_id": "ingr_0000000011",
+        "grams": 111
+      },
+      "components": [
+        {"id": "ingr_0000000052", "name": "cheese", "grams": 0.470588},
+        {"id": "ingr_0000000074", "name": "pasta", "grams": 23.529411},
+        {"id": "ingr_0000000036", "name": "spinach (raw)", "grams": 0.941176},
+        {"id": "ingr_0000000161", "name": "olive oil", "grams": 3.376036},
+        {"id": "ingr_0000000201", "name": "blueberries", "grams": 1.688018},
+        {"id": "ingr_0000000291", "name": "salt", "grams": 0.158252},
+        {"id": "ingr_0000000027", "name": "broccoli", "grams": 68.0},
+        {"id": "ingr_0000000532", "name": "pesto", "grams": 3.764706},
+        {"id": "ingr_0000000189", "name": "vinegar", "grams": 0.791258},
+        {"id": "ingr_0000000471", "name": "cherry tomatoes", "grams": 2.352941},
+        {"id": "ingr_0000000312", "name": "pepper", "grams": 0.026375},
+        {"id": "ingr_0000000515", "name": "arugula", "grams": 23.632254},
+        {"id": "ingr_0000000517", "name": "chard", "grams": 4.220045},
+        {"id": "ingr_0000000094", "name": "onions", "grams": 0.941176},
+        {"id": "ingr_0000000126", "name": "mustard", "grams": 0.263753},
+        {"id": "ingr_0000000011", "name": "cheese pizza", "grams": 111.0},
+        {"id": "ingr_0000000124", "name": "walnuts", "grams": 0.844009}
+      ],
+      "image": {
+        "bytes": 518224,
+        "generation": "1623824477213302",
+        "sha256": "116508964c2284761256bc9435622c027c92bafc4067ae05d2bd473f41eff732"
+      }
+    },
+    {
+      "dish_id": "dish_1563221157",
+      "cafe": "cafe1",
+      "stratum": "mixed",
+      "totals": {
+        "kcal": 418.152008,
+        "fat_g": 21.499546,
+        "carbs_g": 23.968084,
+        "protein_g": 33.805244,
+        "grams": 352.0
+      },
+      "correction": {
+        "reference_id": "ingr_0000000462",
+        "grams": 84
+      },
+      "components": [
+        {"id": "ingr_0000000291", "name": "salt", "grams": 0.334028},
+        {"id": "ingr_0000000027", "name": "broccoli", "grams": 84.0},
+        {"id": "ingr_0000000367", "name": "lime", "grams": 1.695135},
+        {"id": "ingr_0000000094", "name": "onions", "grams": 15.466104},
+        {"id": "ingr_0000000161", "name": "olive oil", "grams": 5.353957},
+        {"id": "ingr_0000000516", "name": "rosemary", "grams": 0.561941},
+        {"id": "ingr_0000000189", "name": "vinegar", "grams": 2.375987},
+        {"id": "ingr_0000000148", "name": "parmesan cheese", "grams": 0.26694},
+        {"id": "ingr_0000000036", "name": "spinach (raw)", "grams": 72.345161},
+        {"id": "ingr_0000000434", "name": "sour cream", "grams": 3.39027},
+        {"id": "ingr_0000000047", "name": "corn", "grams": 8.475676},
+        {"id": "ingr_0000000524", "name": "parsley", "grams": 0.280971},
+        {"id": "ingr_0000000485", "name": "zucchini", "grams": 5.619412},
+        {"id": "ingr_0000000518", "name": "thyme", "grams": 0.026694},
+        {"id": "ingr_0000000320", "name": "black beans", "grams": 16.951351},
+        {"id": "ingr_0000000026", "name": "white rice", "grams": 11.238825},
+        {"id": "ingr_0000000052", "name": "cheese", "grams": 5.085405},
+        {"id": "ingr_0000000054", "name": "apple", "grams": 2.375987},
+        {"id": "ingr_0000000244", "name": "chicken breast", "grams": 10.677618},
+        {"id": "ingr_0000000122", "name": "garlic", "grams": 1.516285},
+        {"id": "ingr_0000000473", "name": "cranberries", "grams": 2.375987},
+        {"id": "ingr_0000000515", "name": "arugula", "grams": 2.809706},
+        {"id": "ingr_0000000251", "name": "tortilla chips", "grams": 3.39027},
+        {"id": "ingr_0000000514", "name": "wheat berry", "grams": 1.067762},
+        {"id": "ingr_0000000462", "name": "pork", "grams": 84.291183},
+        {"id": "ingr_0000000471", "name": "cherry tomatoes", "grams": 5.619286},
+        {"id": "ingr_0000000203", "name": "chili", "grams": 0.423784},
+        {"id": "ingr_0000000126", "name": "mustard", "grams": 0.593997},
+        {"id": "ingr_0000000032", "name": "tomatoes", "grams": 3.39027}
+      ],
+      "image": {
+        "bytes": 433691,
+        "generation": "1623824468207951",
+        "sha256": "4b8ca73536b643b7cb0f6a080a83cc6d800eacbe2893e206701c833c6c786ca0"
+      }
+    },
+    {
+      "dish_id": "dish_1565896745",
+      "cafe": "cafe1",
+      "stratum": "mixed",
+      "totals": {
+        "kcal": 368.540344,
+        "fat_g": 25.222511,
+        "carbs_g": 10.737839,
+        "protein_g": 27.187071,
+        "grams": 244.0
+      },
+      "correction": {
+        "reference_id": "ingr_0000000010",
+        "grams": 93
+      },
+      "components": [
+        {"id": "ingr_0000000312", "name": "pepper", "grams": 0.045215},
+        {"id": "ingr_0000000515", "name": "arugula", "grams": 40.512436},
+        {"id": "ingr_0000000291", "name": "salt", "grams": 0.890046},
+        {"id": "ingr_0000000122", "name": "garlic", "grams": 1.237515},
+        {"id": "ingr_0000000124", "name": "walnuts", "grams": 1.446873},
+        {"id": "ingr_0000000007", "name": "cauliflower", "grams": 12.375153},
+        {"id": "ingr_0000000189", "name": "vinegar", "grams": 1.356443},
+        {"id": "ingr_0000000010", "name": "steak", "grams": 92.813637},
+        {"id": "ingr_0000000517", "name": "chard", "grams": 35.734364},
+        {"id": "ingr_0000000201", "name": "blueberries", "grams": 2.893745},
+        {"id": "ingr_0000000514", "name": "wheat berry", "grams": 18.562727},
+        {"id": "ingr_0000000161", "name": "olive oil", "grams": 5.94218},
+        {"id": "ingr_0000000072", "name": "kale", "grams": 28.5},
+        {"id": "ingr_0000000126", "name": "mustard", "grams": 0.452148},
+        {"id": "ingr_0000000367", "name": "lime", "grams": 1.237515}
+      ],
+      "image": {
+        "bytes": 413900,
+        "generation": "1623824474040425",
+        "sha256": "6818621ee1d156a30447574c0c4889803c1fd14cf681b92eb59dfb8585ad3a66"
+      }
+    },
+    {
+      "dish_id": "dish_1563996509",
+      "cafe": "cafe1",
+      "stratum": "mixed",
+      "totals": {
+        "kcal": 365.184875,
+        "fat_g": 17.874498,
+        "carbs_g": 19.300793,
+        "protein_g": 32.752163,
+        "grams": 316.0
+      },
+      "correction": {
+        "reference_id": "ingr_0000000028",
+        "grams": 90
+      },
+      "components": [
+        {"id": "ingr_0000000124", "name": "walnuts", "grams": 1.567445},
+        {"id": "ingr_0000000007", "name": "cauliflower", "grams": 81.0},
+        {"id": "ingr_0000000519", "name": "oregano", "grams": 0.279805},
+        {"id": "ingr_0000000515", "name": "arugula", "grams": 46.126915},
+        {"id": "ingr_0000000046", "name": "mushroom", "grams": 4.476886},
+        {"id": "ingr_0000000517", "name": "chard", "grams": 7.837227},
+        {"id": "ingr_0000000514", "name": "wheat berry", "grams": 8.953772},
+        {"id": "ingr_0000000122", "name": "garlic", "grams": 0.895377},
+        {"id": "ingr_0000000133", "name": "shallots", "grams": 0.447689},
+        {"id": "ingr_0000000518", "name": "thyme", "grams": 0.279805},
+        {"id": "ingr_0000000341", "name": "cream", "grams": 3.581508},
+        {"id": "ingr_0000000126", "name": "mustard", "grams": 0.489827},
+        {"id": "ingr_0000000516", "name": "rosemary", "grams": 0.279805},
+        {"id": "ingr_0000000428", "name": "white wine", "grams": 0.223844},
+        {"id": "ingr_0000000028", "name": "chicken", "grams": 89.537712},
+        {"id": "ingr_0000000312", "name": "pepper", "grams": 0.496671},
+        {"id": "ingr_0000000189", "name": "vinegar", "grams": 1.46948},
+        {"id": "ingr_0000000161", "name": "olive oil", "grams": 7.165158},
+        {"id": "ingr_0000000201", "name": "blueberries", "grams": 3.134891},
+        {"id": "ingr_0000000520", "name": "lemon juice", "grams": 0.223844},
+        {"id": "ingr_0000000521", "name": "basil", "grams": 0.447689},
+        {"id": "ingr_0000000291", "name": "salt", "grams": 1.189273},
+        {"id": "ingr_0000000441", "name": "butter", "grams": 0.895377},
+        {"id": "ingr_0000000433", "name": "roasted potatoes", "grams": 55.0}
+      ],
+      "image": {
+        "bytes": 419318,
+        "generation": "1623824454469966",
+        "sha256": "0b63667857ca23483b7392a46f366759dc9624e2c125bd36c6e2a53d4a3e0a1e"
+      }
+    },
+    {
+      "dish_id": "dish_1565020926",
+      "cafe": "cafe1",
+      "stratum": "complex",
+      "totals": {
+        "kcal": 398.496124,
+        "fat_g": 10.379284,
+        "carbs_g": 56.515961,
+        "protein_g": 21.472317,
+        "grams": 489.0
+      },
+      "correction": {
+        "reference_id": "ingr_0000000013",
+        "grams": 132
+      },
+      "components": [
+        {"id": "ingr_0000000161", "name": "olive oil", "grams": 2.292683},
+        {"id": "ingr_0000000437", "name": "sweet potato", "grams": 91.707321},
+        {"id": "ingr_0000000440", "name": "grapes", "grams": 73.0},
+        {"id": "ingr_0000000013", "name": "berries", "grams": 132.0},
+        {"id": "ingr_0000000545", "name": "greek yogurt", "grams": 39.195805},
+        {"id": "ingr_0000000128", "name": "egg whites", "grams": 91.0},
+        {"id": "ingr_0000000543", "name": "chia seeds", "grams": 9.833465},
+        {"id": "ingr_0000000502", "name": "milk", "grams": 41.97073},
+        {"id": "ingr_0000000004", "name": "bacon", "grams": 8.0}
+      ],
+      "image": {
+        "bytes": 361708,
+        "generation": "1623824447258694",
+        "sha256": "9360ec4c10ac85519153a072d4130cbe90d696ff13242b9a6b0a358fe4e77aba"
+      }
+    },
+    {
+      "dish_id": "dish_1566502573",
+      "cafe": "cafe1",
+      "stratum": "complex",
+      "totals": {
+        "kcal": 821.510193,
+        "fat_g": 43.20623,
+        "carbs_g": 60.718185,
+        "protein_g": 51.18927,
+        "grams": 487.0
+      },
+      "correction": {
+        "reference_id": "ingr_0000000462",
+        "grams": 104
+      },
+      "components": [
+        {"id": "ingr_0000000527", "name": "chive", "grams": 0.039565},
+        {"id": "ingr_0000000525", "name": "bok choy", "grams": 14.892601},
+        {"id": "ingr_0000000028", "name": "chicken", "grams": 31.651831},
+        {"id": "ingr_0000000026", "name": "white rice", "grams": 14.892601},
+        {"id": "ingr_0000000462", "name": "pork", "grams": 104.248215},
+        {"id": "ingr_0000000515", "name": "arugula", "grams": 21.540388},
+        {"id": "ingr_0000000036", "name": "spinach (raw)", "grams": 38.438438},
+        {"id": "ingr_0000000023", "name": "brown rice", "grams": 3.165183},
+        {"id": "ingr_0000000517", "name": "chard", "grams": 0.791296},
+        {"id": "ingr_0000000126", "name": "mustard", "grams": 0.384384},
+        {"id": "ingr_0000000161", "name": "olive oil", "grams": 23.153881},
+        {"id": "ingr_0000000122", "name": "garlic", "grams": 4.265793},
+        {"id": "ingr_0000000031", "name": "cucumbers", "grams": 7.687688},
+        {"id": "ingr_0000000328", "name": "sugar", "grams": 11.169451},
+        {"id": "ingr_0000000516", "name": "rosemary", "grams": 0.039565},
+        {"id": "ingr_0000000312", "name": "pepper", "grams": 8.988471},
+        {"id": "ingr_0000000457", "name": "sun dried tomatoes", "grams": 3.075075},
+        {"id": "ingr_0000000520", "name": "lemon juice", "grams": 0.118694},
+        {"id": "ingr_0000000526", "name": "mustard greens", "grams": 21.540388},
+        {"id": "ingr_0000000524", "name": "parsley", "grams": 8.655721},
+        {"id": "ingr_0000000189", "name": "vinegar", "grams": 11.691231},
+        {"id": "ingr_0000000205", "name": "corn on the cob", "grams": 55.0},
+        {"id": "ingr_0000000521", "name": "basil", "grams": 0.039565},
+        {"id": "ingr_0000000094", "name": "onions", "grams": 4.612613},
+        {"id": "ingr_0000000045", "name": "carrot", "grams": 3.165183},
+        {"id": "ingr_0000000508", "name": "soy sauce", "grams": 5.957041},
+        {"id": "ingr_0000000291", "name": "salt", "grams": 1.633591},
+        {"id": "ingr_0000000187", "name": "chickpeas", "grams": 86.161552}
+      ],
+      "image": {
+        "bytes": 454505,
+        "generation": "1623824447911784",
+        "sha256": "8a4c84ffb340e44794d0f9af35a037c8e477f7e2f39c36f6e6d6c2d2964b613c"
+      }
+    },
+    {
+      "dish_id": "dish_1565811139",
+      "cafe": "cafe1",
+      "stratum": "complex",
+      "totals": {
+        "kcal": 902.200012,
+        "fat_g": 62.632004,
+        "carbs_g": 9.06,
+        "protein_g": 74.731003,
+        "grams": 416.0
+      },
+      "correction": {
+        "reference_id": "ingr_0000000028",
+        "grams": 205
+      },
+      "components": [
+        {"id": "ingr_0000000045", "name": "carrot", "grams": 47.0},
+        {"id": "ingr_0000000425", "name": "goat cheese", "grams": 47.0},
+        {"id": "ingr_0000000161", "name": "olive oil", "grams": 45.0},
+        {"id": "ingr_0000000027", "name": "broccoli", "grams": 52.0},
+        {"id": "ingr_0000000036", "name": "spinach (raw)", "grams": 20.0},
+        {"id": "ingr_0000000028", "name": "chicken", "grams": 205.0}
+      ],
+      "image": {
+        "bytes": 510266,
+        "generation": "1623824463137471",
+        "sha256": "380e29ea308b6d9bb45597ffb49781b87ff6dded4daeb9f0a59a1d6916a3e7fe"
+      }
+    },
+    {
+      "dish_id": "dish_1564773976",
+      "cafe": "cafe1",
+      "stratum": "complex",
+      "totals": {
+        "kcal": 516.089478,
+        "fat_g": 22.14978,
+        "carbs_g": 26.4142,
+        "protein_g": 52.714333,
+        "grams": 463.0
+      },
+      "correction": {
+        "reference_id": "ingr_0000000038",
+        "grams": 117
+      },
+      "components": [
+        {"id": "ingr_0000000471", "name": "cherry tomatoes", "grams": 59.23077},
+        {"id": "ingr_0000000244", "name": "chicken breast", "grams": 106.0},
+        {"id": "ingr_0000000133", "name": "shallots", "grams": 0.646154},
+        {"id": "ingr_0000000161", "name": "olive oil", "grams": 2.584615},
+        {"id": "ingr_0000000116", "name": "mayonnaise", "grams": 10.338462},
+        {"id": "ingr_0000000515", "name": "arugula", "grams": 3.230769},
+        {"id": "ingr_0000000332", "name": "salmon", "grams": 64.615387},
+        {"id": "ingr_0000000312", "name": "pepper", "grams": 1.292308},
+        {"id": "ingr_0000000081", "name": "pickles", "grams": 0.646154},
+        {"id": "ingr_0000000527", "name": "chive", "grams": 0.161538},
+        {"id": "ingr_0000000012", "name": "olives", "grams": 21.0},
+        {"id": "ingr_0000000291", "name": "salt", "grams": 0.161538},
+        {"id": "ingr_0000000122", "name": "garlic", "grams": 0.646154},
+        {"id": "ingr_0000000027", "name": "broccoli", "grams": 58.0},
+        {"id": "ingr_0000000524", "name": "parsley", "grams": 0.646154},
+        {"id": "ingr_0000000072", "name": "kale", "grams": 3.230769},
+        {"id": "ingr_0000000520", "name": "lemon juice", "grams": 0.646154},
+        {"id": "ingr_0000000357", "name": "lentils", "grams": 12.923077},
+        {"id": "ingr_0000000038", "name": "pineapple", "grams": 117.0}
+      ],
+      "image": {
+        "bytes": 390199,
+        "generation": "1623824482531695",
+        "sha256": "caf58950addc1c10178302134878f9cbd37c7fe20c691582d2897409db3ad9e4"
+      }
+    },
+    {
+      "dish_id": "dish_1563998513",
+      "cafe": "cafe1",
+      "stratum": "complex",
+      "totals": {
+        "kcal": 757.505066,
+        "fat_g": 38.736301,
+        "carbs_g": 51.552532,
+        "protein_g": 54.239513,
+        "grams": 599.0
+      },
+      "correction": {
+        "reference_id": "ingr_0000000007",
+        "grams": 278
+      },
+      "components": [
+        {"id": "ingr_0000000028", "name": "chicken", "grams": 70.851585},
+        {"id": "ingr_0000000312", "name": "pepper", "grams": 0.354258},
+        {"id": "ingr_0000000455", "name": "cookies", "grams": 25.0},
+        {"id": "ingr_0000000023", "name": "brown rice", "grams": 18.360655},
+        {"id": "ingr_0000000515", "name": "arugula", "grams": 1.771289},
+        {"id": "ingr_0000000189", "name": "vinegar", "grams": 0.229508},
+        {"id": "ingr_0000000519", "name": "oregano", "grams": 0.221411},
+        {"id": "ingr_0000000522", "name": "tatsoi", "grams": 4.590164},
+        {"id": "ingr_0000000161", "name": "olive oil", "grams": 4.380647},
+        {"id": "ingr_0000000521", "name": "basil", "grams": 0.354258},
+        {"id": "ingr_0000000523", "name": "cilantro", "grams": 0.918033},
+        {"id": "ingr_0000000428", "name": "white wine", "grams": 0.177129},
+        {"id": "ingr_0000000291", "name": "salt", "grams": 1.167532},
+        {"id": "ingr_0000000433", "name": "roasted potatoes", "grams": 79.0},
+        {"id": "ingr_0000000122", "name": "garlic", "grams": 1.626549},
+        {"id": "ingr_0000000133", "name": "shallots", "grams": 1.272291},
+        {"id": "ingr_0000000007", "name": "cauliflower", "grams": 278.0},
+        {"id": "ingr_0000000046", "name": "mushroom", "grams": 3.542579},
+        {"id": "ingr_0000000010", "name": "steak", "grams": 91.803284},
+        {"id": "ingr_0000000448", "name": "jalapenos", "grams": 0.459016},
+        {"id": "ingr_0000000341", "name": "cream", "grams": 2.834063},
+        {"id": "ingr_0000000514", "name": "wheat berry", "grams": 7.085158},
+        {"id": "ingr_0000000518", "name": "thyme", "grams": 0.221411},
+        {"id": "ingr_0000000441", "name": "butter", "grams": 0.708516},
+        {"id": "ingr_0000000516", "name": "rosemary", "grams": 0.221411},
+        {"id": "ingr_0000000520", "name": "lemon juice", "grams": 2.013195},
+        {"id": "ingr_0000000524", "name": "parsley", "grams": 1.836066}
+      ],
+      "image": {
+        "bytes": 444926,
+        "generation": "1623824456665041",
+        "sha256": "6ee08f797b7367511a4c03882a1676f992ffe04b793d0da5986aa654e6a0ce0c"
+      }
+    }
+  ]
+}
