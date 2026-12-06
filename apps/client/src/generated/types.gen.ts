@@ -4,6 +4,120 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}/nomnomcam` | (string & {});
 };
 
+export type InferenceStatusV1 = {
+    available: boolean;
+    code: 'ready' | 'ai_disabled' | 'ai_not_configured' | 'ai_misconfigured' | 'ai_cloud_disallowed' | 'ai_model_not_installed' | 'ai_model_digest_mismatch' | 'ai_model_not_local' | 'ai_vision_required' | 'ai_completion_required' | 'ai_unavailable' | 'ai_timeout';
+    guidance: string;
+};
+
+export type InferenceAvailabilityV1 = {
+    analyzePhoto: InferenceStatusV1;
+    proposeEdit: InferenceStatusV1;
+};
+
+export type DraftChatInputV1 = {
+    baseRevision: number;
+    message: string;
+    context?: DraftChatContextV1 | null;
+};
+
+export type DraftChatContextV1 = {
+    intent?: 'setPortion' | 'replaceFood' | 'include' | 'exclude' | 'addItem' | 'removeItem';
+    selectedItemId?: string | null;
+    /**
+     * A measured user-supplied amount, for setPortion or addItem only.
+     */
+    portion?: DiaryPortionV1 | null;
+};
+
+export type InferenceQuestionV1 = {
+    code: 'choose_intent' | 'choose_item' | 'need_portion' | 'manual_nutrition_pinned' | 'no_change' | 'photo_needs_clarification' | 'model_needs_clarification' | 'draft_item_limit' | 'group_conflict';
+    /**
+     * Plain display text.
+     */
+    message: string;
+    itemId: string | null;
+    /**
+     * Current saved portion for an editable control, not a model conversion.
+     */
+    suggestedPortion: DiaryPortionV1 | null;
+    units: Array<string> | null;
+};
+
+export type PhotoDraftProposalV1 = {
+    schemaVersion: 'photo-proposal.v1';
+    baseRevision: number;
+    decision: 'proposal' | 'clarification';
+    proposal: PhotoProposalV1 | null;
+    preview: DiaryDocumentV1 | null;
+    document: DiaryDocumentInputV1 | null;
+    proposalToken: string | null;
+    question: InferenceQuestionV1 | null;
+};
+
+export type EditDraftProposalV1 = {
+    schemaVersion: 'edit-proposal.v1';
+    baseRevision: number;
+    decision: 'proposal' | 'clarification';
+    proposal: EditProposalV1 | null;
+    preview: DiaryDocumentV1 | null;
+    document: DiaryDocumentInputV1 | null;
+    proposalToken: string | null;
+    question: InferenceQuestionV1 | null;
+};
+
+export type PhotoProposalV1 = {
+    groups: Array<{
+        label: string;
+        components: Array<PhotoComponentV1>;
+    }>;
+    assumptions: Array<string>;
+    questions: Array<string>;
+};
+
+export type PhotoComponentV1 = {
+    name: string;
+    preparation: string;
+    placement: 'plate' | 'background';
+    role: 'whole' | 'component';
+    portion: {
+        quantity: number;
+        unit: 'g' | 'cup' | 'cup_cooked' | 'tbsp' | 'tbsp_cooked' | 'tsp' | 'piece' | 'portion';
+        range?: {
+            min: number;
+            max: number;
+        };
+    };
+};
+
+export type EditProposalV1 = {
+    operations: [
+        ProposedEditOperationV1
+    ];
+};
+
+export type ProposedEditOperationV1 = {
+    kind: 'setPortion';
+    itemId: string;
+    portion: DiaryPortionV1;
+} | {
+    kind: 'replaceFood';
+    itemId: string;
+    food: ProposedFoodV1;
+} | {
+    kind: 'include' | 'exclude' | 'removeItem';
+    itemId: string;
+} | {
+    kind: 'addItem';
+    food: ProposedFoodV1;
+    portion: DiaryPortionV1;
+};
+
+export type ProposedFoodV1 = {
+    name: string;
+    preparation: string;
+};
+
 export type AuthSessionV1 = {
     authenticated: boolean;
     /**
@@ -185,7 +299,7 @@ export type DiaryDocumentInputV1 = {
 };
 
 export type DiaryFieldOriginV1 = {
-    kind: 'manual' | 'catalog' | 'unknown';
+    kind: 'manual' | 'catalog' | 'unknown' | 'estimated';
     /**
      * The field reflects an explicit editor choice.
      */
@@ -250,6 +364,10 @@ export type DiaryDraftV1 = {
 export type DiaryDraftUpdateV1 = {
     expectedRevision: number;
     document: DiaryDocumentInputV1;
+    /**
+     * Optional opaque token for accepting the exact proposed document and its server-issued IDs and provenance. Omit for manual edits.
+     */
+    proposalToken?: string | null;
 };
 
 export type DiaryDraftRevisionV1 = {
@@ -825,6 +943,230 @@ export type UpdateDiaryDraftResponses = {
 };
 
 export type UpdateDiaryDraftResponse = UpdateDiaryDraftResponses[keyof UpdateDiaryDraftResponses];
+
+export type GetInferenceAvailabilityData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/inference/availability';
+};
+
+export type GetInferenceAvailabilityErrors = {
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    429: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type GetInferenceAvailabilityError = GetInferenceAvailabilityErrors[keyof GetInferenceAvailabilityErrors];
+
+export type GetInferenceAvailabilityResponses = {
+    /**
+     * Safe photo and chat capability status and guidance
+     */
+    200: InferenceAvailabilityV1;
+};
+
+export type GetInferenceAvailabilityResponse = GetInferenceAvailabilityResponses[keyof GetInferenceAvailabilityResponses];
+
+export type AnalyzeDiaryDraftPhotoData = {
+    body: {
+        /**
+         * Current draft revision (send as one form field).
+         */
+        baseRevision: number;
+        /**
+         * One still JPEG, PNG or WebP of at most 10 MiB and 24 megapixels.
+         */
+        image: Blob | File;
+    };
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path: {
+        draftId: string;
+    };
+    query?: never;
+    url: '/api/v1/drafts/{draftId}/analyze';
+};
+
+export type AnalyzeDiaryDraftPhotoErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * not_found: unavailable or not owned by the current account
+     */
+    404: unknown;
+    /**
+     * Typed request failure
+     */
+    408: ApiProblemV1;
+    /**
+     * draft_revision_conflict, meal_version_conflict, or idempotency_conflict
+     */
+    409: unknown;
+    /**
+     * Typed request failure
+     */
+    413: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    415: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    422: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    429: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    502: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    504: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type AnalyzeDiaryDraftPhotoError = AnalyzeDiaryDraftPhotoErrors[keyof AnalyzeDiaryDraftPhotoErrors];
+
+export type AnalyzeDiaryDraftPhotoResponses = {
+    /**
+     * Uncommitted photo proposal and calculated draft preview, or a clarification
+     */
+    200: PhotoDraftProposalV1;
+};
+
+export type AnalyzeDiaryDraftPhotoResponse = AnalyzeDiaryDraftPhotoResponses[keyof AnalyzeDiaryDraftPhotoResponses];
+
+export type ProposeDiaryDraftEditData = {
+    body: DraftChatInputV1;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path: {
+        draftId: string;
+    };
+    query?: never;
+    url: '/api/v1/drafts/{draftId}/chat';
+};
+
+export type ProposeDiaryDraftEditErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * not_found: unavailable or not owned by the current account
+     */
+    404: unknown;
+    /**
+     * Typed request failure
+     */
+    408: ApiProblemV1;
+    /**
+     * draft_revision_conflict, meal_version_conflict, or idempotency_conflict
+     */
+    409: unknown;
+    /**
+     * Typed request failure
+     */
+    413: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    415: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    422: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    429: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    502: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    504: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type ProposeDiaryDraftEditError = ProposeDiaryDraftEditErrors[keyof ProposeDiaryDraftEditErrors];
+
+export type ProposeDiaryDraftEditResponses = {
+    /**
+     * Uncommitted edit and calculated draft preview, or a clarification
+     */
+    200: EditDraftProposalV1;
+};
+
+export type ProposeDiaryDraftEditResponse = ProposeDiaryDraftEditResponses[keyof ProposeDiaryDraftEditResponses];
 
 export type ConfirmDiaryDraftData = {
     body: DiaryDraftRevisionV1;

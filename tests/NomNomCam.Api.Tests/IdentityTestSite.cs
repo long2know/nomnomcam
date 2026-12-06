@@ -35,9 +35,13 @@ internal sealed class IdentityTestSite : IDisposable
         File.WriteAllText(Path.Combine(root, "identity.key"), Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
     }
 
-    internal WebApplicationFactory<Program> Start(params (string Name, string Value)[] configuration)
+    internal WebApplicationFactory<Program> Start(params (string Name, string Value)[] configuration) =>
+        StartWith(null, configuration);
+
+    internal WebApplicationFactory<Program> StartWith(Action<IServiceCollection>? configure,
+        params (string Name, string Value)[] configuration)
     {
-        var factory = new FixtureFactory(this, configuration);
+        var factory = new FixtureFactory(this, configuration, configure);
         factories.Add(factory);
         return factory;
     }
@@ -71,7 +75,8 @@ internal sealed class IdentityTestSite : IDisposable
         Directory.Delete(root, recursive: true);
     }
 
-    private sealed class FixtureFactory(IdentityTestSite site, (string Name, string Value)[] configuration)
+    private sealed class FixtureFactory(IdentityTestSite site, (string Name, string Value)[] configuration,
+        Action<IServiceCollection>? configure)
         : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -90,6 +95,7 @@ internal sealed class IdentityTestSite : IDisposable
                 services.AddSingleton<TimeProvider>(site.Clock);
                 services.RemoveAll<IIdentityMail>();
                 services.AddSingleton<IIdentityMail>(site.Mail);
+                configure?.Invoke(services);
             });
         }
     }
@@ -137,7 +143,7 @@ internal sealed class BrowserClient(HttpClient client, CookieContainer cookies) 
         cookies.GetCookies(new Uri(client.BaseAddress!, $"{IdentityTestSite.Mount}/api/v1/auth/session"))[name];
 
     internal async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body = null,
-        Action<HttpRequestMessage>? change = null, bool keepCookies = true)
+        Action<HttpRequestMessage>? change = null, bool keepCookies = true, CancellationToken cancellation = default)
     {
         var route = path.StartsWith("/health/", StringComparison.Ordinal) ? path : $"/api/v1{path}";
         var uri = new Uri(client.BaseAddress!, IdentityTestSite.Mount + route);
@@ -154,7 +160,7 @@ internal sealed class BrowserClient(HttpClient client, CookieContainer cookies) 
         if (cookieHeader.Length > 0)
             request.Headers.Add("Cookie", cookieHeader);
         change?.Invoke(request);
-        var response = await client.SendAsync(request);
+        var response = await client.SendAsync(request, cancellation);
         if (keepCookies && response.Headers.TryGetValues("Set-Cookie", out var headers))
         {
             foreach (var header in headers)

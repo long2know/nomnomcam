@@ -1,8 +1,14 @@
 {
-  "title": "Curry, rice, and chutney",
-  "components": [
-    { "name": "Cooked rice", "quantity": 1, "unit": "cup_cooked" },
-    { "name": "Vegetable curry", "quantity": 1, "unit": "cup" },
-    { "name": "Mango chutney", "quantity": 1, "unit": "tablespoon" }
-  ]
+  "groups": [
+    {
+      "label": "Plated lunch",
+      "components": [
+        { "name": "White rice", "preparation": "cooked", "placement": "plate", "role": "component", "portion": { "quantity": 1, "unit": "cup_cooked", "range": { "min": 0.5, "max": 1.5 } } },
+        { "name": "Vegetable curry", "preparation": "stewed", "placement": "plate", "role": "component", "portion": { "quantity": 1, "unit": "cup" } },
+        { "name": "Mango chutney", "preparation": "preserved", "placement": "background", "role": "component", "portion": { "quantity": 1, "unit": "tbsp" } }
+      ]
+    }
+  ],
+  "assumptions": ["The rice estimate is approximate without a scale."],
+  "questions": ["Was the chutney part of your serving?"]
 }

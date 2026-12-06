@@ -1,0 +1,77 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Json.Schema;
+using NomNomCam.Core.Diary;
+
+namespace NomNomCam.Api.Inference;
+
+internal sealed record PhotoProposalV1(PhotoGroup[] Groups, string[] Assumptions, string[] Questions);
+internal sealed record PhotoGroup(string Label, PhotoComponent[] Components);
+internal sealed record PhotoComponent(string Name, string Preparation, string Placement, string Role, PhotoPortion Portion);
+internal sealed record PhotoPortion(decimal Quantity, string Unit,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortionRange? Range = null);
+internal sealed record PortionRange(decimal Min, decimal Max);
+
+internal sealed record EditProposalV1(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Question = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EditOperation[]? Operations = null);
+internal sealed record EditOperation(string Kind,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ItemId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Portion? Portion = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CandidateFood? Food = null);
+internal sealed record CandidateFood(string Name, string Preparation);
+
+internal sealed class ProposalContracts
+{
+    internal const int MaxProposalBytes = 24 * 1024;
+    internal static readonly JsonSerializerOptions StrictJson = new(JsonSerializerDefaults.Web)
+    {
+        PropertyNameCaseInsensitive = false,
+        NumberHandling = JsonNumberHandling.Strict,
+        RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        AllowDuplicateProperties = false,
+        MaxDepth = 20
+    };
+
+    private readonly Dictionary<InferenceRoute, Contract> schemas = new()
+    {
+        [InferenceRoute.AnalyzePhoto] = Load("photo-proposal.v1"),
+        [InferenceRoute.ProposeEdit] = Load("edit-proposal.v1")
+    };
+
+    internal string Version(InferenceRoute route) => schemas[route].Version;
+    internal JsonElement Format(InferenceRoute route) => schemas[route].Format;
+
+    internal T Read<T>(InferenceRoute route, string output)
+    {
+        if (System.Text.Encoding.UTF8.GetByteCount(output) > MaxProposalBytes)
+            throw Invalid();
+        try
+        {
+            using var json = JsonDocument.Parse(output, new JsonDocumentOptions { MaxDepth = 20, AllowDuplicateProperties = false });
+            if (!schemas[route].Schema.Evaluate(json.RootElement).IsValid)
+                throw Invalid();
+            return json.RootElement.Deserialize<T>(StrictJson) ?? throw Invalid();
+        }
+        catch (JsonException)
+        {
+            throw Invalid();
+        }
+    }
+
+    internal static InferenceFailure Invalid() => new(InferenceReason.InvalidOutput);
+
+    private static Contract Load(string resource)
+    {
+        using var stream = typeof(ProposalContracts).Assembly.GetManifestResourceStream(resource)
+            ?? throw new InvalidOperationException("The bundled proposal schema is missing.");
+        using var reader = new StreamReader(stream);
+        var json = reader.ReadToEnd();
+        using var document = JsonDocument.Parse(json);
+        return new(resource, document.RootElement.Clone(), JsonSchema.FromText(json));
+    }
+
+    private sealed record Contract(string Version, JsonElement Format, JsonSchema Schema);
+}
