@@ -84,6 +84,13 @@ jobs:
           export W0_URL=http://127.0.0.1:8920/nomnomcam
           node tools/w0-smoke.mjs "$W0_URL"
           npm --prefix apps/client run test:web
+      - name: Smoke test passwordless identity with local Mailpit
+        run: |
+          compose=(docker compose --env-file .env.example -f compose.yaml -f compose.mailpit.yaml --profile mailpit)
+          "${compose[@]}" run --rm --no-deps --entrypoint sh nomnomcam -eu -c \
+            'umask 077; head -c 32 /dev/urandom | base64 > /data/identity.key'
+          "${compose[@]}" up --wait --wait-timeout 60
+          node tools/w1-mail-smoke.mjs
       - name: Archive the tested image
         run: |
           mkdir -p artifacts
@@ -100,4 +107,4 @@ jobs:
         run: docker compose --env-file .env.example logs --no-color
       - name: Stop the W0 service
         if: always()
-        run: docker compose --env-file .env.example down
+        run: docker compose --env-file .env.example -f compose.yaml -f compose.mailpit.yaml --profile mailpit down
