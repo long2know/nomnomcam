@@ -1,9 +1,9 @@
 ---
-updated_at: 2026-12-06T04:49:43.309Z
-focus_area: Initial setup
+updated_at: 2026-12-05T20:59:28.612-08:00
+focus_area: Team hired; implementation paused
 active_issues: []
 ---
 
 # What We're Focused On
 
-Getting started. Updated by coordinator at session start.
+The NomNomCam roster is approved. No product work is active. W0 is first once Stephen authorizes implementation.

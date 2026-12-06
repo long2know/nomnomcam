@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "transaction_id": "8caf536a-ad59-46e8-a5b4-ff1e65e4bcff",
-  "registry_revision": 1,
-  "registry_sha256": "0987e848d035241cb7c5d290f021d20abf0caeee176fd3699bbc052799efa1c9",
-  "history_sha256": "510c2452e0ce0a8440a3e9c705726f227dfcaad5b0d3890e5fffb1ef8e9aaa6e"
+  "transaction_id": "00e18449-55a3-40af-99b9-fab50c085f61",
+  "registry_revision": 2,
+  "registry_sha256": "c709d6adae10340878c7137887dd2fe1a74f4a44ca1c1693b4425dc6f47bda52",
+  "history_sha256": "9557d2c6cf8875bea0e990717ed9849b81a32bc3e5d3c6a3dc5db189434bbf00"
 }

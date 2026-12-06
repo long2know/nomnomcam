@@ -1,6 +1,6 @@
 # Squad Team
 
-> nomnomcam
+> NomNomCam: Photo Calorie & Macro Tracker
 
 ## Coordinator
 
@@ -12,7 +12,21 @@
 
 | Name | Role | Charter | Status |
 |------|------|---------|--------|
+| Mise | Platform & Diary Lead | `.squad/agents/mise/charter.md` | ✅ Active |
+| Key Lime | Identity & Privacy Engineer | `.squad/agents/key-lime/charter.md` | ✅ Active |
+| Garnish | UI/UX Designer | `.squad/agents/garnish/charter.md` | ✅ Active |
+| Skillet | Expo Client Engineer | `.squad/agents/skillet/charter.md` | ✅ Active |
+| Portion Scout | Local Model Engineer | `.squad/agents/portion-scout/charter.md` | ✅ Active |
+| Proof | QA & Release Engineer | `.squad/agents/proof/charter.md` | ✅ Active |
 
+## Built-in Support Agents
+
+| Name | Role | Charter | Status |
+|------|------|---------|--------|
+| Scribe | Durable Decision Merger | `.squad/agents/scribe/charter.md` | 📋 Silent |
+| Ralph | Work Monitor | `.squad/agents/ralph/charter.md` | 🔄 Idle |
+| Rai | RAI Reviewer | `.squad/agents/rai/charter.md` | 🛡️ RAI |
+| Fact Checker | Verifier | `.squad/agents/fact-checker/charter.md` | 🔍 Verifier |
 
 ## Coding Agent
 
@@ -49,5 +63,11 @@
 
 ## Project Context
 
-- **Project:** nomnomcam
+- **Project:** NomNomCam
+- **Owner:** Stephen Long
+- **Stack:** Expo, React Native Web, TypeScript, Fluent 2, ASP.NET Core on .NET 10, EF Core, SQLite, and Docker. Ollama is for the later local photo and chat milestone.
 - **Created:** 2026-12-06
+
+A private, web-first meal diary. Ship manual logging before local photo estimates and chat corrections. A draft, photo, or chat correction never logs a meal without explicit confirmation. Native clients and optional providers follow the web milestones.
+
+**Work is paused.** The roster is approved; no implementation or autonomous work pickup is authorized yet. On explicit approval, Mise leads W0: the runnable web image, three screen shells, API/schema examples, and the rice fixture. W1 and W2 follow the foundation review.
