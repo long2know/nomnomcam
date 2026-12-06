@@ -291,11 +291,22 @@ public sealed class IdentityApiTests
         await SignInAsync(second, site.Mail, "persist@example.test");
         var token = first.Cookie(SessionCookie)!.Value;
         var browserToken = first.Cookie(BrowserCookie)!.Value;
+        var preRestartCsrf = first.Csrf!;
+        var keys = Path.Combine(site.DataDirectory, "keys");
+        var originalKey = Assert.Single(Directory.GetFiles(keys, "key-*.xml"));
+        if (!OperatingSystem.IsWindows())
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(keys));
         firstHost.Dispose();
 
-        var restarted = site.Start();
+        using var newContentRoot = new IdentityTestSite(site.Clock.GetUtcNow());
+        var restarted = newContentRoot.Start(("NomNomCam:DataDirectory", site.DataDirectory),
+            ("NomNomCam:Identity:KeyFile", Path.GetFullPath(Path.Combine(site.DataDirectory, "..", "identity.key"))));
         using var afterRestart = IdentityTestSite.Browser(restarted, cookies: first.Cookies);
         using var afterRestartSecond = IdentityTestSite.Browser(restarted, cookies: second.Cookies);
+        using var saved = await afterRestart.SendAsync(Patch, "/account/preferences", new { timeZone = "America/New_York" },
+            request => request.Headers.Add("X-CSRF-Token", preRestartCsrf));
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        Assert.Equal(originalKey, Assert.Single(Directory.GetFiles(keys, "key-*.xml")));
         Assert.True((await afterRestart.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
         using var signedOut = await afterRestart.SendAsync(HttpMethod.Post, "/auth/sign-out");
         Assert.Equal(HttpStatusCode.NoContent, signedOut.StatusCode);
@@ -306,7 +317,7 @@ public sealed class IdentityApiTests
         Assert.False((await replayed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("authenticated").GetBoolean());
 
         Assert.True((await afterRestartSecond.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
-        site.Clock.Advance(TimeSpan.FromDays(30));
+        newContentRoot.Clock.Advance(TimeSpan.FromDays(30));
         Assert.False((await afterRestartSecond.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
         await AssertProblem(HttpStatusCode.Unauthorized, "authentication_required",
             await afterRestartSecond.SendAsync(Patch, "/account/preferences", new { timeZone = "America/New_York" }));
@@ -334,7 +345,8 @@ public sealed class IdentityApiTests
         using var db = IdentityTestSite.OpenDatabase(app);
         Assert.Equal(1L, Scalar(db, "PRAGMA foreign_keys"));
         Assert.Equal("wal", Scalar(db, "PRAGMA journal_mode"));
-        Assert.Equal(1L, Scalar(db, "SELECT count(*) FROM __identity_migrations"));
+        Assert.Equal("20261206063000_AccountDeletionTombstones",
+            Scalar(db, "SELECT max(MigrationId) FROM __identity_migrations"));
         Assert.Matches("^[0-9A-F]{64}$", Assert.IsType<string>(Scalar(db, "SELECT email_digest FROM auth_challenges")));
         Assert.Equal(DBNull.Value, Scalar(db, "SELECT code_digest FROM auth_challenges"));
         Exec(db, "DROP TABLE auth_challenges");

@@ -156,14 +156,9 @@ internal sealed class IdentityFlow(IdentityDbContext db, IdentitySecrets secrets
             return IdentityError.InvalidChallenge;
         }
 
-        // Keep only temporary client/network quota data. No pending login code survives account deletion.
-        await db.Challenges.Where(row => row.EmailDigest == account.EmailDigest)
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(row => row.EmailDigest, (string?)null)
-                .SetProperty(row => row.AccountId, (string?)null)
-                .SetProperty(row => row.SessionId, (string?)null)
-                .SetProperty(row => row.CodeDigest, (byte[]?)null), cancellationToken);
-        await db.Accounts.Where(row => row.Id == accountId).ExecuteDeleteAsync(cancellationToken);
+        await AccountPrivacy.EraseAsync(db, account.Id, cancellationToken);
+        db.Deletions.Add(new DeletionTombstone(account.Id, now));
+        await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return IdentityError.None;
     }

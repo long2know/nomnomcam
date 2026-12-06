@@ -26,12 +26,15 @@ if (args is ["--health-probe"])
     }
 }
 
+if (args.Any(DeletionMaintenance.IsModeArgument))
+    return await DeletionMaintenance.RunAsync(args);
+
 var builder = WebApplication.CreateBuilder(args);
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.Warning);
 builder.Services.AddIdentityFoundation();
 builder.Services.AddDiary(services => services.GetRequiredService<NomNomCamDatabase>().ConnectionString);
-var app = builder.Build();
+await using var app = builder.Build();
 var web = WebBundle.Load(
     Path.Combine(app.Environment.ContentRootPath, "wwwroot"), app.Configuration["BASE_URL"]);
 var contractsDirectory = Path.Combine(app.Environment.ContentRootPath, "contracts");

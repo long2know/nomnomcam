@@ -4,6 +4,8 @@ using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
+using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -107,9 +109,10 @@ internal static class IdentitySecurity
         services.PostConfigure<ForwardedHeadersOptions>(options => options.ForwardedHeaders = ForwardedHeaders.None);
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<NomNomCamDatabase>();
-        services.AddDbContext<IdentityDbContext>((provider, options) => options.UseSqlite(
-            provider.GetRequiredService<NomNomCamDatabase>().ConnectionString,
-            sqlite => sqlite.MigrationsHistoryTable(IdentityDbContext.MigrationHistory).CommandTimeout(5)));
+        services.AddSingleton<NomNomCamDataLease>();
+        services.AddDbContext<IdentityDbContext>((provider, options) => IdentityDbContext.Configure(options,
+            provider.GetRequiredService<NomNomCamDatabase>().ConnectionString));
+        services.AddHostedService<DeletionTombstoneCleanup>();
         services.AddSingleton<IdentitySecrets>();
         services.AddSingleton<IdentityCookies>();
         services.AddSingleton<IIdentityMail, SmtpIdentityMail>();
@@ -117,8 +120,9 @@ internal static class IdentitySecurity
         services.AddAuthentication(SessionAuthenticationHandler.SchemeName)
             .AddScheme<AuthenticationSchemeOptions, SessionAuthenticationHandler>(SessionAuthenticationHandler.SchemeName, _ => { });
         services.AddAuthorization();
-        // Only antiforgery uses Data Protection; users can refresh the bootstrap after a restart.
-        services.AddDataProtection().UseEphemeralDataProtectionProvider();
+        services.AddDataProtection().SetApplicationName("NomNomCam");
+        services.AddOptions<KeyManagementOptions>().Configure<NomNomCamDatabase, ILoggerFactory>((options, storage, logger) =>
+            options.XmlRepository = new FileSystemXmlRepository(new DirectoryInfo(storage.KeyDirectory), logger));
         services.AddAntiforgery(options =>
         {
             options.HeaderName = CsrfHeader;

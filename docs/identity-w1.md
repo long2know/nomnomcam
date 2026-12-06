@@ -65,8 +65,19 @@ image layers, logs, or plaintext environment settings. The SQLite database
 and its WAL share the private directory; use SQLite-aware backups (or stop
 the app before copying) and secure the key backup separately. Losing or
 replacing the key invalidates sessions and prevents matching existing email
-digests; do not generate a replacement on startup. ASP.NET antiforgery keys
-are ephemeral; refresh bootstrap after a restart.
+digests; do not generate a replacement on startup.
+
+ASP.NET Data Protection (used by antiforgery, not by the identity lookup key)
+uses the stable application name `NomNomCam` and persists its XML key ring in
+`${NomNomCam__DataDirectory}/keys`. Use a separate data directory for each
+installation, outside the public web root. The app creates `keys` as `0700`
+on Unix and refuses to start when the private directory or key ring is unavailable. Own both with the
+app UID and do not symlink them. The stock file-backed ring is **not encrypted
+by ASP.NET** without a separately configured key encryptor such as a
+certificate. Restrict filesystem access, use encrypted storage and encrypted
+backups, and include the matching ring and identity key in the restore set.
+Never copy either key into a container image or published artifact. Refresh
+bootstrap once after upgrading from the old ephemeral ring.
 
 Serve browser traffic over HTTPS. If a proxy terminates TLS, preserve the
 public `Host`, remove client-supplied forwarding headers, and set both
@@ -93,6 +104,72 @@ docker compose --env-file .env.example -f compose.yaml -f compose.mailpit.yaml -
 node tools/w1-mail-smoke.mjs
 docker compose --env-file .env.example -f compose.yaml -f compose.mailpit.yaml --profile mailpit down
 ```
+
+## Offline restore privacy
+
+Account deletion atomically clears matching challenge material, deletes the
+account (cascading to sessions and private diary rows), and records only its
+opaque UUID and deletion time. `__identity_migrations` owns the tombstone
+table; no diary migrations are run by the privacy tool. Tombstones expire at
+32 days (the 30-day backup lifetime plus two days); cleanup runs at startup
+and hourly while the app runs. Backups and ledgers remain sensitive even
+though a ledger contains no address, digest, session, or diary data.
+
+Run the published API DLL locally as the app UID. Set
+`NomNomCam__DataDirectory` to the **absolute** private data directory containing
+an existing `nomnomcam.db`. The directory must be writable for the lease even
+though export opens SQLite read-only. Stop the source app for export and the isolated
+restored app for reapplication; the commands cannot acquire the lease if a
+W6-or-newer instance is using that directory. Do not remove the lock file or
+run against an active older instance or another SQLite writer. Neither mode
+starts a listener, reads an identity/SMTP secret, or needs the web bundle.
+
+```sh
+umask 077
+NomNomCam__DataDirectory=/path/to/stopped-source dotnet NomNomCam.Api.dll --export-deletions > deletions.json
+NomNomCam__DataDirectory=/path/to/staged-restore dotnet NomNomCam.Api.dll --reapply-deletions < deletions.json
+```
+
+Pass exactly one flag. Export writes one UTF-8 JSON object and a trailing LF
+to stdout. Reapplication reads to EOF and writes nothing to stdout. Exit `0`
+is success; `2` is invalid input, and `1` means the operation could not
+complete (e.g. unavailable storage or export limit exceeded). On failure,
+stderr contains only a JSON problem (`type`, `title`, `status`, `code`), never
+ledger or SQLite details. Check the exit status before accepting an export
+or promoting a restore.
+
+The ledger is capped at **1,048,576 bytes** including whitespace, and **10,000
+entries**; neither command truncates the result to fit. Version 1 shape:
+
+```json
+{"version":1,"exportedAtUnixMs":1796538600000,"deletions":[{"accountId":"f5728b4f-2ac5-4c03-96df-4a459ce726e8","deletedAtUnixMs":1796538540000}]}
+```
+
+Both times are positive UTC Unix milliseconds. The export covers the preceding
+31 days; the export time must be less than 24 hours old at reapplication, and
+neither time may be in the future (or a deletion after the export). IDs must
+be non-nil lowercase canonical UUIDs, once each. An empty `deletions` array
+is valid; unknown/duplicate fields, trailing data, missing fields, and
+unsupported versions are rejected. Reapplication can migrate an older known
+identity schema, then erases listed IDs and merges their original timestamps
+in one transaction. Repeating the same ledger is safe. A conflicting
+existing timestamp fails the transaction rather than extending retention.
+An ID absent from the snapshot has no account, session or diary to erase;
+the ledger is not an address-wide block and does not prevent new sign-ins.
+
+Use a trusted ledger from the same installation, covering all deletions
+through the final source write cutoff. Obtain a fresh export with writes
+stopped, or in a recovery use only an independently protected ledger that is
+known complete through that cutoff; a recent timestamp alone is not proof
+of completeness. Verify the encrypted backup's authenticated provenance and
+snapshot time separately: the command cannot tell when a bare SQLite file
+was backed up. Never restore an archive older than 30 days or an archive for
+which pre-tracking deletions cannot be ruled out; the migration cannot
+recover tombstones for deletions made before it was installed. If any of
+these checks fail, leave the restore private and stopped. Keep plaintext
+ledger contents out of logs and packages, and encrypt and expire any saved
+ledger alongside the backup lifecycle. Never mount or expose a retained
+backup publicly before successful reapplication on the staged copy.
 
 ## Diary integration seam
 
