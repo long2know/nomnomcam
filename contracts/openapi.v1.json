@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "NomNomCam W0 public API",
+    "title": "NomNomCam v1 API",
     "version": "1.0.0",
-    "description": "Read-only illustrative fixture. This milestone has no diary, identity, inference, or proposal write endpoints."
+    "description": "Read-only guest sample and passwordless browser identity. No diary, inference, or proposal endpoints."
   },
   "servers": [{ "url": "/nomnomcam", "description": "Default build base path" }],
   "paths": {
@@ -36,6 +36,155 @@
               "application/json": {
                 "schema": { "$ref": "#/components/schemas/RiceCorrectionFixture" }
               }
+    },
+    "/api/v1/auth/session": {
+              "get": {
+                "operationId": "getAuthSession",
+                "summary": "Read the browser's session and bootstrap antiforgery",
+                "description": "Call again after verification or sign-out, since antiforgery tokens are bound to the current identity. No email or session secret is returned.",
+                "responses": {
+                  "200": {
+                    "description": "Current browser session or guest availability",
+                    "headers": {
+                      "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+                      "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+                    },
+                    "content": {
+                      "application/json": { "schema": { "$ref": "#/components/schemas/AuthSessionV1" } }
+                    }
+                  },
+                  "default": { "$ref": "#/components/responses/ApiProblem" }
+                }
+              }
+    },
+    "/api/v1/auth/code": {
+              "parameters": [
+                { "$ref": "#/components/parameters/SameOrigin" },
+                { "$ref": "#/components/parameters/CsrfToken" }
+              ],
+              "post": {
+                "operationId": "requestAuthCode",
+                "summary": "Email a code for sign-in or authenticated account deletion",
+                "description": "Sign-in has the same response for new and existing accounts. Deletion requires the current account's address and browser session.",
+                "requestBody": {
+                  "required": true,
+                  "content": {
+                    "application/json": { "schema": { "$ref": "#/components/schemas/CodeRequestV1" } }
+                  }
+                },
+                "responses": {
+                  "202": {
+                    "description": "Challenge requested; the code is only delivered by email",
+                    "headers": {
+                      "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+                      "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+                    },
+                    "content": {
+                      "application/json": { "schema": { "$ref": "#/components/schemas/AuthChallengeV1" } }
+                    }
+                  },
+                  "429": { "$ref": "#/components/responses/RateLimited" },
+                  "503": { "$ref": "#/components/responses/AuthUnavailable" },
+                  "default": { "$ref": "#/components/responses/ApiProblem" }
+                }
+              }
+    },
+    "/api/v1/auth/verify": {
+              "parameters": [
+                { "$ref": "#/components/parameters/SameOrigin" },
+                { "$ref": "#/components/parameters/CsrfToken" }
+              ],
+              "post": {
+                "operationId": "verifyAuthCode",
+                "summary": "Consume a sign-in code and issue an opaque browser session cookie",
+                "requestBody": {
+                  "required": true,
+                  "content": {
+                    "application/json": { "schema": { "$ref": "#/components/schemas/CodeVerificationV1" } }
+                  }
+                },
+                "responses": {
+                  "200": {
+                    "description": "Signed in; bootstrap again before writing",
+                    "headers": {
+                      "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+                      "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+                    },
+                    "content": {
+                      "application/json": { "schema": { "$ref": "#/components/schemas/AuthVerificationV1" } }
+                    }
+                  },
+                  "503": { "$ref": "#/components/responses/AuthUnavailable" },
+                  "default": { "$ref": "#/components/responses/ApiProblem" }
+                }
+              }
+    },
+    "/api/v1/auth/sign-out": {
+              "parameters": [
+                { "$ref": "#/components/parameters/SameOrigin" },
+                { "$ref": "#/components/parameters/CsrfToken" }
+              ],
+              "post": {
+                "operationId": "signOut",
+                "summary": "Revoke this browser's session",
+                "security": [{ "nomNomCamSession": [] }],
+                "responses": {
+                  "204": { "$ref": "#/components/responses/NoContent" },
+                  "default": { "$ref": "#/components/responses/ApiProblem" }
+                }
+              }
+    },
+    "/api/v1/account/preferences": {
+              "parameters": [
+                { "$ref": "#/components/parameters/SameOrigin" },
+                { "$ref": "#/components/parameters/CsrfToken" }
+              ],
+              "patch": {
+                "operationId": "setAccountPreferences",
+                "summary": "Set the authenticated account's diary time zone",
+                "security": [{ "nomNomCamSession": [] }],
+                "requestBody": {
+                  "required": true,
+                  "content": {
+                    "application/json": { "schema": { "$ref": "#/components/schemas/AccountPreferencesV1" } }
+                  }
+                },
+                "responses": {
+                  "200": {
+                    "description": "Saved account preferences",
+                    "headers": {
+                      "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+                      "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+                    },
+                    "content": {
+                      "application/json": { "schema": { "$ref": "#/components/schemas/AccountPreferencesV1" } }
+                    }
+                  },
+                  "default": { "$ref": "#/components/responses/ApiProblem" }
+                }
+              }
+    },
+    "/api/v1/account": {
+              "parameters": [
+                { "$ref": "#/components/parameters/SameOrigin" },
+                { "$ref": "#/components/parameters/CsrfToken" }
+              ],
+              "delete": {
+                "operationId": "deleteAccount",
+                "summary": "Delete the authenticated account after fresh browser-bound verification",
+                "description": "Consumes a fresh delete_account challenge requested in this session, then revokes all of the account's sessions.",
+                "security": [{ "nomNomCamSession": [] }],
+                "requestBody": {
+                  "required": true,
+                  "content": {
+                    "application/json": { "schema": { "$ref": "#/components/schemas/CodeVerificationV1" } }
+                  }
+                },
+                "responses": {
+                  "204": { "$ref": "#/components/responses/NoContent" },
+                  "default": { "$ref": "#/components/responses/ApiProblem" }
+                }
+              }
             }
           },
           "500": {
@@ -56,9 +205,132 @@
       "RequestId": {
         "description": "Server-assigned request ID, also present in problem details",
         "schema": { "type": "string" }
+      },
+      "PrivateNoStore": {
+        "schema": { "type": "string", "const": "private, no-store" }
+      }
+    },
+    "securitySchemes": {
+      "nomNomCamSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Secure-NomNomCam.Session.v1",
+        "description": "Opaque, host-only HttpOnly session cookie, used with the NomNomCam browser-binding cookie. Do not copy it to client storage or use Authorization."
+      }
+    },
+    "parameters": {
+      "SameOrigin": {
+        "in": "header",
+        "name": "Origin",
+        "required": true,
+        "description": "Browser-provided scheme, host, and port must match the request's effective origin.",
+        "schema": { "type": "string" }
+      },
+      "CsrfToken": {
+        "in": "header",
+        "name": "X-CSRF-Token",
+        "required": true,
+        "description": "Current antiforgery request token from GET /api/v1/auth/session.",
+        "schema": { "type": "string" }
+      }
+    },
+    "responses": {
+      "ApiProblem": {
+        "description": "Typed request failure",
+        "headers": {
+          "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+          "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+        },
+        "content": {
+          "application/problem+json": { "schema": { "$ref": "#/components/schemas/ApiProblemV1" } }
+        }
+      },
+      "RateLimited": {
+        "description": "Code-request cooldown or quota reached; code is rate_limited",
+        "headers": {
+          "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+          "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" },
+          "Retry-After": { "schema": { "type": "integer", "minimum": 1 } }
+        },
+        "content": {
+          "application/problem+json": { "schema": { "$ref": "#/components/schemas/ApiProblemV1" } }
+        }
+      },
+      "AuthUnavailable": {
+        "description": "Passwordless authentication or mail delivery is unavailable; code is auth_unavailable",
+        "headers": {
+          "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+          "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+        },
+        "content": {
+          "application/problem+json": { "schema": { "$ref": "#/components/schemas/ApiProblemV1" } }
+        }
+      },
+      "NoContent": {
+        "description": "Succeeded",
+        "headers": {
+          "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+          "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+        }
       }
     },
     "schemas": {
+      "AuthSessionV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["authenticated", "available", "csrfToken", "timeZone"],
+        "properties": {
+          "authenticated": { "type": "boolean" },
+          "available": { "type": "boolean", "description": "Identity key, SMTP settings, and safe browser transport are configured." },
+          "csrfToken": { "type": ["string", "null"], "description": "Null on unsupported transport." },
+          "timeZone": { "type": ["string", "null"], "description": "Saved IANA time zone, or null for a guest." }
+        }
+      },
+      "CodeRequestV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["email"],
+        "properties": {
+          "email": { "type": "string", "format": "email", "maxLength": 320, "description": "Transient delivery address. Trimmed and normalized for lookup and rate limits." },
+          "purpose": { "type": "string", "enum": ["sign_in", "delete_account"], "default": "sign_in" }
+        }
+      },
+      "AuthChallengeV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["challengeId", "status", "expiresInSeconds"],
+        "properties": {
+          "challengeId": { "type": "string", "format": "uuid" },
+          "status": { "type": "string", "const": "requested" },
+          "expiresInSeconds": { "type": "integer", "const": 600, "description": "Lifetime from challenge creation." }
+        }
+      },
+      "CodeVerificationV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["challengeId", "code"],
+        "properties": {
+          "challengeId": { "type": "string", "format": "uuid" },
+          "code": { "type": "string", "pattern": "^[0-9]{6}$" }
+        }
+      },
+      "AuthVerificationV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status", "timeZone"],
+        "properties": {
+          "status": { "type": "string", "const": "verified" },
+          "timeZone": { "type": "string" }
+        }
+      },
+      "AccountPreferencesV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["timeZone"],
+        "properties": {
+          "timeZone": { "type": "string", "minLength": 1, "maxLength": 128, "description": "Validated, case-sensitive IANA time zone; the default is Etc/UTC." }
+        }
+      },
       "RiceCorrectionFixture": {
         "type": "object",
         "additionalProperties": false,

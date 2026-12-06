@@ -1,0 +1,167 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using NomNomCam.Api.Identity;
+using NomNomCam.Api.Storage;
+
+namespace NomNomCam.Api.Tests;
+
+internal sealed class IdentityTestSite : IDisposable
+{
+    internal const string Mount = "/nomnomcam";
+    private readonly string root = Path.Combine(AppContext.BaseDirectory, "identity-fixtures", Guid.NewGuid().ToString("N"));
+    private readonly List<WebApplicationFactory<Program>> factories = [];
+    internal TestClock Clock { get; } = new();
+    internal TestMailbox Mail { get; } = new();
+
+    internal IdentityTestSite()
+    {
+        Directory.CreateDirectory(Path.Combine(root, "contracts"));
+        Directory.CreateDirectory(Path.Combine(root, "wwwroot", "_expo"));
+        foreach (var name in new[] { "rice-correction.v1.json", "openapi.v1.json" })
+            File.Copy(Path.Combine(AppContext.BaseDirectory, "contracts", name), Path.Combine(root, "contracts", name));
+        File.WriteAllText(Path.Combine(root, "wwwroot", "build-base.json"), """{"baseUrl":"/nomnomcam"}""");
+        File.WriteAllText(Path.Combine(root, "wwwroot", "index.html"), """<script src="/nomnomcam/_expo/index.js"></script>""");
+        File.WriteAllText(Path.Combine(root, "wwwroot", "_expo", "index.js"), "");
+        File.WriteAllText(Path.Combine(root, "identity.key"), Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
+    }
+
+    internal WebApplicationFactory<Program> Start(params (string Name, string Value)[] configuration)
+    {
+        var factory = new FixtureFactory(this, configuration);
+        factories.Add(factory);
+        return factory;
+    }
+
+    internal static BrowserClient Browser(WebApplicationFactory<Program> factory, string origin = "https://nomnomcam.test",
+        CookieContainer? cookies = null) => new(factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri(origin),
+            AllowAutoRedirect = false,
+            HandleCookies = false
+        }), cookies ?? new CookieContainer());
+
+    internal static SqliteConnection OpenDatabase(WebApplicationFactory<Program> factory)
+    {
+        var connection = new SqliteConnection(factory.Services.GetRequiredService<NomNomCamDatabase>().ConnectionString);
+        connection.Open();
+        return connection;
+    }
+
+    public void Dispose()
+    {
+        foreach (var factory in factories)
+            factory.Dispose();
+        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(root, "data", "nomnomcam.db"),
+            ForeignKeys = true,
+            DefaultTimeout = 5
+        }.ToString());
+        SqliteConnection.ClearPool(connection);
+        Directory.Delete(root, recursive: true);
+    }
+
+    private sealed class FixtureFactory(IdentityTestSite site, (string Name, string Value)[] configuration)
+        : WebApplicationFactory<Program>
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.UseContentRoot(site.root);
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["BASE_URL"] = Mount,
+                    ["NomNomCam:DataDirectory"] = Path.Combine(site.root, "data"),
+                    ["NomNomCam:Identity:KeyFile"] = Path.Combine(site.root, "identity.key")
+                }.Concat(configuration.Select(row => new KeyValuePair<string, string?>(row.Name, row.Value)))));
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider>(site.Clock);
+                services.RemoveAll<IIdentityMail>();
+                services.AddSingleton<IIdentityMail>(site.Mail);
+            });
+        }
+    }
+}
+
+internal sealed class TestClock : TimeProvider
+{
+    private long ticks = new DateTimeOffset(2026, 12, 5, 0, 0, 0, TimeSpan.Zero).Ticks;
+    public override DateTimeOffset GetUtcNow() => new(Interlocked.Read(ref ticks), TimeSpan.Zero);
+    internal void Advance(TimeSpan amount) => Interlocked.Add(ref ticks, amount.Ticks);
+}
+
+internal sealed class TestMailbox : IIdentityMail
+{
+    private readonly ConcurrentQueue<(string Address, string Code, ChallengePurpose Purpose)> messages = new();
+    public bool IsConfigured { get; set; } = true;
+    internal bool FailDelivery { get; set; }
+    internal int Count => messages.Count;
+    internal string Code(string address, ChallengePurpose purpose) =>
+        messages.Last(message => message.Address == address && message.Purpose == purpose).Code;
+
+    public Task<bool> SendAsync(string recipient, string code, ChallengePurpose purpose, CancellationToken cancellationToken)
+    {
+        messages.Enqueue((recipient, code, purpose));
+        return Task.FromResult(!FailDelivery);
+    }
+}
+
+internal sealed class BrowserClient(HttpClient client, CookieContainer cookies) : IDisposable
+{
+    internal CookieContainer Cookies => cookies;
+    internal string? Csrf { get; private set; }
+
+    internal async Task<JsonElement> BootstrapAsync()
+    {
+        using var response = await SendAsync(HttpMethod.Get, "/auth/session");
+        response.EnsureSuccessStatusCode();
+        IdentityApiTests.AssertPrivate(response);
+        var state = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Csrf = state.GetProperty("csrfToken").GetString();
+        return state;
+    }
+
+    internal Cookie? Cookie(string name) =>
+        cookies.GetCookies(new Uri(client.BaseAddress!, $"{IdentityTestSite.Mount}/api/v1/auth/session"))[name];
+
+    internal async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body = null,
+        Action<HttpRequestMessage>? change = null, bool keepCookies = true)
+    {
+        var route = path.StartsWith("/health/", StringComparison.Ordinal) ? path : $"/api/v1{path}";
+        var uri = new Uri(client.BaseAddress!, IdentityTestSite.Mount + route);
+        using var request = new HttpRequestMessage(method, uri);
+        if (body is not null)
+            request.Content = JsonContent.Create(body);
+        if (method != HttpMethod.Get)
+        {
+            request.Headers.Add("Origin", uri.GetLeftPart(UriPartial.Authority));
+            if (Csrf is not null)
+                request.Headers.Add("X-CSRF-Token", Csrf);
+        }
+        var cookieHeader = cookies.GetCookieHeader(uri);
+        if (cookieHeader.Length > 0)
+            request.Headers.Add("Cookie", cookieHeader);
+        change?.Invoke(request);
+        var response = await client.SendAsync(request);
+        if (keepCookies && response.Headers.TryGetValues("Set-Cookie", out var headers))
+        {
+            foreach (var header in headers)
+                cookies.SetCookies(uri, header);
+        }
+        return response;
+    }
+
+    public void Dispose() => client.Dispose();
+}

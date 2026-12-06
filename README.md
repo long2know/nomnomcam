@@ -1,10 +1,12 @@
 # NomNomCam
 
-NomNomCam W0 is a read-only web preview. The Today, Add Meal, and History
+NomNomCam is currently a web preview. The Today, Add Meal, and History
 screens are shells. The guest sample demonstrates changing only cooked rice
 from one cup to half a cup: the illustrative estimate falls by **100 kcal,
 22 g carbs, 2 g protein, and 0.2 g fat**. The sample cannot be logged and resets
-on reload. There is no identity, diary storage, image upload, or inference in W0.
+on reload. W1 adds optional [passwordless browser identity](docs/identity-w1.md)
+at the API; the preview has no sign-in screen, diary endpoints, image upload,
+or inference.
 
 ## Run the container
 
@@ -28,9 +30,9 @@ The browser opens direct routes and checks the rice correction and reset.
 Stop the service with `docker compose --env-file .env.example down`.
 Compose binds loopback only; set
 `NOMNOMCAM_PORT` to override `8920`. The ASP.NET runtime listens on `8080`,
-without root or extra capabilities. The isolated `nomnomcam-data` volume is
-reserved; W0 does not write to it. The runtime needs no credentials or external
-services.
+without root or extra capabilities. The isolated `nomnomcam-data` volume holds
+the application SQLite database. The default preview needs no credentials,
+SMTP, or external services; passwordless sign-in is unavailable unless configured.
 
 `BASE_URL` defaults to `/nomnomcam`, can be `/` for the root, and otherwise
 must contain slash-separated segments of ASCII letters, numbers, `_` or `-`.
@@ -45,8 +47,9 @@ missing paths and assets are not routed to the SPA.
 ## W0 contracts
 
 The paths below are relative to the build base. `GET /health/live` confirms the
-host is responding; `GET /health/ready` indicates that the published assets and
-sample passed bootstrap checks (it does not check any external dependency).
+host is responding; `GET /health/ready` checks the migrated SQLite schema in
+addition to the published asset and sample checks at bootstrap. Neither probe
+depends on SMTP or inference.
 
 - `GET /api/v1/sample` serves the bundled [rice correction fixture](contracts/examples/rice-correction.v1.json).
   `GET /api/v1/openapi.json` serves its [versioned OpenAPI document](contracts/openapi.v1.json).
