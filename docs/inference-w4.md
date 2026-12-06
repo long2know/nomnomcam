@@ -92,8 +92,8 @@ NomNomCam__AI__Routes__AnalyzePhoto=local
 NomNomCam__AI__Routes__ProposeEdit=local
 NomNomCam__AI__Profiles__local__Driver=Ollama
 NomNomCam__AI__Profiles__local__Endpoint=http://ollama:11434
-NomNomCam__AI__Profiles__local__Model=qwen3-vl:2b
-NomNomCam__AI__Profiles__local__Digest=sha256:0635d9d857d497aeadba3d7d27485746c50554446f9f6ec01ef39788221adbe8
+NomNomCam__AI__Profiles__local__Model=qwen3-vl:2b-instruct
+NomNomCam__AI__Profiles__local__Digest=sha256:afc393e3572c07db0bc84aa460d928a16c75f3fbb9ca9e0dccc4fbd2dafb573e
 NomNomCam__AI__Profiles__local__Threads=4
 ```
 
@@ -108,6 +108,9 @@ completion and, for analysis, vision. `ai_model_not_installed`,
 `ai_completion_required` are different from `ai_unavailable`. The client does
 not receive configuration details. A tag change requires explicit review and
 restart with the correct digest; an unqualified route stays unavailable.
+The [2B Instruct tag](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct)
+is Apache-2.0 and distinct from `qwen3-vl:2b`, which resolves to the thinking
+variant and did not return complete JSON within the output budget in the smoke.
 `Threads` sets the Ollama CPU worker count (1–16, default 4). Match it to
 the cores assigned to the Ollama process; auto-detection can oversubscribe a
 CPU-affinity-restricted runner.
@@ -140,7 +143,7 @@ docker run --rm \
   ollama/ollama:0.40.19@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4 \
   -ec 'ollama serve & server=$!; trap "kill $server" EXIT;
        for try in 1 2 3 4 5; do ollama list >/dev/null 2>&1 && break; sleep 1; done;
-       ollama pull qwen3-vl:2b'
+       ollama pull qwen3-vl:2b-instruct'
 
 NOMNOMCAM_LOCAL_AI_ENABLED=true docker compose --env-file .env.example \
   -f compose.yaml -f compose.ollama.yaml --profile local-ai up --build --wait

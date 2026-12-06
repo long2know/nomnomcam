@@ -77,6 +77,9 @@ public sealed class OllamaAdapterTests
         Assert.False(editUser.TryGetProperty("images", out _));
         using var input = JsonDocument.Parse(editUser.GetProperty("content").GetString()!);
         Assert.Equal(draft.Items[0].Id, input.RootElement.GetProperty("itemId").GetString());
+        var system = t.Body.GetProperty("messages")[0].GetProperty("content").GetString()!;
+        Assert.Contains($"\"kind\":\"setPortion\",\"itemId\":\"{draft.Items[0].Id}\"", system, StringComparison.Ordinal);
+        Assert.Contains("\"portion\":{\"quantity\":0.5,\"unit\":\"g\"}", system, StringComparison.Ordinal);
         Assert.DoesNotContain("unrelated-private-name", t.Body.GetRawText(), StringComparison.Ordinal);
         Assert.DoesNotContain("private draft", t.Body.GetRawText(), StringComparison.Ordinal);
     }
@@ -90,9 +93,11 @@ public sealed class OllamaAdapterTests
         await Fails(provider.AnalyzePhoto(Profile, new byte[] { 1 }, new(1), ct), InferenceReason.InvalidOutput);
         responses.Chat = $$"""{"model":"{{Profile.Model}}","done":true,"message":{"role":"assistant","tool_calls":[],"content":"{}"} }""";
         await Fails(provider.AnalyzePhoto(Profile, new byte[] { 1 }, new(1), ct), InferenceReason.InvalidOutput);
+        responses.Chat = $$"""{"model":"{{Profile.Model}}","done":true,"done_reason":"length","message":{"role":"assistant","thinking":"Unfinished.","content":""} }""";
+        await Fails(provider.AnalyzePhoto(Profile, new byte[] { 1 }, new(1), ct), InferenceReason.InvalidOutput);
         responses.Chat = $$"""{"model":"{{Profile.Model}}","done":true,"remote_model":"other","message":{"role":"assistant","content":"{}"} }""";
         await Fails(provider.AnalyzePhoto(Profile, new byte[] { 1 }, new(1), ct), InferenceReason.ModelNotLocal);
-        Assert.Equal(3, responses.Requests.Count);
+        Assert.Equal(4, responses.Requests.Count);
     }
 
     [Fact]
