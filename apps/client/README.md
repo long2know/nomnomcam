@@ -27,6 +27,11 @@ Signed-in users can optionally [review a photo or an edit suggestion](../../docs
 in the same editor. The guest routes remain local, and Apply to draft never logs
 or changes a confirmed meal.
 
+The shared header shows the build version on guest and signed-in pages. The
+System appearance follows the browser's color preference. Light and Dark
+override it, and only that choice is saved locally in the browser. Choose
+System again to clear the override.
+
 ## Build and verify
 
 From `apps/client`, with Node **24.23.0** and its bundled npm **11.21.3**:
@@ -42,8 +47,9 @@ CHROMIUM_PATH=/path/to/chromium npm run test:web
 
 The browser check serves the actual export on loopback at its base path. It
 checks the 320px and desktop layouts, keyboard focus, navigation and refreshes,
-draft discard, the rice-only correction and reset, and the absence of guest
-requests or persistence. Set `W3_SCREENSHOTS=1` to write local evidence under
+appearance overrides and system changes, draft discard, and the rice-only
+correction and reset. The guest demo makes no API requests and persists no
+diary data. Set `W3_SCREENSHOTS=1` to write local evidence under
 `.cache/screenshots/<engine>/`. Set `NOMNOMCAM_TEST_BROWSER=webkit` to use the
 installed Playwright WebKit instead of Chromium. If Chromium isn't installed, run
 `PLAYWRIGHT_BROWSERS_PATH="$PWD/.browser-cache" npm exec -- playwright-core install chromium --only-shell`
@@ -52,6 +58,9 @@ and then `npm run test:web`.
 To test an already-running image, set `W0_URL` to its full mounted URL, such as
 `http://127.0.0.1:8080/nomnomcam`, and run `npm run test:web`. This mode needs
 no local export. Set `W0_BROWSER` or `CHROMIUM_PATH` to use an installed Chromium.
+The browser tests expect `Development build` by default. For a stamped build,
+set `NOMNOMCAM_EXPECTED_BUILD_VERSION` to the version without `v` and
+`NOMNOMCAM_EXPECTED_BUILD_REVISION` to its commit.
 
 With the optional loopback Mailpit setup in the identity guide, test real sign-in,
 time zone changes, sign-out, verified deletion, and the private diary in Chromium:
@@ -76,6 +85,13 @@ from the build’s base path and serve `index.html` for the Today, Add Meal,
 History, Account and guest sample SPA routes, plus `/meal/<guid>` for private
 meal details. Serve the API under the same base path. No Expo server or SSR runs
 in production.
+
+The Docker export inlines its `VERSION` and `REVISION` build arguments (the
+same values as the OCI labels) via `EXPO_PUBLIC_BUILD_VERSION` and
+`EXPO_PUBLIC_BUILD_REVISION`. Regular local exports and image builds without a
+version show `Development build`. There is no runtime version setting or
+metadata request. Serve the HTML entry with `Cache-Control: no-store` so a
+reload after an image update can pick up the new content-hashed script.
 
 Set `BASE_URL=/` to build for an origin root, or set a path such as
 `BASE_URL=/preview/nutrition`. Each segment allows only ASCII letters, digits,

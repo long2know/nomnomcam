@@ -2,7 +2,9 @@ import { Link, usePathname, type Href } from "expo-router";
 import Head from "expo-router/head";
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
-import { color, radius, space, webFocus } from "./tokens";
+import { createThemedStyles, useAppearance } from "./appearance";
+import { buildRevision, buildStamp } from "./build-stamp";
+import { radius, space, webFocus } from "./tokens";
 
 type ActionProps = { children: string; label?: string; variant?: "primary" | "secondary" | "nav" | "tab" | "entry" | "danger" } & (
   | { href: Href; current?: boolean; onPress?: never; disabled?: never; selected?: never }
@@ -13,6 +15,7 @@ type ActionProps = { children: string; label?: string; variant?: "primary" | "se
 );
 
 export function Action({ children, label, href, onPress, variant = "primary", current, disabled, selected }: ActionProps) {
+  const styles = useStyles();
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [pressed, setPressed] = useState(false);
@@ -37,6 +40,7 @@ export function Action({ children, label, href, onPress, variant = "primary", cu
       accessibilityLabel={label}
       aria-current={current ? "page" : undefined}
       aria-pressed={selected}
+      accessibilityState={Platform.OS !== "web" && selected !== undefined ? { selected } : undefined}
       disabled={disabled}
       onPress={onPress}
       onPressIn={() => setPressed(true)}
@@ -72,7 +76,10 @@ const navigation = [
   { href: "/history", label: "History" },
 ] as const;
 
+const webStampProps = Platform.OS === "web" && buildRevision ? { dataSet: { buildRevision } } : {};
+
 export function SiteFrame({ children, badge, diary = false }: { children: ReactNode; badge?: string; diary?: boolean }) {
+  const styles = useStyles();
   const path = usePathname();
   const compact = useWindowDimensions().width < 600;
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -87,7 +94,10 @@ export function SiteFrame({ children, badge, diary = false }: { children: ReactN
         <View style={[styles.bannerInner, compact && styles.compact, compact && styles.compactBanner]}>
           <View style={styles.identity}>
             <PlateStamp />
-            <Text style={styles.brand}>NomNomCam</Text>
+            <View style={styles.wordmark}>
+              <Text style={styles.brand}>NomNomCam</Text>
+              <Text {...webStampProps} testID="build-stamp" style={styles.buildStamp}>{buildStamp}</Text>
+            </View>
           </View>
           <View role="navigation" accessibilityLabel="Primary" style={[styles.navigation, compact && styles.compactNavigation]}>
             {navigation.map(({ href, label }) => (
@@ -100,6 +110,7 @@ export function SiteFrame({ children, badge, diary = false }: { children: ReactN
               <Action href={accountHref} variant="tab" current={path === accountHref}>Account</Action>
             </View>
           </View>
+          <AppearanceChoices />
         </View>
       </View>
       <View role="main" testID="notebook-frame" style={[styles.main, compact && styles.compact]}>{children}</View>
@@ -112,7 +123,23 @@ export function SiteFrame({ children, badge, diary = false }: { children: ReactN
   );
 }
 
+function AppearanceChoices() {
+  const styles = useStyles();
+  const { preference, setPreference } = useAppearance();
+  return (
+    <View role="group" accessibilityLabel="Appearance" style={styles.appearance}>
+      <Caption>Appearance</Caption>
+      <View style={styles.appearanceChoices}>
+        {([["system", "System"], ["light", "Light"], ["dark", "Dark"]] as const).map(([value, name]) => (
+          <Action key={value} variant="nav" selected={preference === value} onPress={() => setPreference(value)}>{name}</Action>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 export function PlateStamp({ large = false }: { large?: boolean }) {
+  const styles = useStyles();
   return (
     <View aria-hidden accessibilityElementsHidden pointerEvents="none" style={[styles.stamp, large && styles.stampLarge]}>
       {large && <View style={styles.stampRules} />}
@@ -126,6 +153,7 @@ export function PlateStamp({ large = false }: { large?: boolean }) {
 export function Page({ title, eyebrow, description, meta, children }: {
   title: string; eyebrow?: string; description?: string; meta?: ReactNode; children: ReactNode;
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.page}>
       <Head><title>{`${title} | NomNomCam`}</title></Head>
@@ -141,6 +169,7 @@ export function Page({ title, eyebrow, description, meta, children }: {
 }
 
 export function Heading({ level, children, id }: { level: 1 | 2 | 3; children: ReactNode; id?: string }) {
+  const styles = useStyles();
   const compact = useWindowDimensions().width < 600;
   return (
     <Text nativeID={id} role="heading" aria-level={level} style={[styles[`heading${level}`], compact && level === 1 && styles.compactHeading]}>
@@ -150,10 +179,12 @@ export function Heading({ level, children, id }: { level: 1 | 2 | 3; children: R
 }
 
 export function Body({ children }: { children: ReactNode }) {
+  const styles = useStyles();
   return <Text style={styles.body}>{children}</Text>;
 }
 
 export function Caption({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "error" }) {
+  const styles = useStyles();
   return <Text style={[styles.caption, tone === "error" && styles.errorText]}>{children}</Text>;
 }
 
@@ -166,19 +197,23 @@ export function Message({ children, error = false }: { children: ReactNode; erro
 }
 
 export function Kicker({ children, tone }: { children: ReactNode; tone?: "review" }) {
+  const styles = useStyles();
   return <Text style={[styles.kicker, tone === "review" && styles.reviewKicker]}>{children}</Text>;
 }
 
 export function Card({ children, testID }: { children: ReactNode; testID?: string }) {
+  const styles = useStyles();
   const compact = useWindowDimensions().width < 600;
   return <View style={[styles.card, compact && styles.compactCard]} testID={testID}>{children}</View>;
 }
 
 export function LedgerSection({ children, testID }: { children: ReactNode; testID?: string }) {
+  const styles = useStyles();
   return <View style={styles.ledgerSection} testID={testID}>{children}</View>;
 }
 
 export function NotebookGrid({ summary, detail, detailFirst = false }: { summary: ReactNode; detail: ReactNode; detailFirst?: boolean }) {
+  const styles = useStyles();
   const wide = useWindowDimensions().width >= 820;
   const summaryColumn = <View key="summary" style={[styles.column, wide && styles.leftColumn]}>{summary}</View>;
   const detailColumn = <View key="detail" style={[styles.column, wide && styles.rightColumn]}>{detail}</View>;
@@ -190,10 +225,12 @@ export function NotebookGrid({ summary, detail, detailFirst = false }: { summary
 }
 
 export function ActionGroup({ children }: { children: ReactNode }) {
+  const styles = useStyles();
   return <View style={styles.actionGroup}>{children}</View>;
 }
 
 export function Callout({ heading, children, action }: { heading: string; children: ReactNode; action?: ReactNode }) {
+  const styles = useStyles();
   const wide = useWindowDimensions().width >= 680;
   return (
     <View style={[styles.callout, wide && styles.calloutWide]}>
@@ -209,7 +246,7 @@ export function Callout({ heading, children, action }: { heading: string; childr
 const frame = { width: "100%", maxWidth: 1040, alignSelf: "center", paddingHorizontal: space.xl } as const;
 const editorial = Platform.select({ web: 'Georgia, "Times New Roman", serif', ios: "Georgia", default: "serif" });
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((color) => StyleSheet.create({
   viewport: {
     flex: 1,
     backgroundColor: color.paper,
@@ -240,7 +277,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: space.s,
     minHeight: 44,
+    flexShrink: 1,
   },
+  wordmark: { minWidth: 0 },
   stamp: {
     alignItems: "center",
     justifyContent: "center",
@@ -309,12 +348,20 @@ const styles = StyleSheet.create({
     letterSpacing: -0.5,
     lineHeight: 28,
   },
+  buildStamp: {
+    color: color.neutralForeground2,
+    fontSize: 13,
+    lineHeight: 18,
+    fontVariant: ["tabular-nums"],
+  },
   navigation: {
     flexDirection: "row",
     gap: 2,
   },
   compactNavigation: { width: "100%" },
   compactTab: { flex: 1, minWidth: 0 },
+  appearance: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: space.s },
+  appearanceChoices: { flexDirection: "row", flexWrap: "wrap", gap: 2 },
   main: {
     ...frame,
     paddingTop: space.xxl,
@@ -432,7 +479,7 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   errorText: {
-    color: color.dangerBackground,
+    color: color.dangerForeground,
   },
   kicker: {
     color: color.brandForeground,
@@ -478,7 +525,7 @@ const styles = StyleSheet.create({
     backgroundColor: color.dangerBackgroundHover,
   },
   onColorText: {
-    color: color.neutralBackground1,
+    color: color.foregroundOnAccent,
   },
   secondary: {
     borderWidth: 1,
@@ -515,7 +562,7 @@ const styles = StyleSheet.create({
   current: { borderBottomColor: color.brandForeground },
   selectedBorder: { borderColor: color.brandForeground },
   focus: {
-    ...(Platform.OS === "web" ? webFocus : { borderColor: color.focusStroke }),
+    ...(Platform.OS === "web" ? webFocus(color) : { borderColor: color.focusStroke }),
   },
   disabled: {
     backgroundColor: color.paper,
@@ -524,4 +571,4 @@ const styles = StyleSheet.create({
   disabledText: {
     color: color.neutralForeground2,
   },
-});
+}));

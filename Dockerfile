@@ -1,11 +1,16 @@
+ARG VERSION=dev
+ARG REVISION=unknown
+
 FROM node:24.23.0-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143 AS web
 ARG BASE_URL=/nomnomcam
+ARG VERSION
+ARG REVISION
 WORKDIR /src/apps/client
 COPY apps/client/package.json apps/client/package-lock.json ./
 RUN npm ci
 COPY apps/client/ ./
 COPY contracts/ /src/contracts/
-RUN BASE_URL="${BASE_URL}" npm run export:web
+RUN BASE_URL="${BASE_URL}" EXPO_PUBLIC_BUILD_VERSION="${VERSION}" EXPO_PUBLIC_BUILD_REVISION="${REVISION}" npm run export:web
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0.404-noble@sha256:cf3f65c82e25016f002204a1940137934f5a368b4fa7084b6b744b08a4832eff AS publish
 ARG TARGETARCH
@@ -24,8 +29,8 @@ RUN dotnet publish src/NomNomCam.Api/NomNomCam.Api.csproj -c Release --no-restor
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.15-noble@sha256:446dbac5f41166b69462c29c109999b5bfc893993c4fe112cfe4a25e953272c5
 ARG BASE_URL=/nomnomcam
-ARG VERSION=0.1.0-w0
-ARG REVISION=unknown
+ARG VERSION
+ARG REVISION
 LABEL org.opencontainers.image.title="NomNomCam" \
       org.opencontainers.image.source="https://github.com/long2know/nomnomcam" \
       org.opencontainers.image.version="${VERSION}" \

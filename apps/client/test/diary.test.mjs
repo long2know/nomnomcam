@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { assertVisibleFocus } from "./browser-helpers.mjs";
+import { appearanceButton, assertAppearance, assertBuildStamp, assertReadable, assertVisibleFocus } from "./browser-helpers.mjs";
 import { apiResponse, connectToLocalServices, runLive } from "./e2e-helpers.mjs";
 
 test("the private browser diary drafts, logs, corrects and deletes against the real API", {
@@ -11,7 +11,7 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
   timeout: 100_000,
 }, async (t) => {
   const { app, prefix, browser, engine, getCode } = await connectToLocalServices(t);
-  const context = await browser.newContext({ viewport: { width: 320, height: 740 }, locale: "en-US", timezoneId: "America/Los_Angeles" });
+  const context = await browser.newContext({ viewport: { width: 320, height: 740 }, locale: "en-US", timezoneId: "America/Los_Angeles", colorScheme: "light" });
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
   const main = page.getByRole("main");
@@ -19,7 +19,10 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
   const api = (path, method, status) => apiResponse(page, app, prefix, path, method, status);
   const button = (name) => main.getByRole("button", { name, exact: true });
   const field = (name) => main.getByLabel(name, { exact: true });
-  const heading = (name) => main.getByRole("heading", { name, exact: true, level: 1 }).waitFor();
+  const heading = async (name) => {
+    await main.getByRole("heading", { name, exact: true, level: 1 }).waitFor();
+    await assertBuildStamp(page);
+  };
   const errors = [];
   const requests = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -68,6 +71,16 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
 
   await nav.getByRole("link", { name: "Add Meal" }).click();
   await heading("Add Meal");
+  await appearanceButton(page, "Dark").click();
+  await assertAppearance(page, "Dark", "dark");
+  const assistant = main.getByTestId("draft-tools");
+  await assertReadable(assistant.getByRole("heading", { name: "Add from a photo" }), "dark");
+  await assistant.getByLabel("Meal photo file").setInputFiles({
+    name: "wrong-format.txt", mimeType: "text/plain", buffer: Buffer.from("Not a photo"),
+  });
+  const photoError = assistant.getByRole("alert").getByText(/Choose JPEG, PNG or WebP/);
+  await photoError.waitFor();
+  await assertReadable(photoError, "dark");
   assert.equal(await field("Food name").inputValue(), "");
   const day = await field("Eaten date").inputValue();
   await field("Meal name").fill("Notebook bowl");
@@ -86,6 +99,8 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
   await page.waitForURL((url) => url.searchParams.get("draft") === incomplete.draftId);
   await page.reload();
   await field("Food name").waitFor();
+  await assertAppearance(page, "Dark", "dark");
+  await assertReadable(field("Food name"), "dark");
   assert.equal(await field("Protein (g)").inputValue(), "");
   assert.equal(await field("Carbs (g)").inputValue(), "0");
 
@@ -130,10 +145,12 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
   }
   await nav.getByRole("link", { name: "Today" }).click();
   await main.getByTestId("confirmed-totals").getByText("285.4").waitFor();
+  await assertBuildStamp(page);
   assert.equal(await main.getByRole("link", { name: "Notebook bowl", exact: true }).count(), 1);
   await visual(page, engine, "private-today-320");
 
   await nav.getByRole("link", { name: "History" }).click();
+  await heading("History");
   await field("From date").fill(day);
   await field("To date").fill(day);
   await button("Apply dates").click();

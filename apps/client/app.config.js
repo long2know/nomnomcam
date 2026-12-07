@@ -7,6 +7,7 @@ module.exports = {
   slug: "nomnomcam",
   version: "0.1.0",
   scheme: "nomnomcam",
+  userInterfaceStyle: "automatic",
   plugins: ["expo-router"],
   web: {
     bundler: "metro",

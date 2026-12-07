@@ -27,11 +27,14 @@ for (const name of ['live', 'ready']) {
 }
 
 const html = /^text\/html\b/;
-const index = await (await request(`${basePath}/`, { contentType: html })).text();
+const entry = await request(`${basePath}/`, { contentType: html });
+assert.equal(entry.headers.get('cache-control'), 'no-store', 'the SPA entry must load the current build');
+const index = await entry.text();
 assert.match(index, /<!doctype html>/i);
 assert.match(index, /id=["']root["']/, 'Expo index should contain its React mount');
-for (const route of ['/history', '/add-meal', '/sample', '/account', '/meal/00000000-0000-0000-0000-000000000001', ...(basePath ? [''] : [])]) {
+for (const route of ['/history', '/add-meal', '/sample', '/account', '/meal/00000000-0000-0000-0000-000000000001', '/index.html', ...(basePath ? [''] : [])]) {
   const direct = await request(`${basePath}${route}`, { contentType: html });
+  assert.equal(direct.headers.get('cache-control'), 'no-store', `${route} must load the current build`);
   assert.equal(await direct.text(), index, `${route} must serve the exported SPA entry`);
 }
 

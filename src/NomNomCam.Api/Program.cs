@@ -83,6 +83,9 @@ app.Use(async (context, next) =>
         context.Response.Headers["X-Request-ID"] = context.TraceIdentifier;
         if (ApiProblems.IsApi(context.Request.Path))
             context.Response.Headers.CacheControl = "private, no-store";
+        else if (context.Response.ContentType?.StartsWith("text/html", StringComparison.Ordinal) == true)
+            // A new image's SPA entry points to its own content-hashed bundle and build stamp.
+            context.Response.Headers.CacheControl = "no-store";
         return Task.CompletedTask;
     });
 
