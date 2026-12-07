@@ -57,8 +57,8 @@ cp -n .env.example .env
 chmod 0600 .env
 # Edit .env. Set this example shell path to match DOCKER_DATA in that file:
 base=/PATH/TO/PRIVATE_LOCAL_STORAGE/nomnomcam
-# Fresh installation only. Substitute your configured UID/GID if not 1000:1000:
-sudo install -d -m 0700 -o 1000 -g 1000 "$base/data"
+# Fresh installation; ordinary mkdir works when the app can use the resulting directory:
+mkdir -p "$base/data"
 compose=(docker compose -f compose.production.yaml)
 ```
 
@@ -73,11 +73,23 @@ the TLS proxy for that exact mount. `compose.yaml` passes
 The app refuses to start if the runtime path and image export disagree.
 
 The single writable bind is `$base/data`. Docker will not create its source.
-Match its `0700` mode and ownership to the configured non-root
-`NOMNOMCAM_UID:NOMNOMCAM_GID` (default `1000:1000`). No key generation or
-mount is needed: the app manages private `/data/keys` and its protected
-lookup key `/data/identity.lookup.v1`. Preserve them together with the database.
-Do not delete or regenerate them during upgrades or restores.
+Starting with v0.1.1, existing storage and rsync copies do not need a specific
+mode or owner. The non-root app (`NOMNOMCAM_UID:NOMNOMCAM_GID`, default
+`1000:1000`) must be able to traverse and write the data and keyring directories,
+read the matching keys, and use the database and SQLite sidecars. Preflight
+checks the bind and file types; the app exercises access as its container user.
+If access fails, grant it to that identity on the host instead of running the
+app as root. The app does not change modes or ownership on existing storage.
+
+No separate key generation or mount is needed. On a fresh install, the app
+creates the database, keyring and lookup files privately on Unix filesystems
+that honor creation permissions. SQLite derives new WAL and SHM permissions
+from the database, including on restores. Keep `/data/keys` and
+`/data/identity.lookup.v1` with the database.
+Do not delete or regenerate them during upgrades or restores. Existing modes
+and ACLs are the operator's responsibility: the diary database and Data
+Protection XML keys are not encrypted by the app. Restrict host access to all
+copies, including rsync destinations, and use encrypted storage and backups.
 An existing database created with the legacy explicit key must keep that
 key and configuration; starting it with the fresh-install defaults is not
 a key migration.
@@ -116,24 +128,19 @@ stop every writer and take a cold, encrypted copy of the complete legacy
 volume and its matching identity key before changing permissions or running
 migrations. This is a rollback copy for compatible 1A code, not a qualified
 production restore. On the local Docker host, an authorized operator can
-normalize just the directory modes and owners before starting the new image:
+locate and check the volume before starting the new image:
 
 ```bash
 set -euo pipefail
 legacy_data="$(docker volume inspect --format '{{if and (eq .Driver "local") (not .Options)}}{{.Mountpoint}}{{end}}' nomnomcam-data)"
-[[ "$legacy_data" == /* && -f "$legacy_data/nomnomcam.db" && ! -L "$legacy_data" && ! -L "$legacy_data/keys" ]]
-install -d -m 0700 -o 1654 -g 1654 -- "$legacy_data/keys"
-chown -- 1654:1654 "$legacy_data" "$legacy_data/keys"
-chmod -- 0700 "$legacy_data" "$legacy_data/keys"
-for dir in "$legacy_data" "$legacy_data/keys"; do
-  test "$(stat -c '%u:%g:%a' -- "$dir")" = 1654:1654:700
-done
+[[ "$legacy_data" == /* && -f "$legacy_data/nomnomcam.db" && ! -L "$legacy_data/nomnomcam.db" &&
+   ! -L "$legacy_data" && ! -L "$legacy_data/keys" ]]
 ```
 
 Keep any existing keyring, database and identity key. Verify existing files
-remain accessible to the app UID; do not apply `chmod` recursively. If the
-filesystem cannot report the required ownership and mode, move the data to
-suitable private local storage rather than weakening the checks.
+are accessible to the configured app user (`1654` in the stock development
+image). If that identity cannot use the volume, fix access on the host; no
+recursive ownership or mode changes are needed.
 
 ## TLS proxy and startup
 
@@ -296,9 +303,10 @@ retention, including offsite copies. Maintain a separate, access-controlled
 catalog of their source installation and capture times. A backup includes the
 SQLite DB and any WAL/sidecars, any application files in `/data`, the matching
 Data Protection `/data/keys`, and the matching `/data/identity.lookup.v1`.
-Keep the protected lookup file with its keyring. Preserve `0700` and the
-configured UID/GID on both data directories and protect the key XML at rest.
-Store the manifest digest, ownership,
+Keep the protected lookup file with its keyring. A cold rsync copy must
+include the same complete set and be stored and transferred privately.
+Verify that restored files are accessible to the app without exposing them
+to other host users. Store the manifest digest, original app UID/GID,
 version, source revision, and applied identity/diary migration IDs with it.
 Do not include the SMTP password or registry credentials.
 
@@ -327,8 +335,7 @@ image="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end
 export NOMNOMCAM_PRODUCTION_IMAGE="$image" NOMNOMCAM_PULL_POLICY=never
 "${compose[@]}" stop -t 30 nomnomcam
 for dir in "$base/data" "$base/data/keys"; do
-  [[ -d "$dir" && ! -L "$dir" ]]
-  test "$(stat -c '%u:%g:%a' -- "$dir")" = "$owner:700"
+  [[ -d "$dir" && ! -L "$dir" && -r "$dir" && -x "$dir" ]]
 done
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 snapshot="$BACKUP_DIRECTORY/$INSTANCE_ID-$stamp.tar.age"
@@ -394,9 +401,10 @@ old snapshot**. Discard failed `.partial` files; they are not backups.
    an incompatible migration, restore a verified pre-migration snapshot
    into a fresh bind and replay newer deletions with a compatible image.
 2. Decrypt the trusted archive into a **new empty and private** local root.
-   As a privileged operator, preserve numeric ownership and modes.
-   Preflight before replay verifies the restored `/data` and `/data/keys`
-   still have the backed-up UID/GID and `0700`:
+   This example preserves numeric ownership and modes from the archive;
+   they are not required to match the original if the restored bind is still
+   private and accessible to the app's non-root identity. Preflight checks
+   the mounted paths and file types before replay:
 
    ```bash
    restore_root=/PATH/TO/NEW_EMPTY_PRIVATE_ROOT
@@ -441,7 +449,9 @@ old snapshot**. Discard failed `.partial` files; they are not backups.
    meal edits or other subsequent writes.
 4. With the bind still offline, discard restored login sessions and in-flight
    codes so already signed-out sessions cannot come back with the snapshot.
-   On the supported identity schema, run this only on the fresh restore:
+   On the supported identity schema, run this only on the fresh restore. Use
+   the configured app user when it has access to the host path so any SQLite
+   sidecars it creates will also be accessible when the app restarts:
 
    ```bash
    db="$DOCKER_DATA/nomnomcam/data/nomnomcam.db"
@@ -449,12 +459,6 @@ old snapshot**. Discard failed `.partial` files; they are not backups.
      'PRAGMA foreign_keys=ON; BEGIN IMMEDIATE; DELETE FROM auth_sessions; DELETE FROM auth_challenges; COMMIT;'
    test "$(sqlite3 -batch -readonly "$db" 'PRAGMA integrity_check;')" = ok
    test -z "$(sqlite3 -batch -readonly "$db" 'PRAGMA foreign_key_check;')"
-   for file in "$db" "$db-wal" "$db-shm"; do
-     if [[ -e "$file" ]]; then
-       chown "$owner" "$file"
-       chmod 0600 "$file"
-     fi
-   done
    ```
 
 5. Start with `up --no-build --pull never --wait` against the fresh bind.
@@ -486,7 +490,9 @@ do not rebuild, and clean up even on failure.
   plans with the candidate manifest and synthetic mounts; it also renders the
   optional Ollama overlay when present without starting it. Its test-only
   Compose override runs the exact loaded image ID with `pull_policy: never`,
-  separate private default `1000:1000` binds and loopback-published test endpoints.
+  separate synthetic `1000:1000` binds and loopback-published test endpoints.
+  It verifies that the app leaves a fresh `0755` bind alone, creates private
+  SQLite and key files, and preserves different modes on a restored copy.
   It exercises the private HTTPS upstream and authenticated STARTTLS to a
   disposable Mailpit using synthetic `.env` settings and an app-only trust
   anchor for that SMTP fixture. Chromium and WebKit run the guest and private

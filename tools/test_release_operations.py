@@ -68,7 +68,7 @@ class ProductionComposeTests(unittest.TestCase):
 
     def check_fixture(self, config, owner=(1000, 1000), **mode_overrides):
         # Git worktrees on FUSE can report 0777 after chmod; synthesize POSIX uid/gid/modes, not paths or file contents.
-        modes = {"data": 0o700, "keys": 0o700, "identity.lookup.v1": 0o600, "smtp.password": 0o600, **mode_overrides}
+        modes = {"smtp.password": 0o600, **mode_overrides}
         original_stat = Path.stat
 
         def fake_stat(path, *args, **kwargs):
@@ -177,11 +177,34 @@ class ProductionComposeTests(unittest.TestCase):
             self.check_fixture(self.rendered())
         self.assertFalse((self.install / "data").exists())
 
-    def test_loose_data_or_keyring_mode_blocks_start(self):
+    def test_preflight_leaves_restored_storage_access_to_the_container_user(self):
         config = self.rendered()
-        for directory, target in [("data", "/data"), ("keys", "/data/keys")]:
-            with self.subTest(target=target), self.assertRaisesRegex(ValueError, f"mode for {target}\\.$"):
-                self.check_fixture(config, **{directory: 0o750})
+        data = self.install / "data"
+        lookup = data / "identity.lookup.v1"
+        lookup.write_text("synthetic protected lookup content")
+        for data_mode, keys_mode, lookup_mode in [(0o755, 0o755, 0o644), (0o775, 0o750, 0o640)]:
+            with self.subTest(data_mode=oct(data_mode), keys_mode=oct(keys_mode), lookup_mode=oct(lookup_mode)):
+                self.check_fixture(config, owner=(2000, 3000),
+                                   **{"data": data_mode, "keys": keys_mode, "identity.lookup.v1": lookup_mode})
+
+    def test_preflight_rejects_symlinked_or_wrong_type_storage(self):
+        config = self.rendered()
+        data = self.install / "data"
+        keys = data / "keys"
+        keys.rmdir()
+        keys.symlink_to(self.install / "secrets", target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, "Incorrect file type for /data/keys"):
+            self.check_fixture(config)
+        keys.unlink()
+        keys.mkdir()
+        lookup = data / "identity.lookup.v1"
+        lookup.mkdir()
+        with self.assertRaisesRegex(ValueError, "Incorrect file type for /data/identity.lookup.v1"):
+            self.check_fixture(config)
+        lookup.rmdir()
+        lookup.symlink_to(data / "missing-key")
+        with self.assertRaisesRegex(ValueError, "Incorrect file type for /data/identity.lookup.v1"):
+            self.check_fixture(config)
 
     def test_missing_storage_root_and_invalid_interpolated_values_are_rejected(self):
         root = self.env.pop("DOCKER_DATA")
@@ -202,21 +225,16 @@ class ProductionComposeTests(unittest.TestCase):
                 finally:
                     self.env = env
 
-    def test_pinned_image_and_configurable_uid_gid_use_matching_private_storage(self):
+    def test_pinned_image_and_configurable_uid_gid(self):
         self.env.update(NOMNOMCAM_PRODUCTION_IMAGE=f"ghcr.io/long2know/nomnomcam@{DIGEST}",
                         NOMNOMCAM_PULL_POLICY="never", NOMNOMCAM_UID="1700", NOMNOMCAM_GID="1701",
                         NOMNOMCAM_HOST_PORT="9998")
         config = self.rendered()
         app = config["services"]["nomnomcam"]
         self.assertEqual((app["image"], app["pull_policy"]), (self.env["NOMNOMCAM_PRODUCTION_IMAGE"], "never"))
+        self.assertEqual(app["user"], "1700:1701")
         self.assertEqual((app["ports"][0]["host_ip"], str(app["ports"][0]["published"])), ("127.0.0.1", "9998"))
-        self.check_fixture(config, owner=(1700, 1701))
-        with self.assertRaisesRegex(ValueError, "UID/GID or mode for /data"):
-            self.check_fixture(config)
-        lookup = self.install / "data/identity.lookup.v1"
-        lookup.write_text("synthetic protected lookup content")
-        with self.assertRaisesRegex(ValueError, "mode for /data/identity.lookup.v1"):
-            self.check_fixture(config, owner=(1700, 1701), **{"identity.lookup.v1": 0o644})
+        self.check_fixture(config)
 
     def check_model_app(self, config, base):
         self.check_fixture(config)

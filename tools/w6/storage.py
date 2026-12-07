@@ -123,6 +123,9 @@ def main(mode, base, run, manifest, image):
 
     # The source and restored app are both stopped. Do not revive signed-out sessions or old challenges.
     db = base / "data/nomnomcam.db"
+    for path in (db, db.with_name(db.name + "-wal"), db.with_name(db.name + "-shm")):
+        if path.exists() or path.is_symlink():
+            require(path.is_file() and not path.is_symlink(), "Restored database or sidecar is not a regular file")
     with closing(sqlite3.connect(f"{db.as_uri()}?mode=rw", uri=True)) as connection:
         connection.execute("PRAGMA foreign_keys = ON")
         restored = describe(connection, base)
@@ -140,12 +143,6 @@ def main(mode, base, run, manifest, image):
             connection.execute("DELETE FROM auth_challenges")
             connection.execute("DELETE FROM auth_sessions")
             integrity(connection)
-    data_owner = db.parent.stat()
-    for path in [db, db.with_name(db.name + "-wal"), db.with_name(db.name + "-shm")]:
-        if path.exists():
-            require(path.is_file() and not path.is_symlink(), "Restored database or sidecar is not a regular file")
-            os.chown(path, data_owner.st_uid, data_owner.st_gid)
-            path.chmod(0o600)
 
 
 if __name__ == "__main__":

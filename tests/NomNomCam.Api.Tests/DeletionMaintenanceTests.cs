@@ -105,30 +105,55 @@ public sealed class DeletionMaintenanceTests
         Assert.Contains("public web root", Assert.Throws<InvalidOperationException>(() => IdentityTestSite.Browser(app)).Message);
     }
 
-    [Fact]
-    public async Task StartupRefusesAnUnavailableOrInsecureKeyDirectory()
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task StartupRefusesNonDirectoryOrLinkedStorage(bool keyring, bool symlink)
     {
-        if (OperatingSystem.IsWindows())
+        if (symlink && OperatingSystem.IsWindows())
             return;
 
         using var site = new IdentityTestSite();
-        const string sentinel = "private-sentinel";
-        const UnixFileMode privateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-        const UnixFileMode insecureMode = privateMode | UnixFileMode.GroupRead;
-        var directory = site.CreatePrivateDirectory(sentinel);
-        var keys = site.CreatePrivateDirectory(Path.Combine(sentinel, "keys"));
-        File.SetUnixFileMode(keys, insecureMode);
-        Assert.Equal(privateMode, File.GetUnixFileMode(directory));
-        Assert.Equal(insecureMode, File.GetUnixFileMode(keys));
+        var root = Path.GetDirectoryName(site.DataDirectory)!;
+        var data = Path.Combine(root, "private-sentinel-bind");
+        if (keyring)
+            Directory.CreateDirectory(data);
+        var path = keyring ? Path.Combine(data, "keys") : data;
+        var target = site.CreatePrivateDirectory("private-sentinel-target");
+        if (symlink)
+            Directory.CreateSymbolicLink(path, target);
+        else
+            File.WriteAllText(path, "fixture-not-a-directory");
 
-        var result = await DeletionCliTest.RunWebStartupAsync(Path.GetDirectoryName(directory)!, directory);
-        Assert.NotEqual(0, result.ExitCode);
-        Assert.Contains("System.IO.IOException: NomNomCam storage requires a private directory (mode 0700 on Unix) owned by the app user.",
-            result.Error);
-        Assert.DoesNotContain(sentinel, result.Error);
-        Assert.DoesNotContain(sentinel, result.Output);
+        var result = await DeletionCliTest.RunWebStartupAsync(root, data);
+        Assert.Equal(1, result.ExitCode);
+        Assert.Equal($"NomNomCam {(keyring ? "keyring" : "data")} path must be a directory, not a file or symbolic link.",
+            result.Error.TrimEnd());
+        Assert.DoesNotContain("private-sentinel", result.Output);
         Assert.DoesNotContain("Now listening on:", result.Output);
-        Assert.Empty(Directory.EnumerateFileSystemEntries(directory, "nomnomcam.db*"));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(target));
+        if (keyring)
+        {
+            Assert.Empty(Directory.EnumerateFileSystemEntries(data, "nomnomcam.db*"));
+            Assert.False(File.Exists(Path.Combine(data, "identity.lookup.v1")));
+        }
+    }
+
+    [Fact]
+    public async Task StartupReportsARealLeaseAccessFailureBeforeCreatingStorage()
+    {
+        using var site = new IdentityTestSite();
+        var data = site.CreatePrivateDirectory("private-sentinel-bind");
+        Directory.CreateDirectory(Path.Combine(data, ".nomnomcam.lock"));
+
+        var result = await DeletionCliTest.RunWebStartupAsync(Path.GetDirectoryName(data)!, data);
+        Assert.Equal(1, result.ExitCode);
+        Assert.Equal("NomNomCam could not open the data lease. Check write access to the data directory and lock file.",
+            result.Error.TrimEnd());
+        Assert.DoesNotContain("private-sentinel", result.Output);
+        Assert.Equal(".nomnomcam.lock", Path.GetFileName(Assert.Single(Directory.EnumerateFileSystemEntries(data))));
     }
 }
 
