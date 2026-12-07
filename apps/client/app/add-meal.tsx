@@ -6,15 +6,16 @@ import { localDateAndTime } from "../src/date-time";
 import { MealRow } from "../src/diary";
 import { DiaryEditor } from "../src/diary-editor";
 import { useDiaryRead } from "../src/diary-requests";
-import { historyRange, isResourceId, type HistoryRange } from "../src/diary-routes";
+import { historyRange, isResourceId, mealPhotoSignInHref, type HistoryRange } from "../src/diary-routes";
 import { Field, PortionControl } from "../src/fields";
 import type { GetDiaryDraftResponse } from "../src/generated/types.gen";
 import { EatenAtEditor, ManualItemEditor, type ManualItemFields } from "../src/meal-editor";
 import { fixture } from "../src/meal-sample";
 import { formatPortion } from "../src/nutrition";
 import { DiaryReadNotice, PrivateDiary } from "../src/private-diary";
+import { useSession } from "../src/session";
 import { color, space } from "../src/tokens";
-import { Action, ActionGroup, Caption, Card, Heading, Kicker, Message, NotebookGrid, Page, accountHref } from "../src/ui";
+import { Action, ActionGroup, Callout, Caption, Card, Heading, Kicker, Message, NotebookGrid, Page, accountHref } from "../src/ui";
 
 type PreviewDraft = {
   eatenAt: ReturnType<typeof localDateAndTime>;
@@ -38,7 +39,8 @@ function blankDraft(): PreviewDraft {
 
 export default function AddMeal() {
   const params = useLocalSearchParams<{ diary?: string; draft?: string; from?: string; to?: string }>();
-  if (params.diary === "1") {
+  const { session } = useSession();
+  if (params.diary === "1" && (params.draft !== undefined || session.kind !== "guest")) {
     return (
       <PrivateDiary title="Add Meal">
         {(timeZone) => <PrivateEditor timeZone={timeZone} draftId={params.draft} range={historyRange(params)} />}
@@ -70,6 +72,10 @@ function GuestAddMeal() {
 
   return (
     <Page title="Add Meal" eyebrow="Draft — not logged" description="Try the meal editor on this device. Nothing you enter is sent or saved.">
+      <Callout heading="Take or upload a meal photo"
+        action={<Action href={mealPhotoSignInHref}>Sign in for meal photos</Action>}>
+        Photos and meal chat are available in your private diary when local Ollama is enabled. You can try manual entry below without signing in.
+      </Callout>
       <NotebookGrid
         summary={(
           <>

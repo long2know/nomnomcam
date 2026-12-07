@@ -1,22 +1,32 @@
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { AccountCode, useAccountTask } from "../src/account-code";
-import { diaryHref } from "../src/diary-routes";
+import { diaryHref, mealPhotoIntent } from "../src/diary-routes";
 import { Field } from "../src/fields";
 import { useSession } from "../src/session";
 import { Action, ActionGroup, Body, Callout, Card, Heading, Message, NotebookGrid, Page } from "../src/ui";
 
 export default function Account() {
   const { session, notice, refresh, verifyCode } = useSession();
+  const { next } = useLocalSearchParams<{ next?: string }>();
+  const router = useRouter();
+  const wantsPhoto = next === mealPhotoIntent;
   return (
     <Page title="Account" eyebrow="Private diary">
       {notice && <Message>{notice === "deleted" ? "Your account was deleted." : "You’ve signed out."}</Message>}
-      {session.kind === "signedIn" ? <AccountSettings timeZone={session.timeZone} canSendCode={session.available} /> :
+      {session.kind === "signedIn" ? (
+        <AccountSettings timeZone={session.timeZone} canSendCode={session.available} wantsPhoto={wantsPhoto} />
+      ) :
         session.kind === "guest" && session.available ? (
           <NotebookGrid summary={<PreviewPrivacy />} detail={(
             <Card>
               <Heading level={2}>Sign in with email</Heading>
               <Body>We use a one-time email code instead of a password.</Body>
-              <AccountCode purpose="sign_in" onVerified={verifyCode} />
+              {wantsPhoto && <Body>After sign-in you can take or upload a photo in Add Meal.</Body>}
+              <AccountCode purpose="sign_in" onVerified={async (body) => {
+                await verifyCode(body);
+                if (wantsPhoto) router.replace(diaryHref("/add-meal"));
+              }} />
             </Card>
           )} />
         ) : session.kind === "offline" ? (
@@ -48,7 +58,7 @@ function PreviewPrivacy() {
   );
 }
 
-function AccountSettings({ timeZone, canSendCode }: { timeZone: string; canSendCode: boolean }) {
+function AccountSettings({ timeZone, canSendCode, wantsPhoto }: { timeZone: string; canSendCode: boolean; wantsPhoto: boolean }) {
   const { savePreferences, signOut, deleteAccount } = useSession();
   const { pending, error, run } = useAccountTask();
   const [zone, setZone] = useState(timeZone);
@@ -68,6 +78,7 @@ function AccountSettings({ timeZone, canSendCode }: { timeZone: string; canSendC
         <Card>
           <Heading level={2}>Signed in</Heading>
           <Body>Your account details belong to this session.</Body>
+          {wantsPhoto && <Action href={diaryHref("/add-meal")}>Continue to meal photos</Action>}
           <Action href={diaryHref("/")}>Open diary</Action>
           <Action variant="secondary" onPress={() => void run(signOut)} disabled={pending || deleting}>Sign out</Action>
         </Card>

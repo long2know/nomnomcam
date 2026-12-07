@@ -18,7 +18,7 @@ import { EatenAtEditor, ManualItemEditor } from "./meal-editor";
 import { formatPortion, portionUnitLabel } from "./nutrition";
 import { useSession } from "./session";
 import { space } from "./tokens";
-import { Action, ActionGroup, Body, Caption, Card, Heading, Message, NotebookGrid, Page } from "./ui";
+import { Action, ActionGroup, Body, Caption, Card, focusInView, Heading, Message, NotebookGrid, Page } from "./ui";
 import { ApiError } from "./web-api";
 
 type ConfirmIntent = { draftId: string; revision: number; key: string };
@@ -133,7 +133,7 @@ export function DiaryEditor({ startingDraft, timeZone, range }: { startingDraft?
         correction ? "The confirmed meal won’t change until you save the correction." : "Only Log meal adds this draft to your diary."}>
       <DraftAssistant key={assistantVersion} inference={inference} draft={draft} dirty={dirty} locked={locked || dialog !== null}
         blocked={staleDraft || staleMeal} preparePhotoDraft={preparePhotoDraft ? startPhoto : undefined} onApplied={accept}
-        onManual={() => mealName.current?.focus()} />
+        onManual={() => focusInView(mealName.current)} />
       <NotebookGrid summary={(
         <>
           <Card>

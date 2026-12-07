@@ -1,26 +1,44 @@
 # Photo and portion review (local beta)
 
-In the signed-in **Add Meal** editor, **Use photo** opens a normal file picker.
-Select a still JPEG, PNG or WebP (up to 10 MB and 24 megapixels). Export HEIC
-as JPEG first. Choosing, changing, or clearing a photo doesn’t upload it. The
-preview stays in this tab, and **Analyze photo** sends it to the notebook’s
-server for processing by its local model, with no cloud fallback or image
-storage. On a new meal, Analyze creates an empty, unlogged draft first.
+1. Open **Add Meal**. **Take photo** asks the browser to use the phone’s rear
+   camera; a browser without capture support may open its picker instead.
+   **Upload photo** always uses the ordinary file picker. To paste a copied
+   image, press **Ctrl+V** or **Command+V** outside a text field, or select
+   **Paste photo**. Browsers that don't allow clipboard access from the button
+   show an area where you can tap and hold to paste, or you can upload a file.
+   Only copied image data works, not image links. In guest mode, **Sign in
+   for meal photos** takes you through email sign-in and back to the photo
+   editor. Signing in never selects or uploads a photo.
+2. Select a still JPEG, PNG or WebP (up to 10 MB and 24 megapixels). Export
+   HEIC as JPEG first. Choosing, pasting, changing, or clearing a photo doesn’t
+   upload it. **Analyze photo** sends the selected photo to the notebook’s
+   server to process with its local Ollama model. There is no cloud fallback
+   or stored image. On a new meal, Analyze creates an empty, unlogged draft
+   first if analysis is available.
+3. Check the itemized estimates, ranges, and projected draft total. Background
+   foods and alternative wholes are separate from foods counted on the plate.
+   **Apply to draft** saves the exact review as shown, clears the preview, and
+   opens **Chat about this meal**. Dismissing a review neither applies it nor
+   opens chat.
+4. Ask about one food, for example: “It was two serving spoons of rice, not a
+   cup.” If asked for a measurement, edit the quantity and choose a listed
+   unit, e.g. **0.5 cup cooked**. The prefilled amount is the one in your saved
+   draft, not a conversion. If the note is ambiguous, **Choose action or food**
+   lets you identify the row and change explicitly. Review the before/after
+   and projected total, then select **Apply to draft** if they’re right.
+5. Add nutrition or exclude any included row with unknown values. **Log meal**
+   (or **Save correction** for an existing meal) is a separate choice. Neither
+   the photo nor chat suggestions are intake until you explicitly log.
 
-The review separates the plate from background foods and alternative wholes.
-It shows estimated amounts, ranges and questions; the server supplies the
-projected draft total. **Apply to draft** saves the exact review as shown.
-Supply nutrition or exclude any included row with unknown values. **Log meal**
-(or **Save correction** for an existing meal) is a separate choice.
+Chat is for one edit to this draft, not general questions. The server uses
+the current saved draft and the new note, not the photo. The latest exchange
+stays in the open editor; it is not saved or resent as chat history. If the
+draft changed elsewhere, reload it before requesting a fresh review.
 
-To adjust a saved row using **Ask for an edit**, choose an action and the row,
-then enter a short note such as “Two serving spoons.” If the portion is
-ambiguous, enter a measurement and choose a listed unit, e.g. **0.5 cup cooked**.
-The offered amount is the saved amount, not a conversion. Check the
-before/after and projected total before applying. Notes aren’t stored as a
-conversation. Manual entry remains available without the model; if a draft
-changed elsewhere, reload it before requesting a fresh review. For configuration
-and API details, see [W4](inference-w4.md).
+Photo and chat are an opt-in local beta. **Check local model** tells you
+whether Ollama is ready, not enabled in Compose, or unavailable. The notebook
+operator can follow the [W4 local setup guide](inference-w4.md). **Manual
+entry** and the guest sample do not require a model.
 
 ## Candidate acceptance
 
@@ -57,6 +75,10 @@ provide that directory to both the fake and the test runner. Use `W5_URL`
 `npm --prefix apps/client run test:w5` with `NOMNOMCAM_TEST_BROWSER=chromium`
 or `webkit`. Both service URLs must be loopback. `W5_VISUALS=1` writes only
 local, ignored synthetic screenshots; CI does not collect them.
+
+The browser gate checks the camera hint, normal picker, and paste behavior,
+including the narrow-screen fallback. It doesn't operate a physical phone
+camera or the phone's clipboard menu.
 
 Both browsers must abort their pending fetch on a manual edit, even after
 browser garbage collection, and discard a valid late proposal without

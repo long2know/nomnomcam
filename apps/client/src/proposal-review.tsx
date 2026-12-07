@@ -1,10 +1,11 @@
+import { useEffect, useId, useRef, type ComponentRef } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { MealRow, NutritionSummary } from "./diary";
 import { isProposal, type DraftAnswer } from "./draft-inference";
 import type { DiaryDraftV1, DiaryItemV1, PhotoComponentV1 } from "./generated/types.gen";
 import { formatPortion } from "./nutrition";
 import { color, radius, space } from "./tokens";
-import { Action, ActionGroup, Body, Caption, Heading, Kicker } from "./ui";
+import { Action, ActionGroup, Body, Caption, focusInView, Heading, Kicker } from "./ui";
 
 type Props = {
   answer: DraftAnswer;
@@ -23,15 +24,18 @@ function nutritionSource(item: DiaryItemV1) {
 
 export function ProposalReview({ answer, draft, disabled, onApply, onDismiss }: Props) {
   const wide = useWindowDimensions().width >= 820;
+  const region = useRef<ComponentRef<typeof View>>(null);
+  const titleId = useId();
+  useEffect(() => focusInView(region.current, "start"), [answer]);
   const { reply } = answer;
   if (!isProposal(reply)) return null;
   const before = draft.document.items;
   const photo = reply.schemaVersion === "photo-proposal.v1";
   return (
-    <View testID="proposal-review" style={[styles.review, wide && styles.roomy]}>
+    <View ref={region} role="region" aria-labelledby={titleId} tabIndex={-1} testID="proposal-review" style={[styles.review, wide && styles.roomy]}>
       <View style={styles.copy}>
         <Kicker>{photo ? "Photo review" : "Edit review"} · Not applied</Kicker>
-        <Heading level={2}>{photo ? "Check what’s on the plate" : "Review one change"}</Heading>
+        <Heading level={2} id={titleId}>{photo ? "Check what’s on the plate" : "Review one change"}</Heading>
         <Body>{photo ? "These are estimates. Applying adds these rows without changing what’s already in your draft."
           : "Only the row shown below would change. Applying does not update your diary totals."}</Body>
       </View>
