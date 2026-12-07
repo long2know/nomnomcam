@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Threading.RateLimiting;
+using NomNomCam.Api.Diary;
 
 namespace NomNomCam.Api.Inference;
 
@@ -125,47 +126,86 @@ internal sealed class InferenceRuntime(InferenceProfiles profiles, ILocalInferen
             throw new InferenceFailure(state);
     }
 
-    internal async Task<T> Run<T>(InferenceRoute route, string requestId,
+    internal Task<T> Run<T>(InferenceRoute route, string requestId,
         Func<ILocalInference, OllamaProfile, CancellationToken, Task<T>> action,
+        CancellationToken cancellation, CancellationToken disconnected) =>
+        Run(route, requestId, action, static (value, _) => Task.FromResult(value), cancellation, disconnected);
+
+    internal async Task<TResult> Run<T, TResult>(InferenceRoute route, string requestId,
+        Func<ILocalInference, OllamaProfile, CancellationToken, Task<T>> action, Func<T, CancellationToken, Task<TResult>> complete,
         CancellationToken cancellation, CancellationToken disconnected)
     {
         RequireConfigured(route);
         var (profile, capability, _) = profiles[route];
-        var breaker = breakers.GetOrAdd(profile!.Name, _ => new Breaker());
         var started = Stopwatch.GetTimestamp();
-        var outcome = InferenceReason.Ready;
-        bool? probe = null;
-        bool cancelled = false;
+        var outcome = "failed";
+        InferenceOutputStage? outputStage = null;
         try
         {
-            probe = breaker.Enter(clock.GetUtcNow());
+            var value = await CallProvider(profile!, capability, action, cancellation, disconnected);
+            var result = await complete(value, cancellation);
+            cancellation.ThrowIfCancellationRequested();
+            outcome = InferenceStatus.For(InferenceReason.Ready).Code;
+            return result;
+        }
+        catch (OperationCanceledException) when (!disconnected.IsCancellationRequested)
+        {
+            outcome = InferenceStatus.For(InferenceReason.Timeout).Code;
+            throw new InferenceFailure(InferenceReason.Timeout);
+        }
+        catch (OperationCanceledException)
+        {
+            outcome = "disconnected";
+            throw;
+        }
+        catch (InferenceFailure error)
+        {
+            outcome = InferenceStatus.For(error.Reason).Code;
+            outputStage = error.OutputStage;
+            throw;
+        }
+        catch (DiaryFailure error) when (error.Code is "draft_revision_conflict" or "not_found")
+        {
+            outcome = error.Code;
+            throw;
+        }
+        finally
+        {
+            logger.LogInformation("Local inference {SchemaVersion} {Outcome} (output stage {OutputStage}) in {ElapsedMs} ms (request {RequestId}).",
+                contracts.Version(route), outcome, outputStage,
+                (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds, requestId);
+        }
+    }
+
+    private async Task<T> CallProvider<T>(OllamaProfile profile, InferenceCapability capability,
+        Func<ILocalInference, OllamaProfile, CancellationToken, Task<T>> action,
+        CancellationToken cancellation, CancellationToken disconnected)
+    {
+        var breaker = breakers.GetOrAdd(profile.Name, _ => new Breaker());
+        var probe = breaker.Enter(clock.GetUtcNow());
+        var cancelled = false;
+        var failed = false;
+        try
+        {
             await provider.Qualify(profile, capability, cancellation);
             var value = await action(provider, profile, cancellation);
             cancellation.ThrowIfCancellationRequested();
             return value;
         }
-        catch (OperationCanceledException) when (!disconnected.IsCancellationRequested)
-        {
-            outcome = InferenceReason.Timeout;
-            throw new InferenceFailure(outcome);
-        }
         catch (OperationCanceledException)
         {
-            cancelled = true;
+            cancelled = disconnected.IsCancellationRequested;
+            failed = !cancelled;
             throw;
         }
         catch (InferenceFailure error)
         {
-            outcome = error.Reason;
+            failed = error.Reason is InferenceReason.Unavailable or InferenceReason.Timeout;
             throw;
         }
         finally
         {
-            if (probe is bool isProbe)
-                breaker.Exit(clock.GetUtcNow(), isProbe, cancelled, outcome is InferenceReason.Unavailable or InferenceReason.Timeout);
-            logger.LogInformation("Local inference {SchemaVersion} {Model} {Outcome} in {ElapsedMs} ms (request {RequestId}).",
-                contracts.Version(route), profile.Model, cancelled ? "disconnected" : InferenceStatus.For(outcome).Code,
-                (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds, requestId);
+            breaker.Exit(clock.GetUtcNow(), probe, cancelled, failed);
         }
     }
 

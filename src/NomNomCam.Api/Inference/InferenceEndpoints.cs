@@ -79,13 +79,16 @@ internal static class InferenceEndpoints
                         new("draft_item_limit", "This draft already has 100 items.")));
 
                 var photo = upload.Sanitize(cancellation);
-                var output = await runtime.Run(route, http.TraceIdentifier,
+                return await runtime.Run(route, http.TraceIdentifier,
                     (provider, profile, ct) => provider.AnalyzePhoto(profile, photo,
                         new PhotoContext(Math.Min(24, 100 - draft.Document.Items.Count)), ct),
+                    async (output, ct) =>
+                    {
+                        await Recheck(store, owner, draft, ct);
+                        return Reply(contracts, proofs, route, owner, draft,
+                            ProposalPlanner.Photo(draft.Document, contracts.Read<PhotoProposalV1>(route, output)));
+                    },
                     cancellation, disconnected);
-                await Recheck(store, owner, draft, cancellation);
-                return Reply(contracts, proofs, route, owner, draft,
-                    ProposalPlanner.Photo(draft.Document, contracts.Read<PhotoProposalV1>(route, output)));
             });
 
     private static Task<IResult> Chat(HttpContext http, string draftId, DiaryStore store, InferenceRuntime runtime,
@@ -99,12 +102,15 @@ internal static class InferenceEndpoints
                 var (scope, question) = EditScoping.Resolve(input, draft.Document);
                 if (scope is null)
                     return Reply(contracts, proofs, route, owner, draft, ProposalPlan<EditProposalV1>.Clarify(question!));
-                var output = await runtime.Run(route, http.TraceIdentifier,
+                return await runtime.Run(route, http.TraceIdentifier,
                     (provider, profile, ct) => provider.ProposeEdit(profile, draft.Document, input.Message, scope, ct),
+                    async (output, ct) =>
+                    {
+                        await Recheck(store, owner, draft, ct);
+                        return Reply(contracts, proofs, route, owner, draft,
+                            ProposalPlanner.Edit(draft.Document, scope, input.Message, contracts.Read<EditProposalV1>(route, output)));
+                    },
                     cancellation, disconnected);
-                await Recheck(store, owner, draft, cancellation);
-                return Reply(contracts, proofs, route, owner, draft,
-                    ProposalPlanner.Edit(draft.Document, scope, input.Message, contracts.Read<EditProposalV1>(route, output)));
             });
 
     private static Task<IResult> ForDraft(HttpContext http, string draftId, InferenceRoute route, DiaryStore store,
@@ -193,7 +199,7 @@ internal static class InferenceEndpoints
         }
         catch (DiaryValidationException)
         {
-            throw ProposalContracts.Invalid();
+            throw InferenceFailure.InvalidOutput(InferenceOutputStage.Semantic);
         }
 
         var rows = plan.Estimates.Select(pair => new EstimateRow(pair.Key, preview.Items[pair.Key].Id, pair.Value)).ToArray();

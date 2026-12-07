@@ -157,6 +157,25 @@ decoded only after size/header checks, oriented and rendered to a fresh JPEG
 (longest edge ≤1600) and never stored. The app records operational codes and
 timings, not photo data, text, OTPs, raw models' responses or endpoint URLs.
 
+### Troubleshoot an unusable suggestion
+
+For `502 ai_invalid_output`, match the response's `X-Request-ID` (also
+`requestId` in the problem body) to the app's `Local inference` log. The
+response stays generic; the server log identifies the rejected output stage:
+
+| Output stage | Meaning |
+|---|---|
+| `ResponseLimit`, `EnvelopeJson`, `Envelope` | The provider response was too large, not valid envelope JSON, or not a completed assistant reply in the expected shape. |
+| `Truncated` | Ollama reported `done_reason=length`. |
+| `ProposalLimit`, `ProposalJson`, `Schema` | The assistant content exceeded its bound, was not strict JSON, or did not match the proposal contract. |
+| `Semantic` | The proposal failed independent review rules, such as portion bounds or edit scope. |
+
+These are not upload rejections: `413 request_too_large` and
+`415 unsupported_image` happen before model inference. Do not increase the
+upload limit to troubleshoot a `502`. When reporting a problem, share the
+request ID, output stage, and Ollama version (from `/api/version` on your own
+approved service), not the endpoint, photo, prompt, or model reply.
+
 ### Dedicated Compose profile (CPU)
 
 For an approved published app digest, follow the
