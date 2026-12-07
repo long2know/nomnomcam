@@ -2,24 +2,32 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using NomNomCam.Api.Inference;
 using NomNomCam.Core.Diary;
 using Xunit;
+using static NomNomCam.Api.Tests.DiaryIdentityApiTests;
 using static NomNomCam.Api.Tests.InferenceApiTests;
 
 namespace NomNomCam.Api.Tests;
 
 public sealed class OllamaAdapterTests
 {
+    private const string DigestKey = "NomNomCam:AI:Profiles:test:Digest";
+    private static readonly string Digest = new('a', 64);
     private static readonly OllamaProfile Profile = new("test", new("http://127.0.0.1:11434"), "local-model:small", Digest);
 
     [Theory]
-    [InlineData("local-model:small")]
-    [InlineData("qwen3.5:9b-q4_K_M")]
-    public async Task InstalledDigestAndShowGateVisionAndRejectRemoteModels(string model)
+    [InlineData(null)]
+    [InlineData("")]
+    public async Task TagOnlyProfilesRequireAnExactUniqueLocalTagAndShowCapabilities(string? pin)
     {
+        const string model = "qwen3.5:9b-q4_K_M";
         var data = Config.ToDictionary(row => row.Item1, row => (string?)row.Item2);
         data["NomNomCam:AI:Profiles:test:Model"] = model;
+        if (pin is not null)
+            data[DigestKey] = pin;
         var route = new InferenceProfiles(new ConfigurationBuilder().AddInMemoryCollection(data).Build())[InferenceRoute.AnalyzePhoto];
         Assert.Equal(InferenceReason.Ready, route.Reason);
         var profile = Assert.IsType<OllamaProfile>(route.Profile);
@@ -28,13 +36,14 @@ public sealed class OllamaAdapterTests
         var responses = new ReplyHandler();
         using var provider = new OllamaAdapter(new HttpClient(responses), new ProposalContracts());
         var ct = CancellationToken.None;
-        var lowercase = model.ToLowerInvariant();
-        responses.Tags = model == lowercase ? """{"models":[]}""" : Tags(lowercase, profile.Digest);
+        responses.Tags = Tags(model.ToLowerInvariant(), Digest);
         await Fails(provider.Qualify(profile, route.Capability, ct), InferenceReason.ModelNotInstalled);
         Assert.Equal("/api/tags", Assert.Single(responses.Requests).Path);
-        responses.Tags = Tags(model, new string('b', 64));
-        await Fails(provider.Qualify(profile, route.Capability, ct), InferenceReason.DigestMismatch);
-        Assert.Equal(2, responses.Requests.Count);
+        responses.Tags = $$"""{"models":[{"model":"{{model}}"},{"name":"{{model}}"}]}""";
+        await Fails(provider.Qualify(profile, route.Capability, ct), InferenceReason.Unavailable);
+        responses.Tags = $$"""{"models":[{"model":"{{model}}","remote_model":"other","digest":"{{Digest}}"}]}""";
+        await Fails(provider.Qualify(profile, route.Capability, ct), InferenceReason.ModelNotLocal);
+        Assert.Equal(new[] { "/api/tags", "/api/tags", "/api/tags" }, responses.Requests.Select(request => request.Path));
         responses.Tags = Tags(model, Digest);
         responses.Show = """{"capabilities":["completion"]}""";
         await Fails(provider.Qualify(profile, route.Capability, ct), InferenceReason.VisionRequired);
@@ -48,6 +57,44 @@ public sealed class OllamaAdapterTests
         var showCall = responses.Requests.Last();
         Assert.Equal("/api/show", showCall.Path);
         Assert.Equal(model, showCall.Body.GetProperty("model").GetString());
+        responses.Tags = Tags(model);
+        await provider.Qualify(profile, route.Capability, ct);
+    }
+
+    [Fact]
+    public async Task ExplicitPinReportsDigestMismatchUnlessTheInstalledDigestMatches()
+    {
+        using var site = new IdentityTestSite();
+        var responses = new ReplyHandler();
+        using var app = site.StartWith(services =>
+        {
+            services.RemoveAll<ILocalInference>();
+            services.AddSingleton<ILocalInference>(sp => new OllamaAdapter(new HttpClient(responses),
+                sp.GetRequiredService<ProposalContracts>()));
+        }, Config.Append((DigestKey, $"sha256:{Digest}")).ToArray());
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, "pin@example.test");
+
+        await AssertRoutes("ready");
+        responses.Requests.Clear();
+        foreach (var installed in new[] { new string('b', 64), "sha256:short", null })
+        {
+            responses.Tags = Tags(Profile.Model, installed);
+            await AssertRoutes("ai_model_digest_mismatch");
+        }
+        Assert.Equal(6, responses.Requests.Count);
+        Assert.All(responses.Requests, request => Assert.Equal("/api/tags", request.Path));
+
+        async Task AssertRoutes(string code)
+        {
+            var status = await JsonAsync(browser.SendAsync(HttpMethod.Get, "/inference/availability"));
+            foreach (var route in new[] { "analyzePhoto", "proposeEdit" })
+            {
+                var result = status.GetProperty(route);
+                Assert.Equal(code, result.GetProperty("code").GetString());
+                Assert.Equal(code == "ready", result.GetProperty("available").GetBoolean());
+            }
+        }
     }
 
     [Fact]
@@ -169,11 +216,13 @@ public sealed class OllamaAdapterTests
         model = Profile.Model, done = true, message = new { role = "assistant", content }
     });
 
-    private static string Tags(string model, string digest) => $$"""{"models":[{"model":"{{model}}","digest":"{{digest}}"}]}""";
+    private static string Tags(string model, string? digest = null) => digest is null
+        ? $$"""{"models":[{"model":"{{model}}"}]}"""
+        : $$"""{"models":[{"model":"{{model}}","digest":"{{digest}}"}]}""";
 
     private sealed class ReplyHandler : HttpMessageHandler
     {
-        internal string Tags = OllamaAdapterTests.Tags(Profile.Model, Profile.Digest);
+        internal string Tags = OllamaAdapterTests.Tags(Profile.Model, Digest);
         internal string Show = """{"capabilities":["completion","vision"]}""";
         internal string Chat = ChatReply("""{"question":"Which row?"}""");
         internal readonly List<WireRequest> Requests = [];

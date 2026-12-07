@@ -8,7 +8,7 @@ services:
       NomNomCam__AI__Profiles__local__Driver: Ollama
       NomNomCam__AI__Profiles__local__Endpoint: http://desktop-ollama:11434
       NomNomCam__AI__Profiles__local__Model: ${NOMNOMCAM_OLLAMA_MODEL:?Set the approved locally installed model tag}
-      NomNomCam__AI__Profiles__local__Digest: ${NOMNOMCAM_OLLAMA_DIGEST:?Set the approved installed model digest}
+      NomNomCam__AI__Profiles__local__Digest: ${NOMNOMCAM_OLLAMA_DIGEST:-}
       NomNomCam__AI__Profiles__local__Threads: ${NOMNOMCAM_OLLAMA_THREADS:-4}
     networks: [default, devbox-inference]
 
