@@ -18,7 +18,7 @@ internal sealed class InferenceFailure(InferenceReason reason) : Exception
     public InferenceReason Reason { get; } = reason;
 }
 
-internal sealed record OllamaProfile(string Name, Uri Endpoint, string Model, string Digest, int Threads = 4);
+internal sealed record OllamaProfile(string Name, Uri Endpoint, string Model, string? Digest, int Threads = 4);
 internal sealed record InferenceRouteProfile(OllamaProfile? Profile, InferenceCapability Capability, InferenceReason Reason);
 
 internal sealed partial class InferenceProfiles
@@ -66,7 +66,8 @@ internal sealed partial class InferenceProfiles
     {
         profile = null;
         var model = section["Model"];
-        var digest = NormalizeDigest(section["Digest"]);
+        var pin = section["Digest"];
+        var digest = NormalizeDigest(pin);
         if (section.Value is not null || !ProfileName().IsMatch(name) ||
             !OnlyKeys(section, "Driver", "Endpoint", "Model", "Digest", "Threads") ||
             section.GetChildren().Any(key => key.GetChildren().Any()) ||
@@ -75,7 +76,7 @@ internal sealed partial class InferenceProfiles
             model is not { Length: <= 120 } || !ModelTag().IsMatch(model) ||
             model.Contains("cloud", StringComparison.OrdinalIgnoreCase) ||
             model.EndsWith(":latest", StringComparison.OrdinalIgnoreCase) ||
-            digest is null ||
+            (pin is { Length: > 0 } && digest is null) ||
             !int.TryParse(section["Threads"] ?? "4", NumberStyles.None, CultureInfo.InvariantCulture, out var threads) ||
             threads is < 1 or > 16)
             return false;
@@ -136,10 +137,10 @@ internal sealed record InferenceStatus(bool Available, string Code, string Guida
         InferenceReason.Ready => new(true, "ready", "Review any suggestion before saving. Manual editing is always available."),
         InferenceReason.Disabled => new(false, "ai_disabled", "Local suggestions are disabled. Keep editing manually."),
         InferenceReason.NotConfigured => new(false, "ai_not_configured", "Ask the operator to assign a local profile to this route."),
-        InferenceReason.Misconfigured => new(false, "ai_misconfigured", "Ask the operator to check the local route profile, private endpoint, explicit tag and digest."),
+        InferenceReason.Misconfigured => new(false, "ai_misconfigured", "Ask the operator to check the local route profile, private endpoint, explicit tag and any configured digest pin."),
         InferenceReason.CloudDisallowed => new(false, "ai_cloud_disallowed", "Ask the operator to disable cloud features. Keep editing manually."),
         InferenceReason.ModelNotInstalled => new(false, "ai_model_not_installed", "Ask the operator to explicitly install the configured local model."),
-        InferenceReason.DigestMismatch => new(false, "ai_model_digest_mismatch", "Ask the operator to verify the installed digest before approving a model change."),
+        InferenceReason.DigestMismatch => new(false, "ai_model_digest_mismatch", "Ask the operator to verify that the installed digest matches the configured pin."),
         InferenceReason.ModelNotLocal => new(false, "ai_model_not_local", "Ask the operator to configure a locally installed, non-remote model."),
         InferenceReason.VisionRequired => new(false, "ai_vision_required", "This installed model does not support vision. Add the meal manually or ask the operator for a vision model."),
         InferenceReason.CompletionRequired => new(false, "ai_completion_required", "Ask the operator for a model that supports local chat completion."),

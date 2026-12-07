@@ -17,7 +17,6 @@ services:
       NomNomCam__AI__Profiles__local__Driver: Ollama
       NomNomCam__AI__Profiles__local__Endpoint: http://ollama-fixture:11434
       NomNomCam__AI__Profiles__local__Model: ${W5_TEST_MODEL:?set the fixture model}
-      NomNomCam__AI__Profiles__local__Digest: ${W5_TEST_DIGEST:?set the fixture digest}
       NomNomCam__AI__Profiles__local__Threads: ${W5_TEST_THREADS:?set fixture threads}
     ports:
       - "127.0.0.1::8080"

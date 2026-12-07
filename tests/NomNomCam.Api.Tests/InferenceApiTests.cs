@@ -22,12 +22,11 @@ public sealed class InferenceApiTests
     private const string Alice = "w4-alice@example.test";
     private const string Bob = "w4-bob@example.test";
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(8);
-    internal static readonly string Digest = new('a', 64);
     internal static readonly (string, string)[] Config =
     [
         (Prefix + "Enabled", "true"), (Prefix + "Routes:AnalyzePhoto", "test"), (Prefix + "Routes:ProposeEdit", "test"),
         (Prefix + "Profiles:test:Driver", "Ollama"), (Prefix + "Profiles:test:Endpoint", "http://127.0.0.1:11434"),
-        (Prefix + "Profiles:test:Model", "local-model:small"), (Prefix + "Profiles:test:Digest", Digest)
+        (Prefix + "Profiles:test:Model", "local-model:small")
     ];
     private static readonly DiaryDocumentInput Lunch = new("Synthetic lunch", "2026-12-05T00:00:00Z", new(2026, 12, 5),
         [
@@ -356,18 +355,20 @@ public sealed class InferenceApiTests
     }
 
     [Theory]
-    [InlineData("false", "false", "http://127.0.0.1:11434", "local-model:small", "ai_disabled")]
-    [InlineData("true", "true", "http://127.0.0.1:11434", "local-model:small", "ai_cloud_disallowed")]
-    [InlineData("true", "false", "http://user:pass@127.0.0.1:11434", "local-model:small", "ai_misconfigured")]
-    [InlineData("true", "false", "http://8.8.8.8:11434", "local-model:small", "ai_misconfigured")]
-    [InlineData("true", "false", "http://127.0.0.1:11434", "local-model:small-cloud", "ai_misconfigured")]
-    [InlineData("true", "false", "http://127.0.0.1:11434", "local-model:small-CLOUD", "ai_misconfigured")]
-    [InlineData("true", "false", "http://127.0.0.1:11434", "local-model:latest", "ai_misconfigured")]
-    [InlineData("true", "false", "http://127.0.0.1:11434", "local-model:Latest", "ai_misconfigured")]
-    [InlineData("true", "false", "http://127.0.0.1:11434", "Owner/local-model:small", "ai_misconfigured")]
-    [InlineData("true", "false", "http://127.0.0.1:11434", "owner/Local-model:small", "ai_misconfigured")]
+    [InlineData("false", "false", "http://127.0.0.1:11434", "local-model:small", null, "ai_disabled")]
+    [InlineData("true", "true", "http://127.0.0.1:11434", "local-model:small", null, "ai_cloud_disallowed")]
+    [InlineData("true", "false", "http://user:pass@127.0.0.1:11434", "local-model:small", null, "ai_misconfigured")]
+    [InlineData("true", "false", "http://8.8.8.8:11434", "local-model:small", null, "ai_misconfigured")]
+    [InlineData("true", "false", "http://127.0.0.1:11434", "local-model:small-cloud", null, "ai_misconfigured")]
+    [InlineData("true", "false", "http://127.0.0.1:11434", "local-model:small-CLOUD", null, "ai_misconfigured")]
+    [InlineData("true", "false", "http://127.0.0.1:11434", "local-model:latest", null, "ai_misconfigured")]
+    [InlineData("true", "false", "http://127.0.0.1:11434", "local-model:Latest", null, "ai_misconfigured")]
+    [InlineData("true", "false", "http://127.0.0.1:11434", "Owner/local-model:small", null, "ai_misconfigured")]
+    [InlineData("true", "false", "http://127.0.0.1:11434", "owner/Local-model:small", null, "ai_misconfigured")]
+    [InlineData("true", "false", "http://127.0.0.1:11434", "qwen3.5:9b-q4_K_M", "sha256:abc", "ai_misconfigured")]
+    [InlineData("true", "false", "http://127.0.0.1:11434", "qwen3.5:9b-q4_K_M", " ", "ai_misconfigured")]
     public async Task DisabledOrUnsafeProfilesDoNotCallProvider(string enabled, string cloud, string endpoint, string model,
-        string code)
+        string? pin, string code)
     {
         using var site = new IdentityTestSite();
         var fake = new FakeProvider();
@@ -376,8 +377,10 @@ public sealed class InferenceApiTests
             {
                 (Prefix + "Enabled", enabled), (Prefix + "CloudAllowed", cloud), (Prefix + "Profiles:test:Endpoint", endpoint),
                 (Prefix + "Profiles:test:Model", model)
-            }).ToArray();
-        using var app = site.StartWith(Services(fake), config);
+            });
+        if (pin is not null)
+            config = config.Append((Prefix + "Profiles:test:Digest", pin));
+        using var app = site.StartWith(Services(fake), config.ToArray());
         using var browser = IdentityTestSite.Browser(app);
         await SignInAsync(browser, site.Mail, Alice);
         var status = await JsonAsync(browser.SendAsync(HttpMethod.Get, "/inference/availability"));

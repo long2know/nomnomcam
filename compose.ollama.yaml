@@ -8,7 +8,7 @@ services:
       NomNomCam__AI__Profiles__local__Driver: Ollama
       NomNomCam__AI__Profiles__local__Endpoint: http://ollama:11434
       NomNomCam__AI__Profiles__local__Model: ${NOMNOMCAM_OLLAMA_MODEL:-qwen3-vl:2b-instruct}
-      NomNomCam__AI__Profiles__local__Digest: ${NOMNOMCAM_OLLAMA_DIGEST:-sha256:afc393e3572c07db0bc84aa460d928a16c75f3fbb9ca9e0dccc4fbd2dafb573e}
+      NomNomCam__AI__Profiles__local__Digest: ${NOMNOMCAM_OLLAMA_DIGEST:-}
       NomNomCam__AI__Profiles__local__Threads: ${NOMNOMCAM_OLLAMA_THREADS:-4}
     networks: [default, inference]
 
