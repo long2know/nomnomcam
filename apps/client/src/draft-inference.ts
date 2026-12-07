@@ -179,6 +179,7 @@ export function inferenceGuidance(code: string) {
 
 function inferenceError(error: unknown, kind: RequestKind) {
   if (error instanceof ApiError) {
+    if (kind === "photo" && error.photoHint) return error.photoHint;
     if (kind === "chat" && error.status === 413) return "The note is too long. Send a shorter edit.";
     return inferenceGuidance(error.code);
   }

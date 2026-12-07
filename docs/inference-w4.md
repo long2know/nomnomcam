@@ -160,28 +160,32 @@ timings, not photo data, text, OTPs, raw models' responses or endpoint URLs.
 Photo analysis sends the same published JSON Schema in both `format` and the
 system prompt, as [Ollama recommends](https://docs.ollama.com/capabilities/structured-outputs).
 The prompt gives compatible local servers that do not enforce `format` a
-chance to return a usable proposal. The response still has to pass the same
+chance to return a usable proposal. It asks for individual food components
+instead of optional whole-group alternatives, and for plain-text
+approximations such as “about.” The response still has to pass the same
 envelope, schema, and semantic checks; the app neither extracts JSON from
 prose or reasoning nor retries automatically.
 
 ### Troubleshoot an unusable suggestion
 
-For `502 ai_invalid_output`, match the response's `X-Request-ID` (also
-`requestId` in the problem body) to the app's `Local inference` log. The
-response stays generic; the server log identifies the rejected output stage:
+Analyze photo gives a short explanation when the model's reply can't be used.
+The API keeps `502 ai_invalid_output` and distinguishes three problem types
+under `urn:nomnomcam:problem:photo-review-`:
 
-| Output stage | Meaning |
-|---|---|
-| `ResponseLimit`, `EnvelopeJson`, `Envelope` | The provider response was too large, not valid envelope JSON, or not a completed assistant reply in the expected shape. |
-| `Truncated` | Ollama reported `done_reason=length`. |
-| `ProposalLimit`, `ProposalJson`, `Schema` | The assistant content exceeded its bound, was not strict JSON, or did not match the proposal contract. |
-| `Semantic` | The proposal failed independent review rules, such as portion bounds or edit scope. |
+| Type suffix | Meaning | Next step |
+|---|---|---|
+| `model-response` | The model returned an unexpected reply. | Enter the food by hand, or ask the notebook operator to check model compatibility. |
+| `truncated` | The model stopped before it finished the review. | Try a photo of just one plate, or enter the food by hand. |
+| `invalid-proposal` | The suggestions did not pass the app's checks. | Try a clear photo of one plate, or enter the food by hand. No suggestions were applied. |
+
+These messages never expose the model reply or server logs. If asking for
+help, share the message shown by Analyze photo; you do not need to collect
+logs or share the photo.
 
 These are not upload rejections: `413 request_too_large` and
 `415 unsupported_image` happen before model inference. Do not increase the
-upload limit to troubleshoot a `502`. When reporting a problem, share the
-request ID, output stage, and Ollama version (from `/api/version` on your own
-approved service), not the endpoint, photo, prompt, or model reply.
+upload limit to troubleshoot a `502`. A `504 ai_timeout` is also separate:
+it means that inference did not complete before the request deadline.
 
 ### Dedicated Compose profile (CPU)
 

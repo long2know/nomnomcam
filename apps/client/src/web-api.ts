@@ -1,6 +1,7 @@
 import Constants from "expo-constants";
 import { getBrowserOrigin } from "./browser-origin";
 import type { ApiProblemV1, CsrfToken } from "./generated/types.gen";
+import { photoReviewHint } from "./photo-review-problem";
 
 export type ApiPath = `/api/v1/${string}`;
 export type ApiOptions = { signal?: AbortSignal } & (
@@ -10,7 +11,7 @@ export type ApiOptions = { signal?: AbortSignal } & (
 );
 
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly code: string, readonly retryAt?: number) {
+  constructor(readonly status: number, readonly code: string, readonly retryAt?: number, readonly photoHint?: string) {
     super(code);
   }
 }
@@ -49,7 +50,7 @@ export async function webApi<T>(path: ApiPath, options: ApiOptions = {}, csrf?: 
       const problem: Partial<ApiProblemV1> | null = await response.json().catch(() => null);
       requestSignal.throwIfAborted();
       throw new ApiError(response.status, typeof problem?.code === "string" ? problem.code : "request_failed",
-        retryDeadline(response.headers.get("Retry-After")));
+        retryDeadline(response.headers.get("Retry-After")), photoReviewHint(response.status, problem?.code, problem?.type));
     }
     if (response.status === 204) return undefined as T;
     if (!response.headers.get("Content-Type")?.toLowerCase().startsWith("application/json")) {
