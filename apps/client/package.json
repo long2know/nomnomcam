@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit",
     "typegen": "node scripts/typegen.mjs",
     "typegen:check": "node scripts/typegen.mjs --check",
-    "test:unit": "node --test test/date-time.test.mjs",
+    "test:unit": "node --test test/date-time.test.mjs test/photo-review-problem.test.mjs",
     "test:web": "node --test test/web.test.mjs",
     "test:e2e": "node --test test/account.test.mjs test/diary.test.mjs",
     "test:w5": "node --test test/inference.test.mjs"

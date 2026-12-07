@@ -17,11 +17,12 @@ internal sealed record HistoryPage(IReadOnlyList<MealSummary> Meals, string? Nex
 internal sealed record DiaryDay(DateOnly DiaryDate, string TimeZone, long MealCount, Nutrition Totals,
     IReadOnlyList<MealSummary> Meals, string? NextCursor);
 
-internal sealed class DiaryFailure(int status, string code, string? detail = null) : Exception(detail)
+internal sealed class DiaryFailure(int status, string code, string? detail = null, string? problemType = null) : Exception(detail)
 {
     public int Status { get; } = status;
     public string Code { get; } = code;
     public string? Detail { get; } = detail;
+    internal string? ProblemType { get; } = problemType;
 
     public static DiaryFailure NotFound() => new(404, "not_found");
     public static DiaryFailure RevisionConflict() => new(409, "draft_revision_conflict");

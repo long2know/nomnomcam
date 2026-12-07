@@ -167,7 +167,7 @@ public static class DiaryEndpoints
     }
 
     private static IResult Problem(HttpContext http, DiaryFailure error) =>
-        Results.Problem(type: "about:blank", title: ReasonPhrases.GetReasonPhrase(error.Status),
+        Results.Problem(type: error.ProblemType ?? "about:blank", title: ReasonPhrases.GetReasonPhrase(error.Status),
             statusCode: error.Status, detail: error.Detail, extensions: new Dictionary<string, object?>
             {
                 ["code"] = error.Code,

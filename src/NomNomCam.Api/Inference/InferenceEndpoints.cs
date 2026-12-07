@@ -131,7 +131,9 @@ internal static class InferenceEndpoints
             }
             catch (InferenceFailure error)
             {
-                throw Problem(http, error.Reason);
+                var photoOutput = route == InferenceRoute.AnalyzePhoto && error.Reason == InferenceReason.InvalidOutput
+                    ? error.OutputStage : null;
+                throw Problem(http, error.Reason, photoOutput);
             }
             catch (OperationCanceledException) when (!disconnected.IsCancellationRequested)
             {
@@ -228,18 +230,29 @@ internal static class InferenceEndpoints
     private static DiaryFailure SlowInput() =>
         new(408, "ai_input_timeout", "Sending the request took too long. Try again or keep editing manually.");
 
-    private static DiaryFailure Problem(HttpContext http, InferenceReason reason)
+    private static DiaryFailure Problem(HttpContext http, InferenceReason reason, InferenceOutputStage? photoOutput = null)
     {
         if (reason is InferenceReason.Busy or InferenceReason.Quota)
             http.Response.Headers.RetryAfter = reason == InferenceReason.Quota ? "60" : "2";
         var status = InferenceStatus.For(reason);
+        const string photoType = "urn:nomnomcam:problem:photo-review-";
+        var (type, guidance) = photoOutput switch
+        {
+            InferenceOutputStage.ResponseLimit or InferenceOutputStage.EnvelopeJson or InferenceOutputStage.Envelope =>
+                (photoType + "model-response", "The local model returned an unexpected reply. Keep editing manually, or ask the notebook operator to check photo model compatibility."),
+            InferenceOutputStage.Truncated =>
+                (photoType + "truncated", "The local model stopped before finishing the review. Try a photo of just one plate, or keep editing manually."),
+            InferenceOutputStage.ProposalLimit or InferenceOutputStage.ProposalJson or InferenceOutputStage.Schema or InferenceOutputStage.Semantic =>
+                (photoType + "invalid-proposal", "The model’s suggestions didn’t pass review. Nothing was added. Try a clear photo of one plate, or keep editing manually."),
+            _ => ((string?)null, status.Guidance)
+        };
         return new(reason switch
         {
             InferenceReason.Quota => 429,
             InferenceReason.InvalidOutput => 502,
             InferenceReason.Timeout => 504,
             _ => 503
-        }, status.Code, status.Guidance);
+        }, status.Code, guidance, type);
     }
 
     private static CancellationTokenSource Deadline(CancellationToken cancellation, TimeSpan elapsed)
