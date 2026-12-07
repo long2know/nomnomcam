@@ -47,21 +47,22 @@ internal sealed class ProposalContracts
     internal T Read<T>(InferenceRoute route, string output)
     {
         if (System.Text.Encoding.UTF8.GetByteCount(output) > MaxProposalBytes)
-            throw Invalid();
+            throw InferenceFailure.InvalidOutput(InferenceOutputStage.ProposalLimit);
+        var stage = InferenceOutputStage.ProposalJson;
         try
         {
             using var json = JsonDocument.Parse(output, new JsonDocumentOptions { MaxDepth = 20, AllowDuplicateProperties = false });
-            if (!schemas[route].Schema.Evaluate(json.RootElement).IsValid)
-                throw Invalid();
-            return json.RootElement.Deserialize<T>(StrictJson) ?? throw Invalid();
+            stage = InferenceOutputStage.Schema;
+            if (schemas[route].Schema.Evaluate(json.RootElement).IsValid &&
+                json.RootElement.Deserialize<T>(StrictJson) is { } proposal)
+                return proposal;
         }
         catch (JsonException)
         {
-            throw Invalid();
+            throw InferenceFailure.InvalidOutput(stage);
         }
+        throw InferenceFailure.InvalidOutput(stage);
     }
-
-    internal static InferenceFailure Invalid() => new(InferenceReason.InvalidOutput);
 
     private static Contract Load(string resource)
     {

@@ -103,7 +103,7 @@ internal static class ProposalPlanner
                 items.RemoveAt(index);
                 break;
             default:
-                throw ProposalContracts.Invalid();
+                throw InferenceFailure.InvalidOutput(InferenceOutputStage.Semantic);
         }
         return new(proposal, Document(before, items), estimates, null);
     }
@@ -153,6 +153,6 @@ internal static class ProposalPlanner
     private static void Require(bool valid)
     {
         if (!valid)
-            throw ProposalContracts.Invalid();
+            throw InferenceFailure.InvalidOutput(InferenceOutputStage.Semantic);
     }
 }

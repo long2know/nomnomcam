@@ -123,19 +123,22 @@ internal sealed class OllamaAdapter(HttpClient http, ProposalContracts contracts
         if (Remote(envelope))
             throw Failure(InferenceReason.ModelNotLocal);
         if (Text(envelope, "model") != profile.Model ||
-            !envelope.TryGetProperty("done", out var done) || done.ValueKind != JsonValueKind.True ||
-            Text(envelope, "done_reason") == "length" ||
-            !envelope.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object ||
+            !envelope.TryGetProperty("done", out var done) || done.ValueKind != JsonValueKind.True)
+            throw InferenceFailure.InvalidOutput(InferenceOutputStage.Envelope);
+        if (Text(envelope, "done_reason") == "length")
+            throw InferenceFailure.InvalidOutput(InferenceOutputStage.Truncated);
+        if (!envelope.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object ||
             Text(message, "role") != "assistant" || message.TryGetProperty("tool_calls", out _) ||
             message.TryGetProperty("images", out _) || Text(message, "content") is not { Length: > 0 } content)
-            throw ProposalContracts.Invalid();
+            throw InferenceFailure.InvalidOutput(InferenceOutputStage.Envelope);
         return content;
     }
 
     private async Task<JsonDocument> Send(OllamaProfile profile, HttpMethod method, string operation, object? payload,
         int maxBytes, CancellationToken cancellation)
     {
-        var invalid = operation == "chat" ? InferenceReason.InvalidOutput : InferenceReason.Unavailable;
+        InferenceFailure InvalidReply(InferenceOutputStage stage) => operation == "chat"
+            ? InferenceFailure.InvalidOutput(stage) : Failure(InferenceReason.Unavailable);
         try
         {
             using var request = new HttpRequestMessage(method, new Uri(profile.Endpoint, $"api/{operation}"));
@@ -146,17 +149,17 @@ internal sealed class OllamaAdapter(HttpClient http, ProposalContracts contracts
                 throw Failure(operation == "show" && response.StatusCode == HttpStatusCode.NotFound
                     ? InferenceReason.ModelNotInstalled : InferenceReason.Unavailable);
             if (response.Content.Headers.ContentLength > maxBytes)
-                throw Failure(invalid);
+                throw InvalidReply(InferenceOutputStage.ResponseLimit);
             await using var input = await response.Content.ReadAsStreamAsync(cancellation);
             using var bytes = new MemoryStream();
             if (!await BoundedRead.Copy(input, bytes, maxBytes, cancellation))
-                throw Failure(invalid);
+                throw InvalidReply(InferenceOutputStage.ResponseLimit);
             var document = JsonDocument.Parse(bytes.GetBuffer().AsMemory(0, (int)bytes.Length),
                 new JsonDocumentOptions { MaxDepth = 32, AllowDuplicateProperties = false });
             if (document.RootElement.ValueKind == JsonValueKind.Object)
                 return document;
             document.Dispose();
-            throw Failure(invalid);
+            throw InvalidReply(InferenceOutputStage.Envelope);
         }
         catch (HttpRequestException error) when (error.InnerException is InferenceFailure)
         {
@@ -168,7 +171,7 @@ internal sealed class OllamaAdapter(HttpClient http, ProposalContracts contracts
         }
         catch (JsonException)
         {
-            throw Failure(invalid);
+            throw InvalidReply(InferenceOutputStage.EnvelopeJson);
         }
     }
 
