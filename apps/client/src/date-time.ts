@@ -12,6 +12,10 @@ export function formatDiaryDate(date: Date, timeZone?: string) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeZone }).format(date);
 }
 
+export function formatStoredDiaryDate(date: string) {
+  return formatDiaryDate(new Date(`${date}T00:00:00Z`), "UTC");
+}
+
 export function diaryDateAndTime(instant: Date, timeZone: string): EatenAtFields {
   const { date, time } = wallTime(instant, calendar(timeZone));
   return { date, time };

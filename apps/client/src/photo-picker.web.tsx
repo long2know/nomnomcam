@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 import type { AnalyzeDiaryDraftPhotoData } from "./generated/types.gen";
 import type { PhotoAttachment, PhotoPickerProps } from "./photo-picker";
-import { color, radius, space } from "./tokens";
+import { color, radius, space, webFocus } from "./tokens";
 import { Action, ActionGroup, Caption, focusInView, Message } from "./ui";
 
 export const supportsPhoto = true;
@@ -20,6 +20,7 @@ export function PhotoPicker({ hasPhoto, disabled, children, onClear, onChoose }:
   const attempt = useRef(0);
   const [reading, setReading] = useState(false);
   const [pasteNotice, setPasteNotice] = useState<string>();
+  const [pasteFocused, setPasteFocused] = useState(false);
 
   useEffect(() => () => { attempt.current++; }, []);
   useEffect(() => {
@@ -36,6 +37,7 @@ export function PhotoPicker({ hasPhoto, disabled, children, onClear, onChoose }:
     attempt.current++;
     setReading(false);
     setPasteNotice(undefined);
+    setPasteFocused(false);
   };
   const choose = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.currentTarget.files?.[0];
@@ -137,10 +139,11 @@ export function PhotoPicker({ hasPhoto, disabled, children, onClear, onChoose }:
           <div id={pasteHintId}><Caption>{pasteHint}</Caption></div>
           <div ref={pasteArea} role="textbox" aria-label="Paste meal photo here" aria-describedby={pasteHintId}
             tabIndex={disabled ? -1 : 0} contentEditable={!disabled} aria-disabled={disabled} spellCheck={false}
+            onFocus={() => setPasteFocused(true)} onBlur={() => setPasteFocused(false)}
             onDrop={(event) => event.preventDefault()}
             onInput={(event) => { event.currentTarget.replaceChildren(); }}
             style={{ minHeight: 44, minWidth: 0, border: `2px dashed ${color.fieldStroke}`, borderRadius: radius.medium,
-              backgroundColor: color.neutralBackground1, padding: space.s }} />
+              backgroundColor: color.neutralBackground1, padding: space.s, ...(pasteFocused && webFocus) }} />
         </>
       )}
     </>

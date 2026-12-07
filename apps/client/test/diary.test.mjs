@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { mkdir } from "node:fs/promises";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { assertVisibleFocus } from "./browser-helpers.mjs";
 import { apiResponse, connectToLocalServices, runLive } from "./e2e-helpers.mjs";
 
 test("the private browser diary drafts, logs, corrects and deletes against the real API", {
   skip: !runLive && "set W3_URL and W3_MAILPIT_URL for the local live services",
   timeout: 100_000,
 }, async (t) => {
-  const { app, prefix, browser, getCode } = await connectToLocalServices(t);
+  const { app, prefix, browser, engine, getCode } = await connectToLocalServices(t);
   const context = await browser.newContext({ viewport: { width: 320, height: 740 }, locale: "en-US", timezoneId: "America/Los_Angeles" });
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
@@ -41,8 +44,25 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
     assert.ok(!(await context.cookies(`${app.origin}${prefix}/history`)).some(value => value.name === name),
       "the browser must not send the API session to the SPA path");
   }
-  await main.getByRole("link", { name: "Open diary" }).click();
-  await heading("Today");
+  let releaseDay;
+  const heldDay = new Promise((resolve) => { releaseDay = resolve; });
+  await page.route(`${app.origin}${prefix}/api/v1/diary`, async (route) => {
+    await heldDay;
+    await route.abort("internetdisconnected");
+  }, { times: 1 });
+  try {
+    await main.getByRole("link", { name: "Open diary" }).click();
+    await heading("Today");
+    await main.getByRole("status").getByText("Loading diary…").waitFor();
+    for (const name of ["Add from photo", "Add manually"]) {
+      await main.getByRole("link", { name }).waitFor();
+    }
+  } finally {
+    releaseDay();
+  }
+  await main.getByRole("heading", { name: "Diary unavailable" }).waitFor();
+  assert.equal(await main.getByTestId("confirmed-totals").count(), 0, "an unavailable diary must not show zero totals");
+  await button("Try again").click();
   await main.getByRole("heading", { name: "No meals to show" }).waitFor();
   assert.equal(await main.getByText("Guest example", { exact: true }).count(), 0);
 
@@ -110,14 +130,15 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
   }
   await nav.getByRole("link", { name: "Today" }).click();
   await main.getByTestId("confirmed-totals").getByText("285.4").waitFor();
-  assert.equal(await main.getByRole("heading", { name: "Notebook bowl", exact: true }).count(), 1);
+  assert.equal(await main.getByRole("link", { name: "Notebook bowl", exact: true }).count(), 1);
+  await visual(page, engine, "private-today-320");
 
   await nav.getByRole("link", { name: "History" }).click();
   await field("From date").fill(day);
   await field("To date").fill(day);
   await button("Apply dates").click();
   await page.waitForURL((url) => url.searchParams.get("from") === day && url.searchParams.get("to") === day);
-  await main.getByRole("link", { name: "View Notebook bowl" }).click();
+  await main.getByRole("link", { name: "Notebook bowl", exact: true }).click();
   await heading("Notebook bowl");
   const openCorrection = async () => {
     const draftResponse = api(`/meals/${mealId}/edit-draft`, "POST", 201);
@@ -168,7 +189,7 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
   await main.getByRole("link", { name: "Back to history" }).click();
   assert.equal(await field("From date").inputValue(), day);
   assert.equal(await field("To date").inputValue(), day);
-  await main.getByRole("link", { name: "View Notebook bowl" }).click();
+  await main.getByRole("link", { name: "Notebook bowl", exact: true }).click();
 
   await button("Delete meal").click();
   await page.getByRole("dialog", { name: "Delete this meal?" }).getByRole("button", { name: "Cancel" }).click();
@@ -181,6 +202,71 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
   await main.getByRole("heading", { name: "No meals to show" }).waitFor();
   assert.equal(await field("From date").inputValue(), day);
 
+  // Real recorded dates cross UTC midnight and remain stable after changing the account zone.
+  const apiBase = `${app.origin}${prefix}/api/v1`;
+  const { csrfToken } = await (await context.request.get(`${apiBase}/auth/session`)).json();
+  assert.ok(csrfToken);
+  const headers = { origin: app.origin, "x-csrf-token": csrfToken };
+  const setZone = async (timeZone) => {
+    const changed = await context.request.patch(`${apiBase}/account/preferences`, { headers, data: { timeZone } });
+    assert.equal(changed.status(), 200);
+  };
+  const seedMeal = async (title, diaryDate, eatenAtUtc) => {
+    const created = await context.request.post(`${apiBase}/drafts`, { headers, data: {
+      title, diaryDate, eatenAtUtc, items: [{ name: "Illustrative toast", included: true, portion: { quantity: 1, unit: "portion" },
+        manualPerUnit: { kcalMilli: 80_000, carbsMg: 12_000, proteinMg: 2_000, fatMg: 2_000 } }],
+    } });
+    assert.equal(created.status(), 201);
+    const draft = await created.json();
+    assert.equal(draft.document.diaryDate, diaryDate);
+    const confirmed = await context.request.post(`${apiBase}/drafts/${draft.draftId}/confirm`, {
+      headers: { ...headers, "idempotency-key": randomUUID() }, data: { expectedRevision: draft.revision },
+    });
+    assert.equal(confirmed.status(), 200);
+  };
+  const from = "2026-01-01";
+  const to = "2026-01-02";
+  await setZone("Pacific/Kiritimati");
+  await seedMeal("Toast after midnight", to, "2026-01-01T10:15:00Z");
+  await seedMeal("Second toast", to, "2026-01-01T10:05:00Z");
+  await seedMeal("Earlier toast", from, "2025-12-31T10:20:00Z");
+  await setZone("America/Los_Angeles");
+  await page.route((url) => url.pathname === `${prefix}/api/v1/meals`, async (route) => {
+    const url = new URL(route.request().url());
+    assert.equal(url.searchParams.get("from"), from);
+    assert.equal(url.searchParams.get("to"), to);
+    url.searchParams.set("limit", 1);
+    await route.fulfill({ response: await route.fetch({ url: url.href }) });
+  });
+  await page.goto(`${app.origin}${prefix}/history?diary=1&from=${from}&to=${to}`);
+  const newestDate = "Friday, January 2, 2026";
+  const olderDate = "Thursday, January 1, 2026";
+  const newest = main.getByRole("list", { name: newestDate });
+  const toast = newest.getByRole("link", { name: "Toast after midnight", exact: true });
+  await toast.waitFor();
+  await newest.getByText(/12:15\s*AM · Pacific\/Kiritimati/).waitFor();
+  await button("Load more").click();
+  await newest.getByRole("link", { name: "Second toast", exact: true }).waitFor();
+  assert.equal(await main.getByRole("heading", { name: newestDate, exact: true }).count(), 1, "a continued date gets no duplicate heading");
+  await button("Load more").click();
+  await main.getByRole("list", { name: olderDate }).getByRole("link", { name: "Earlier toast", exact: true }).waitFor();
+  assert.ok(await main.evaluate((element) => element.scrollWidth <= element.clientWidth &&
+    document.documentElement.scrollWidth <= window.innerWidth), "grouped history fits mobile");
+  await visual(page, engine, "history-320");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await visual(page, engine, "history-desktop");
+  await page.setViewportSize({ width: 320, height: 740 });
+  await toast.focus();
+  await assertVisibleFocus(toast);
+  await page.keyboard.press("Enter");
+  await heading("Toast after midnight");
+  await main.getByText(new RegExp(`${newestDate} · 12:15\\s*AM · Pacific/Kiritimati`)).waitFor();
+  await visual(page, engine, "meal-320");
+  await main.getByRole("link", { name: "Back to history" }).click();
+  await toast.waitFor();
+  assert.equal(await field("From date").inputValue(), from);
+  assert.equal(await field("To date").inputValue(), to);
+
   const beforeGuest = requests.length;
   await page.goto(`${app.origin}${prefix}/sample?diary=1`);
   await heading("Guest sample");
@@ -189,3 +275,10 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
   assert.deepEqual(requests.slice(beforeGuest).filter((request) => new URL(request.url()).pathname.startsWith(`${prefix}/api/`)), []);
   assert.deepEqual(errors, []);
 });
+
+async function visual(page, engine, name) {
+  if (process.env.W3_SCREENSHOTS !== "1" || process.env.CI) return;
+  const directory = new URL(`../.cache/screenshots/${engine}/`, import.meta.url);
+  await mkdir(directory, { recursive: true });
+  await page.screenshot({ path: fileURLToPath(new URL(`${name}.png`, directory)), animations: "disabled" });
+}

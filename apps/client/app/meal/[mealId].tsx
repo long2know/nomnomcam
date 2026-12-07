@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { ConfirmationDialog } from "../../src/confirmation-dialog";
+import { formatStoredDiaryDate } from "../../src/date-time";
 import { MealRow, NutritionSummary } from "../../src/diary";
 import { diaryError, queryPath, useDiaryAction, useDiaryRead } from "../../src/diary-requests";
 import { diaryHref, historyRange, isResourceId, type HistoryRange } from "../../src/diary-routes";
@@ -8,7 +9,7 @@ import type { DiaryMealVersionV1, GetDiaryMealResponse, OpenMealEditDraftRespons
 import { DiaryReadNotice, formatEntryTime, PrivateDiary } from "../../src/private-diary";
 import { formatPortion } from "../../src/nutrition";
 import { useSession } from "../../src/session";
-import { Action, ActionGroup, Card, Heading, Message, NotebookGrid, Page } from "../../src/ui";
+import { Action, ActionGroup, Heading, LedgerSection, Message, NotebookGrid, Page } from "../../src/ui";
 import { ApiError } from "../../src/web-api";
 
 export default function MealDetail() {
@@ -50,18 +51,21 @@ function MealContent({ mealId, range }: { mealId: string; range: HistoryRange })
     });
   };
   return (
-    <Page title={document.title} eyebrow="Confirmed meal" description={`${formatEntryTime(document.eatenAtUtc, document.entryTimeZone)} · ${document.entryTimeZone}`}>
+    <Page title={document.title} eyebrow="Confirmed meal"
+      description={`${formatStoredDiaryDate(document.diaryDate)} · ${formatEntryTime(document.eatenAtUtc, document.entryTimeZone)} · ${document.entryTimeZone}`}>
+      <Action href={history} variant="secondary">Back to history</Action>
       <NotebookGrid
         summary={<NutritionSummary title="Meal totals" nutrition={document.totals} testID="meal-totals" />}
         detail={(
-          <Card>
+          <LedgerSection>
             <Heading level={2}>Items</Heading>
             {document.items.map((item) => (
               <MealRow
                 key={item.id}
                 title={item.name}
-                detail={`${formatPortion(item.portion.quantity, item.portion.unit)}${item.included ? "" : " · Excluded"}`}
+                detail={formatPortion(item.portion.quantity, item.portion.unit)}
                 nutrition={item.nutrition}
+                excluded={!item.included}
               />
             ))}
             {pending && <Message>Waiting for the server…</Message>}
@@ -71,10 +75,9 @@ function MealContent({ mealId, range }: { mealId: string; range: HistoryRange })
               <Action onPress={() => setConfirm(true)} variant="danger" disabled={pending || stale}>Delete meal</Action>
               {stale && <Action onPress={() => void run(async () => read.reload())} variant="secondary">Reload meal</Action>}
             </ActionGroup>
-          </Card>
+          </LedgerSection>
         )}
       />
-      <Action href={history} variant="secondary">Back to history</Action>
       <ConfirmationDialog open={confirm} title="Delete this meal?" description="This removes the confirmed meal from your diary. You can’t undo it."
         confirmLabel="Delete meal" onCancel={() => setConfirm(false)} onConfirm={remove} />
     </Page>

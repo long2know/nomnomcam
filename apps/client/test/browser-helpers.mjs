@@ -15,3 +15,27 @@ export async function launchTestBrowser(t, executablePath, temp) {
   assert.equal(browser.browserType().name(), engine);
   return browser;
 }
+
+export async function assertVisibleFocus(locator) {
+  const ratio = await locator.evaluate((element) => {
+    const ring = getComputedStyle(element);
+    if (element !== document.activeElement || ring.outlineStyle === "none" ||
+        parseFloat(ring.outlineWidth) < 2 || parseFloat(ring.outlineOffset) <= 0) return 0;
+    const channels = (css) => css.match(/[\d.]+/g).map(Number);
+    const luminance = (rgb) => rgb.slice(0, 3).map((value) => {
+      const s = value / 255;
+      return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    }).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
+    let backdrop = [255, 255, 255];
+    for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+      const paint = channels(getComputedStyle(parent).backgroundColor);
+      if ((paint[3] ?? 1) === 1) {
+        backdrop = paint;
+        break;
+      }
+    }
+    const [ink, surface] = [luminance(channels(ring.outlineColor)), luminance(backdrop)];
+    return (Math.max(ink, surface) + 0.05) / (Math.min(ink, surface) + 0.05);
+  });
+  assert.ok(ratio >= 3, `The keyboard-focused control must have a contrasting ring, got ${ratio.toFixed(2)}:1`);
+}
