@@ -157,6 +157,13 @@ decoded only after size/header checks, oriented and rendered to a fresh JPEG
 (longest edge ≤1600) and never stored. The app records operational codes and
 timings, not photo data, text, OTPs, raw models' responses or endpoint URLs.
 
+Photo analysis sends the same published JSON Schema in both `format` and the
+system prompt, as [Ollama recommends](https://docs.ollama.com/capabilities/structured-outputs).
+The prompt gives compatible local servers that do not enforce `format` a
+chance to return a usable proposal. The response still has to pass the same
+envelope, schema, and semantic checks; the app neither extracts JSON from
+prose or reasoning nor retries automatically.
+
 ### Troubleshoot an unusable suggestion
 
 For `502 ai_invalid_output`, match the response's `X-Request-ID` (also

@@ -532,6 +532,72 @@ public sealed class InferenceApiTests
     }
 
     [Fact]
+    public async Task PhotoReviewUsesPromptSchemaWhenProviderIgnoresFormat()
+    {
+        const string model = "qwen3.5:9b-q4_K_M";
+        var format = new ProposalContracts().Format(InferenceRoute.AnalyzePhoto);
+        var goodOutput = Example("photo-proposal.v1");
+        var calls = 0;
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
+        await using var endpoint = builder.Build();
+        endpoint.MapGet("/api/tags", () => Results.Json(new { models = new[] { new { model } } }));
+        endpoint.MapPost("/api/show", () => Results.Json(new { capabilities = new[] { "completion", "vision" } }));
+        endpoint.MapPost("/api/chat", async (HttpRequest request) =>
+        {
+            using var json = await JsonDocument.ParseAsync(request.Body, cancellationToken: request.HttpContext.RequestAborted);
+            var input = json.RootElement;
+            var options = input.GetProperty("options");
+            if (input.GetProperty("model").GetString() != model || input.GetProperty("stream").GetBoolean() ||
+                input.GetProperty("think").GetBoolean() || options.GetProperty("num_ctx").GetInt32() != 4096 ||
+                options.GetProperty("num_predict").GetInt32() != 1400 || !JsonElement.DeepEquals(input.GetProperty("format"), format))
+                return Results.BadRequest();
+
+            var system = input.GetProperty("messages")[0].GetProperty("content").GetString()!;
+            var attempt = Interlocked.Increment(ref calls);
+            // Like a format-blind provider, this fixture can use only the prompt to shape the result.
+            var content = attempt > 1 && HasSchema(system) ? goodOutput : """{"groups":[""";
+            return Results.Json(new { model, done = true, done_reason = "stop", message = new { role = "assistant", content } });
+        });
+        await endpoint.StartAsync();
+
+        using var site = new IdentityTestSite();
+        var config = Config.ToDictionary(row => row.Item1, row => row.Item2);
+        config[Prefix + "Profiles:test:Endpoint"] = endpoint.Urls.Single();
+        config[Prefix + "Profiles:test:Model"] = model;
+        using var app = site.Start(config.Select(row => (row.Key, row.Value)).ToArray());
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var draft = await CreateDraftAsync(browser, Lunch with { Items = [] });
+        var path = PathFor(draft);
+        var image = Encode(24, 24, SKEncodedImageFormat.Jpeg);
+
+        await ProblemAsync(Photo(browser, path, image), HttpStatusCode.BadGateway, "ai_invalid_output");
+        Assert.Equal(1, Volatile.Read(ref calls));
+        var result = await JsonAsync(Photo(browser, path, image));
+        Assert.Equal("proposal", Text(result, "decision"));
+        Assert.Equal("fdc-168878", Text(Row(result.GetProperty("preview"), 0).GetProperty("food"), "foodId"));
+        Assert.False(string.IsNullOrEmpty(Text(result, "proposalToken")));
+        Assert.Equal(2, Volatile.Read(ref calls));
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+        await AssertNoMeal(browser);
+
+        bool HasSchema(string system)
+        {
+            try
+            {
+                using var json = JsonDocument.Parse(system[(system.LastIndexOf('\n') + 1)..]);
+                return JsonElement.DeepEquals(format, json.RootElement);
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+        }
+    }
+
+    [Fact]
     public async Task PinnedReplacementNeedsClarificationAndCatalogReplacementCannotInventFood()
     {
         using var site = new IdentityTestSite();
