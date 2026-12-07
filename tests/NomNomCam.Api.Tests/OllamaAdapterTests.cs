@@ -13,29 +13,41 @@ public sealed class OllamaAdapterTests
 {
     private static readonly OllamaProfile Profile = new("test", new("http://127.0.0.1:11434"), "local-model:small", Digest);
 
-    [Fact]
-    public async Task InstalledDigestAndShowGateVisionAndRejectRemoteModels()
+    [Theory]
+    [InlineData("local-model:small")]
+    [InlineData("qwen3.5:9b-q4_K_M")]
+    public async Task InstalledDigestAndShowGateVisionAndRejectRemoteModels(string model)
     {
+        var data = Config.ToDictionary(row => row.Item1, row => (string?)row.Item2);
+        data["NomNomCam:AI:Profiles:test:Model"] = model;
+        var route = new InferenceProfiles(new ConfigurationBuilder().AddInMemoryCollection(data).Build())[InferenceRoute.AnalyzePhoto];
+        Assert.Equal(InferenceReason.Ready, route.Reason);
+        var profile = Assert.IsType<OllamaProfile>(route.Profile);
+        Assert.Equal(model, profile.Model);
+
         var responses = new ReplyHandler();
         using var provider = new OllamaAdapter(new HttpClient(responses), new ProposalContracts());
         var ct = CancellationToken.None;
-        responses.Tags = """{"models":[]}""";
-        await Fails(provider.Qualify(Profile, InferenceCapability.Vision, ct), InferenceReason.ModelNotInstalled);
-        Assert.Single(responses.Requests);
-        responses.Tags = $$"""{"models":[{"model":"{{Profile.Model}}","digest":"{{new string('b', 64)}}"}]}""";
-        await Fails(provider.Qualify(Profile, InferenceCapability.Vision, ct), InferenceReason.DigestMismatch);
+        var lowercase = model.ToLowerInvariant();
+        responses.Tags = model == lowercase ? """{"models":[]}""" : Tags(lowercase, profile.Digest);
+        await Fails(provider.Qualify(profile, route.Capability, ct), InferenceReason.ModelNotInstalled);
+        Assert.Equal("/api/tags", Assert.Single(responses.Requests).Path);
+        responses.Tags = Tags(model, new string('b', 64));
+        await Fails(provider.Qualify(profile, route.Capability, ct), InferenceReason.DigestMismatch);
         Assert.Equal(2, responses.Requests.Count);
-        responses.Tags = Tags();
+        responses.Tags = Tags(model, Digest);
         responses.Show = """{"capabilities":["completion"]}""";
-        await Fails(provider.Qualify(Profile, InferenceCapability.Vision, ct), InferenceReason.VisionRequired);
-        await provider.Qualify(Profile, InferenceCapability.Completion, ct);
+        await Fails(provider.Qualify(profile, route.Capability, ct), InferenceReason.VisionRequired);
+        await provider.Qualify(profile, InferenceCapability.Completion, ct);
+        responses.Show = """{"capabilities":["vision"]}""";
+        await Fails(provider.Qualify(profile, route.Capability, ct), InferenceReason.CompletionRequired);
+        responses.Show = """{"capabilities":["completion","vision"],"remote_host":"https://provider.invalid"}""";
+        await Fails(provider.Qualify(profile, route.Capability, ct), InferenceReason.ModelNotLocal);
+        responses.Show = """{"capabilities":["completion","vision"]}""";
+        await provider.Qualify(profile, route.Capability, ct);
         var showCall = responses.Requests.Last();
         Assert.Equal("/api/show", showCall.Path);
-        Assert.Equal(Profile.Model, showCall.Body.GetProperty("model").GetString());
-        responses.Show = """{"capabilities":["completion","vision"],"remote_host":"https://provider.invalid"}""";
-        await Fails(provider.Qualify(Profile, InferenceCapability.Vision, ct), InferenceReason.ModelNotLocal);
-        responses.Show = """{"capabilities":["completion","vision"]}""";
-        await provider.Qualify(Profile, InferenceCapability.Vision, ct);
+        Assert.Equal(model, showCall.Body.GetProperty("model").GetString());
     }
 
     [Fact]
@@ -157,11 +169,11 @@ public sealed class OllamaAdapterTests
         model = Profile.Model, done = true, message = new { role = "assistant", content }
     });
 
-    private static string Tags() => $$"""{"models":[{"model":"{{Profile.Model}}","digest":"{{Profile.Digest}}"}]}""";
+    private static string Tags(string model, string digest) => $$"""{"models":[{"model":"{{model}}","digest":"{{digest}}"}]}""";
 
     private sealed class ReplyHandler : HttpMessageHandler
     {
-        internal string Tags = OllamaAdapterTests.Tags();
+        internal string Tags = OllamaAdapterTests.Tags(Profile.Model, Profile.Digest);
         internal string Show = """{"capabilities":["completion","vision"]}""";
         internal string Chat = ChatReply("""{"question":"Which row?"}""");
         internal readonly List<WireRequest> Requests = [];

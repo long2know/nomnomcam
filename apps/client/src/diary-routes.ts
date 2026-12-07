@@ -2,6 +2,9 @@ import type { ListDiaryMealsData } from "./generated/types.gen";
 
 export type HistoryRange = Pick<NonNullable<ListDiaryMealsData["query"]>, "from" | "to">;
 
+export const mealPhotoIntent = "meal-photo";
+export const mealPhotoSignInHref = { pathname: "/account", params: { next: mealPhotoIntent } } as const;
+
 export function diaryHref(pathname: "/" | "/add-meal" | "/history", params: HistoryRange & { draft?: string } = {}) {
   return { pathname, params: { ...params, diary: "1" } } as const;
 }

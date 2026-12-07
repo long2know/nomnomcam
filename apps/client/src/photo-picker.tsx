@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { ApiOptions } from "./web-api";
 
 export type PhotoAttachment = {
@@ -9,6 +10,8 @@ export type PhotoAttachment = {
 export type PhotoPickerProps = {
   hasPhoto: boolean;
   disabled: boolean;
+  children?: ReactNode;
+  onClear: () => void;
   onChoose: (photo: PhotoAttachment | null, error?: string) => void;
 };
 

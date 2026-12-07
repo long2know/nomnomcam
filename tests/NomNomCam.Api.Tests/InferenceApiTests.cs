@@ -101,6 +101,8 @@ public sealed class InferenceApiTests
         Assert.Equal(riceId, Text(clarification, "itemId"));
         Assert.Equal("cup_cooked", Text(clarification.GetProperty("suggestedPortion"), "unit"));
         Assert.Equal(JsonValueKind.Null, spoon.GetProperty("document").ValueKind);
+        var negated = await JsonAsync(Chat(browser, path, input with { Message = "Do not set the rice to half a cup." }));
+        AssertClarification(negated, "choose_intent");
         var wrongItem = await JsonAsync(Chat(browser, path, input with { Message = "Set the curry to half a cup." }));
         Assert.Equal("choose_item", Text(wrongItem.GetProperty("question"), "code"));
         var contradictory = await JsonAsync(Chat(browser, path, input with
@@ -136,6 +138,144 @@ public sealed class InferenceApiTests
         Assert.Equal(2, saved.GetProperty("revision").GetInt32());
         Assert.Equal(preview.GetRawText(), saved.GetProperty("document").GetRawText());
         await AssertNoMeal(browser);
+    }
+
+    [Fact]
+    public async Task AutoServingSpoonContrastAsksThenMeasuredRepliesProposeOnlyRice()
+    {
+        using var site = new IdentityTestSite();
+        var fake = new FakeProvider();
+        using var app = site.StartWith(Services(fake), Config);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var created = await CreateDraftAsync(browser, Lunch);
+        var path = PathFor(created);
+        var draft = await JsonAsync(browser.SendAsync(HttpMethod.Get, path));
+        var original = draft.GetProperty("document");
+        var rice = Row(original, 0);
+        var riceId = Text(rice, "id");
+        var revision = draft.GetProperty("revision").GetInt32();
+
+        var reply = await JsonAsync(Chat(browser, path, new
+        {
+            baseRevision = revision,
+            message = "It was two serving spoons of rice, not a cup."
+        }));
+        var question = AssertClarification(reply, "need_portion");
+        Assert.Equal("edit-proposal.v1", Text(reply, "schemaVersion"));
+        Assert.Equal(revision, reply.GetProperty("baseRevision").GetInt32());
+        Assert.Equal(riceId, Text(question, "itemId"));
+        Assert.Equal(rice.GetProperty("portion").GetRawText(), question.GetProperty("suggestedPortion").GetRawText());
+        Assert.Equal(new[] { "g", "cup_cooked" }, question.GetProperty("units").EnumerateArray().Select(unit => unit.GetString()));
+        Assert.Equal(0, fake.Qualifications);
+        Assert.Equal(0, fake.Generations);
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+
+        var measured = new Portion(0.5m, "cup_cooked");
+        var measuredContext = new ChatContext("setPortion", riceId, measured);
+        var disagreement = await JsonAsync(Chat(browser, path, new ChatInput(revision, "0.75", measuredContext)));
+        Assert.Equal(riceId, Text(AssertClarification(disagreement, "need_portion"), "itemId"));
+        Assert.Equal(0, fake.Generations);
+
+        ChatInput[] followUps =
+        [
+            new(revision, "0.5", measuredContext),
+            new(revision, "half a cup", new(SelectedItemId: riceId)),
+            new(revision, "Set rice to half a cup."),
+            new(revision, $"It was half a cup of {Text(rice, "name").ToUpperInvariant()}.")
+        ];
+        foreach (var followUp in followUps)
+        {
+            var proposal = await JsonAsync(Chat(browser, path, followUp));
+            Assert.Equal("proposal", Text(proposal, "decision"));
+            Assert.Equal(revision, proposal.GetProperty("baseRevision").GetInt32());
+            Assert.Equal(JsonValueKind.Null, proposal.GetProperty("question").ValueKind);
+            Assert.NotEmpty(Text(proposal, "proposalToken"));
+            var operation = Assert.Single(proposal.GetProperty("proposal").GetProperty("operations").EnumerateArray());
+            Assert.Equal("setPortion", Text(operation, "kind"));
+            Assert.Equal(riceId, Text(operation, "itemId"));
+            Assert.Equal(measured, operation.GetProperty("portion").Deserialize<Portion>(ProposalContracts.StrictJson));
+
+            var preview = proposal.GetProperty("preview");
+            Assert.Equal(3, preview.GetProperty("items").GetArrayLength());
+            Assert.Equal(riceId, Text(Row(preview, 0), "id"));
+            Assert.Equal(rice.GetProperty("food").GetRawText(), Row(preview, 0).GetProperty("food").GetRawText());
+            Assert.Equal(measured, Row(preview, 0).GetProperty("portion").Deserialize<Portion>(ProposalContracts.StrictJson));
+            Assert.True(Row(preview, 0).GetProperty("included").GetBoolean());
+            Assert.Equal(79000, Row(preview, 0).GetProperty("weightMg").GetInt64());
+            Assert.Equal(102700, Row(preview, 0).GetProperty("nutrition").GetProperty("kcalMilli").GetInt64());
+            Assert.Equal(Row(original, 1).GetRawText(), Row(preview, 1).GetRawText()); // Pinned curry nutrition.
+            Assert.Equal(Row(original, 2).GetRawText(), Row(preview, 2).GetRawText()); // Excluded chutney.
+            foreach (var field in new[] { "title", "eatenAtUtc", "diaryDate", "entryTimeZone", "assumptions", "questions" })
+                Assert.Equal(original.GetProperty(field).GetRawText(), preview.GetProperty(field).GetRawText());
+        }
+
+        Assert.Equal(followUps.Length, fake.Generations);
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+        await AssertNoMeal(browser);
+    }
+
+    [Fact]
+    public async Task AutoNeverScopesNegatedAmbiguousOrUnrelatedRequests()
+    {
+        using var site = new IdentityTestSite();
+        var fake = new FakeProvider();
+        using var app = site.StartWith(Services(fake), Config);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var draft = await CreateDraftAsync(browser, Lunch);
+        var path = PathFor(draft);
+        foreach (var (message, code) in new[]
+        {
+            ("Don’t set rice to half a cup.", "choose_intent"),
+            ("It was two serving spoons of rice, not a cup, and include chutney.", "choose_intent"),
+            ("It was two serving spoons of rice and vegetable curry, not a cup.", "choose_item"),
+            ("Set rice to half a cup and curry to one portion.", "choose_item"),
+            ("I was thinking of rice.", "choose_intent"),
+            ("half a cup", "choose_item")
+        })
+        {
+            var question = AssertClarification(await JsonAsync(Chat(browser, path, new { baseRevision = 1, message })), code);
+            Assert.Equal(JsonValueKind.Null, question.GetProperty("itemId").ValueKind);
+        }
+
+        Assert.Equal(0, fake.Qualifications);
+        Assert.Equal(0, fake.Generations);
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+        await AssertNoMeal(browser);
+    }
+
+    [Fact]
+    public async Task AutoDoesNotGuessWhichRiceAnAliasMeansAndAcceptsAWholeRowImperative()
+    {
+        using var site = new IdentityTestSite();
+        var fake = new FakeProvider
+        {
+            Edit = (scope, _) => Task.FromResult(JsonSerializer.Serialize(
+                new { operations = new[] { new { kind = scope.Intent, itemId = scope.ItemId } } }, ProposalContracts.StrictJson))
+        };
+        using var app = site.StartWith(Services(fake), Config);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var draft = await CreateDraftAsync(browser, Lunch with
+        {
+            Items = [.. Lunch.Items, new(true, new(1, "cup"), Name: "Brown rice")]
+        });
+        var path = PathFor(draft);
+        var original = draft.GetProperty("document");
+        var brownRice = Row(original, 3);
+
+        AssertClarification(await JsonAsync(Chat(browser, path, new ChatInput(1, "Exclude rice."))), "choose_item");
+        Assert.Equal(0, fake.Generations);
+        var proposal = await JsonAsync(Chat(browser, path, new ChatInput(1, "Exclude the brown-rice.")));
+        Assert.Equal("proposal", Text(proposal, "decision"));
+        var operation = Assert.Single(proposal.GetProperty("proposal").GetProperty("operations").EnumerateArray());
+        Assert.Equal("exclude", Text(operation, "kind"));
+        Assert.Equal(Text(brownRice, "id"), Text(operation, "itemId"));
+        Assert.False(Row(proposal.GetProperty("preview"), 3).GetProperty("included").GetBoolean());
+        for (var index = 0; index < 3; index++)
+            Assert.Equal(Row(original, index).GetRawText(), Row(proposal.GetProperty("preview"), index).GetRawText());
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
     }
 
     [Fact]
@@ -221,6 +361,11 @@ public sealed class InferenceApiTests
     [InlineData("true", "false", "http://user:pass@127.0.0.1:11434", "local-model:small", "ai_misconfigured")]
     [InlineData("true", "false", "http://8.8.8.8:11434", "local-model:small", "ai_misconfigured")]
     [InlineData("true", "false", "http://127.0.0.1:11434", "local-model:small-cloud", "ai_misconfigured")]
+    [InlineData("true", "false", "http://127.0.0.1:11434", "local-model:small-CLOUD", "ai_misconfigured")]
+    [InlineData("true", "false", "http://127.0.0.1:11434", "local-model:latest", "ai_misconfigured")]
+    [InlineData("true", "false", "http://127.0.0.1:11434", "local-model:Latest", "ai_misconfigured")]
+    [InlineData("true", "false", "http://127.0.0.1:11434", "Owner/local-model:small", "ai_misconfigured")]
+    [InlineData("true", "false", "http://127.0.0.1:11434", "owner/Local-model:small", "ai_misconfigured")]
     public async Task DisabledOrUnsafeProfilesDoNotCallProvider(string enabled, string cloud, string endpoint, string model,
         string code)
     {
@@ -513,6 +658,16 @@ public sealed class InferenceApiTests
 
     private static async Task AssertNoMeal(BrowserClient browser) =>
         Assert.Empty((await JsonAsync(browser.SendAsync(HttpMethod.Get, "/meals"))).GetProperty("meals").EnumerateArray());
+
+    private static JsonElement AssertClarification(JsonElement reply, string code)
+    {
+        Assert.Equal("clarification", Text(reply, "decision"));
+        foreach (var field in new[] { "proposal", "preview", "document", "proposalToken" })
+            Assert.Equal(JsonValueKind.Null, reply.GetProperty(field).ValueKind);
+        var question = reply.GetProperty("question");
+        Assert.Equal(code, Text(question, "code"));
+        return question;
+    }
 
     private static Task<JsonElement> Apply(BrowserClient browser, string path, JsonElement proposal) =>
         JsonAsync(browser.SendAsync(HttpMethod.Patch, path, new

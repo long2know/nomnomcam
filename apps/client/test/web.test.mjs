@@ -102,6 +102,9 @@ test("the exported guest notebook is responsive, keyboard-accessible, and read-o
   assert.equal(await page.evaluate(() => performance.timeOrigin), initialDocument, "Router links must not reload the SPA");
   await page.reload();
   await heading("Add Meal");
+  const photoSignIn = main.getByRole("link", { name: "Sign in for meal photos" });
+  assert.equal(await photoSignIn.getAttribute("href"), `${prefix}/account?next=meal-photo`);
+  assert.equal(await main.getByRole("button", { name: "Upload photo" }).count(), 0, "guest entry doesn’t ask for a photo");
   await exerciseDraft(page);
   await page.reload();
   await heading("Add Meal");

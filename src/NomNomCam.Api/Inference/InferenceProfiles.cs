@@ -73,7 +73,8 @@ internal sealed partial class InferenceProfiles
             !string.Equals(section["Driver"], "Ollama", StringComparison.OrdinalIgnoreCase) ||
             !LocalEndpoint(section["Endpoint"], out var endpoint) ||
             model is not { Length: <= 120 } || !ModelTag().IsMatch(model) ||
-            model.Contains("cloud", StringComparison.Ordinal) || model.EndsWith(":latest", StringComparison.Ordinal) ||
+            model.Contains("cloud", StringComparison.OrdinalIgnoreCase) ||
+            model.EndsWith(":latest", StringComparison.OrdinalIgnoreCase) ||
             digest is null ||
             !int.TryParse(section["Threads"] ?? "4", NumberStyles.None, CultureInfo.InvariantCulture, out var threads) ||
             threads is < 1 or > 16)
@@ -124,7 +125,7 @@ internal sealed partial class InferenceProfiles
     [GeneratedRegex(@"^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}\z", RegexOptions.CultureInvariant)]
     private static partial Regex ProfileName();
 
-    [GeneratedRegex(@"^[a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)?:[a-z0-9][a-z0-9._-]*\z", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)?:[a-zA-Z0-9][a-zA-Z0-9._-]*\z", RegexOptions.CultureInvariant)]
     private static partial Regex ModelTag();
 }
 

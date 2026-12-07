@@ -55,6 +55,14 @@ export function Action({ children, label, href, onPress, variant = "primary", cu
 
 export const accountHref = "/account" as const;
 
+export function focusInView(target: { focus: () => void } | null, block: "nearest" | "start" = "nearest") {
+  if (!target) return;
+  target.focus();
+  if ("scrollIntoView" in target && typeof target.scrollIntoView === "function") {
+    target.scrollIntoView({ block, inline: "nearest" });
+  }
+}
+
 const navigation = [
   { href: "/", label: "Today" },
   { href: "/add-meal", label: "Add Meal" },

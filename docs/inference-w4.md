@@ -18,22 +18,32 @@ read-only POSTs still require the session, same `Origin` and `X-CSRF-Token`.
 | `POST /drafts/{draftId}/analyze` | `multipart/form-data`: exactly one `baseRevision` decimal integer field and one file part named `image`. Let the browser set the boundary. Still JPEG/PNG/WebP only, 10 MiB and 24 megapixels maximum. |
 | `POST /drafts/{draftId}/chat` | JSON `{ baseRevision, message, context? }`. Message ≤600 characters; body ≤8 KiB. See below. |
 
-Chat context is `{ intent?, selectedItemId?, portion? }`. Use a saved item ID
-with one chosen `intent`: `setPortion`, `replaceFood`, `include`, `exclude`,
-`removeItem`, or `addItem` (no item ID). With a declared intent but no ID the
-server may bind one unambiguous food name in the message. Otherwise it asks
-for the row/action. Match only one target. For add/replace, name the new food
-in the message, e.g. `Replace rice with tofu`. A row with pinned manual
-nutrition must be replaced manually so its nutrition can be reviewed.
+Omit `context` (or `context.intent`) for Auto. The server recognizes narrow,
+single-row requests such as `Set rice to half a cup`, `It was half a cup of
+rice`, or `Exclude the chutney`. It matches a whole saved row name or a unique
+known short name, not a model's guess. With `context.selectedItemId`, the text
+can also be only a measured amount (such as `half a cup`). Unclear, conflicting,
+negated, or multi-row requests get a clarification instead of an edit.
 
-For `setPortion` or `addItem`, supply an exact `portion: { quantity, unit }`
-chosen by the user, or one supported measurement in text, for example
-`Set rice to half a cup`:
+Explicit controls still accept `{ intent?, selectedItemId?, portion? }`. Use a
+saved item ID with `setPortion`, `replaceFood`, `include`, `exclude`, or
+`removeItem`; `addItem` takes no item ID. With an intent but no ID, the server
+can bind a single unambiguous name. Add and replace require explicit intent and
+the new food named in the message, e.g. `Replace rice with tofu`. Replace a
+food with pinned manual nutrition in the manual editor.
+
+`It was two serving spoons of rice, not a cup.` asks `need_portion` for the
+rice row. The trailing contrast does not supply a unit. Show `itemId`, the
+editable `suggestedPortion` (the row's current portion, not a conversion),
+and the supported `units`, or keep editing manually. For `setPortion` or
+`addItem`, submit a quantity and supported unit in text or send the exact user
+choice in `context.portion`. For example, after the user chooses 0.5 cups
+cooked for the rice:
 
 ```json
 {
   "baseRevision": 7,
-  "message": "Set rice to half a cup",
+  "message": "0.5",
   "context": {
     "intent": "setPortion",
     "selectedItemId": "f716c1fb-04c6-40ea-bd74-add493e35b1b",
@@ -42,12 +52,9 @@ chosen by the user, or one supported measurement in text, for example
 }
 ```
 
-`Two serving spoons` is not a measurement: show `question` and offer the
-editable `suggestedPortion` (the current quantity, not a conversion) and listed
-`units`, or keep editing manually. Send another standalone message/context, not
-a transcript. Setting a portion never changes inclusion or another row. An
-explicit `include` that would double-count a whole dish asks for clarification
-rather than excluding another row.
+Send another standalone message/context, not a transcript. Setting a portion
+never changes inclusion or another row. An `include` that would double-count
+a whole dish asks for clarification rather than excluding another row.
 
 Both POSTs return `{ schemaVersion, baseRevision, decision, proposal, preview,
 document, proposalToken, question }`. The version is `photo-proposal.v1` or
@@ -82,6 +89,23 @@ receive `413 request_too_large`. Handle `408 ai_input_timeout`, `429 ai_quota`,
 answers and candidate names.
 
 ## Operator setup
+
+### Published image: quickest opt-in
+
+The base `compose.production.yaml` starts the published app in manual-only
+mode. Reuse an approved installed DevBox model via the
+[private bridge overlay](operations.md#existing-devbox-daemon-on-a-named-private-bridge)
+if available: use the actual daemon's Docker alias `desktop-ollama`, not the
+desktop's host loopback relay. Otherwise use the
+[dedicated pinned Ollama overlay](operations.md#dedicated-pinned-ollama).
+In either case, configure the installed model tag and full approved digest,
+then set `NOMNOMCAM_LOCAL_AI_ENABLED=true` with that overlay after the
+disposable smoke. No app rebuild, automatic model download or cloud service
+is involved. Follow the [production runbook](operations.md#optional-local-inference)
+for the enabled startup command and
+[bounded photo proxy settings](operations.md#tls-proxy-and-startup).
+
+### Local profile settings
 
 `NomNomCam__AI__Enabled` and `NomNomCam__AI__CloudAllowed` default to `false`.
 Leave cloud disabled. Each enabled route must be assigned a profile:
@@ -170,8 +194,10 @@ desktop loopback relay.
    accuracy score.
 2. Create an empty draft, POST the image and revision, then verify the response
    against the photo contract and inspect `preview` for estimated portions,
-   excluded background, and honest unknowns. Separately test a known rice-only
-   chat edit and verify only its selected row is proposed. Do not retain the
+   excluded background, and honest unknowns. On a saved rice draft, send the
+   serving-spoon contrast above with no context and verify the rice-only
+   clarification. Follow it with an explicitly chosen measured amount and
+   verify only rice changes in the preview. Do not retain the
    image, cookies, OTP, transcript or raw model output in release evidence.
 3. GET the draft/history and check nothing changed without PATCH/confirm. Stop
    your disposable processes. Real-model smoke is a feasibility check, not
