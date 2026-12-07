@@ -11,10 +11,12 @@ internal static class IdentityStorage
     internal static async Task InitializeAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
         _ = services.GetRequiredService<NomNomCamDataLease>();
-        services.GetRequiredService<NomNomCamDatabase>().PrepareKeyDirectory();
+        var storage = services.GetRequiredService<NomNomCamDatabase>();
+        storage.PrepareKeyDirectory();
         _ = services.GetRequiredService<IdentitySecrets>();
         // Force ASP.NET to read or create its first key before serving traffic.
         _ = services.GetRequiredService<IDataProtectionProvider>().CreateProtector("NomNomCam.KeyRingStartup").Protect("ready");
+        storage.PrepareDatabaseFile();
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
         await db.Database.OpenConnectionAsync(cancellationToken);

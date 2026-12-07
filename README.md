@@ -109,13 +109,16 @@ with the same `.env` workflow as Game Portal. From the release checkout:
 cp -n .env.example .env
 chmod 0600 .env
 # Edit .env and substitute its DOCKER_DATA path below (fresh installation).
-sudo install -d -m 0700 -o 1000 -g 1000 /PATH/TO/PRIVATE_LOCAL_STORAGE/nomnomcam/data
+mkdir -p /PATH/TO/PRIVATE_LOCAL_STORAGE/nomnomcam/data
 docker compose -f compose.production.yaml up --wait
 ```
 
-Match the directory ownership to `NOMNOMCAM_UID` and `NOMNOMCAM_GID` if you
-change them. No key generation step is needed. The default image is
-`ghcr.io/long2know/nomnomcam:latest`; set `NOMNOMCAM_PRODUCTION_IMAGE` to an
+Run `mkdir` as an account that gives the configured `NOMNOMCAM_UID:NOMNOMCAM_GID`
+(default `1000:1000`) access to the data. Starting with v0.1.1, the app leaves
+existing permissions and ownership alone. It creates fresh database and key
+files private by default; keep existing data and backups on trusted, encrypted
+storage and restrict host access. No key generation step is needed. The default
+image is `ghcr.io/long2know/nomnomcam:latest`; set `NOMNOMCAM_PRODUCTION_IMAGE` to an
 approved version or `ghcr.io/long2know/nomnomcam@sha256:<manifest digest>` to
 pin it. The [production runbook](docs/operations.md#provision-the-independent-mount)
 covers the private HTTPS proxy, optional GMX SMTP settings and their

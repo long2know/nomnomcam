@@ -79,15 +79,16 @@ certificate-validation override.
 
 ### Single persistent bind
 
-Own the `0700` data directory with the effective app UID configured for the
-service and keep it outside the public web root. On a fresh install the app generates
-its own random 32-byte lookup key, protects it with ASP.NET Data Protection,
-and atomically writes `identity.lookup.v1` at the data-directory root with
-mode `0600` on Unix. This happens even with SMTP off. Data Protection also
-supports antiforgery and persists its key ring in `/data/keys`, a `0700`
-directory. The stock XML ring is **not itself encrypted** at rest; use private,
-app-owned storage (no symlinks), encrypted storage and backups, and a distinct
-directory per installation.
+Keep the data directory outside the public web root and accessible to the
+configured app identity. On a fresh install the app generates its own random
+32-byte lookup key, protects it with ASP.NET Data Protection, and atomically
+creates `identity.lookup.v1` with owner-only permissions on Unix, even with
+SMTP off. Data Protection also supports antiforgery and writes its XML keys
+to `/data/keys`, which the app creates privately if missing. The app does not
+change existing directory or file permissions. The stock XML ring is **not
+itself encrypted** at rest; restrict host access, use encrypted storage and
+backups, and keep a distinct directory per installation. Do not use symlinks
+for the data directory, keyring directory, or lookup file.
 
 Keep the whole `/data` bind together for restarts, upgrades, and restores,
 including the SQLite database, `identity.lookup.v1`, and `keys/`. Stop the

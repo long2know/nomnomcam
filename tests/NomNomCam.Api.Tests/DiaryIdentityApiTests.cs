@@ -173,9 +173,10 @@ public sealed class DiaryIdentityApiTests
         var deletedAt = site.Clock.GetUtcNow().ToUnixTimeMilliseconds();
 
         var stagedDirectory = site.CreatePrivateDirectory("restored");
+        var stagedDatabase = Path.Combine(stagedDirectory, "nomnomcam.db");
         var connectionString = new SqliteConnectionStringBuilder
         {
-            DataSource = Path.Combine(stagedDirectory, "nomnomcam.db"), ForeignKeys = true, Pooling = false
+            DataSource = stagedDatabase, ForeignKeys = true, Pooling = false
         }.ToString();
         string aliceId, bobId, aliceDigest, oldChallenge;
         await using (var source = IdentityTestSite.OpenDatabase(app))
@@ -195,6 +196,15 @@ public sealed class DiaryIdentityApiTests
         {
             await oldIdentity.GetService<IMigrator>().MigrateAsync("20261206053657_InitialIdentity");
             Assert.Equal("20261206053657_InitialIdentity", Assert.Single(await oldIdentity.Database.GetAppliedMigrationsAsync()));
+        }
+
+        const UnixFileMode restoredFile = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead;
+        const UnixFileMode restoredDirectory = restoredFile | UnixFileMode.UserExecute | UnixFileMode.GroupWrite |
+            UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(stagedDirectory, restoredDirectory);
+            File.SetUnixFileMode(stagedDatabase, restoredFile);
         }
 
         DeletionCliTest.AssertFailed(await DeletionCliTest.RunAsync("--export-deletions", site.DataDirectory), 1, "storage_unavailable");
@@ -233,6 +243,13 @@ public sealed class DiaryIdentityApiTests
             2, "invalid_deletion_ledger");
         var secondApply = await DeletionCliTest.RunAsync("--reapply-deletions", stagedDirectory, export.Output);
         Assert.Equal(firstApply, secondApply);
+        var restoredExport = await DeletionCliTest.RunAsync("--export-deletions", stagedDirectory);
+        Assert.Equal(0, restoredExport.ExitCode);
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(restoredDirectory, File.GetUnixFileMode(stagedDirectory));
+            Assert.Equal(restoredFile, File.GetUnixFileMode(stagedDatabase));
+        }
 
         await using (var restored = new SqliteConnection(connectionString))
         {
@@ -254,10 +271,19 @@ public sealed class DiaryIdentityApiTests
         }
         Assert.False(Directory.Exists(Path.Combine(stagedDirectory, "keys"))); // The CLI never initializes the HTTP stack.
         Assert.False(File.Exists(Path.Combine(stagedDirectory, "identity.lookup.v1")));
-        File.Copy(Path.Combine(site.DataDirectory, "identity.lookup.v1"), Path.Combine(stagedDirectory, "identity.lookup.v1"));
+        var stagedLookup = Path.Combine(stagedDirectory, "identity.lookup.v1");
+        File.Copy(Path.Combine(site.DataDirectory, "identity.lookup.v1"), stagedLookup);
         var stagedKeys = site.CreatePrivateDirectory(Path.Combine("restored", "keys"));
         foreach (var key in Directory.GetFiles(Path.Combine(site.DataDirectory, "keys"), "key-*.xml"))
             File.Copy(key, Path.Combine(stagedKeys, Path.GetFileName(key)));
+        const UnixFileMode copiedKeyring = restoredDirectory & ~UnixFileMode.GroupWrite;
+        const UnixFileMode copiedLookup = restoredFile | UnixFileMode.OtherRead;
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(stagedKeys, copiedKeyring);
+            File.SetUnixFileMode(stagedLookup, copiedLookup);
+        }
+
         using var restoredApp = site.Start(("NomNomCam:DataDirectory", stagedDirectory));
         using var oldAlice = IdentityTestSite.Browser(restoredApp, cookies: alice.Cookies);
         using var oldBob = IdentityTestSite.Browser(restoredApp, cookies: bob.Cookies);
@@ -267,6 +293,13 @@ public sealed class DiaryIdentityApiTests
         Assert.Equal(bobMeal, Text(await JsonAsync(oldBob.SendAsync(HttpMethod.Get, $"/meals/{bobMeal}")), "mealId"));
         await oldPending.BootstrapAsync();
         await ProblemAsync(oldPending.SendAsync(HttpMethod.Post, "/auth/verify", login), HttpStatusCode.BadRequest, "invalid_challenge");
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(restoredDirectory, File.GetUnixFileMode(stagedDirectory));
+            Assert.Equal(restoredFile, File.GetUnixFileMode(stagedDatabase));
+            Assert.Equal(copiedKeyring, File.GetUnixFileMode(stagedKeys));
+            Assert.Equal(copiedLookup, File.GetUnixFileMode(stagedLookup));
+        }
     }
 
     [Fact]

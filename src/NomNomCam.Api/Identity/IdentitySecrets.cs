@@ -85,7 +85,6 @@ internal sealed class IdentitySecrets
         try
         {
             if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0 ||
-                (!OperatingSystem.IsWindows() && File.GetUnixFileMode(path) is not (PrivateFile or UnixFileMode.UserRead)) ||
                 new FileInfo(path).Length is not (> 0 and <= 4096))
             {
                 throw new CryptographicException();
