@@ -361,6 +361,11 @@ public sealed class InferenceApiTests
     [InlineData("true", "false", "http://user:pass@127.0.0.1:11434", "local-model:small", "ai_misconfigured")]
     [InlineData("true", "false", "http://8.8.8.8:11434", "local-model:small", "ai_misconfigured")]
     [InlineData("true", "false", "http://127.0.0.1:11434", "local-model:small-cloud", "ai_misconfigured")]
+    [InlineData("true", "false", "http://127.0.0.1:11434", "local-model:small-CLOUD", "ai_misconfigured")]
+    [InlineData("true", "false", "http://127.0.0.1:11434", "local-model:latest", "ai_misconfigured")]
+    [InlineData("true", "false", "http://127.0.0.1:11434", "local-model:Latest", "ai_misconfigured")]
+    [InlineData("true", "false", "http://127.0.0.1:11434", "Owner/local-model:small", "ai_misconfigured")]
+    [InlineData("true", "false", "http://127.0.0.1:11434", "owner/Local-model:small", "ai_misconfigured")]
     public async Task DisabledOrUnsafeProfilesDoNotCallProvider(string enabled, string cloud, string endpoint, string model,
         string code)
     {
