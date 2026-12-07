@@ -147,10 +147,10 @@ recursive ownership or mode changes are needed.
 [Example Nginx server](../deploy/nomnomcam.nginx.conf.example) assumes HTTPS
 terminates on this host and proxies to `127.0.0.1:8920`. Replace the placeholder
 hostname, strict host allowlist, and certificate paths, and use the listener
-port from `NOMNOMCAM_HOST_PORT` (default `8920`). Do not expose port `8080`
-or the loopback published port at the firewall, via IPv6, or via a second
-proxy route. No additional Compose
-network or DevBox host networking is required. If the host's TLS proxy is
+port from `NOMNOMCAM_HOST_PORT` (default `8920`) in both `proxy_pass` lines.
+Do not expose port `8080` or the loopback published port at the firewall, via
+IPv6, or via a second proxy route. No additional Compose network or DevBox
+host networking is required. If the host's TLS proxy is
 shared, apply these route and header rules only for the approved host and
 mount. Use recent Docker (28+ for loopback publish isolation).
 
@@ -159,6 +159,12 @@ mount. Use recent Docker (28+ for loopback publish isolation).
   **once**. Never rewrite a
   missing asset or API response into the SPA. The app handles refreshes of
   known routes and distinguishes asset 404s from API problem responses.
+- For photo analysis, the example gives only `/nomnomcam/api/v1/drafts/<id>/analyze`
+  a `10248k` request body limit (10 MiB of image plus 8 KiB for multipart framing)
+  and a `130s` upstream read timeout for the app's 120-second photo budget.
+  Leave the limits on other paths alone. The app still enforces the raw image,
+  request body and processing limits. If you use an alternate mount, adjust
+  the analysis rule to that same mount.
 - Reject unapproved `Host` at the proxy, then pass the original allowlisted
   `Host` (including port if applicable) and the original `Origin` unchanged.
   Do not rewrite `Origin` to match `Host`. Strip incoming forwarding headers.
@@ -187,21 +193,24 @@ Leave inference off for the independent core check.
 
 ## Optional local inference
 
-Choose **one** option below. Both extend the production `compose` array
-(including its SMTP overlay, if used) and keep the approved GHCR app digest,
-private bind, and default network. Neither builds the app, publishes a model
-port, or enables cloud inference or automatic model downloads. Start with
-inference disabled. Before enabling for users, run the
-[known-image smoke](inference-w4.md#known-image-smoke) on a disposable install
+With only `compose.production.yaml`, the published image is manual-only.
+Choose **one** overlay: reuse an approved installed
+[DevBox model by its private Docker alias](#existing-devbox-daemon-on-a-named-private-bridge)
+if available, or [run dedicated local Ollama](#dedicated-pinned-ollama) with
+its own model volume. Both extend the production `compose` array and keep
+the approved GHCR app digest, private bind, and default network. Neither
+builds the app, publishes a model port, or enables cloud inference or automatic
+model downloads. Set the explicit installed model tag and full approved digest
+with either overlay. Before enabling with `NOMNOMCAM_LOCAL_AI_ENABLED=true`,
+run the [known-image smoke](inference-w4.md#known-image-smoke) on a disposable install
 of the same app digest and approved model settings. Use a separate data
 root, loopback port and test inbox. Run the enabled `up` command below only
 with that test project's Compose array while qualifying. Check both route
 statuses, a synthetic photo, a single-row chat correction, and no unconfirmed
 writes. Stop the test install before enabling the serving app.
 Do not use the holdout or any real account or photo for this smoke. If it
-fails, leave the serving app disabled. For photos, size proxy limits for
-the app's 10 MiB upload cap plus multipart framing and its 120-second photo
-budget; do not make those limits unbounded.
+fails, leave the serving app disabled. Use the narrow
+[TLS proxy photo limits](#tls-proxy-and-startup) above for either overlay.
 
 ### Dedicated pinned Ollama
 

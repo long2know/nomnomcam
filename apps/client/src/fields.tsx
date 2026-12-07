@@ -30,7 +30,7 @@ export function FieldLayout({ label, hint, error, children }: FieldLayoutProps) 
 }
 
 type FieldProps = Pick<TextInputProps,
-  "value" | "onChangeText" | "placeholder" | "inputMode" | "autoComplete" | "autoFocus" | "maxLength" | "editable"> &
+  "value" | "onChangeText" | "placeholder" | "inputMode" | "autoComplete" | "autoFocus" | "maxLength" | "editable" | "multiline"> &
   Omit<FieldLayoutProps, "children"> & { inputRef?: Ref<ComponentRef<typeof TextInput>> };
 
 export function Field({ label, hint, error, inputRef, autoComplete = "off", ...input }: FieldProps) {
@@ -52,7 +52,7 @@ export function Field({ label, hint, error, inputRef, autoComplete = "off", ...i
           onFocus={() => setFocused(true)}
           onBlur={() => { setFocused(false); setTouched(true); }}
           placeholderTextColor={color.neutralForeground2}
-          style={[styles.input, shownError && styles.invalid, focused && styles.focus]}
+          style={[styles.input, input.multiline && styles.multiline, shownError && styles.invalid, focused && styles.focus]}
         />
       )}
     </FieldLayout>
@@ -115,6 +115,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: 24,
   },
+  multiline: { minHeight: 82, textAlignVertical: "top" },
   invalid: { borderColor: color.dangerBackground },
   focus: { borderColor: color.focusStroke },
   portion: { flexDirection: "row", alignItems: "flex-start", gap: space.s },

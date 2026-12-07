@@ -47,6 +47,10 @@ export function useDraftInference() {
     reset();
     setNotice({ text: "Review dismissed. The draft is unchanged." });
   };
+  const cancel = () => {
+    reset();
+    setNotice({ text: "Request canceled. No suggestions were applied." });
+  };
   const invalidateDraft = () => {
     if (!answer && (!active.current || active.current.kind === "availability")) return;
     stop();
@@ -89,15 +93,20 @@ export function useDraftInference() {
     setAnswer({ draftId: draft.draftId, reply });
     if (isProposal(reply)) setNotice({ text: "Review ready. Nothing has been applied." });
   };
-  const check = () => run("availability", async (signal) => {
-    setAvailability(undefined);
+  const readAvailability = async (signal: AbortSignal) => {
     const result = await privateRequest<GetInferenceAvailabilityResponse>("/api/v1/inference/availability", { signal });
     signal.throwIfAborted();
     setAvailability(result);
+    return result;
+  };
+  const check = () => run("availability", async (signal) => {
+    setAvailability(undefined);
+    await readAvailability(signal);
   });
   const analyze = (photo: PhotoAttachment, prepare: (signal: AbortSignal) => Promise<DiaryDraftV1>) =>
     run("photo", async (signal) => {
       setAnswer(undefined);
+      if (!(availability ?? await readAvailability(signal)).analyzePhoto.available) return;
       const draft = await prepare(signal);
       signal.throwIfAborted();
       const reply = await privateRequest<AnalyzeDiaryDraftPhotoResponse>(`/api/v1/drafts/${draft.draftId}/analyze`, {
@@ -107,6 +116,7 @@ export function useDraftInference() {
     });
   const chat = (draft: DiaryDraftV1, request: Omit<DraftChatInputV1, "baseRevision">) => run("chat", async (signal) => {
     setAnswer(undefined);
+    if (!(availability ?? await readAvailability(signal)).proposeEdit.available) return;
     const body: DraftChatInputV1 = { ...request, baseRevision: draft.revision };
     const reply = await privateRequest<ProposeDiaryDraftEditResponse>(`/api/v1/drafts/${draft.draftId}/chat`, {
       method: "POST", body, signal,
@@ -134,14 +144,14 @@ export function useDraftInference() {
     }
   });
 
-  return { working, availability, answer, notice, needsReload, reset, dismiss, refreshDraft, invalidateDraft, check, analyze, chat, apply };
+  return { working, availability, answer, notice, needsReload, reset, dismiss, cancel, refreshDraft, invalidateDraft, check, analyze, chat, apply };
 }
 
 export type DraftInference = ReturnType<typeof useDraftInference>;
 
 const guidance: Readonly<Record<string, string>> = {
-  ai_disabled: "Local suggestions aren’t enabled for this notebook.",
-  ai_not_configured: "This suggestion tool hasn’t been set up.",
+  ai_disabled: "Ollama isn’t enabled in Compose for this notebook. Ask the notebook operator to enable the local profile.",
+  ai_not_configured: "The local Ollama profile isn’t set up for this tool. Check with the notebook operator.",
   ai_misconfigured: "This suggestion tool isn’t ready. Check with the notebook operator.",
   ai_cloud_disallowed: "No local model is configured for this tool. No cloud fallback is used.",
   ai_model_not_installed: "The local model isn’t installed.",
@@ -149,7 +159,7 @@ const guidance: Readonly<Record<string, string>> = {
   ai_model_not_local: "A local model is required. No cloud fallback is used.",
   ai_vision_required: "The configured model can’t look at photos.",
   ai_completion_required: "The configured model can’t make suggestions for this tool.",
-  ai_unavailable: "The local model isn’t reachable. Try again later.",
+  ai_unavailable: "The local model isn’t reachable. Ask the notebook operator to check Ollama, then try again.",
   ai_busy: "The local model is busy. Wait a moment and try again.",
   ai_quota: "You’ve reached the suggestion limit. Wait a minute and try again.",
   ai_timeout: "The local model took too long to answer.",
