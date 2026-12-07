@@ -13,9 +13,17 @@ internal enum InferenceReason
     ModelNotLocal, VisionRequired, CompletionRequired, Unavailable, Timeout, Busy, Quota, InvalidOutput
 }
 
-internal sealed class InferenceFailure(InferenceReason reason) : Exception
+internal enum InferenceOutputStage
+{
+    ResponseLimit, EnvelopeJson, Envelope, Truncated, ProposalLimit, ProposalJson, Schema, Semantic
+}
+
+internal sealed class InferenceFailure(InferenceReason reason, InferenceOutputStage? outputStage = null) : Exception
 {
     public InferenceReason Reason { get; } = reason;
+    internal InferenceOutputStage? OutputStage { get; } = outputStage;
+
+    internal static InferenceFailure InvalidOutput(InferenceOutputStage stage) => new(InferenceReason.InvalidOutput, stage);
 }
 
 internal sealed record OllamaProfile(string Name, Uri Endpoint, string Model, string? Digest, int Threads = 4);

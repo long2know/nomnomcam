@@ -149,14 +149,20 @@ public sealed class OllamaAdapterTests
         var responses = new ReplyHandler { Chat = ChatReply(new string('x', 100 * 1024)) };
         using var provider = new OllamaAdapter(new HttpClient(responses), new ProposalContracts());
         var ct = CancellationToken.None;
-        await Fails(provider.AnalyzePhoto(Profile, new byte[] { 1 }, new(1), ct), InferenceReason.InvalidOutput);
+        await Fails(provider.AnalyzePhoto(Profile, new byte[] { 1 }, new(1), ct),
+            InferenceReason.InvalidOutput, InferenceOutputStage.ResponseLimit);
+        responses.Chat = """{"message":""";
+        await Fails(provider.AnalyzePhoto(Profile, new byte[] { 1 }, new(1), ct),
+            InferenceReason.InvalidOutput, InferenceOutputStage.EnvelopeJson);
         responses.Chat = $$"""{"model":"{{Profile.Model}}","done":true,"message":{"role":"assistant","tool_calls":[],"content":"{}"} }""";
-        await Fails(provider.AnalyzePhoto(Profile, new byte[] { 1 }, new(1), ct), InferenceReason.InvalidOutput);
+        await Fails(provider.AnalyzePhoto(Profile, new byte[] { 1 }, new(1), ct),
+            InferenceReason.InvalidOutput, InferenceOutputStage.Envelope);
         responses.Chat = $$"""{"model":"{{Profile.Model}}","done":true,"done_reason":"length","message":{"role":"assistant","thinking":"Unfinished.","content":""} }""";
-        await Fails(provider.AnalyzePhoto(Profile, new byte[] { 1 }, new(1), ct), InferenceReason.InvalidOutput);
+        await Fails(provider.AnalyzePhoto(Profile, new byte[] { 1 }, new(1), ct),
+            InferenceReason.InvalidOutput, InferenceOutputStage.Truncated);
         responses.Chat = $$"""{"model":"{{Profile.Model}}","done":true,"remote_model":"other","message":{"role":"assistant","content":"{}"} }""";
         await Fails(provider.AnalyzePhoto(Profile, new byte[] { 1 }, new(1), ct), InferenceReason.ModelNotLocal);
-        Assert.Equal(4, responses.Requests.Count);
+        Assert.Equal(5, responses.Requests.Count);
     }
 
     [Fact]
@@ -205,10 +211,11 @@ public sealed class OllamaAdapterTests
             Assert.Null(chat.Profile);
     }
 
-    private static async Task Fails(Task task, InferenceReason reason)
+    private static async Task Fails(Task task, InferenceReason reason, InferenceOutputStage? stage = null)
     {
         var error = await Assert.ThrowsAsync<InferenceFailure>(() => task);
         Assert.Equal(reason, error.Reason);
+        Assert.Equal(stage, error.OutputStage);
     }
 
     private static string ChatReply(string content) => JsonSerializer.Serialize(new

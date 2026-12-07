@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -8,6 +9,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using NomNomCam.Api.Inference;
 using NomNomCam.Core.Diary;
 using SkiaSharp;
@@ -282,7 +284,8 @@ public sealed class InferenceApiTests
     {
         using var site = new IdentityTestSite();
         var fake = new FakeProvider();
-        using var app = site.StartWith(Services(fake), Config);
+        var log = new InferenceLog();
+        using var app = site.StartWith(Services(fake, log: log), Config);
         using var browser = IdentityTestSite.Browser(app);
         await SignInAsync(browser, site.Mail, Alice);
         var draft = await CreateDraftAsync(browser, Lunch);
@@ -291,22 +294,24 @@ public sealed class InferenceApiTests
         var rice = input.Context!.SelectedItemId;
         var other = Text(Row(draft.GetProperty("document"), 2), "id");
         var edit = PortionOperation(rice!, new(0.5m, "cup_cooked"));
-        var outputs = new[]
+        var outputs = new (string Output, InferenceOutputStage Stage)[]
         {
-            PortionOperation(other, new(0.5m, "cup_cooked")),
-            PortionOperation(Guid.NewGuid().ToString("D"), new(0.5m, "cup_cooked")),
-            PortionOperation(rice!, new(0.5m, "unqualified spoons")),
-            PortionOperation(rice!, new(0.6m, "cup_cooked")),
-            $$"""{"operations":[{"kind":"include","itemId":"{{rice}}"}]}""",
-            edit.Replace("\"kind\":", "\"origins\":\"model-secret\",\"kind\":", StringComparison.Ordinal),
-            """{"question":"model-secret","operations":[]}""",
-            """{"question":"model-secret","question":"Which row?"}"""
+            (PortionOperation(other, new(0.5m, "cup_cooked")), InferenceOutputStage.Semantic),
+            (PortionOperation(Guid.NewGuid().ToString("D"), new(0.5m, "cup_cooked")), InferenceOutputStage.Semantic),
+            (PortionOperation(rice!, new(0.5m, "unqualified spoons")), InferenceOutputStage.Semantic),
+            (PortionOperation(rice!, new(0.6m, "cup_cooked")), InferenceOutputStage.Semantic),
+            ($$"""{"operations":[{"kind":"include","itemId":"{{rice}}"}]}""", InferenceOutputStage.Semantic),
+            (edit.Replace("\"kind\":", "\"origins\":\"model-secret\",\"kind\":", StringComparison.Ordinal), InferenceOutputStage.Schema),
+            ("""{"question":"model-secret","operations":[]}""", InferenceOutputStage.Schema),
+            ("""{"question":"model-secret","question":"Which row?"}""", InferenceOutputStage.ProposalJson)
         };
-        foreach (var output in outputs)
+        foreach (var (output, stage) in outputs)
         {
             fake.Edit = (_, _) => Task.FromResult(output);
-            await ProblemAsync(Chat(browser, path, input), HttpStatusCode.BadGateway, "ai_invalid_output");
+            var problem = await LoggedProblem(Chat(browser, path, input), HttpStatusCode.BadGateway, "ai_invalid_output", log, stage);
+            Assert.DoesNotContain("model-secret", problem.GetRawText(), StringComparison.Ordinal);
         }
+        Assert.All(log.Rows, row => Assert.DoesNotContain("model-secret", row.Message, StringComparison.Ordinal));
         Assert.Equal(outputs.Length, fake.Generations);
         Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
         await AssertNoMeal(browser);
@@ -322,14 +327,15 @@ public sealed class InferenceApiTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var fake = new FakeProvider
         {
-            Edit = async (scope, cancellation) =>
+            Edit = async (_, cancellation) =>
             {
                 entered.SetResult();
                 await release.Task.WaitAsync(cancellation);
-                return PortionOperation(scope.ItemId!, scope.Portion!);
+                return "not valid JSON";
             }
         };
-        using var app = site.StartWith(Services(fake), Config);
+        var log = new InferenceLog();
+        using var app = site.StartWith(Services(fake, log: log), Config);
         using var browser = IdentityTestSite.Browser(app);
         await SignInAsync(browser, site.Mail, Alice);
         var draft = await CreateDraftAsync(browser, Lunch);
@@ -347,7 +353,7 @@ public sealed class InferenceApiTests
         {
             release.TrySetResult();
         }
-        await ProblemAsync(pending, HttpStatusCode.Conflict, "draft_revision_conflict");
+        await LoggedProblem(pending, HttpStatusCode.Conflict, "draft_revision_conflict", log, null);
         var current = await JsonAsync(browser.SendAsync(HttpMethod.Get, path));
         Assert.Equal("New manual title", Text(current.GetProperty("document"), "title"));
         Assert.Equal(1m, Row(current.GetProperty("document"), 0).GetProperty("portion").GetProperty("quantity").GetDecimal());
@@ -485,21 +491,41 @@ public sealed class InferenceApiTests
         await AssertNoMeal(browser);
     }
 
-    [Fact]
-    public async Task PhotoRangeIsIndependentlyValidatedAfterSchema()
+    [Theory]
+    [InlineData("ProposalLimit")]
+    [InlineData("ProposalJson")]
+    [InlineData("Schema")]
+    [InlineData("Semantic")]
+    public async Task PhotoOutputRejectionsAreCorrelatedAndRedactedButOversizeUploadsNeverReachInference(string stage)
     {
         using var site = new IdentityTestSite();
-        var fake = new FakeProvider
+        const string marker = "private-photo-output-marker";
+        var example = Example("photo-proposal.v1");
+        var output = stage switch
         {
-            Photo = (_, _, _) => Task.FromResult(Example("photo-proposal.v1").Replace("\"min\": 0.5", "\"min\": 1.25", StringComparison.Ordinal))
+            "ProposalLimit" => new string('x', ProposalContracts.MaxProposalBytes) + marker,
+            "ProposalJson" => $"{{\"{marker}\":",
+            "Schema" => example.Replace("\"groups\":", $"\"{marker}\":", StringComparison.Ordinal),
+            "Semantic" => example.Replace("\"assumptions\": [", $"\"assumptions\": [\"{marker}\",", StringComparison.Ordinal)
+                .Replace("\"min\": 0.5", "\"min\": 1.25", StringComparison.Ordinal),
+            _ => throw new ArgumentOutOfRangeException(nameof(stage))
         };
-        using var app = site.StartWith(Services(fake), Config);
+        var fake = new FakeProvider { Photo = (_, _, _) => Task.FromResult(output) };
+        var log = new InferenceLog();
+        using var app = site.StartWith(Services(fake, log: log), Config);
         using var browser = IdentityTestSite.Browser(app);
         await SignInAsync(browser, site.Mail, Alice);
         var draft = await CreateDraftAsync(browser, Lunch);
         var path = PathFor(draft);
-        await ProblemAsync(Photo(browser, path, Encode(24, 24, SKEncodedImageFormat.Jpeg)),
-            HttpStatusCode.BadGateway, "ai_invalid_output");
+        await ProblemAsync(Photo(browser, path, new byte[PhotoUpload.MaxImageBytes + 1]),
+            HttpStatusCode.RequestEntityTooLarge, "request_too_large");
+        Assert.Empty(log.Rows);
+        Assert.Equal(0, fake.Qualifications);
+
+        var problem = await LoggedProblem(Photo(browser, path, Encode(24, 24, SKEncodedImageFormat.Jpeg)),
+            HttpStatusCode.BadGateway, "ai_invalid_output", log, Enum.Parse<InferenceOutputStage>(stage));
+        Assert.DoesNotContain(marker, problem.GetRawText(), StringComparison.Ordinal);
+        Assert.DoesNotContain(marker, Assert.Single(log.Rows).Message, StringComparison.Ordinal);
         Assert.Equal(1, fake.Generations);
         Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
         await AssertNoMeal(browser);
@@ -713,16 +739,52 @@ public sealed class InferenceApiTests
         return encoded.ToArray();
     }
 
-    private static Action<IServiceCollection> Services(FakeProvider fake, InferenceLimits? limits = null) => services =>
+    private static Action<IServiceCollection> Services(FakeProvider fake, InferenceLimits? limits = null, InferenceLog? log = null) => services =>
     {
         services.RemoveAll<ILocalInference>();
         services.AddSingleton<ILocalInference>(fake);
+        if (log is not null)
+            services.AddSingleton<ILogger<InferenceRuntime>>(log);
         if (limits is not null)
         {
             services.RemoveAll<InferenceLimits>();
             services.AddSingleton(limits);
         }
     };
+
+    private static async Task<JsonElement> LoggedProblem(Task<HttpResponseMessage> request, HttpStatusCode status,
+        string code, InferenceLog log, InferenceOutputStage? stage)
+    {
+        using var response = await request;
+        var requestId = Assert.Single(response.Headers.GetValues("X-Request-ID"));
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var problem = await JsonAsync(Task.FromResult(response), status);
+        Assert.Equal(code, Text(problem, "code"));
+        Assert.Equal(requestId, Text(problem, "requestId"));
+        Assert.False(problem.TryGetProperty("outputStage", out _));
+        var row = Assert.Single(log.Rows, row => Equals(row.Fields["RequestId"], requestId));
+        Assert.Equal(code, row.Fields["Outcome"]);
+        Assert.Equal(stage, (InferenceOutputStage?)row.Fields["OutputStage"]);
+        Assert.Equal(new[] { "ElapsedMs", "Outcome", "OutputStage", "RequestId", "SchemaVersion", "{OriginalFormat}" },
+            row.Fields.Keys.Order(StringComparer.Ordinal));
+        Assert.Null(row.Error);
+        return problem;
+    }
+
+    private sealed class InferenceLog : ILogger<InferenceRuntime>
+    {
+        internal record Row(string Message, Exception? Error, IReadOnlyDictionary<string, object?> Fields);
+        internal readonly ConcurrentQueue<Row> Rows = new();
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (state is IEnumerable<KeyValuePair<string, object?>> fields)
+                Rows.Enqueue(new(formatter(state, exception), exception, fields.ToDictionary(StringComparer.Ordinal)));
+        }
+    }
 
     private static string PortionOperation(string id, Portion portion) => JsonSerializer.Serialize(
         new { operations = new[] { new { kind = "setPortion", itemId = id, portion } } }, ProposalContracts.StrictJson);
