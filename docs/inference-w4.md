@@ -98,8 +98,8 @@ mode. Reuse an approved installed DevBox model via the
 if available: use the actual daemon's Docker alias `desktop-ollama`, not the
 desktop's host loopback relay. Otherwise use the
 [dedicated pinned Ollama overlay](operations.md#dedicated-pinned-ollama).
-In either case, configure the installed model tag and full approved digest,
-then set `NOMNOMCAM_LOCAL_AI_ENABLED=true` with that overlay after the
+In either case, configure the exact installed model tag. A model digest pin is
+optional. Set `NOMNOMCAM_LOCAL_AI_ENABLED=true` with that overlay after the
 disposable smoke. No app rebuild, automatic model download or cloud service
 is involved. Follow the [production runbook](operations.md#optional-local-inference)
 for the enabled startup command and
@@ -118,21 +118,28 @@ NomNomCam__AI__Routes__ProposeEdit=local
 NomNomCam__AI__Profiles__local__Driver=Ollama
 NomNomCam__AI__Profiles__local__Endpoint=http://ollama:11434
 NomNomCam__AI__Profiles__local__Model=qwen3-vl:2b-instruct
-NomNomCam__AI__Profiles__local__Digest=sha256:afc393e3572c07db0bc84aa460d928a16c75f3fbb9ca9e0dccc4fbd2dafb573e
 NomNomCam__AI__Profiles__local__Threads=4
 ```
 
+For an existing private Ollama server, use its reachable private endpoint
+and copy its installed tag from `ollama list`, preserving case.
 The endpoint is an HTTP origin with no path, credentials or query, using a
 loopback/private literal address or single-label private DNS name. Resolution
 and connections must stay private; proxies and redirects are disabled.
 Ollama must run with `OLLAMA_NO_CLOUD=1`, without debug/payload logging. Only
-explicit, locally installed tags and an approved SHA-256 digest are accepted.
-`/api/tags` verifies the installed tag/digest; `/api/show` checks local chat
-completion and, for analysis, vision. `ai_model_not_installed`,
-`ai_model_digest_mismatch`, `ai_model_not_local`, `ai_vision_required` and
-`ai_completion_required` are different from `ai_unavailable`. The client does
-not receive configuration details. A tag change requires explicit review and
-restart with the correct digest; an unqualified route stays unavailable.
+explicit, locally installed non-`:latest` tags are accepted. `/api/tags`
+requires one exact local match; `/api/show` independently checks locality,
+chat completion and, for photo analysis, vision.
+
+Leave `NomNomCam__AI__Profiles__local__Digest` unset or empty to use the tag
+alone. To require a particular installed revision, set it to the full
+`sha256:<64 hex digits>`. A malformed configured pin returns `ai_misconfigured`;
+a missing, invalid or different installed digest with a pin returns
+`ai_model_digest_mismatch`. Missing tags, remote models and missing capabilities
+have their own status codes. The client does not receive configuration
+details. Review tag or pin changes before restarting; an unqualified route
+stays unavailable.
+
 The [2B Instruct tag](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct)
 is Apache-2.0 and distinct from `qwen3-vl:2b`, which resolves to the thinking
 variant and did not return complete JSON within the output budget in the smoke.
@@ -156,11 +163,11 @@ For an approved published app digest, follow the
 [production runbook](operations.md#optional-local-inference) instead of
 the development commands below.
 
-`compose.ollama.yaml` provides a CPU-first, digest-pinned Ollama on an internal
-bridge, its own volume and **no published Ollama port**. Model storage is not
-shared with the diary. Seed it manually while the inference service is
-stopped. The disposable installer has registry egress but binds its daemon to
-its own loopback, without exposing a port:
+`compose.ollama.yaml` runs a CPU-first Ollama image pinned by digest, on an
+internal bridge with its own volume and **no published Ollama port**. Model
+storage is not shared with the diary. Seed it manually while the inference
+service is stopped. The disposable installer has registry egress but binds
+its daemon to its own loopback, without exposing a port:
 
 ```sh
 docker compose --env-file .env.example \
@@ -187,11 +194,11 @@ desktop loopback relay.
 ### Known-image smoke
 
 1. Use a disposable account, synthetic inbox and a non-holdout image you own
-   or can use under license. Record the app commit, Ollama version, full
-   digest, machine/CPU mode and image provenance. Check `ollama list` and
-   `ollama show <tag>` in the isolated Ollama instance; verify both route
-   statuses in the mounted API. An installed model's capabilities are not an
-   accuracy score.
+   or can use under license. Record the app commit, Ollama version, actual
+   full model digest (even without a configured pin), machine/CPU mode and
+   image provenance. Check `ollama list` and `ollama show <tag>` in the
+   isolated Ollama instance; verify both route statuses in the mounted API.
+   An installed model's capabilities are not an accuracy score.
 2. Create an empty draft, POST the image and revision, then verify the response
    against the photo contract and inspect `preview` for estimated portions,
    excluded background, and honest unknowns. On a saved rice draft, send the

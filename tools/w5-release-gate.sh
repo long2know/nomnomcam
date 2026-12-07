@@ -30,7 +30,6 @@ export W5_FIXTURE_USER="$(id -u):$(id -g)"
 mkdir -m 700 -- "$W5_FIXTURE_CONTROL" "$work/scratch"
 printf 'ready\n' > "$W5_FIXTURE_CONTROL/mode"
 export W5_TEST_MODEL="$(node -p 'require("./tools/w5-fixtures/profile.json").model')"
-export W5_TEST_DIGEST="$(node -p 'require("./tools/w5-fixtures/profile.json").digest')"
 export W5_TEST_THREADS="$(node -p 'require("./tools/w5-fixtures/profile.json").threads')"
 export TMPDIR="$work/scratch"
 export W5_VISUALS=0
@@ -56,6 +55,10 @@ container="$("${compose[@]}" ps -q app)"
   die 'Compose did not start the supplied image ID.'
 "${compose[@]}" exec -T app sh -eu -c '
   test ! -e /fixture-src
+  if [ "${NomNomCam__AI__Profiles__local__Digest+x}" = x ]; then
+    echo "W5 requires a local model profile with no configured digest." >&2
+    exit 1
+  fi
   for executable in node ollama; do
     if command -v "$executable" >/dev/null; then exit 1; fi
   done'

@@ -38,11 +38,13 @@ internal sealed class OllamaAdapter(HttpClient http, ProposalContracts contracts
             throw Failure(InferenceReason.Unavailable);
         var matches = models.EnumerateArray().Where(model =>
             Text(model, "model") == profile.Model || Text(model, "name") == profile.Model).Take(2).ToArray();
+        if (matches.Length == 0)
+            throw Failure(InferenceReason.ModelNotInstalled);
         if (matches.Length != 1)
-            throw Failure(matches.Length == 0 ? InferenceReason.ModelNotInstalled : InferenceReason.DigestMismatch);
+            throw Failure(profile.Digest is null ? InferenceReason.Unavailable : InferenceReason.DigestMismatch);
         if (Remote(matches[0]))
             throw Failure(InferenceReason.ModelNotLocal);
-        if (InferenceProfiles.NormalizeDigest(Text(matches[0], "digest")) != profile.Digest)
+        if (profile.Digest is { } pin && InferenceProfiles.NormalizeDigest(Text(matches[0], "digest")) != pin)
             throw Failure(InferenceReason.DigestMismatch);
 
         using var show = await Send(profile, HttpMethod.Post, "show", new { model = profile.Model, verbose = false },

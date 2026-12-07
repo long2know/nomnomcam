@@ -200,8 +200,14 @@ if available, or [run dedicated local Ollama](#dedicated-pinned-ollama) with
 its own model volume. Both extend the production `compose` array and keep
 the approved GHCR app digest, private bind, and default network. Neither
 builds the app, publishes a model port, or enables cloud inference or automatic
-model downloads. Set the explicit installed model tag and full approved digest
-with either overlay. Before enabling with `NOMNOMCAM_LOCAL_AI_ENABLED=true`,
+model downloads. Set `NOMNOMCAM_OLLAMA_MODEL` to the exact installed tag
+(not `:latest`). Leave `NOMNOMCAM_OLLAMA_DIGEST` unset or empty for tag-only
+use. To pin the model revision, set it to `sha256:<64 hex digits>` from the
+installed manifest. With a pin, a missing or different installed digest
+keeps the affected routes unavailable. This optional model pin is separate
+from the approved GHCR app image digest, which is unchanged.
+
+Before enabling with `NOMNOMCAM_LOCAL_AI_ENABLED=true`,
 run the [known-image smoke](inference-w4.md#known-image-smoke) on a disposable install
 of the same app digest and approved model settings. Use a separate data
 root, loopback port and test inbox. Run the enabled `up` command below only
@@ -222,7 +228,6 @@ checked-in default model, start with these settings:
 ```bash
 export NOMNOMCAM_LOCAL_AI_ENABLED=false
 export NOMNOMCAM_OLLAMA_MODEL=qwen3-vl:2b-instruct
-export NOMNOMCAM_OLLAMA_DIGEST=sha256:afc393e3572c07db0bc84aa460d928a16c75f3fbb9ca9e0dccc4fbd2dafb573e
 dedicated=("${compose[@]}" -f compose.ollama.yaml --profile local-ai)
 "${dedicated[@]}" config --no-path-resolution --format json | python3 tools/check-production-config.py
 "${dedicated[@]}" pull ollama
@@ -244,9 +249,10 @@ Only the one-off installer needs registry egress. It binds its own loopback
 and publishes nothing. Keep the dedicated daemon stopped while seeding so
 there is one writer to the model volume. If qualifying this model in a
 separate project on the same host, do not run two daemons against the same
-model volume. Check the full installed digest during the synthetic smoke
-(not just the abbreviated `ollama list` ID). Once the known-image check
-passes and the approved app image has been pulled by digest, enable:
+model volume. Record the full installed model digest during the synthetic
+smoke even without a pin (use `/api/tags`, not the abbreviated `ollama list`
+ID). Once the known-image check passes and the approved app image has been
+pulled by digest, enable:
 
 ```bash
 NOMNOMCAM_LOCAL_AI_ENABLED=true "${dedicated[@]}" up --no-build --pull never --wait --wait-timeout 90
@@ -275,7 +281,6 @@ export DEVBOX_OLLAMA_BRIDGE='REPLACE_WITH_APPROVED_PRIVATE_BRIDGE_NAME'
 export DEVBOX_OLLAMA_CONTAINER='REPLACE_WITH_ACTUAL_DAEMON_CONTAINER'
 export NOMNOMCAM_LOCAL_AI_ENABLED=false
 export NOMNOMCAM_OLLAMA_MODEL='REPLACE_WITH_APPROVED_LOCAL_TAG'
-export NOMNOMCAM_OLLAMA_DIGEST='sha256:REPLACE_WITH_FULL_APPROVED_MODEL_DIGEST'
 # For a deliberately new bridge only:
 # docker network create --driver bridge --internal "$DEVBOX_OLLAMA_BRIDGE"
 docker network inspect --format '{{.Name}} driver={{.Driver}} internal={{.Internal}} {{range .Containers}}{{println .Name}}{{end}}' "$DEVBOX_OLLAMA_BRIDGE"
@@ -289,7 +294,7 @@ shared=("${compose[@]}" -f deploy/compose.production.devbox-ollama.yaml)
 Compose adds the app to the external bridge while keeping its `default`
 network for the proxy and relay. It neither creates the bridge nor manages
 or pulls the daemon. If the daemon is already attached, verify its alias
-instead of reconnecting other networks. Verify the approved full digest
+instead of reconnecting other networks. Record the actual full model digest
 and finish the disposable known-image check before enabling the serving app:
 
 ```bash
