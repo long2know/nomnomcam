@@ -1,6 +1,7 @@
 import { useId, useState, type ComponentRef, type ReactNode, type Ref } from "react";
 import { Platform, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
-import { color, radius, space, webFocus } from "./tokens";
+import { createThemedStyles, usePalette } from "./appearance";
+import { radius, space, webFocus } from "./tokens";
 import { Action, Caption } from "./ui";
 
 type FieldIds = { inputId: string; labelId: string; descriptionId?: string };
@@ -12,6 +13,7 @@ type FieldLayoutProps = {
 };
 
 export function FieldLayout({ label, hint, error, children }: FieldLayoutProps) {
+  const styles = useStyles();
   const id = useId();
   const message = error ?? hint;
   const inputId = `${id}-input`;
@@ -21,8 +23,8 @@ export function FieldLayout({ label, hint, error, children }: FieldLayoutProps) 
     <View style={styles.field}>
       {Platform.OS === "web"
         ? <label id={labelId} htmlFor={inputId}
-            style={{ ...labelStyle, fontFamily: "system-ui, sans-serif", lineHeight: "20px" }}>{label}</label>
-        : <Text nativeID={labelId} style={[labelStyle, styles.label]}>{label}</Text>}
+            style={{ ...styles.label, fontFamily: "system-ui, sans-serif", lineHeight: "20px" }}>{label}</label>
+        : <Text nativeID={labelId} style={styles.label}>{label}</Text>}
       {children({ inputId, labelId, descriptionId })}
       {message && (
         <View nativeID={descriptionId} role={error ? "alert" : undefined}>
@@ -38,6 +40,8 @@ type FieldProps = Pick<TextInputProps,
   Omit<FieldLayoutProps, "children"> & { inputRef?: Ref<ComponentRef<typeof TextInput>> };
 
 export function Field({ label, hint, error, inputRef, autoComplete = "off", ...input }: FieldProps) {
+  const styles = useStyles();
+  const color = usePalette();
   const [focused, setFocused] = useState(false);
   const [touched, setTouched] = useState(false);
   const shownError = touched ? error : undefined;
@@ -76,6 +80,7 @@ export function decimalValue(text: string) {
 export function PortionControl({ value, onChange, unit, step = 0.5, disabled }: {
   value: string; onChange: (value: string) => void; unit: string; step?: number; disabled?: boolean;
 }) {
+  const styles = useStyles();
   const quantity = decimalValue(value);
   const valid = quantity !== undefined && quantity > 0;
   const nudge = (change: number) => {
@@ -104,10 +109,9 @@ export function PortionControl({ value, onChange, unit, step = 0.5, disabled }: 
   );
 }
 
-const labelStyle = { color: color.neutralForeground1, fontSize: 14, fontWeight: "600" } as const;
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((color) => StyleSheet.create({
   field: { minWidth: 0, gap: space.xs },
-  label: { lineHeight: 20 },
+  label: { color: color.neutralForeground1, fontSize: 14, fontWeight: "600", lineHeight: 20 },
   input: {
     minWidth: 0,
     minHeight: 44,
@@ -122,9 +126,9 @@ const styles = StyleSheet.create({
     lineHeight: 24,
   },
   multiline: { minHeight: 82, textAlignVertical: "top" },
-  invalid: { borderColor: color.dangerBackground },
-  focus: Platform.OS === "web" ? { ...webFocus, borderColor: color.focusStroke } : { borderColor: color.focusStroke },
+  invalid: { borderColor: color.dangerForeground },
+  focus: Platform.OS === "web" ? { ...webFocus(color), borderColor: color.focusStroke } : { borderColor: color.focusStroke },
   portion: { flexDirection: "row", alignItems: "flex-start", gap: space.s },
   quantityField: { flex: 1, minWidth: 72 },
   stepButtons: { flexDirection: "row", gap: space.s, paddingTop: space.xl },
-});
+}));

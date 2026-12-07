@@ -1,6 +1,7 @@
 import { useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
+import { createThemedStyles } from "../src/appearance";
 import { ConfirmationDialog } from "../src/confirmation-dialog";
 import { localDateAndTime } from "../src/date-time";
 import { MealRow } from "../src/diary";
@@ -14,7 +15,7 @@ import { fixture } from "../src/meal-sample";
 import { formatPortion } from "../src/nutrition";
 import { DiaryReadNotice, PrivateDiary } from "../src/private-diary";
 import { useSession } from "../src/session";
-import { color, space } from "../src/tokens";
+import { space } from "../src/tokens";
 import { Action, ActionGroup, Callout, Caption, Card, Heading, Kicker, Message, NotebookGrid, Page, accountHref } from "../src/ui";
 
 type PreviewDraft = {
@@ -60,6 +61,7 @@ function PrivateEditor({ timeZone, draftId, entry, range }: { timeZone: string; 
 }
 
 function GuestAddMeal({ entry }: { entry?: MealEntryIntent }) {
+  const styles = useStyles();
   const [draft, setDraft] = useState(blankDraft);
   const [discardOpen, setDiscardOpen] = useState(false);
   const update = <Key extends keyof PreviewDraft>(key: Key, value: PreviewDraft[Key]) => {
@@ -144,7 +146,7 @@ function GuestAddMeal({ entry }: { entry?: MealEntryIntent }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((color) => StyleSheet.create({
   fields: { gap: space.m },
   editorFooter: {
     gap: space.s,
@@ -152,4 +154,4 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: color.subtleStroke,
   },
-});
+}));

@@ -5,7 +5,7 @@ import { extname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { resolveBaseUrl } from "../scripts/base-url.cjs";
-import { assertVisibleFocus, launchTestBrowser } from "./browser-helpers.mjs";
+import { appearanceButton, assertAppearance, assertBuildStamp, assertReadable, assertVisibleFocus, launchTestBrowser } from "./browser-helpers.mjs";
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const screenshots = fileURLToPath(new URL(`../.cache/screenshots/${process.env.NOMNOMCAM_TEST_BROWSER ?? "chromium"}/`, import.meta.url));
@@ -56,7 +56,7 @@ test("the exported guest notebook is responsive, keyboard-accessible, and read-o
   const failed = [];
   const pageErrors = [];
   async function openPage(viewport) {
-    const page = await browser.newPage({ viewport, locale: "en-US", timezoneId: "America/Los_Angeles" });
+    const page = await browser.newPage({ viewport, locale: "en-US", timezoneId: "America/Los_Angeles", colorScheme: "light" });
     page.setDefaultTimeout(7_000);
     page.on("request", (request) => requests.push(request));
     page.on("response", (response) => {
@@ -69,7 +69,10 @@ test("the exported guest notebook is responsive, keyboard-accessible, and read-o
   const page = await openPage({ width: 320, height: 720 });
   const main = page.getByRole("main");
   const nav = page.getByRole("navigation", { name: "Primary" });
-  const heading = (name) => pageHeading(page, name).waitFor({ state: "visible", timeout: 7_000 });
+  const heading = async (name) => {
+    await pageHeading(page, name).waitFor({ state: "visible", timeout: 7_000 });
+    await assertBuildStamp(page);
+  };
   const sampleLink = () => main.getByRole("link", { name: "Try guest sample" });
   const signIn = () => main.getByRole("link", { name: "Sign in", exact: true });
   const assertPath = (path) => assert.equal(new URL(page.url()).pathname, `${prefix}${path}`);
@@ -127,9 +130,16 @@ test("the exported guest notebook is responsive, keyboard-accessible, and read-o
   const photoSignIn = main.getByRole("link", { name: "Sign in for meal photos" });
   assert.equal(await photoSignIn.getAttribute("href"), `${prefix}/account?next=meal-photo`);
   assert.equal(await main.getByRole("button", { name: "Upload photo" }).count(), 0, "guest entry doesn’t ask for a photo");
+  await exerciseAppearance(page);
   await exerciseDraft(page);
+  await appearanceButton(page, "System").click();
+  await assertAppearance(page, "System", "light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await assertAppearance(page, "System", "dark");
+  await page.emulateMedia({ colorScheme: "light" });
   await page.reload();
   await heading("Add Meal");
+  await assertAppearance(page, "System", "light");
   assert.equal(await main.getByLabel("Food name", { exact: true }).inputValue(), "");
   assert.equal(await main.getByLabel("Eaten date", { exact: true }).inputValue(), "2026-01-01");
 
@@ -261,6 +271,41 @@ test("the exported guest notebook is responsive, keyboard-accessible, and read-o
   await expectSummary(totals, ["475 kcal", "80 g", "12.2 g", "11.5 g"]);
 });
 
+async function exerciseAppearance(page) {
+  const main = page.getByRole("main");
+  const name = main.getByLabel("Food name", { exact: true });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await assertAppearance(page, "System", "dark");
+  await assertReadable(pageHeading(page, "Add Meal"), "dark");
+  await appearanceButton(page, "Light").click();
+  await assertAppearance(page, "Light", "light");
+  await page.reload();
+  await assertAppearance(page, "Light", "light");
+  await assertReadable(name, "light");
+
+  await page.emulateMedia({ colorScheme: "light" });
+  await name.fill("Theme changes must not clear drafts");
+  const dark = appearanceButton(page, "Dark");
+  await dark.focus();
+  await assertVisibleFocus(dark);
+  await page.keyboard.press("Enter");
+  await assertAppearance(page, "Dark", "dark");
+  assert.equal(await name.inputValue(), "Theme changes must not clear drafts");
+  await page.reload();
+  await assertAppearance(page, "Dark", "dark");
+  assert.deepEqual(await page.evaluate(() => Object.entries(localStorage)), [["nomnomcam.appearance", "dark"]]);
+  assert.equal(await name.inputValue(), "", "appearance persistence does not persist the draft");
+  await assertReadable(name, "dark");
+  await assertReadable(page.getByTestId("build-stamp"), "dark");
+  const date = main.getByLabel("Eaten date", { exact: true });
+  await assertReadable(date, "dark");
+  assert.equal(await date.evaluate((input) => getComputedStyle(input).colorScheme), "dark");
+  await date.focus();
+  await assertVisibleFocus(date);
+  await assertNoOverflow(page);
+  await screenshot(page, "editor-dark-320.png");
+}
+
 async function exerciseDraft(page) {
   const main = page.getByRole("main");
   const date = main.getByLabel("Eaten date", { exact: true });
@@ -281,7 +326,9 @@ async function exerciseDraft(page) {
   await carbs.fill("-1");
   await main.locator("label").getByText("Food name", { exact: true }).click();
   await assertVisibleFocus(name);
-  await main.getByRole("alert").getByText("Enter zero or a positive number.").waitFor();
+  const error = main.getByRole("alert").getByText("Enter zero or a positive number.");
+  await error.waitFor();
+  await assertReadable(error, "dark");
   assert.equal(await carbs.getAttribute("aria-invalid"), "true");
   await carbs.fill("");
   await assertNoOverflow(page);
@@ -319,6 +366,7 @@ async function exerciseDraft(page) {
   const cancel = dialog.getByRole("button", { name: "Cancel" });
   const confirm = dialog.getByRole("button", { name: "Discard draft" });
   await dialog.waitFor();
+  await assertReadable(dialog.getByRole("heading", { name: "Discard this draft?" }), "dark");
   await cancel.and(page.locator(":focus")).waitFor();
   await page.keyboard.press("Tab");
   await confirm.and(page.locator(":focus")).waitFor();

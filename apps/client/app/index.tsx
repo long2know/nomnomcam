@@ -1,5 +1,6 @@
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
+import { createThemedStyles } from "../src/appearance";
 import { diaryDateAndTime, formatDiaryDate } from "../src/date-time";
 import { DiaryNotice, MealRow, NutritionSummary } from "../src/diary";
 import { dayPath, useDiaryRead } from "../src/diary-requests";
@@ -7,7 +8,7 @@ import { diaryHref, mealEntryHref } from "../src/diary-routes";
 import type { GetDiaryDayResponse } from "../src/generated/types.gen";
 import { fixture, getSampleTray } from "../src/meal-sample";
 import { DiaryDayLabel, DiaryReadNotice, MealSummaries, PrivateDiary } from "../src/private-diary";
-import { color, radius, space } from "../src/tokens";
+import { radius, space } from "../src/tokens";
 import { Action, ActionGroup, Caption, Heading, Kicker, LedgerSection, NotebookGrid, Page, PlateStamp, accountHref } from "../src/ui";
 
 export default function Today() {
@@ -63,6 +64,7 @@ function GuestToday() {
 }
 
 function TodayEntry({ diary = false }: { diary?: boolean }) {
+  const styles = useStyles();
   const roomy = useWindowDimensions().width >= 630;
   return (
     <View style={[styles.entry, roomy && styles.entryWide]}>
@@ -87,7 +89,7 @@ function TodayEntry({ diary = false }: { diary?: boolean }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((color) => StyleSheet.create({
   entry: {
     gap: space.l,
     padding: space.m,
@@ -99,4 +101,4 @@ const styles = StyleSheet.create({
   entryWide: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: space.xl },
   entryCopy: { minWidth: 0, flexShrink: 1, gap: space.s },
   guestActions: { borderTopWidth: 1, borderTopColor: color.subtleStroke },
-});
+}));

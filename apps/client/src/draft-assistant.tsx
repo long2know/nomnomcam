@@ -7,7 +7,8 @@ import type { DiaryDraftV1, DraftChatContextV1, DraftChatInputV1, InferenceQuest
 import { formatPortion, portionUnitLabel } from "./nutrition";
 import { PhotoPicker, PhotoPreview, supportsPhoto, type PhotoAttachment } from "./photo-picker";
 import { ProposalReview } from "./proposal-review";
-import { color, radius, space } from "./tokens";
+import { createThemedStyles, usePalette } from "./appearance";
+import { radius, space } from "./tokens";
 import { Action, ActionGroup, Body, Caption, focusInView, Heading, Kicker, Message } from "./ui";
 
 type Props = {
@@ -30,6 +31,8 @@ const progress = {
 };
 
 export function DraftAssistant({ inference, draft, dirty, locked, blocked, manualFirst, preparePhotoDraft, onApplied, onManual }: Props) {
+  const styles = useStyles();
+  const color = usePalette();
   const wide = useWindowDimensions().width >= 820;
   const [tool, setTool] = useState<InferenceTool | null>(() => supportsPhoto && !draft?.correction && !manualFirst ? "photo" : null);
   const [photo, setPhoto] = useState<PhotoAttachment | null>(null);
@@ -171,6 +174,7 @@ function ChatEditor({ draft, question, disabled, fieldsLocked, dirty, reviewing,
   draft?: DiaryDraftV1; question: InferenceQuestionV1 | null; disabled: boolean; fieldsLocked: boolean;
   dirty: boolean; reviewing: boolean; wide: boolean; inference: DraftInference; composer: Ref<ComponentRef<typeof TextInput>>;
 }) {
+  const styles = useStyles();
   const [advanced, setAdvanced] = useState(false);
   const [selectedId, setSelectedId] = useState<string>();
   const [intent, setIntent] = useState<Intent>();
@@ -279,6 +283,7 @@ function ChatEditor({ draft, question, disabled, fieldsLocked, dirty, reviewing,
 }
 
 function Question({ question }: { question: InferenceQuestionV1 }) {
+  const styles = useStyles();
   return (
     <View role="status" aria-live="polite" style={styles.question} testID="inference-question">
       <Heading level={3}>One detail to check</Heading>
@@ -291,6 +296,7 @@ function MeasuredPortion({ question, disabled, submitDisabled, wide, onSubmit }:
   question: InferenceQuestionV1; disabled: boolean; submitDisabled: boolean; wide: boolean;
   onSubmit: (quantity: number, unit: string) => void;
 }) {
+  const styles = useStyles();
   const units = question.units ?? [];
   const [quantity, setQuantity] = useState(question.suggestedPortion ? String(question.suggestedPortion.quantity) : "");
   const [unit, setUnit] = useState(question.suggestedPortion && units.includes(question.suggestedPortion.unit)
@@ -317,7 +323,7 @@ function MeasuredPortion({ question, disabled, submitDisabled, wide, onSubmit }:
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((color) => StyleSheet.create({
   workspace: { borderWidth: 1, borderColor: color.subtleStroke, borderRadius: radius.large, backgroundColor: color.neutralBackground1 },
   masthead: { gap: space.m, padding: space.l },
   mastheadWide: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: space.xl, gap: space.xl },
@@ -340,4 +346,4 @@ const styles = StyleSheet.create({
   flex: { flexGrow: 1, flexShrink: 1, minWidth: 110 },
   exchange: { padding: space.m, gap: space.s, borderRadius: radius.medium, backgroundColor: color.paper },
   question: { gap: space.xs },
-});
+}));

@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
+import { usePalette } from "./appearance";
 import type { AnalyzeDiaryDraftPhotoData } from "./generated/types.gen";
 import type { PhotoAttachment, PhotoPickerProps } from "./photo-picker";
-import { color, radius, space, webFocus } from "./tokens";
+import { radius, space, webFocus } from "./tokens";
 import { Action, ActionGroup, Caption, focusInView, Message } from "./ui";
 
 export const supportsPhoto = true;
@@ -13,6 +14,7 @@ const formatHint = "Choose JPEG, PNG or WebP. For HEIC, export a JPEG and try ag
 const pasteHint = "Tap and hold to paste here, or press Ctrl+V or Command+V. You can also use Upload photo.";
 
 export function PhotoPicker({ hasPhoto, disabled, children, onClear, onChoose }: PhotoPickerProps) {
+  const color = usePalette();
   const camera = useRef<HTMLInputElement>(null);
   const upload = useRef<HTMLInputElement>(null);
   const pasteArea = useRef<HTMLDivElement>(null);
@@ -143,7 +145,8 @@ export function PhotoPicker({ hasPhoto, disabled, children, onClear, onChoose }:
             onDrop={(event) => event.preventDefault()}
             onInput={(event) => { event.currentTarget.replaceChildren(); }}
             style={{ minHeight: 44, minWidth: 0, border: `2px dashed ${color.fieldStroke}`, borderRadius: radius.medium,
-              backgroundColor: color.neutralBackground1, padding: space.s, ...(pasteFocused && webFocus) }} />
+              backgroundColor: color.neutralBackground1, color: color.neutralForeground1, padding: space.s,
+              ...(pasteFocused && webFocus(color)) }} />
         </>
       )}
     </>
