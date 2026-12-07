@@ -5,10 +5,10 @@ import { extname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { resolveBaseUrl } from "../scripts/base-url.cjs";
-import { launchTestBrowser } from "./browser-helpers.mjs";
+import { assertVisibleFocus, launchTestBrowser } from "./browser-helpers.mjs";
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
-const screenshots = fileURLToPath(new URL("../.cache/screenshots/", import.meta.url));
+const screenshots = fileURLToPath(new URL(`../.cache/screenshots/${process.env.NOMNOMCAM_TEST_BROWSER ?? "chromium"}/`, import.meta.url));
 const routes = new Set(["/", "/add-meal", "/history", "/sample", "/account"]);
 const contentTypes = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 
@@ -78,6 +78,13 @@ test("the exported guest notebook is responsive, keyboard-accessible, and read-o
   await heading("Today");
   await page.getByRole("banner").getByText("NomNomCam", { exact: true }).waitFor();
   assert.equal(await nav.getByRole("link", { name: "Today" }).getAttribute("aria-current"), "page");
+  assert.ok(await nav.getByRole("link").evaluateAll((tabs) => tabs.every((tab) => {
+    const box = tab.getBoundingClientRect();
+    const text = tab.firstElementChild;
+    return box.width >= 44 && box.height >= 44 &&
+      text.getBoundingClientRect().height <= parseFloat(getComputedStyle(text).lineHeight) &&
+      text.scrollWidth <= text.clientWidth;
+  })), "all four navigation labels fit on one line as touch targets at 320px");
   assert.equal(await sampleLink().getAttribute("href"), `${prefix}/sample`);
   await main.getByText("Thursday, January 1, 2026", { exact: true }).waitFor();
   await expectSummary(main.getByTestId("today-example-totals"), ["475 kcal", "80 g", "12.2 g", "11.5 g"]);
@@ -91,6 +98,21 @@ test("the exported guest notebook is responsive, keyboard-accessible, and read-o
   const accountUrl = new URL(await signIn().getAttribute("href"), origin);
   assert.equal(accountUrl.pathname, `${prefix}/account`);
   assert.equal(new URL(page.url()).search, "");
+
+  await main.getByRole("link", { name: "Add manually" }).click();
+  await heading("Add Meal");
+  assert.equal(new URL(page.url()).searchParams.get("entry"), "manual");
+  assert.ok((await main.getByLabel("Food name").boundingBox()).y <
+    (await main.getByRole("heading", { name: "Take or upload a meal photo" }).boundingBox()).y,
+  "guest shortcut puts the manual form before the photo sign-in prompt");
+  await page.goBack();
+  await heading("Today");
+  await main.getByRole("link", { name: "Add from photo" }).click();
+  await main.getByRole("link", { name: "Sign in for meal photos" }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("entry"), "photo");
+  assert.equal(await main.getByRole("button", { name: "Take photo" }).count(), 0, "a guest shortcut never opens the camera");
+  await page.goBack();
+  await heading("Today");
 
   await todayLink.focus();
   await page.keyboard.press("Tab");
@@ -175,6 +197,10 @@ test("the exported guest notebook is responsive, keyboard-accessible, and read-o
   assert.ok(summary && meals && summary.y === meals.y && summary.x + summary.width < meals.x,
     "desktop diary should place totals and meals in aligned columns");
   await assertNoOverflow(desktop);
+  await desktop.setViewportSize({ width: 1280, height: 900 });
+  await assertNoOverflow(desktop);
+  await screenshot(desktop, "today-1280.png");
+  await desktop.setViewportSize({ width: 1440, height: 900 });
   await screenshot(desktop, "today-desktop.png");
 
   await desktop.goto(`${origin}${prefix}/sample`);
@@ -187,6 +213,11 @@ test("the exported guest notebook is responsive, keyboard-accessible, and read-o
   await assertNoOverflow(desktop);
   await screenshot(desktop, "editor-desktop.png");
   if (process.env.W3_SCREENSHOTS === "1") {
+    await page.goto(`${origin}${baseUrl}`);
+    await heading("Today");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await assertNoOverflow(page);
+    await screenshot(page, "today-390.png");
     await page.goto(`${origin}${prefix}/sample`);
     await heading("Guest sample");
     await page.setViewportSize({ width: 320, height: 970 });
@@ -248,7 +279,7 @@ async function exerciseDraft(page) {
   await name.fill("Toast");
   await calories.fill("0");
   await carbs.fill("-1");
-  await name.focus();
+  await main.locator("label").getByText("Food name", { exact: true }).click();
   await assertVisibleFocus(name);
   await main.getByRole("alert").getByText("Enter zero or a positive number.").waitFor();
   assert.equal(await carbs.getAttribute("aria-invalid"), "true");
@@ -310,13 +341,6 @@ async function exerciseDraft(page) {
 
 function pageHeading(page, name) {
   return page.getByRole("main").getByRole("heading", { name, level: 1, exact: true });
-}
-
-async function assertVisibleFocus(locator) {
-  assert.ok(await locator.evaluate((element) => {
-    const { borderTopColor, borderTopWidth } = getComputedStyle(element);
-    return element === document.activeElement && borderTopColor === "rgb(36, 36, 36)" && Number.parseFloat(borderTopWidth) >= 2;
-  }), "The keyboard-focused control must have a visible focus ring");
 }
 
 async function assertNoOverflow(page) {

@@ -1,17 +1,19 @@
+import type { Href } from "expo-router";
 import type { ReactNode } from "react";
 import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { formatNutrition, formatNutritionAmount, nutrients, type DisplayNutrition } from "./nutrition";
 import { color, space } from "./tokens";
-import { Body, Caption, Card, Heading } from "./ui";
+import { Action, Body, Caption, Card, Heading, LedgerSection } from "./ui";
 
-export function NutritionSummary({ title, nutrition, announce, testID }: {
-  title: string; nutrition: DisplayNutrition; announce?: boolean; testID?: string;
+export function NutritionSummary({ title, nutrition, announce, testID, flat }: {
+  title: string; nutrition: DisplayNutrition; announce?: boolean; testID?: string; flat?: boolean;
 }) {
   const [energy, ...macros] = nutrients;
   const calories = nutrition[energy.key];
   const narrowUnknown = useWindowDimensions().width < 380 && macros.some(({ key }) => nutrition[key] === null);
+  const Surface = flat ? LedgerSection : Card;
   return (
-    <Card testID={testID}>
+    <Surface testID={testID}>
       <Heading level={2}>{title}</Heading>
       <View style={styles.summary} role={announce ? "status" : undefined} aria-live={announce ? "polite" : undefined}>
         <View>
@@ -30,21 +32,22 @@ export function NutritionSummary({ title, nutrition, announce, testID }: {
           ))}
         </View>
       </View>
-    </Card>
+    </Surface>
   );
 }
 
-export function MealRow({ title, detail, nutrition, testID, action }: {
-  title: string; detail?: string; nutrition?: DisplayNutrition; testID?: string; action?: ReactNode;
+export function MealRow({ title, detail, nutrition, testID, action, href, excluded = false }: {
+  title: string; detail?: string; nutrition?: DisplayNutrition; testID?: string; action?: ReactNode; href?: Href; excluded?: boolean;
 }) {
   return (
-    <View style={styles.mealRow} testID={testID}>
-      <Heading level={3}>{title}</Heading>
+    <View style={[styles.mealRow, href && styles.linkedRow]} role={href ? "listitem" : undefined} testID={testID}>
+      {href ? <Action href={href} variant="entry">{title}</Action> : <Heading level={3}>{title}</Heading>}
       {detail && <Caption>{detail}</Caption>}
+      {excluded && <Caption>Excluded from totals</Caption>}
       {nutrition && (
         <View style={styles.rowNutrition}>
           {nutrients.map(({ key, label, unit }) => (
-            <Caption key={key}>{label}: {formatNutrition(nutrition[key], unit)}</Caption>
+            <Text key={key} style={styles.rowAmount}>{label}: {formatNutrition(nutrition[key], unit)}</Text>
           ))}
         </View>
       )}
@@ -55,11 +58,11 @@ export function MealRow({ title, detail, nutrition, testID, action }: {
 
 export function DiaryNotice({ kind, detail, action }: { kind: "empty" | "unavailable"; detail: string; action?: ReactNode }) {
   return (
-    <Card>
+    <LedgerSection>
       <Heading level={2}>{kind === "empty" ? "No meals to show" : "Diary unavailable"}</Heading>
       <Body>{detail}</Body>
       {action}
-    </Card>
+    </LedgerSection>
   );
 }
 
@@ -98,5 +101,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: color.subtleStroke,
   },
+  linkedRow: { paddingTop: space.xs, paddingBottom: space.m, marginTop: 0 },
   rowNutrition: { flexDirection: "row", flexWrap: "wrap", columnGap: space.l, rowGap: space.xs },
+  rowAmount: { color: color.neutralForeground2, fontSize: 14, lineHeight: 20, fontVariant: ["tabular-nums"] },
 });

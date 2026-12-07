@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentRef, type Ref } from "react";
-import { ActivityIndicator, StyleSheet, Text, View, useWindowDimensions, type TextInput } from "react-native";
+import { ActivityIndicator, StyleSheet, View, useWindowDimensions, type TextInput } from "react-native";
 import { ChoiceField } from "./choice-field";
 import { inferenceGuidance, isProposal, type DraftInference, type InferenceTool } from "./draft-inference";
 import { decimalValue, Field } from "./fields";
@@ -16,6 +16,7 @@ type Props = {
   dirty: boolean;
   locked: boolean;
   blocked: boolean;
+  manualFirst: boolean;
   preparePhotoDraft?: (signal: AbortSignal) => Promise<DiaryDraftV1>;
   onApplied: (draft: DiaryDraftV1) => void;
   onManual: () => void;
@@ -28,9 +29,9 @@ const progress = {
   apply: "Applying to the draft, not logging…",
 };
 
-export function DraftAssistant({ inference, draft, dirty, locked, blocked, preparePhotoDraft, onApplied, onManual }: Props) {
+export function DraftAssistant({ inference, draft, dirty, locked, blocked, manualFirst, preparePhotoDraft, onApplied, onManual }: Props) {
   const wide = useWindowDimensions().width >= 820;
-  const [tool, setTool] = useState<InferenceTool | null>(() => supportsPhoto && !draft?.correction ? "photo" : null);
+  const [tool, setTool] = useState<InferenceTool | null>(() => supportsPhoto && !draft?.correction && !manualFirst ? "photo" : null);
   const [photo, setPhoto] = useState<PhotoAttachment | null>(null);
   const [photoError, setPhotoError] = useState<string>();
   const currentPhoto = useRef<PhotoAttachment | null>(null);
@@ -55,7 +56,7 @@ export function DraftAssistant({ inference, draft, dirty, locked, blocked, prepa
     if (tool === next) return;
     inference.reset();
     setAttachment(null);
-    focusChat.current = next === "chat" && !!draft;
+    focusChat.current = false;
     setTool(next);
   };
   const status = tool === "photo" ? inference.availability?.analyzePhoto : inference.availability?.proposeEdit;
@@ -72,23 +73,23 @@ export function DraftAssistant({ inference, draft, dirty, locked, blocked, prepa
       <View style={[styles.masthead, wide && styles.mastheadWide]}>
         <View style={styles.intro}>
           <Kicker>Optional · Local Ollama beta</Kicker>
-          <Heading level={2}>{tool === "chat" ? "Chat about this meal" : "Add from a photo"}</Heading>
-          <Body>{tool === "chat" ? "Ask for one change to one food in your draft."
-            : "Take or upload a photo, review the foods, then chat to correct one item."}</Body>
+          <Heading level={2}>{tool === "chat" ? "Chat about this meal" : tool === "photo" ? "Add from a photo" : "Meal assistant"}</Heading>
+          <Caption>{tool === "chat" ? "Ask for one change to one food in your draft."
+            : "Review suggested foods before applying them to your draft."}</Caption>
         </View>
         <ActionGroup>
           {supportsPhoto && tool !== "photo" && <Action variant="secondary"
             disabled={locked} onPress={() => chooseTool("photo")}>Use a photo</Action>}
-          {tool !== "chat" && <Action variant="secondary"
-            disabled={locked} onPress={() => chooseTool("chat")}>Chat about this meal</Action>}
+          <Action variant="secondary" selected={tool === "chat"}
+            disabled={locked} onPress={() => chooseTool("chat")}>Chat about this meal</Action>
           <Action variant="secondary" disabled={locked} onPress={onManual}>Manual entry</Action>
         </ActionGroup>
       </View>
       {tool && (
         <View style={styles.bench}>
           {tool === "photo" ? (
-            <View style={[styles.photoLayout, wide && styles.photoLayoutWide]}>
-              <View style={[styles.stack, wide && styles.left]}>
+            <View style={[styles.photoLayout, wide && !!photo && styles.photoLayoutWide]}>
+              <View style={[styles.stack, wide && !!photo && styles.left]}>
                 <PhotoPicker hasPhoto={!!photo} disabled={locked || !!inference.working}
                   onClear={() => { inference.reset(); setAttachment(null); }}
                   onChoose={(next, error) => { inference.reset(); setAttachment(next, error); }}>
@@ -98,7 +99,7 @@ export function DraftAssistant({ inference, draft, dirty, locked, blocked, prepa
                   {photo && <View role="status"><Heading level={3}>{reviewing ? "Photo ready to review" : "Photo selected"}</Heading></View>}
                   <Caption>{reviewing ? "This preview clears when you apply or leave."
                     : "The photo stays in this tab until Analyze. The server uses this notebook’s local model and doesn’t store the photo."}</Caption>
-                  {!photo && <Caption>Take photo uses your camera when supported, or opens a picker. To paste a copied image, use Paste photo or press Ctrl+V or Command+V outside text fields. JPEG, PNG or WebP up to 10 MB and 24 MP.</Caption>}
+                  {!photo && <Caption>Take photo opens a picker if capture isn’t available. Paste with Ctrl+V or Command+V outside a text field. JPEG, PNG or WebP up to 10 MB and 24 MP.</Caption>}
                 </View>
                 {photoError && <Message error>{photoError}</Message>}
                 {photo && !reviewing && (
@@ -110,10 +111,10 @@ export function DraftAssistant({ inference, draft, dirty, locked, blocked, prepa
                   </>
                 )}
               </View>
-              {(photo || wide) && (
+              {photo && (
                 <View style={[styles.photoMat, wide && styles.right]}>
-                  {photo ? <PhotoPreview key={photo.previewUrl} photo={photo} compact={!wide || reviewing}
-                    onError={() => setPhotoError("This browser couldn’t preview the photo. Try a different still image.")} /> : <PhotoMat />}
+                  <PhotoPreview key={photo.previewUrl} photo={photo} compact={!wide || reviewing}
+                    onError={() => setPhotoError("This browser couldn’t preview the photo. Try a different still image.")} />
                 </View>
               )}
             </View>
@@ -153,21 +154,6 @@ export function DraftAssistant({ inference, draft, dirty, locked, blocked, prepa
           )}
         </View>
       )}
-    </View>
-  );
-}
-
-function PhotoMat() {
-  return (
-    <View aria-hidden style={styles.placeholder}>
-      <View style={styles.crop}>
-        <View style={[styles.corner, styles.topLeft]} />
-        <View style={[styles.corner, styles.topRight]} />
-        <View style={[styles.corner, styles.bottomLeft]} />
-        <View style={[styles.corner, styles.bottomRight]} />
-        <View style={styles.plate}><View style={styles.plateCenter} /></View>
-      </View>
-      <Text style={styles.matLabel}>PHOTO STAYS IN THIS TAB</Text>
     </View>
   );
 }
@@ -336,7 +322,7 @@ const styles = StyleSheet.create({
   masthead: { gap: space.m, padding: space.l },
   mastheadWide: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: space.xl, gap: space.xl },
   intro: { minWidth: 0, flexShrink: 1, maxWidth: 530, gap: space.xs },
-  bench: { gap: space.l, padding: space.l, backgroundColor: color.paper, borderTopWidth: 1, borderColor: color.subtleStroke,
+  bench: { gap: space.l, padding: space.l, borderTopWidth: 1, borderColor: color.subtleStroke,
     borderBottomLeftRadius: radius.large, borderBottomRightRadius: radius.large },
   copy: { gap: space.xs, minWidth: 0 },
   stack: { gap: space.m, minWidth: 0 },
@@ -346,22 +332,12 @@ const styles = StyleSheet.create({
   left: { flex: 3 },
   right: { flex: 2 },
   photoMat: {
-    justifyContent: "center", minWidth: 0, backgroundColor: color.brandBackground2, padding: space.s,
+    justifyContent: "center", minWidth: 0, backgroundColor: color.paper, padding: space.s,
     borderRadius: radius.medium, borderWidth: 1, borderColor: color.subtleStroke,
   },
-  placeholder: { alignItems: "center", justifyContent: "center", paddingVertical: space.m, minHeight: 112, gap: space.s },
-  crop: { width: 80, height: 66, alignItems: "center", justifyContent: "center" },
-  corner: { position: "absolute", width: 16, height: 16, borderColor: color.brandForeground },
-  topLeft: { top: 0, left: 0, borderTopWidth: 2, borderLeftWidth: 2, borderTopLeftRadius: radius.medium },
-  topRight: { top: 0, right: 0, borderTopWidth: 2, borderRightWidth: 2, borderTopRightRadius: radius.medium },
-  bottomLeft: { bottom: 0, left: 0, borderBottomWidth: 2, borderLeftWidth: 2, borderBottomLeftRadius: radius.medium },
-  bottomRight: { bottom: 0, right: 0, borderBottomWidth: 2, borderRightWidth: 2, borderBottomRightRadius: radius.medium },
-  plate: { width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: color.brandForeground },
-  plateCenter: { width: 28, height: 28, borderRadius: 14, borderWidth: 1, borderColor: color.brandForeground },
-  matLabel: { fontSize: 10, fontWeight: "700", color: color.brandForeground, letterSpacing: 0.85, textAlign: "center" },
   progress: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", padding: space.m, gap: space.s,
-    backgroundColor: color.brandBackground2, borderRadius: radius.medium },
+    backgroundColor: color.paper, borderRadius: radius.medium },
   flex: { flexGrow: 1, flexShrink: 1, minWidth: 110 },
-  exchange: { padding: space.m, gap: space.s, borderRadius: radius.medium, backgroundColor: color.brandBackground2 },
+  exchange: { padding: space.m, gap: space.s, borderRadius: radius.medium, backgroundColor: color.paper },
   question: { gap: space.xs },
 });

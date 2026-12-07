@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { assertVisibleFocus } from "./browser-helpers.mjs";
 import { apiResponse, connectToLocalServices } from "./e2e-helpers.mjs";
 
 test("photo and one-row edit review stay unlogged until one explicit confirmation", { timeout: 125_000 }, async (t) => {
@@ -115,10 +116,35 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await page.waitForURL((value) => value.pathname === `${prefix}/add-meal` && value.search === "?diary=1");
   await heading("Add from a photo").waitFor();
   await upload.waitFor();
-  for (const action of [camera, upload]) {
+  for (const action of [camera, upload, pasteButton, button("Chat about this meal")]) {
     const bounds = await action.boundingBox();
-    assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= 760, "both photo actions are in the first phone view");
+    assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= 760 &&
+      bounds.width >= 44 && bounds.height >= 44, "the capture and chat actions fit the first phone view as touch targets");
   }
+  const beforeShortcuts = watch.length;
+  let pickerOpened = 0;
+  const countPicker = () => pickerOpened++;
+  page.on("filechooser", countPicker);
+  const todayLink = nav.getByRole("link", { name: "Today" });
+  await todayLink.click();
+  await main.getByRole("link", { name: "Add manually" }).click();
+  await field("Meal name").waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("entry"), "manual");
+  assert.equal(await camera.count(), 0, "manual entry does not mount a photo picker");
+  const manualName = await field("Meal name").boundingBox();
+  const manualTools = await main.getByTestId("draft-tools").boundingBox();
+  assert.ok(manualName.y < manualTools.y && manualName.y + manualName.height < 760,
+    "the real manual form is first and usable without scrolling on a phone");
+  await todayLink.click();
+  await main.getByRole("link", { name: "Add from photo" }).click();
+  await upload.waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("entry"), "photo");
+  assert.equal(new URL(page.url()).searchParams.get("diary"), "1");
+  assert.equal(await field("Meal name").inputValue(), "");
+  assert.equal(pickerOpened, 0, "entering capture never opens the file or camera chooser");
+  page.off("filechooser", countPicker);
+  assert.deepEqual(watch.slice(beforeShortcuts).filter(({ path }) => /\/(?:drafts|inference)(?:\/|$)/.test(path)), [],
+    "opening either editor does not start a draft or probe the model");
   assert.equal(await cameraInput.getAttribute("capture"), "environment");
   assert.equal(await uploadInput.getAttribute("capture"), null);
   assert.match(await uploadInput.getAttribute("accept"), /image\/jpeg.*image\/png.*image\/webp/);
@@ -147,8 +173,7 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
     const chooser = page.waitForEvent("filechooser");
     if (keyboard) {
       await button.focus();
-      assert.ok(await button.evaluate((el) => getComputedStyle(el).borderTopColor === "rgb(36, 36, 36)"),
-        "photo acquisition has a visible keyboard focus ring");
+      await assertVisibleFocus(button);
       await page.keyboard.press("Enter");
     } else await button.click();
     const opened = await chooser;
@@ -274,6 +299,8 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   assert.ok(await review.evaluate((element) => document.activeElement === element), "immediate photo review receives focus");
   assert.equal(await composer.count(), 0, "an analyzed proposal does not open chat");
   assert.ok(await button("Log meal").isDisabled(), "resolve the review before logging");
+  await review.getByText("Photo review · Not applied", { exact: true }).waitFor();
+  await review.getByText("stewed · 1 cup estimated · Included · Nutrition unknown", { exact: true }).waitFor();
   await review.getByText(/Estimated range: 0.75 cup cooked to 1.25 cups cooked/).waitFor();
   await review.getByText("The rice estimate is approximate without a scale.", { exact: false }).waitFor();
   await review.getByText("Was there added oil in the curry?", { exact: false }).waitFor();
@@ -291,6 +318,9 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await dayUnchanged();
   await noOverflow(main);
   await visual(review, "02-photo-review-phone");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await noOverflow(main);
+  await visual(review, "02-photo-review-390");
   await page.setViewportSize({ width: 1440, height: 1000 });
   await noOverflow(main);
   await visual(main.getByTestId("draft-tools"), "03-photo-review-desktop");
@@ -404,6 +434,8 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
 
   await button("Chat about this meal").click();
   await chatHeading.waitFor();
+  assert.equal(await composer.evaluate((element) => document.activeElement === element), false,
+    "selecting the Chat tool with the mouse does not move focus into the composer");
   const target = field("Saved food");
   const selectAction = async () => {
     if (!await target.isVisible()) await button("Choose action or food").click();

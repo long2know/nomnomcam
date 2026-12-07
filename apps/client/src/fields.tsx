@@ -1,9 +1,9 @@
 import { useId, useState, type ComponentRef, type ReactNode, type Ref } from "react";
-import { StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
-import { color, radius, space } from "./tokens";
+import { Platform, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
+import { color, radius, space, webFocus } from "./tokens";
 import { Action, Caption } from "./ui";
 
-type FieldIds = { labelId: string; descriptionId?: string };
+type FieldIds = { inputId: string; labelId: string; descriptionId?: string };
 type FieldLayoutProps = {
   label: string;
   hint?: string;
@@ -14,12 +14,16 @@ type FieldLayoutProps = {
 export function FieldLayout({ label, hint, error, children }: FieldLayoutProps) {
   const id = useId();
   const message = error ?? hint;
+  const inputId = `${id}-input`;
   const labelId = `${id}-label`;
   const descriptionId = message ? `${id}-description` : undefined;
   return (
     <View style={styles.field}>
-      <Text nativeID={labelId} style={styles.label}>{label}</Text>
-      {children({ labelId, descriptionId })}
+      {Platform.OS === "web"
+        ? <label id={labelId} htmlFor={inputId}
+            style={{ ...labelStyle, fontFamily: "system-ui, sans-serif", lineHeight: "20px" }}>{label}</label>
+        : <Text nativeID={labelId} style={[labelStyle, styles.label]}>{label}</Text>}
+      {children({ inputId, labelId, descriptionId })}
       {message && (
         <View nativeID={descriptionId} role={error ? "alert" : undefined}>
           <Caption tone={error ? "error" : "neutral"}>{message}</Caption>
@@ -39,10 +43,11 @@ export function Field({ label, hint, error, inputRef, autoComplete = "off", ...i
   const shownError = touched ? error : undefined;
   return (
     <FieldLayout label={label} hint={hint} error={shownError}>
-      {({ labelId, descriptionId }) => (
+      {({ inputId, labelId, descriptionId }) => (
         <TextInput
           {...input}
           ref={inputRef}
+          nativeID={inputId}
           accessibilityLabel={label}
           aria-labelledby={labelId}
           aria-describedby={descriptionId}
@@ -99,9 +104,10 @@ export function PortionControl({ value, onChange, unit, step = 0.5, disabled }: 
   );
 }
 
+const labelStyle = { color: color.neutralForeground1, fontSize: 14, fontWeight: "600" } as const;
 const styles = StyleSheet.create({
   field: { minWidth: 0, gap: space.xs },
-  label: { color: color.neutralForeground1, fontSize: 14, lineHeight: 20, fontWeight: "600" },
+  label: { lineHeight: 20 },
   input: {
     minWidth: 0,
     minHeight: 44,
@@ -117,7 +123,7 @@ const styles = StyleSheet.create({
   },
   multiline: { minHeight: 82, textAlignVertical: "top" },
   invalid: { borderColor: color.dangerBackground },
-  focus: { borderColor: color.focusStroke },
+  focus: Platform.OS === "web" ? { ...webFocus, borderColor: color.focusStroke } : { borderColor: color.focusStroke },
   portion: { flexDirection: "row", alignItems: "flex-start", gap: space.s },
   quantityField: { flex: 1, minWidth: 72 },
   stepButtons: { flexDirection: "row", gap: space.s, paddingTop: space.xl },

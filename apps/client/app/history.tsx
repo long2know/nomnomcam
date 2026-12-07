@@ -7,7 +7,7 @@ import { diaryHref, historyRange, type HistoryRange } from "../src/diary-routes"
 import type { ListDiaryMealsResponse } from "../src/generated/types.gen";
 import { DiaryReadNotice, MealSummaries, PrivateDiary } from "../src/private-diary";
 import { useSession } from "../src/session";
-import { Action, ActionGroup, Card, Heading, Message, NotebookGrid, Page, accountHref } from "../src/ui";
+import { Action, ActionGroup, Heading, LedgerSection, Message, NotebookGrid, Page, accountHref } from "../src/ui";
 
 export default function History() {
   const params = useLocalSearchParams<{ diary?: string; from?: string; to?: string }>();
@@ -41,7 +41,7 @@ function PrivateHistory({ range }: { range: HistoryRange }) {
   return (
     <Page title="History" eyebrow="Kitchen notebook" description="Browse only confirmed meals.">
       <NotebookGrid summary={(
-        <Card>
+        <LedgerSection>
           <Heading level={2}>Date range</Heading>
           <DateTimeField kind="date" label="From date" value={from} onChange={setFrom} />
           <DateTimeField kind="date" label="To date" value={to} onChange={setTo} />
@@ -50,7 +50,7 @@ function PrivateHistory({ range }: { range: HistoryRange }) {
             <Action onPress={() => router.push(diaryHref("/history", historyRange({ from, to })))} disabled={invalid}>Apply dates</Action>
             <Action variant="secondary" onPress={() => router.push(diaryHref("/history"))}>Clear dates</Action>
           </ActionGroup>
-        </Card>
+        </LedgerSection>
       )} detail={reversed ? <DiaryNotice kind="unavailable" detail="Choose a valid date range to view meals." /> :
         read.value ? <HistoryEntries first={read.value} range={range} /> :
           <DiaryReadNotice loading={read.loading} error={read.error} retry={read.reload} />} />
@@ -76,7 +76,7 @@ function HistoryEntries({ first, range }: { first: ListDiaryMealsResponse; range
 
   if (!page.meals.length) return <DiaryNotice kind="empty" detail="No confirmed meals match these dates." />;
   return (
-    <MealSummaries meals={page.meals} range={range}>
+    <MealSummaries meals={page.meals} range={range} groupByDate>
       {failure ? <Message error>{diaryError(failure)}</Message> : null}
       {page.nextCursor && <Action variant="secondary" onPress={loadMore} disabled={pending}>{pending ? "Loading…" : "Load more"}</Action>}
     </MealSummaries>

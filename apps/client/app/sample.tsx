@@ -16,7 +16,7 @@ export default function Sample() {
         summary={(
           <>
             <NutritionSummary title="Sample totals" nutrition={total} announce testID="sample-totals" />
-            <Card tone="blue">
+            <Card>
               <Heading level={2}>Correct a portion</Heading>
               {original && (
                 <Body>
