@@ -6,7 +6,7 @@ import { localDateAndTime } from "../src/date-time";
 import { MealRow } from "../src/diary";
 import { DiaryEditor } from "../src/diary-editor";
 import { useDiaryRead } from "../src/diary-requests";
-import { historyRange, isResourceId, mealPhotoSignInHref, type HistoryRange } from "../src/diary-routes";
+import { historyRange, isResourceId, mealEntryIntent, mealPhotoSignInHref, type HistoryRange, type MealEntryIntent } from "../src/diary-routes";
 import { Field, PortionControl } from "../src/fields";
 import type { GetDiaryDraftResponse } from "../src/generated/types.gen";
 import { EatenAtEditor, ManualItemEditor, type ManualItemFields } from "../src/meal-editor";
@@ -38,27 +38,28 @@ function blankDraft(): PreviewDraft {
 }
 
 export default function AddMeal() {
-  const params = useLocalSearchParams<{ diary?: string; draft?: string; from?: string; to?: string }>();
+  const params = useLocalSearchParams<{ diary?: string; draft?: string; entry?: string; from?: string; to?: string }>();
   const { session } = useSession();
+  const entry = mealEntryIntent(params.entry);
   if (params.diary === "1" && (params.draft !== undefined || session.kind !== "guest")) {
     return (
       <PrivateDiary title="Add Meal">
-        {(timeZone) => <PrivateEditor timeZone={timeZone} draftId={params.draft} range={historyRange(params)} />}
+        {(timeZone) => <PrivateEditor timeZone={timeZone} draftId={params.draft} entry={entry} range={historyRange(params)} />}
       </PrivateDiary>
     );
   }
-  return <GuestAddMeal />;
+  return <GuestAddMeal entry={entry} />;
 }
 
-function PrivateEditor({ timeZone, draftId, range }: { timeZone: string; draftId?: string; range: HistoryRange }) {
+function PrivateEditor({ timeZone, draftId, entry, range }: { timeZone: string; draftId?: string; entry?: MealEntryIntent; range: HistoryRange }) {
   const read = useDiaryRead<GetDiaryDraftResponse>(isResourceId(draftId) ? `/api/v1/drafts/${draftId}` : null);
-  if (!draftId) return <DiaryEditor key="new" timeZone={timeZone} range={range} />;
+  if (!draftId) return <DiaryEditor key="new" timeZone={timeZone} range={range} manualFirst={entry === "manual"} />;
   if (!isResourceId(draftId)) return <Page title="Draft"><Message error>This draft link isn’t valid.</Message></Page>;
   if (read.value) return <DiaryEditor key={draftId} timeZone={timeZone} range={range} startingDraft={read.value} />;
   return <Page title="Draft"><DiaryReadNotice loading={read.loading} error={read.error} retry={read.reload} /></Page>;
 }
 
-function GuestAddMeal() {
+function GuestAddMeal({ entry }: { entry?: MealEntryIntent }) {
   const [draft, setDraft] = useState(blankDraft);
   const [discardOpen, setDiscardOpen] = useState(false);
   const update = <Key extends keyof PreviewDraft>(key: Key, value: PreviewDraft[Key]) => {
@@ -69,14 +70,18 @@ function GuestAddMeal() {
   };
   const results = fixture.components.filter(({ name }) => name.toLowerCase().includes(draft.query.trim().toLowerCase()));
   const selected = fixture.components.find(({ id }) => id === draft.foodId);
+  const photoCallout = (
+    <Callout heading="Take or upload a meal photo"
+      action={<Action href={mealPhotoSignInHref}>Sign in for meal photos</Action>}>
+      Photos and meal chat are available in your private diary when local Ollama is enabled. You can try manual entry without signing in.
+    </Callout>
+  );
 
   return (
     <Page title="Add Meal" eyebrow="Draft — not logged" description="Try the meal editor on this device. Nothing you enter is sent or saved.">
-      <Callout heading="Take or upload a meal photo"
-        action={<Action href={mealPhotoSignInHref}>Sign in for meal photos</Action>}>
-        Photos and meal chat are available in your private diary when local Ollama is enabled. You can try manual entry below without signing in.
-      </Callout>
+      {entry !== "manual" && photoCallout}
       <NotebookGrid
+        detailFirst={entry === "manual"}
         summary={(
           <>
             <Card>
@@ -126,6 +131,7 @@ function GuestAddMeal() {
           </Card>
         )}
       />
+      {entry === "manual" && photoCallout}
       <ConfirmationDialog
         open={discardOpen}
         title="Discard this draft?"

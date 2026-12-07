@@ -18,12 +18,14 @@ import { EatenAtEditor, ManualItemEditor } from "./meal-editor";
 import { formatPortion, portionUnitLabel } from "./nutrition";
 import { useSession } from "./session";
 import { space } from "./tokens";
-import { Action, ActionGroup, Body, Caption, Card, focusInView, Heading, Message, NotebookGrid, Page } from "./ui";
+import { Action, ActionGroup, Body, Caption, focusInView, Heading, LedgerSection, Message, NotebookGrid, Page } from "./ui";
 import { ApiError } from "./web-api";
 
 type ConfirmIntent = { draftId: string; revision: number; key: string };
 
-export function DiaryEditor({ startingDraft, timeZone, range }: { startingDraft?: DiaryDraftV1; timeZone: string; range: HistoryRange }) {
+export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = false }: {
+  startingDraft?: DiaryDraftV1; timeZone: string; range: HistoryRange; manualFirst?: boolean;
+}) {
   const router = useRouter();
   const { privateRequest } = useSession();
   const { pending, failure, run } = useDiaryAction();
@@ -35,6 +37,7 @@ export function DiaryEditor({ startingDraft, timeZone, range }: { startingDraft?
   const [intent, setIntent] = useState<ConfirmIntent>();
   const [dialog, setDialog] = useState<"discard" | "reload" | null>(null);
   const [assistantVersion, resetAssistant] = useState(0);
+  const [startManually] = useState(manualFirst);
   const zone = draft?.document.entryTimeZone ?? timeZone;
   const correction = draft?.correction;
   const staleDraft = inference.needsReload || failure instanceof ApiError && failure.code === "draft_revision_conflict";
@@ -127,16 +130,19 @@ export function DiaryEditor({ startingDraft, timeZone, range }: { startingDraft?
     });
   };
 
+  const assistant = (
+    <DraftAssistant key={assistantVersion} inference={inference} draft={draft} dirty={dirty} locked={locked || dialog !== null}
+      blocked={staleDraft || staleMeal} preparePhotoDraft={preparePhotoDraft ? startPhoto : undefined} onApplied={accept}
+      manualFirst={startManually} onManual={() => focusInView(mealName.current)} />
+  );
   return (
     <Page title={correction ? "Edit meal" : "Add Meal"} eyebrow={status}
       description={intent ? "Waiting for acknowledgement from the diary." :
         correction ? "The confirmed meal won’t change until you save the correction." : "Only Log meal adds this draft to your diary."}>
-      <DraftAssistant key={assistantVersion} inference={inference} draft={draft} dirty={dirty} locked={locked || dialog !== null}
-        blocked={staleDraft || staleMeal} preparePhotoDraft={preparePhotoDraft ? startPhoto : undefined} onApplied={accept}
-        onManual={() => focusInView(mealName.current)} />
+      {!startManually && assistant}
       <NotebookGrid summary={(
         <>
-          <Card>
+          <LedgerSection>
             <Heading level={2}>Meal details</Heading>
             <Field label="Meal name" inputRef={mealName} value={fields.title} onChangeText={(title) => change({ ...fields, title })} maxLength={120} editable={!locked} />
             <EatenAtEditor value={fields.eatenAt} onChange={(eatenAt) => change({ ...fields, eatenAt, occurrence: null })} disabled={locked} />
@@ -155,7 +161,7 @@ export function DiaryEditor({ startingDraft, timeZone, range }: { startingDraft?
                 </ActionGroup>
               </>
             )}
-          </Card>
+          </LedgerSection>
           {draft && !dirty && <NutritionSummary title="Saved draft totals" nutrition={draft.document.totals} testID="draft-totals" />}
           {draft && dirty && <Caption>Save the draft to see updated server totals.</Caption>}
         </>
@@ -173,27 +179,28 @@ export function DiaryEditor({ startingDraft, timeZone, range }: { startingDraft?
           ))}
           <Action variant="secondary" disabled={locked || fields.items.length >= 100}
             onPress={() => change({ ...fields, items: [...fields.items, newDiaryItem()] })}>Add item</Action>
-          <Card>
-            <Heading level={2}>{status}</Heading>
-            {draft && !dirty && !intent && <Message>Draft saved. No meal has been logged by this draft.</Message>}
-            {intent && !pending && <Message>The result couldn’t be confirmed. Retry the same confirmation before making more changes.</Message>}
-            {pending && <Message>Waiting for the server…</Message>}
-            {reviewing && !suggesting && <Caption>Apply or dismiss the review before logging.</Caption>}
-            {failure ? <Message error>{failure instanceof DraftInputError ? failure.message : diaryError(failure)}</Message> : null}
-            {inference.needsReload && <Message error>Reload this draft before saving or applying another change.</Message>}
-            {staleDraft && <Action variant="secondary" onPress={() => setDialog("reload")} disabled={locked}>Reload saved draft</Action>}
-            {staleMeal && correction && <Action variant="secondary" href={mealHref(correction.mealId, range)}>View current meal</Action>}
-            <ActionGroup>
-              <Action onPress={() => submit(true)} disabled={pending || reviewing || suggesting || staleDraft || staleMeal}>
-                {intent && !pending ? "Retry confirmation" : correction ? "Save correction" : "Log meal"}
-              </Action>
-              <Action variant="secondary" onPress={() => submit(false)}
-                disabled={locked || staleDraft || staleMeal || (!!draft && !dirty)}>Save unlogged draft</Action>
-              <Action variant="secondary" onPress={() => setDialog("discard")} disabled={locked || staleDraft}>Discard draft</Action>
-            </ActionGroup>
-          </Card>
         </>
       )} />
+      {startManually && assistant}
+      <LedgerSection>
+        <Heading level={2}>{status}</Heading>
+        {draft && !dirty && !intent && <Message>Draft saved. No meal has been logged by this draft.</Message>}
+        {intent && !pending && <Message>The result couldn’t be confirmed. Retry the same confirmation before making more changes.</Message>}
+        {pending && <Message>Waiting for the server…</Message>}
+        {reviewing && !suggesting && <Caption>Apply or dismiss the review before logging.</Caption>}
+        {failure ? <Message error>{failure instanceof DraftInputError ? failure.message : diaryError(failure)}</Message> : null}
+        {inference.needsReload && <Message error>Reload this draft before saving or applying another change.</Message>}
+        {staleDraft && <Action variant="secondary" onPress={() => setDialog("reload")} disabled={locked}>Reload saved draft</Action>}
+        {staleMeal && correction && <Action variant="secondary" href={mealHref(correction.mealId, range)}>View current meal</Action>}
+        <ActionGroup>
+          <Action onPress={() => submit(true)} disabled={pending || reviewing || suggesting || staleDraft || staleMeal}>
+            {intent && !pending ? "Retry confirmation" : correction ? "Save correction" : "Log meal"}
+          </Action>
+          <Action variant="secondary" onPress={() => submit(false)}
+            disabled={locked || staleDraft || staleMeal || (!!draft && !dirty)}>Save unlogged draft</Action>
+          <Action variant="secondary" onPress={() => setDialog("discard")} disabled={locked || staleDraft}>Discard draft</Action>
+        </ActionGroup>
+      </LedgerSection>
       <ConfirmationDialog open={dialog !== null}
         title={dialog === "reload" ? "Reload the saved draft?" : "Discard this draft?"}
         description={dialog === "reload" ? "Reloading replaces your unsaved edits with the current saved draft." : "This removes the draft. It doesn’t change any confirmed meal."}
@@ -224,7 +231,7 @@ function ItemEditor({ item, index, disabled, saved, onChange, onRemove }: {
     const displayPortion = edited ? quantity && active.unit ? formatPortion(quantity, active.unit) : "Portion not set"
       : `${saved.origins.portion.kind === "estimated" ? "Estimated " : ""}${formatPortion(saved.portion.quantity, saved.portion.unit)}`;
     return (
-      <Card testID={`draft-item-${index + 1}`}>
+      <LedgerSection testID={`draft-item-${index + 1}`}>
         <MealRow title={displayName || saved.name} detail={`${displayPortion} · ${item.included ? "Included" : "Excluded"}`}
           nutrition={!edited && item.included ? saved.nutrition : undefined} />
         {edited ? <Caption>Save the draft to see updated nutrition.</Caption> : item.included && unknown &&
@@ -235,12 +242,12 @@ function ItemEditor({ item, index, disabled, saved, onChange, onRemove }: {
           <Action variant="secondary" label={`${item.included ? "Exclude" : "Include"} ${saved.name}`} disabled={disabled}
             onPress={toggleIncluded}>{item.included ? "Exclude item" : "Include item"}</Action>
         </ActionGroup>
-      </Card>
+      </LedgerSection>
     );
   }
   return (
-    <Card testID={`draft-item-${index + 1}`}>
-      <Heading level={2}>{`Item ${index + 1}`}</Heading>
+    <LedgerSection testID={`draft-item-${index + 1}`}>
+      <Heading level={3}>{`Item ${index + 1}`}</Heading>
       {estimate && <Caption>{saved.name} · From a suggestion</Caption>}
       <ActionGroup>
         <Action variant="secondary" selected={item.mode === "manual"} onPress={() => update({ ...item, mode: "manual" })} disabled={disabled}>Manual</Action>
@@ -265,7 +272,7 @@ function ItemEditor({ item, index, disabled, saved, onChange, onRemove }: {
         {estimate && <Action variant="secondary" disabled={disabled} onPress={() => setExpanded(false)}>Close item</Action>}
       </ActionGroup>
       {!item.included && <Caption>This item doesn’t count toward the meal totals.</Caption>}
-    </Card>
+    </LedgerSection>
   );
 }
 

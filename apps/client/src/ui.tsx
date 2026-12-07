@@ -1,10 +1,10 @@
 import { Link, usePathname, type Href } from "expo-router";
 import Head from "expo-router/head";
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
-import { color, radius, space } from "./tokens";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { color, radius, space, webFocus } from "./tokens";
 
-type ActionProps = { children: string; label?: string; variant?: "primary" | "secondary" | "nav" | "danger" } & (
+type ActionProps = { children: string; label?: string; variant?: "primary" | "secondary" | "nav" | "tab" | "entry" | "danger" } & (
   | { href: Href; current?: boolean; onPress?: never; disabled?: never; selected?: never }
   | ({ selected?: boolean; href?: never; current?: never } & (
     | { onPress: () => void; disabled?: boolean }
@@ -26,6 +26,8 @@ export function Action({ children, label, href, onPress, variant = "primary", cu
     primary && pressed && styles.primaryPressed,
     danger && (hovered || pressed) && styles.dangerHover,
     !primary && !danger && (current || selected || hovered || pressed) && styles.selected,
+    current && styles.current,
+    selected && styles.selectedBorder,
     focused && styles.focus,
     disabled && styles.disabled,
   ]);
@@ -45,7 +47,8 @@ export function Action({ children, label, href, onPress, variant = "primary", cu
       onHoverOut={() => setHovered(false)}
       style={actionStyle}
     >
-      <Text style={[styles.actionText, (primary || danger) && styles.onColorText, disabled && styles.disabledText]}>
+      <Text style={[styles.actionText, variant === "entry" && styles.entryText, variant === "tab" && styles.tabText,
+        (primary || danger) && styles.onColorText, disabled && styles.disabledText]}>
         {children}
       </Text>
     </Pressable>
@@ -81,19 +84,21 @@ export function SiteFrame({ children, badge, diary = false }: { children: ReactN
   return (
     <ScrollView ref={scroll} style={styles.viewport}>
       <View role="banner" style={styles.banner}>
-        <View style={[styles.bannerInner, compact && styles.compact]}>
+        <View style={[styles.bannerInner, compact && styles.compact, compact && styles.compactBanner]}>
           <View style={styles.identity}>
-            <View style={styles.mark} aria-hidden={true}>
-              <View style={styles.markLine} />
-              <View style={[styles.markLine, styles.markShortLine]} />
-            </View>
+            <PlateStamp />
             <Text style={styles.brand}>NomNomCam</Text>
           </View>
-          <View role="navigation" accessibilityLabel="Primary" style={styles.navigation}>
+          <View role="navigation" accessibilityLabel="Primary" style={[styles.navigation, compact && styles.compactNavigation]}>
             {navigation.map(({ href, label }) => (
-              <Action key={href} href={diary ? { pathname: href, params: { diary: "1" } } : href} variant="nav" current={path === href}>{label}</Action>
+              <View key={href} style={compact && styles.compactTab}>
+                <Action href={diary ? { pathname: href, params: { diary: "1" } } : href} variant="tab"
+                  current={path === href || href === "/history" && path.startsWith("/meal/")}>{label}</Action>
+              </View>
             ))}
-            <Action href={accountHref} variant="nav" current={path === accountHref}>Account</Action>
+            <View style={compact && styles.compactTab}>
+              <Action href={accountHref} variant="tab" current={path === accountHref}>Account</Action>
+            </View>
           </View>
         </View>
       </View>
@@ -107,8 +112,19 @@ export function SiteFrame({ children, badge, diary = false }: { children: ReactN
   );
 }
 
-export function Page({ title, eyebrow, description, children }: {
-  title: string; eyebrow?: string; description?: string; children: ReactNode;
+export function PlateStamp({ large = false }: { large?: boolean }) {
+  return (
+    <View aria-hidden accessibilityElementsHidden pointerEvents="none" style={[styles.stamp, large && styles.stampLarge]}>
+      {large && <View style={styles.stampRules} />}
+      <View style={[styles.stampRing, large && styles.stampRingLarge]} />
+      <View style={[styles.stampInset, large && styles.stampInsetLarge]} />
+      <View style={[styles.stampDot, large && styles.stampDotLarge]} />
+    </View>
+  );
+}
+
+export function Page({ title, eyebrow, description, meta, children }: {
+  title: string; eyebrow?: string; description?: string; meta?: ReactNode; children: ReactNode;
 }) {
   return (
     <View style={styles.page}>
@@ -117,6 +133,7 @@ export function Page({ title, eyebrow, description, children }: {
         {eyebrow && <Kicker>{eyebrow}</Kicker>}
         <Heading level={1}>{title}</Heading>
         {description && <Body>{description}</Body>}
+        {meta}
       </View>
       {children}
     </View>
@@ -148,21 +165,26 @@ export function Message({ children, error = false }: { children: ReactNode; erro
   );
 }
 
-export function Kicker({ children }: { children: ReactNode }) {
-  return <Text style={styles.kicker}>{children}</Text>;
+export function Kicker({ children, tone }: { children: ReactNode; tone?: "review" }) {
+  return <Text style={[styles.kicker, tone === "review" && styles.reviewKicker]}>{children}</Text>;
 }
 
-export function Card({ children, testID, tone = "white" }: { children: ReactNode; testID?: string; tone?: "white" | "blue" }) {
+export function Card({ children, testID }: { children: ReactNode; testID?: string }) {
   const compact = useWindowDimensions().width < 600;
-  return <View style={[styles.card, tone === "blue" && styles.blueCard, compact && styles.compactCard]} testID={testID}>{children}</View>;
+  return <View style={[styles.card, compact && styles.compactCard]} testID={testID}>{children}</View>;
 }
 
-export function NotebookGrid({ summary, detail }: { summary: ReactNode; detail: ReactNode }) {
+export function LedgerSection({ children, testID }: { children: ReactNode; testID?: string }) {
+  return <View style={styles.ledgerSection} testID={testID}>{children}</View>;
+}
+
+export function NotebookGrid({ summary, detail, detailFirst = false }: { summary: ReactNode; detail: ReactNode; detailFirst?: boolean }) {
   const wide = useWindowDimensions().width >= 820;
+  const summaryColumn = <View key="summary" style={[styles.column, wide && styles.leftColumn]}>{summary}</View>;
+  const detailColumn = <View key="detail" style={[styles.column, wide && styles.rightColumn]}>{detail}</View>;
   return (
     <View style={[styles.grid, wide && styles.gridWide]}>
-      <View style={[styles.column, wide && styles.leftColumn]}>{summary}</View>
-      <View style={[styles.column, wide && styles.rightColumn]}>{detail}</View>
+      {detailFirst ? [detailColumn, summaryColumn] : [summaryColumn, detailColumn]}
     </View>
   );
 }
@@ -185,6 +207,7 @@ export function Callout({ heading, children, action }: { heading: string; childr
 }
 
 const frame = { width: "100%", maxWidth: 1040, alignSelf: "center", paddingHorizontal: space.xl } as const;
+const editorial = Platform.select({ web: 'Georgia, "Times New Roman", serif', ios: "Georgia", default: "serif" });
 
 const styles = StyleSheet.create({
   viewport: {
@@ -204,7 +227,13 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     rowGap: space.xs,
     columnGap: space.xxl,
-    paddingVertical: space.s,
+    paddingVertical: space.m,
+  },
+  compactBanner: {
+    flexDirection: "column",
+    alignItems: "stretch",
+    paddingTop: space.s,
+    paddingBottom: space.s,
   },
   identity: {
     flexDirection: "row",
@@ -212,37 +241,80 @@ const styles = StyleSheet.create({
     gap: space.s,
     minHeight: 44,
   },
-  mark: {
-    alignItems: "flex-start",
+  stamp: {
+    alignItems: "center",
     justifyContent: "center",
-    gap: 5,
-    width: 30,
-    height: 30,
-    paddingLeft: 7,
-    borderRadius: radius.medium,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: color.paper,
+  },
+  stampLarge: {
+    width: 142,
+    height: 110,
+    borderRadius: 24,
     backgroundColor: color.brandBackground2,
   },
-  markLine: {
+  stampRules: {
+    position: "absolute",
+    top: 23,
+    right: 12,
+    bottom: 23,
+    left: 12,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: color.fieldStroke,
+    opacity: 0.35,
+    transform: [{ rotate: "-12deg" }],
+  },
+  stampRing: {
+    position: "absolute",
+    width: 25,
+    height: 25,
+    borderRadius: 40,
+    borderWidth: 1,
+    borderColor: color.brandForeground,
+    backgroundColor: color.neutralBackground1,
+  },
+  stampRingLarge: { width: 82, height: 82, borderRadius: 41 },
+  stampInset: {
+    position: "absolute",
     width: 16,
-    height: 2,
-    borderRadius: 2,
-    backgroundColor: color.brandForeground,
+    height: 16,
+    borderRadius: 28,
+    borderWidth: 1,
+    borderColor: color.brandForeground,
+    transform: [{ translateX: -1 }, { translateY: 1 }],
   },
-  markShortLine: {
-    width: 10,
+  stampInsetLarge: {
+    width: 56,
+    height: 56,
+    transform: [{ translateX: -4 }, { translateY: 2 }],
   },
+  stampDot: {
+    position: "absolute",
+    right: 7,
+    top: 7,
+    width: 5,
+    height: 5,
+    borderRadius: 12,
+    backgroundColor: color.clay,
+  },
+  stampDotLarge: { width: 13, height: 13, right: 37, top: 24 },
   brand: {
     color: color.neutralForeground1,
-    fontSize: 20,
-    fontWeight: "700",
+    fontFamily: editorial,
+    fontSize: 24,
+    fontWeight: "600",
     letterSpacing: -0.5,
     lineHeight: 28,
   },
   navigation: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: space.xs,
+    gap: 2,
   },
+  compactNavigation: { width: "100%" },
+  compactTab: { flex: 1, minWidth: 0 },
   main: {
     ...frame,
     paddingTop: space.xxl,
@@ -259,6 +331,7 @@ const styles = StyleSheet.create({
   },
   compact: {
     paddingHorizontal: space.l,
+    paddingTop: space.l,
   },
   page: {
     gap: space.xl,
@@ -278,9 +351,12 @@ const styles = StyleSheet.create({
   compactCard: {
     padding: space.l,
   },
-  blueCard: {
-    backgroundColor: color.brandBackground2,
-    borderColor: "transparent",
+  ledgerSection: {
+    minWidth: 0,
+    gap: space.m,
+    paddingTop: space.l,
+    borderTopWidth: 1,
+    borderTopColor: color.subtleStroke,
   },
   grid: {
     gap: space.l,
@@ -305,7 +381,9 @@ const styles = StyleSheet.create({
     flexDirection: "column",
     gap: space.m,
     justifyContent: "space-between",
-    backgroundColor: color.brandBackground2,
+    backgroundColor: color.neutralBackground1,
+    borderWidth: 1,
+    borderColor: color.subtleStroke,
     padding: space.l,
     borderRadius: radius.large,
   },
@@ -320,14 +398,16 @@ const styles = StyleSheet.create({
   },
   heading1: {
     color: color.neutralForeground1,
-    fontSize: 32,
-    fontWeight: "600",
-    lineHeight: 40,
-    letterSpacing: -0.75,
+    fontFamily: editorial,
+    fontSize: 48,
+    fontWeight: "400",
+    lineHeight: 56,
+    letterSpacing: -1.3,
   },
   compactHeading: {
-    fontSize: 28,
-    lineHeight: 36,
+    fontSize: 38,
+    lineHeight: 44,
+    letterSpacing: -0.8,
   },
   heading2: {
     color: color.neutralForeground1,
@@ -362,6 +442,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1.15,
     textTransform: "uppercase",
   },
+  reviewKicker: { color: color.reviewForeground },
   action: {
     alignSelf: "flex-start",
     justifyContent: "center",
@@ -372,7 +453,7 @@ const styles = StyleSheet.create({
     borderColor: "transparent",
     borderRadius: radius.medium,
     paddingVertical: space.xs,
-    paddingHorizontal: space.m,
+    paddingHorizontal: 10,
   },
   actionText: {
     color: color.brandForeground,
@@ -400,16 +481,41 @@ const styles = StyleSheet.create({
     color: color.neutralBackground1,
   },
   secondary: {
-    borderColor: color.neutralStroke1,
+    borderWidth: 1,
+    borderColor: color.fieldStroke,
+    backgroundColor: color.neutralBackground1,
   },
   nav: {
-    paddingHorizontal: space.s,
+    paddingHorizontal: space.xs,
+  },
+  tab: {
+    alignSelf: "stretch",
+    paddingHorizontal: space.xs,
+  },
+  tabText: {
+    fontSize: 13,
+    ...(Platform.OS === "web" && { whiteSpace: "nowrap" as const }),
+  },
+  entry: {
+    alignSelf: "flex-start",
+    paddingHorizontal: space.xs,
+    marginLeft: -space.xs,
+    paddingVertical: 0,
+  },
+  entryText: {
+    fontSize: 17,
+    lineHeight: 23,
+    textAlign: "left",
+    textDecorationLine: "underline",
+    textDecorationColor: color.brandForeground,
   },
   selected: {
     backgroundColor: color.brandBackground2,
   },
+  current: { borderBottomColor: color.brandForeground },
+  selectedBorder: { borderColor: color.brandForeground },
   focus: {
-    borderColor: color.focusStroke,
+    ...(Platform.OS === "web" ? webFocus : { borderColor: color.focusStroke }),
   },
   disabled: {
     backgroundColor: color.paper,

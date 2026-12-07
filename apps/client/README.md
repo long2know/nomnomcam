@@ -18,7 +18,10 @@ food, drafts and confirmed totals. Open it from Account or use a private diary
 link (`?diary=1`); the bare guest routes do not need a session check. A saved
 draft is not a logged meal. Confirming retries the same draft revision with the
 same idempotency key; corrections and deletions never overwrite a stale version.
-An entry keeps its original time zone, and repeated local times require a choice.
+Today’s shortcuts open the photo panel or put the manual form first without
+starting a draft or asking for a photo. History groups entries by their stored
+diary date and shows the time in the recorded entry zone. Repeated local times
+require a choice.
 
 Signed-in users can optionally [review a photo or an edit suggestion](../../docs/photo-edit-w5.md)
 in the same editor. The guest routes remain local, and Apply to draft never logs
@@ -41,7 +44,8 @@ The browser check serves the actual export on loopback at its base path. It
 checks the 320px and desktop layouts, keyboard focus, navigation and refreshes,
 draft discard, the rice-only correction and reset, and the absence of guest
 requests or persistence. Set `W3_SCREENSHOTS=1` to write local evidence under
-`.cache/screenshots/`. If Chromium isn't installed, run
+`.cache/screenshots/<engine>/`. Set `NOMNOMCAM_TEST_BROWSER=webkit` to use the
+installed Playwright WebKit instead of Chromium. If Chromium isn't installed, run
 `PLAYWRIGHT_BROWSERS_PATH="$PWD/.browser-cache" npm exec -- playwright-core install chromium --only-shell`
 and then `npm run test:web`.
 

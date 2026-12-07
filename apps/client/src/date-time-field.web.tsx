@@ -1,19 +1,23 @@
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 import type { DateTimeFieldProps } from "./date-time-field";
 import { FieldLayout } from "./fields";
-import { color, radius, space } from "./tokens";
+import { color, radius, space, webFocus } from "./tokens";
 
 export function DateTimeField({ kind, label, value, onChange, disabled }: DateTimeFieldProps) {
+  const [focused, setFocused] = useState(false);
   return (
     <FieldLayout label={label}>
-      {({ labelId }) => (
+      {({ inputId, labelId }) => (
         <input
+          id={inputId}
           type={kind}
           aria-labelledby={labelId}
           autoComplete="off"
           disabled={disabled}
-          style={inputStyle}
+          style={focused ? { ...inputStyle, ...webFocus } : inputStyle}
           value={value}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           onChange={(event) => onChange(event.currentTarget.value)}
         />
       )}
@@ -33,4 +37,5 @@ const inputStyle: CSSProperties = {
   color: color.neutralForeground1,
   outlineColor: color.focusStroke,
   font: "16px/24px system-ui, sans-serif",
+  fontVariantNumeric: "tabular-nums",
 };
