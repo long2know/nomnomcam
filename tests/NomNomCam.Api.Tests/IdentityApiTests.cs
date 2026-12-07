@@ -347,6 +347,16 @@ public sealed class IdentityApiTests
     public async Task SessionSurvivesProcessRestartButCannotBeReplayedAfterSignOutOrExpiry(bool legacy)
     {
         using var site = new IdentityTestSite();
+        const UnixFileMode privateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        const UnixFileMode privateDirectory = privateFile | UnixFileMode.UserExecute;
+        const UnixFileMode ordinaryDirectory = privateDirectory | UnixFileMode.GroupRead | UnixFileMode.GroupExecute |
+            UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
+        Directory.CreateDirectory(site.DataDirectory);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(site.DataDirectory, ordinaryDirectory);
+            Assert.Equal(ordinaryDirectory, File.GetUnixFileMode(site.DataDirectory));
+        }
         var firstHost = site.Start(("NomNomCam:Identity:KeyFile", legacy ? site.LegacyKeyFile : ""));
         using var first = IdentityTestSite.Browser(firstHost);
         using var second = IdentityTestSite.Browser(firstHost);
@@ -362,14 +372,22 @@ public sealed class IdentityApiTests
         Assert.Equal(!legacy, File.Exists(lookupFile));
         if (!OperatingSystem.IsWindows())
         {
-            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(keys));
-            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(originalKey));
+            Assert.Equal(ordinaryDirectory, File.GetUnixFileMode(site.DataDirectory));
+            Assert.Equal(privateDirectory, File.GetUnixFileMode(keys));
+            Assert.Equal(privateFile, File.GetUnixFileMode(originalKey));
             if (!legacy)
-                Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(lookupFile));
+                Assert.Equal(privateFile, File.GetUnixFileMode(lookupFile));
         }
         string originalAccount;
         using (var db = IdentityTestSite.OpenDatabase(firstHost))
+        {
             originalAccount = Assert.IsType<string>(Scalar(db, "SELECT id FROM accounts"));
+            if (!OperatingSystem.IsWindows())
+            {
+                foreach (var name in new[] { "nomnomcam.db", "nomnomcam.db-wal", "nomnomcam.db-shm", ".nomnomcam.lock" })
+                    Assert.Equal(privateFile, File.GetUnixFileMode(Path.Combine(site.DataDirectory, name)));
+            }
+        }
         firstHost.Dispose();
 
         using var newContentRoot = new IdentityTestSite(site.Clock.GetUtcNow());
@@ -381,6 +399,8 @@ public sealed class IdentityApiTests
             request => request.Headers.Add("X-CSRF-Token", preRestartCsrf));
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
         Assert.Equal(originalKey, Assert.Single(Directory.GetFiles(keys, "key-*.xml")));
+        if (!OperatingSystem.IsWindows())
+            Assert.Equal(ordinaryDirectory, File.GetUnixFileMode(site.DataDirectory));
         Assert.True((await afterRestart.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
 
         using var newBrowser = IdentityTestSite.Browser(restarted);
@@ -409,11 +429,11 @@ public sealed class IdentityApiTests
     [Theory]
     [InlineData("missing")]
     [InlineData("corrupt")]
-    [InlineData("public")]
+    [InlineData("symlink")]
     [InlineData("keyring")]
     public async Task BadLookupMaterialCannotStartAnotherAccountNamespace(string scenario)
     {
-        if (scenario == "public" && OperatingSystem.IsWindows())
+        if (scenario == "symlink" && OperatingSystem.IsWindows())
             return;
 
         using var site = new IdentityTestSite();
@@ -431,8 +451,10 @@ public sealed class IdentityApiTests
             case "corrupt":
                 File.WriteAllText(lookup, "not a protected key");
                 break;
-            case "public" when !OperatingSystem.IsWindows():
-                File.SetUnixFileMode(lookup, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead);
+            case "symlink":
+                var target = Path.Combine(site.DataDirectory, "private-sentinel");
+                File.Move(lookup, target);
+                File.CreateSymbolicLink(lookup, target);
                 break;
             case "keyring":
                 File.Delete(Assert.Single(Directory.GetFiles(Path.Combine(site.DataDirectory, "keys"), "key-*.xml")));
@@ -440,8 +462,15 @@ public sealed class IdentityApiTests
         }
 
         var before = File.Exists(lookup) ? File.ReadAllBytes(lookup) : null;
-        using var restarted = site.Start();
-        Assert.Contains("identity lookup key", Assert.Throws<InvalidOperationException>(() => IdentityTestSite.Browser(restarted)).Message);
+        var db = Path.Combine(site.DataDirectory, "nomnomcam.db");
+        var databaseBefore = File.ReadAllBytes(db);
+        var result = await DeletionCliTest.RunWebStartupAsync(Path.GetDirectoryName(site.DataDirectory)!, site.DataDirectory);
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.Contains(scenario == "missing" ? "identity lookup key is missing" : "identity lookup key is invalid",
+            result.Error);
+        Assert.DoesNotContain("private-sentinel", result.Error + result.Output);
+        Assert.DoesNotContain("Now listening on:", result.Output);
+        Assert.Equal(databaseBefore, File.ReadAllBytes(db));
         if (before is null)
             Assert.False(File.Exists(lookup));
         else

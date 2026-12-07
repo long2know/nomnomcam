@@ -4,7 +4,8 @@ namespace NomNomCam.Api.Storage;
 
 public sealed class NomNomCamDatabase
 {
-    private const UnixFileMode PrivateDirectory = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+    private const UnixFileMode PrivateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+    private const UnixFileMode PrivateDirectory = PrivateFile | UnixFileMode.UserExecute;
 
     public NomNomCamDatabase(IConfiguration configuration, IWebHostEnvironment environment)
         : this(configuration["NomNomCam:DataDirectory"] ?? "data", environment.ContentRootPath)
@@ -34,42 +35,96 @@ public sealed class NomNomCamDatabase
 
     internal FileStream OpenLease(bool maintenance)
     {
-        if (maintenance)
-            RequirePrivateDirectory(DataDirectory);
-        else
-            CreatePrivateDirectory(DataDirectory);
+        RequireDirectory(DataDirectory, "data", create: !maintenance);
 
         // Web hosts take a shared lease. Offline maintenance must exclude all of them.
-        return new FileStream(Path.Combine(DataDirectory, ".nomnomcam.lock"), FileMode.OpenOrCreate,
-            FileAccess.ReadWrite, maintenance ? FileShare.None : FileShare.ReadWrite);
+        try
+        {
+            return OpenPrivateFile(Path.Combine(DataDirectory, ".nomnomcam.lock"), FileMode.OpenOrCreate,
+                maintenance ? FileShare.None : FileShare.ReadWrite);
+        }
+        catch (Exception exception) when (!maintenance && exception is (IOException or UnauthorizedAccessException))
+        {
+            throw new NomNomCamStorageException("NomNomCam could not open the data lease. Check write access to the data directory and lock file.");
+        }
     }
 
     internal void PrepareKeyDirectory()
     {
-        CreatePrivateDirectory(KeyDirectory);
-        using var probe = new FileStream(Path.Combine(KeyDirectory, $".write-check-{Guid.NewGuid():N}"),
-            FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
-    }
-
-    private static void CreatePrivateDirectory(string path)
-    {
-        if (OperatingSystem.IsWindows())
-            Directory.CreateDirectory(path);
-        else
-            Directory.CreateDirectory(path, PrivateDirectory);
-        RequirePrivateDirectory(path);
-    }
-
-    private static void RequirePrivateDirectory(string path)
-    {
-        var attributes = File.GetAttributes(path);
-        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory ||
-            (!OperatingSystem.IsWindows() && File.GetUnixFileMode(path) != PrivateDirectory))
+        RequireDirectory(KeyDirectory, "keyring", create: true);
+        try
         {
-            throw new IOException("NomNomCam storage requires a private directory (mode 0700 on Unix) owned by the app user.");
+            using var probe = OpenPrivateFile(Path.Combine(KeyDirectory, $".write-check-{Guid.NewGuid():N}"),
+                FileMode.CreateNew, FileShare.None, FileOptions.DeleteOnClose);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new NomNomCamStorageException("NomNomCam cannot write to the keyring directory. Check the app's filesystem access.");
         }
     }
+
+    internal void PrepareDatabaseFile()
+    {
+        FileAttributes attributes;
+        try
+        {
+            if (!Path.Exists(DatabasePath))
+            {
+                try
+                {
+                    // SQLite derives new WAL and SHM permissions from the database file.
+                    using var database = OpenPrivateFile(DatabasePath, FileMode.CreateNew, FileShare.ReadWrite);
+                }
+                catch (IOException) when (Path.Exists(DatabasePath))
+                {
+                    // Another web host created the file first.
+                }
+            }
+            attributes = File.GetAttributes(DatabasePath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new NomNomCamStorageException("NomNomCam could not prepare the SQLite database. Check the app's filesystem access.");
+        }
+
+        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+            throw new NomNomCamStorageException("NomNomCam SQLite database must be a file, not a directory or symbolic link.");
+    }
+
+    private static void RequireDirectory(string path, string role, bool create)
+    {
+        FileAttributes attributes;
+        try
+        {
+            if (create && !Path.Exists(path))
+            {
+                if (OperatingSystem.IsWindows())
+                    Directory.CreateDirectory(path);
+                else
+                    Directory.CreateDirectory(path, PrivateDirectory);
+            }
+            attributes = File.GetAttributes(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new NomNomCamStorageException($"NomNomCam could not access the {role} directory. Check that it exists or the app can create it.");
+        }
+
+        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+            throw new NomNomCamStorageException($"NomNomCam {role} path must be a directory, not a file or symbolic link.");
+    }
+
+    private static FileStream OpenPrivateFile(string path, FileMode mode, FileShare share,
+        FileOptions options = FileOptions.None)
+    {
+        var settings = new FileStreamOptions { Mode = mode, Access = FileAccess.ReadWrite, Share = share, Options = options };
+        if (!OperatingSystem.IsWindows())
+            settings.UnixCreateMode = PrivateFile;
+        return new FileStream(path, settings);
+    }
 }
+
+internal sealed class NomNomCamStorageException(string message) : IOException(message);
 
 internal sealed class NomNomCamDataLease(NomNomCamDatabase storage) : IDisposable
 {

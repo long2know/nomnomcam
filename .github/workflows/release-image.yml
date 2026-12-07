@@ -167,9 +167,8 @@ jobs:
           "${compose[@]}" exec -T nomnomcam sh -eu <<'SH'
             test "$(awk '/^Uid:/ {print $2}' /proc/1/status)" = 1654
             for path in /data /data/keys; do
-              actual="$(stat -c '%u:%g:%a' "$path")"
-              if [ "$actual" != "1654:1654:700" ]; then
-                printf '%s: expected UID:GID:mode 1654:1654:700, got %s\n' "$path" "$actual" >&2
+              if [ ! -d "$path" ] || [ -L "$path" ] || [ ! -r "$path" ] || [ ! -w "$path" ] || [ ! -x "$path" ]; then
+                printf '%s: expected an accessible storage directory, not a symbolic link\n' "$path" >&2
                 exit 1
               fi
             done

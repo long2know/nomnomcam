@@ -40,6 +40,16 @@ def check_permissions(path, kind, modes, target, owner):
             and stat.S_IMODE(info.st_mode) in modes, f"Incorrect file type, UID/GID or mode for {target}.")
 
 
+def check_type(path, kind, target, *, optional=False):
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        if optional:
+            return
+        raise
+    require(kind(mode), f"Incorrect file type for {target}; symbolic links are not allowed.")
+
+
 def check(config):
     service = config["services"]["nomnomcam"]
     env = service["environment"]
@@ -67,11 +77,10 @@ def check(config):
     require(len(service["volumes"]) == (2 if password_file else 1), "Use one private data bind, plus only the optional SMTP password file.")
     data = host_mount(service, "/data", False)
     require(data.parts[-2:] == ("nomnomcam", "data"), "Use ${DOCKER_DATA}/nomnomcam/data.")
-    check_permissions(data, stat.S_ISDIR, {0o700}, "/data", owner)
-    for leaf, kind, mode in (("keys", stat.S_ISDIR, 0o700), ("identity.lookup.v1", stat.S_ISREG, 0o600)):
-        path = data / leaf
-        if path.exists() or path.is_symlink():
-            check_permissions(path, kind, {mode}, f"/data/{leaf}", owner)
+    # Only the app running as the configured container user can verify effective access.
+    check_type(data, stat.S_ISDIR, "/data")
+    check_type(data / "keys", stat.S_ISDIR, "/data/keys", optional=True)
+    check_type(data / "identity.lookup.v1", stat.S_ISREG, "/data/identity.lookup.v1", optional=True)
     if password_file is not None:
         require(password_file == PASSWORD_FILE and username.strip() and not password,
                 "Use the mounted SMTP password file with a username and no environment password.")

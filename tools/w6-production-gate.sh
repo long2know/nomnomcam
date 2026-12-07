@@ -109,7 +109,7 @@ certutil -A -d "sql:$browser_home/.pki/nssdb" -t 'C,,' -n 'NomNomCam W6 disposab
 create_bind() {
   local root=$1 storage="$1/nomnomcam"
   mkdir -m 0700 -- "$root" "$storage"
-  sudo -n install -d -o 1000 -g 1000 -m 0700 -- "$storage/data"
+  sudo -n install -d -o 1000 -g 1000 -m 0755 -- "$storage/data"
 }
 
 check_rendered_ports() {
@@ -188,8 +188,10 @@ test "$(awk '/^Gid:/ {print $2, $3, $4, $5}' /proc/1/status)" = "1000 1000 1000 
 test "$(awk '/^CapEff:/ {print $2}' /proc/1/status)" = 0000000000000000
 test "$(awk '/^CapBnd:/ {print $2}' /proc/1/status)" = 0000000000000000
 test "$(awk '/^NoNewPrivs:/ {print $2}' /proc/1/status)" = 1
-test "$(stat -c '%u:%g:%a' /data)" = 1000:1000:700
-test "$(stat -c '%u:%g:%a' /data/keys)" = 1000:1000:700
+test -d /data
+test ! -L /data
+test -d /data/keys
+test ! -L /data/keys
 SH
   direct=$(loopback_port nomnomcam 8080)
   export W6_DIRECT_URL="http://$direct/nomnomcam"
@@ -201,8 +203,32 @@ inspect_lookup_key() {
     test -f "$key"
     test ! -L "$key"
     test -s "$key"
-    test "$(stat -c "%u:%g:%a" "$key")" = 1000:1000:600
-  ' || fail 'The app did not create its private protected lookup key in the data bind.'
+  ' || fail 'The app did not load a non-empty protected lookup key in the data bind.'
+}
+
+inspect_fresh_permissions() {
+  if ! docker exec -i "$container" sh -eu <<'SH'
+test "$(awk '/^Umask:/ {print $2}' /proc/1/status)" = 0022
+test "$(stat -c '%u:%g:%a' /data)" = 1000:1000:755
+test "$(stat -c '%u:%g:%a' /data/keys)" = 1000:1000:700
+for file in /data/nomnomcam.db /data/nomnomcam.db-wal /data/nomnomcam.db-shm /data/.nomnomcam.lock \
+            /data/identity.lookup.v1 /data/keys/key-*.xml; do
+  test -f "$file"
+  test ! -L "$file"
+  test "$(stat -c '%u:%g:%a' "$file")" = 1000:1000:600
+done
+SH
+  then
+    fail 'Startup changed the ordinary bind or did not create private SQLite and key files.'
+  fi
+}
+
+bind_permissions() {
+  sudo -n sh -eu -c '
+    data=$1
+    stat -c "%u:%g:%a" -- "$data" "$data/keys" "$data/nomnomcam.db" "$data/.nomnomcam.lock" \
+      "$data/identity.lookup.v1" "$data"/keys/key-*.xml
+  ' sh "$DOCKER_DATA/nomnomcam/data"
 }
 
 start_app() {
@@ -286,7 +312,11 @@ done
 
 export DOCKER_DATA="$run/source"
 preflight
+[[ $(stat -c '%u:%g:%a' -- "$DOCKER_DATA/nomnomcam/data") == 1000:1000:755 ]] ||
+  fail 'The fresh production bind fixture must start as an ordinary 0755 directory.'
 start_app
+inspect_fresh_permissions
+fresh_permissions=$(bind_permissions)
 if "${curl_local[@]}" --fail "$W3_URL/health/live" >/dev/null 2>&1; then
   fail 'The disposable TLS certificate was accepted without the test CA.'
 else
@@ -301,6 +331,7 @@ node tools/w6/production-probe.mjs seed "$run"
 inspect_lookup_key
 stop_app
 restart_app 'The same container/bind did not become healthy after restart.'
+[[ $(bind_permissions) == "$fresh_permissions" ]] || fail 'Restart changed persistent storage ownership or modes.'
 node tools/w6/production-probe.mjs after-restart "$run"
 stop_app
 # shellcheck disable=SC2024 # Only tar's read needs privilege; the archive belongs to the runner.
@@ -325,14 +356,23 @@ maintenance --export-deletions < /dev/null > "$run/deletions.json" 2> "$run/main
 export DOCKER_DATA="$run/restored"
 mkdir -m 0700 -- "$DOCKER_DATA" "$DOCKER_DATA/nomnomcam"
 sudo -n tar --extract --numeric-owner --same-owner --same-permissions --file="$run/snapshot.tar" --directory="$DOCKER_DATA/nomnomcam"
+# Model different metadata on a disposable rsync restore, not on the frozen source.
+restored_data="$DOCKER_DATA/nomnomcam/data"
+sudo -n chmod 0775 -- "$restored_data"
+sudo -n chmod 0755 -- "$restored_data/keys"
+sudo -n chmod 0640 -- "$restored_data/nomnomcam.db"
+sudo -n chmod 0644 -- "$restored_data/identity.lookup.v1" "$restored_data/.nomnomcam.lock"
+restored_permissions=$(bind_permissions)
 preflight
 sudo -n python3 -B tools/w6/storage.py before-replay "$DOCKER_DATA/nomnomcam" "$run" "$W6_MANIFEST_DIGEST" "$W6_CANDIDATE_ID"
 maintenance --reapply-deletions < "$run/deletions.json" > "$run/maintenance.log" 2>&1 ||
   fail 'Offline reapplication of the fresh deletion ledger failed.'
 sudo -n python3 -B tools/w6/storage.py after-replay "$DOCKER_DATA/nomnomcam" "$run" "$W6_MANIFEST_DIGEST" "$W6_CANDIDATE_ID"
+[[ $(bind_permissions) == "$restored_permissions" ]] || fail 'Offline replay changed restored storage ownership or modes.'
 source_container=$container
 start_app
 [[ $container != "$source_container" ]] || fail 'Restore did not start a new container using the fresh bind.'
+[[ $(bind_permissions) == "$restored_permissions" ]] || fail 'Startup changed restored storage ownership or modes.'
 inspect_lookup_key
 node tools/w6/production-probe.mjs after-restore "$run"
 stop_app
