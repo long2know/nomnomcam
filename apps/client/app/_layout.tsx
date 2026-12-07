@@ -1,4 +1,5 @@
 import { Slot, useGlobalSearchParams, usePathname } from "expo-router";
+import { AppearanceProvider } from "../src/appearance";
 import { isResourceId } from "../src/diary-routes";
 import { SessionProvider, useSession } from "../src/session";
 import { SiteFrame } from "../src/ui";
@@ -8,7 +9,7 @@ export default function RootLayout() {
   const { diary } = useGlobalSearchParams<{ diary?: string }>();
   const detail = path.startsWith("/meal/") && isResourceId(path.slice("/meal/".length));
   const connect = path === "/account" || detail || (path !== "/sample" && diary === "1");
-  return <SessionProvider connect={connect}><Notebook /></SessionProvider>;
+  return <AppearanceProvider><SessionProvider connect={connect}><Notebook /></SessionProvider></AppearanceProvider>;
 }
 
 function Notebook() {

@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -492,11 +493,16 @@ public sealed class InferenceApiTests
     }
 
     [Theory]
-    [InlineData("ProposalLimit")]
-    [InlineData("ProposalJson")]
-    [InlineData("Schema")]
-    [InlineData("Semantic")]
-    public async Task PhotoOutputRejectionsAreCorrelatedAndRedactedButOversizeUploadsNeverReachInference(string stage)
+    [InlineData("ResponseLimit", "model-response", "unexpected reply")]
+    [InlineData("EnvelopeJson", "model-response", "unexpected reply")]
+    [InlineData("Envelope", "model-response", "unexpected reply")]
+    [InlineData("Truncated", "truncated", "stopped before finishing")]
+    [InlineData("ProposalLimit", "invalid-proposal", "didn’t pass review")]
+    [InlineData("ProposalJson", "invalid-proposal", "didn’t pass review")]
+    [InlineData("Schema", "invalid-proposal", "didn’t pass review")]
+    [InlineData("Semantic", "invalid-proposal", "didn’t pass review")]
+    public async Task PhotoOutputRejectionsGiveSafeGuidanceButOversizeUploadsNeverReachInference(
+        string stage, string problemKind, string guidance)
     {
         using var site = new IdentityTestSite();
         const string marker = "private-photo-output-marker";
@@ -508,22 +514,33 @@ public sealed class InferenceApiTests
             "Schema" => example.Replace("\"groups\":", $"\"{marker}\":", StringComparison.Ordinal),
             "Semantic" => example.Replace("\"assumptions\": [", $"\"assumptions\": [\"{marker}\",", StringComparison.Ordinal)
                 .Replace("\"min\": 0.5", "\"min\": 1.25", StringComparison.Ordinal),
-            _ => throw new ArgumentOutOfRangeException(nameof(stage))
+            _ => null
         };
-        var fake = new FakeProvider { Photo = (_, _, _) => Task.FromResult(output) };
+        var outputStage = Enum.Parse<InferenceOutputStage>(stage);
+        var fake = new FakeProvider
+        {
+            Photo = (_, _, _) => output is null
+                ? Task.FromException<string>(InferenceFailure.InvalidOutput(outputStage))
+                : Task.FromResult(output)
+        };
         var log = new InferenceLog();
         using var app = site.StartWith(Services(fake, log: log), Config);
         using var browser = IdentityTestSite.Browser(app);
         await SignInAsync(browser, site.Mail, Alice);
         var draft = await CreateDraftAsync(browser, Lunch);
         var path = PathFor(draft);
-        await ProblemAsync(Photo(browser, path, new byte[PhotoUpload.MaxImageBytes + 1]),
-            HttpStatusCode.RequestEntityTooLarge, "request_too_large");
+        var oversize = await JsonAsync(Photo(browser, path, new byte[PhotoUpload.MaxImageBytes + 1]),
+            HttpStatusCode.RequestEntityTooLarge);
+        Assert.Equal("request_too_large", Text(oversize, "code"));
+        Assert.Equal("about:blank", Text(oversize, "type"));
         Assert.Empty(log.Rows);
         Assert.Equal(0, fake.Qualifications);
 
         var problem = await LoggedProblem(Photo(browser, path, Encode(24, 24, SKEncodedImageFormat.Jpeg)),
-            HttpStatusCode.BadGateway, "ai_invalid_output", log, Enum.Parse<InferenceOutputStage>(stage));
+            HttpStatusCode.BadGateway, "ai_invalid_output", log, outputStage);
+        Assert.Equal("urn:nomnomcam:problem:photo-review-" + problemKind, Text(problem, "type"));
+        Assert.Contains(guidance, Text(problem, "detail"), StringComparison.Ordinal);
+        Assert.Contains("keep editing manually", Text(problem, "detail"), StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(marker, problem.GetRawText(), StringComparison.Ordinal);
         Assert.DoesNotContain(marker, Assert.Single(log.Rows).Message, StringComparison.Ordinal);
         Assert.Equal(1, fake.Generations);
@@ -531,12 +548,27 @@ public sealed class InferenceApiTests
         await AssertNoMeal(browser);
     }
 
-    [Fact]
-    public async Task PhotoReviewUsesPromptSchemaWhenProviderIgnoresFormat()
+    [Theory]
+    [InlineData("incompleteJson", "ProposalJson")]
+    [InlineData("multipleWholeEntries", "Semantic")]
+    [InlineData("approximationSymbol", "Semantic")]
+    public async Task PhotoPromptGuidesCompatibilityWithoutAcceptingInvalidReplies(string issue, string stage)
     {
         const string model = "qwen3.5:9b-q4_K_M";
         var format = new ProposalContracts().Format(InferenceRoute.AnalyzePhoto);
         var goodOutput = Example("photo-proposal.v1");
+        var conflictingProposal = JsonNode.Parse(goodOutput)!;
+        var components = conflictingProposal["groups"]![0]!["components"]!;
+        components[0]!["role"] = "whole";
+        components[1]!["role"] = "whole";
+        var invalidOutput = issue switch
+        {
+            "incompleteJson" => """{"groups":[""",
+            "multipleWholeEntries" => conflictingProposal.ToJsonString(),
+            "approximationSymbol" => goodOutput.Replace("estimate is approximate without a scale", "estimate is ~1 cup",
+                StringComparison.Ordinal),
+            _ => throw new ArgumentOutOfRangeException(nameof(issue))
+        };
         var calls = 0;
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
@@ -555,9 +587,10 @@ public sealed class InferenceApiTests
                 return Results.BadRequest();
 
             var system = input.GetProperty("messages")[0].GetProperty("content").GetString()!;
+            var user = input.GetProperty("messages")[1].GetProperty("content").GetString()!;
             var attempt = Interlocked.Increment(ref calls);
-            // Like a format-blind provider, this fixture can use only the prompt to shape the result.
-            var content = attempt > 1 && HasSchema(system) ? goodOutput : """{"groups":[""";
+            // After demonstrating the rejection, this provider fixture follows the guidance in the prompt rather than format.
+            var content = attempt > 1 && HasSchema(system) && HasGuidance(system, user) ? goodOutput : invalidOutput;
             return Results.Json(new { model, done = true, done_reason = "stop", message = new { role = "assistant", content } });
         });
         await endpoint.StartAsync();
@@ -566,22 +599,35 @@ public sealed class InferenceApiTests
         var config = Config.ToDictionary(row => row.Item1, row => row.Item2);
         config[Prefix + "Profiles:test:Endpoint"] = endpoint.Urls.Single();
         config[Prefix + "Profiles:test:Model"] = model;
-        using var app = site.Start(config.Select(row => (row.Key, row.Value)).ToArray());
+        var log = new InferenceLog();
+        using var app = site.StartWith(services => services.AddSingleton<ILogger<InferenceRuntime>>(log),
+            config.Select(row => (row.Key, row.Value)).ToArray());
         using var browser = IdentityTestSite.Browser(app);
         await SignInAsync(browser, site.Mail, Alice);
         var draft = await CreateDraftAsync(browser, Lunch with { Items = [] });
         var path = PathFor(draft);
         var image = Encode(24, 24, SKEncodedImageFormat.Jpeg);
 
-        await ProblemAsync(Photo(browser, path, image), HttpStatusCode.BadGateway, "ai_invalid_output");
+        await LoggedProblem(Photo(browser, path, image), HttpStatusCode.BadGateway,
+            "ai_invalid_output", log, Enum.Parse<InferenceOutputStage>(stage));
         Assert.Equal(1, Volatile.Read(ref calls));
         var result = await JsonAsync(Photo(browser, path, image));
         Assert.Equal("proposal", Text(result, "decision"));
-        Assert.Equal("fdc-168878", Text(Row(result.GetProperty("preview"), 0).GetProperty("food"), "foodId"));
+        var preview = result.GetProperty("preview");
+        Assert.Equal("fdc-168878", Text(Row(preview, 0).GetProperty("food"), "foodId"));
+        Assert.All(preview.GetProperty("items").EnumerateArray(), item => Assert.Equal("component", Text(item, "groupRole")));
+        Assert.False(Row(preview, 2).GetProperty("included").GetBoolean());
         Assert.False(string.IsNullOrEmpty(Text(result, "proposalToken")));
         Assert.Equal(2, Volatile.Read(ref calls));
         Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
         await AssertNoMeal(browser);
+
+        bool HasGuidance(string system, string user) => issue switch
+        {
+            "multipleWholeEntries" => user.Contains("""Use role "component" for every food.""", StringComparison.Ordinal),
+            "approximationSymbol" => system.Contains("Write \"about\" instead of \"~\"", StringComparison.Ordinal),
+            _ => true
+        };
 
         bool HasSchema(string system)
         {

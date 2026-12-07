@@ -295,6 +295,8 @@ for engine in "${engines[@]}"; do
     "HOME=$browser_home" "XDG_DATA_HOME=$browser_home/.local/share" "XDG_CONFIG_HOME=$browser_home/.config" \
     "XDG_CACHE_HOME=$browser_home/.cache" "NOMNOMCAM_BROWSER_TMP=$TMPDIR" \
     "W0_URL=$W0_URL" "W3_URL=$W3_URL" "W3_MAILPIT_URL=$W3_MAILPIT_URL" BASE_URL=/nomnomcam \
+    "NOMNOMCAM_EXPECTED_BUILD_VERSION=${NOMNOMCAM_EXPECTED_BUILD_VERSION:-dev}" \
+    "NOMNOMCAM_EXPECTED_BUILD_REVISION=${NOMNOMCAM_EXPECTED_BUILD_REVISION:-unknown}" \
     "NOMNOMCAM_TEST_BROWSER=$engine" "PLAYWRIGHT_BROWSERS_PATH=${PLAYWRIGHT_BROWSERS_PATH:-$repo/apps/client/.browser-cache}" \
     "NODE_EXTRA_CA_CERTS=$ca" "NO_PROXY=$NO_PROXY" \
     "$(command -v node)" --test --test-reporter=tap apps/client/test/web.test.mjs apps/client/test/diary.test.mjs \

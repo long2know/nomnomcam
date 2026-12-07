@@ -1,0 +1,6 @@
+/* WebKit's date input can be focused without a bubbling focus event. */
+.nomnomcam-date-time:focus {
+  outline-style: solid;
+  outline-width: 2px;
+  outline-offset: 2px;
+}
