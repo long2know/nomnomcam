@@ -80,7 +80,9 @@ jobs:
             exit 1
           fi
           grep -F 'does not match the Expo export in build-base.json' <<< "$output"
-      - name: Smoke test the live container and exported Expo app
+      - name: Smoke test the live container and its development build stamp
+        env:
+          NOMNOMCAM_EXPECTED_BUILD_VERSION: dev
         run: |
           export W0_URL=http://127.0.0.1:8920/nomnomcam
           node tools/w0-smoke.mjs "$W0_URL"
