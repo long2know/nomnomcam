@@ -1,11 +1,13 @@
 import { useId } from "react";
 import { Modal, ScrollView, StyleSheet, View } from "react-native";
+import { createThemedStyles } from "./appearance";
 import { space } from "./tokens";
 import { Action, ActionGroup, Body, Card, Heading } from "./ui";
 
 export function ConfirmationDialog({ open, title, description, confirmLabel, onCancel, onConfirm }: {
   open: boolean; title: string; description: string; confirmLabel: string; onCancel: () => void; onConfirm: () => void;
 }) {
+  const styles = useStyles();
   const id = useId();
   if (!open) return null;
 
@@ -27,8 +29,8 @@ export function ConfirmationDialog({ open, title, description, confirmLabel, onC
   );
 }
 
-const styles = StyleSheet.create({
-  overlay: { backgroundColor: "rgba(36, 36, 36, 0.48)" },
+const useStyles = createThemedStyles((color) => StyleSheet.create({
+  overlay: { backgroundColor: color.overlay },
   center: { flexGrow: 1, justifyContent: "center", alignItems: "center", padding: space.l },
   dialog: { width: "100%", maxWidth: 440 },
-});
+}));

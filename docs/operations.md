@@ -18,6 +18,11 @@ itself. Pull requests targeting `dev` or `main` run the same image qualification
 on the PR merge commit without package access or an OCI upload. The trusted tag
 run builds one image, loads that OCI artifact into Docker for testing, and hands
 the exact tested OCI layout to a separate publishing job.
+To identify the running build, reload any page at the app's mount and read
+the version and seven-character commit under **NomNomCam** in the header.
+Release verification compares the running page's version and full commit
+(abbreviated in the visible stamp) and the OCI labels against the authorized
+tag version (or `0.0.0-preview`) and commit.
 Publication uses the job's ephemeral `GITHUB_TOKEN`. It first verifies the
 immutable release tag, `sha-<full commit>`, and manifest digest, then pulls
 the digest with authentication and verifies the tested image ID. Only then

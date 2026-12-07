@@ -127,10 +127,11 @@ jobs:
           [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$W6_CANDIDATE_IMAGE")" == "$REVISION" ]]
           [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$W6_CANDIDATE_IMAGE")" == "$VERSION" ]]
           printf 'W6_MANIFEST_DIGEST=%s\nW6_CANDIDATE_ID=%s\n' "$manifest" "$image_id" >> "$GITHUB_ENV"
+          printf 'NOMNOMCAM_EXPECTED_BUILD_VERSION=%s\nNOMNOMCAM_EXPECTED_BUILD_REVISION=%s\n' "$VERSION" "$REVISION" >> "$GITHUB_ENV"
           printf 'manifest=%s\nimage_id=%s\nartifact=nomnomcam-tested-oci-%s-%s\n' \
             "$manifest" "$image_id" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
-      - name: Run existing HTTP, guest, mail, and W3 private browser tests
+      - name: Run HTTP, guest, mail, and W3 private browser tests against the candidate
         run: |
           umask 077
           project="nomnomcam-w6-w3-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -180,6 +181,7 @@ jobs:
             done
           SH
           export W0_URL=http://127.0.0.1:8920/nomnomcam W3_URL=http://127.0.0.1:8920/nomnomcam W3_MAILPIT_URL=http://127.0.0.1:8025
+          [[ -n "$NOMNOMCAM_EXPECTED_BUILD_VERSION" && "$NOMNOMCAM_EXPECTED_BUILD_REVISION" =~ ^[0-9a-f]{40}$ ]]
           smoke 'HTTP smoke' node tools/w0-smoke.mjs "$W0_URL"
           smoke 'Guest browser tests' npm --prefix apps/client run test:web
           smoke 'Mail smoke' node tools/w1-mail-smoke.mjs "$W3_URL" "$W3_MAILPIT_URL"

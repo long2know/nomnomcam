@@ -1,13 +1,15 @@
 import type { Href } from "expo-router";
 import type { ReactNode } from "react";
 import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { createThemedStyles } from "./appearance";
 import { formatNutrition, formatNutritionAmount, nutrients, type DisplayNutrition } from "./nutrition";
-import { color, space } from "./tokens";
+import { space } from "./tokens";
 import { Action, Body, Caption, Card, Heading, LedgerSection } from "./ui";
 
 export function NutritionSummary({ title, nutrition, announce, testID, flat }: {
   title: string; nutrition: DisplayNutrition; announce?: boolean; testID?: string; flat?: boolean;
 }) {
+  const styles = useStyles();
   const [energy, ...macros] = nutrients;
   const calories = nutrition[energy.key];
   const narrowUnknown = useWindowDimensions().width < 380 && macros.some(({ key }) => nutrition[key] === null);
@@ -39,6 +41,7 @@ export function NutritionSummary({ title, nutrition, announce, testID, flat }: {
 export function MealRow({ title, detail, nutrition, testID, action, href, excluded = false }: {
   title: string; detail?: string; nutrition?: DisplayNutrition; testID?: string; action?: ReactNode; href?: Href; excluded?: boolean;
 }) {
+  const styles = useStyles();
   return (
     <View style={[styles.mealRow, href && styles.linkedRow]} role={href ? "listitem" : undefined} testID={testID}>
       {href ? <Action href={href} variant="entry">{title}</Action> : <Heading level={3}>{title}</Heading>}
@@ -66,7 +69,7 @@ export function DiaryNotice({ kind, detail, action }: { kind: "empty" | "unavail
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((color) => StyleSheet.create({
   summary: { gap: space.l },
   energy: {
     fontSize: 36,
@@ -104,4 +107,4 @@ const styles = StyleSheet.create({
   linkedRow: { paddingTop: space.xs, paddingBottom: space.m, marginTop: 0 },
   rowNutrition: { flexDirection: "row", flexWrap: "wrap", columnGap: space.l, rowGap: space.xs },
   rowAmount: { color: color.neutralForeground2, fontSize: 14, lineHeight: 20, fontVariant: ["tabular-nums"] },
-});
+}));

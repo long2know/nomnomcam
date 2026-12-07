@@ -59,7 +59,7 @@ jobs:
           test "$(docker compose --env-file .env.example port nomnomcam 8080)" = 127.0.0.1:8920
           test "$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$container")" = nomnomcam-data
           test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")" = "$GITHUB_SHA"
-          test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$container")" = 0.1.0-w0
+          test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$container")" = dev
           docker compose --env-file .env.example exec -T nomnomcam sh -eu <<'SH'
             test "$(awk '/^Uid:/ {print $2}' /proc/1/status)" -ne 0
             test "$(awk '/^CapEff:/ {print $2}' /proc/1/status)" = 0000000000000000

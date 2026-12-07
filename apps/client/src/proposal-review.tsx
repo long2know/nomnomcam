@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, type ComponentRef } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
+import { createThemedStyles } from "./appearance";
 import { MealRow, NutritionSummary } from "./diary";
 import { isProposal, type DraftAnswer } from "./draft-inference";
 import type { DiaryDraftV1, DiaryItemV1, PhotoComponentV1 } from "./generated/types.gen";
 import { formatNutrition, formatPortion, nutrients } from "./nutrition";
-import { color, radius, space } from "./tokens";
+import { radius, space } from "./tokens";
 import { Action, ActionGroup, Body, Caption, focusInView, Heading, Kicker } from "./ui";
 
 type Props = {
@@ -23,6 +24,7 @@ function nutritionSource(item: DiaryItemV1) {
 }
 
 export function ProposalReview({ answer, draft, disabled, onApply, onDismiss }: Props) {
+  const styles = useStyles();
   const wide = useWindowDimensions().width >= 820;
   const region = useRef<ComponentRef<typeof View>>(null);
   const titleId = useId();
@@ -78,6 +80,7 @@ function PhotoReview({ groups, added }: {
   groups: { label: string; components: PhotoComponentV1[] }[];
   added: DiaryItemV1[];
 }) {
+  const styles = useStyles();
   let offset = 0;
   return (
     <View style={styles.blocks}>
@@ -117,6 +120,7 @@ function PhotoRow({ row, candidate }: { row: DiaryItemV1; candidate: PhotoCompon
 }
 
 function ReviewNotes({ title, notes }: { title: string; notes: string[] }) {
+  const styles = useStyles();
   if (!notes.length) return null;
   return (
     <View style={styles.notes}>
@@ -129,6 +133,7 @@ function ReviewNotes({ title, notes }: { title: string; notes: string[] }) {
 type Operation = NonNullable<Extract<DraftAnswer["reply"], { schemaVersion: "edit-proposal.v1" }>["proposal"]>["operations"][0];
 
 function EditReview({ before, after, operation }: { before: DiaryItemV1[]; after: DiaryItemV1[]; operation: Operation }) {
+  const styles = useStyles();
   const previous = operation.kind === "addItem" ? undefined : before.find((row) => row.id === operation.itemId);
   const next = operation.kind === "addItem" ? after.find((row) => !before.some((old) => old.id === row.id))
     : after.find((row) => row.id === operation.itemId);
@@ -146,6 +151,7 @@ function EditReview({ before, after, operation }: { before: DiaryItemV1[]; after
 }
 
 function Compare({ label, item, fallback, testID }: { label: string; item?: DiaryItemV1; fallback: string; testID: string }) {
+  const styles = useStyles();
   return (
     <View style={[styles.compareCard, label === "After" && styles.after]} testID={testID}>
       <Kicker tone={label === "After" ? "review" : undefined}>{label}</Kicker>
@@ -157,7 +163,7 @@ function Compare({ label, item, fallback, testID }: { label: string; item?: Diar
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = createThemedStyles((color) => StyleSheet.create({
   review: {
     gap: space.l, padding: space.m, backgroundColor: color.reviewBackground, borderRadius: radius.large,
     borderWidth: 1, borderColor: color.subtleStroke, borderTopWidth: 3, borderTopColor: color.reviewForeground,
@@ -183,4 +189,4 @@ const styles = StyleSheet.create({
   },
   after: { borderWidth: 1, borderColor: color.reviewForeground },
   footer: { gap: space.s, borderTopWidth: 1, borderTopColor: color.subtleStroke, paddingTop: space.l },
-});
+}));
