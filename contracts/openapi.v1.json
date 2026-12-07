@@ -385,8 +385,8 @@
     "/api/v1/drafts/{draftId}/chat": {
       "post": {
         "operationId": "proposeDiaryDraftEdit",
-        "summary": "Propose one explicitly scoped row edit or ask for clarification",
-        "description": "Read-only, no transcript or photo. Review the preview and explicitly PATCH at baseRevision to accept. The original draft remains unchanged.",
+        "summary": "Propose one scoped row edit or ask for clarification",
+        "description": "Read-only, no transcript or photo. Without an explicit intent, only clearly scoped single-row requests are eligible. Review the preview and explicitly PATCH at baseRevision to accept. The original draft remains unchanged.",
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/DraftId" },
