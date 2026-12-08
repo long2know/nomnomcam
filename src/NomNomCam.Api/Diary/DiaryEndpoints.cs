@@ -27,7 +27,8 @@ public static class DiaryEndpoints
     public static RouteGroupBuilder MapDiaryEndpoints(this IEndpointRouteBuilder app)
     {
         var diary = app.MapGroup("/api/v1").RequireAuthorization();
-        diary.MapGet("/foods", (Delegate)Search);
+        diary.MapGet("/foods", (Delegate)((HttpContext http) => Search(http, references: false)));
+        diary.MapGet("/foods/references", (Delegate)((HttpContext http) => Search(http, references: true)));
         diary.MapGet("/foods/barcode", (Delegate)Barcode);
         diary.MapPost("/restaurants/lookup", (Delegate)LookupRestaurant);
         diary.MapPost("/drafts", CreateDraft);
@@ -49,7 +50,7 @@ public static class DiaryEndpoints
         return diary;
     }
 
-    private static Task<IResult> Search(HttpContext http) => Handle(http, (_, _) =>
+    private static Task<IResult> Search(HttpContext http, bool references) => Handle(http, (_, _) =>
     {
         OnlyQuery(http, "query", "limit");
         var query = Query(http, "query") ?? "";
@@ -58,7 +59,10 @@ public static class DiaryEndpoints
             throw new DiaryFailure(400, "invalid_request", "query must not exceed 120 characters.");
         }
 
-        return Task.FromResult(Results.Ok(new { foods = FoodCatalog.Search(query, Limit(http, 30)) }));
+        var limit = Limit(http, 30);
+        return Task.FromResult(references
+            ? Results.Ok(new { matches = FoodReferenceSearch.Search(query, limit) })
+            : Results.Ok(new { foods = FoodCatalog.Search(query, limit) }));
     });
 
     private static Task<IResult> Barcode(HttpContext http) => Handle(http, (_, _) =>

@@ -5,7 +5,8 @@ using NomNomCam.Core.Diary;
 namespace NomNomCam.Api.Inference;
 
 internal sealed record DraftProposal<T>(string SchemaVersion, int BaseRevision, string Decision,
-    T? Proposal, DiaryDocument? Preview, DiaryDocumentInput? Document, string? ProposalToken, InferenceQuestion? Question)
+    T? Proposal, DiaryDocument? Preview, DiaryDocumentInput? Document, string? ProposalToken, InferenceQuestion? Question,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MealAnswer? Answer = null)
     where T : class
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -24,10 +25,12 @@ internal sealed record DraftProposal<T>(string SchemaVersion, int BaseRevision, 
     }
 }
 internal sealed record PhotoNutritionIssue(string ItemId, string Status);
+internal sealed record MealAnswer(string Message, string? ItemId = null);
 internal sealed record ProposalPlan<T>(T? Proposal, DiaryDocumentInput? Document, Dictionary<int, EstimateFields> Estimates,
-    InferenceQuestion? Question) where T : class
+    InferenceQuestion? Question, MealAnswer? Answer = null) where T : class
 {
     internal static ProposalPlan<T> Clarify(InferenceQuestion question) => new(null, null, [], question);
+    internal static ProposalPlan<T> Inform(string message, string? itemId = null) => new(null, null, [], null, new(message, itemId));
 }
 
 internal static class ProposalPlanner

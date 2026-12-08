@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { GetDiaryDayData, ListDiaryMealsData, SearchFoodsData } from "./generated/types.gen";
+import type { GetDiaryDayData, ListDiaryMealsData } from "./generated/types.gen";
 import { useSession } from "./session";
 import { type ApiPath, ApiError } from "./web-api";
 
@@ -18,10 +18,6 @@ export function dayPath(query: GetDiaryDayData["query"] = {}) {
 
 export function historyPath(query: ListDiaryMealsData["query"] = {}) {
   return queryPath("/api/v1/meals", query);
-}
-
-export function foodPath(query: SearchFoodsData["query"] = {}) {
-  return queryPath("/api/v1/foods", query);
 }
 
 type Read<T> = { path: ApiPath | null; value?: T; loading: boolean; error?: unknown };

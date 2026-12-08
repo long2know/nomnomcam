@@ -58,6 +58,10 @@ applies to installation access tokens, which this connector does not use.
 Connecting does not grant Copilot entitlement, override organization policy,
 or guarantee model access. A failed hosted request does not silently switch providers.
 
+The separately gated [public food research](copilot-food-research.md) can
+compare reviewed USDA references using this owner's connection. It is not
+general web search, and connecting or typing a name never starts research.
+
 ## Disconnect and recovery
 
 Access tokens, refresh tokens and pending codes are protected in the private

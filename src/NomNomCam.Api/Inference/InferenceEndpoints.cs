@@ -13,6 +13,7 @@ internal static partial class InferenceEndpoints
 
     internal static void AddLocalInference(this IServiceCollection services)
     {
+        AddFoodResearch(services);
         services.AddSingleton(sp => new InferenceProfiles(sp.GetRequiredService<IConfiguration>()));
         services.AddSingleton<ProposalContracts>();
         services.AddSingleton<InferencePrompts>();
@@ -28,10 +29,12 @@ internal static partial class InferenceEndpoints
 
     internal static void MapLocalInference(this RouteGroupBuilder api)
     {
+        MapFoodResearch(api);
         api.MapGet("/inference/availability", Availability);
         api.MapGet("/account/copilot/models", CopilotModels);
         api.MapPost("/inference/menu-photo", ReadMenuPhoto);
         MapRecipeIntake(api);
+        api.MapPost("/inference/food-aliases", SuggestFoodAliases);
         api.MapPost("/drafts/{draftId}/analyze", Analyze);
         api.MapPost("/drafts/{draftId}/review-comparison", ReviewComparison);
         api.MapPost("/drafts/{draftId}/nutrition-review", ReviewNutrition);
@@ -102,7 +105,7 @@ internal static partial class InferenceEndpoints
             try
             {
                 return await runtime.Run(route, http.TraceIdentifier,
-                    (_, _, _) => Task.FromResult(InferenceStatus.For(InferenceReason.Ready)),
+                    (_, profile, _) => Task.FromResult(InferenceStatus.For(InferenceReason.Ready) with { LocalModel = profile.Model }),
                     timeout.Token, disconnected);
             }
             catch (InferenceFailure error)
@@ -148,22 +151,39 @@ internal static partial class InferenceEndpoints
                 const InferenceRoute route = InferenceRoute.ProposeEdit;
                 var input = await ReadInput(http, TimeSpan.FromSeconds(8), cancellation, disconnected, ReadChat);
                 CheckRevision(draft, input.BaseRevision);
-                var basis = input.SourceProposal is { } source ? proofs.Rehydrate(source, owner, draft) : draft.Document;
+                var expires = DateTimeOffset.MaxValue;
+                var basis = input.SourceProposal is { } source ? proofs.Rehydrate(source, owner, draft, null, out expires) : draft.Document;
                 var (scope, question) = EditScoping.Resolve(input, basis);
+                var dialogue = scope is null && question is null ? new MealDialogue(basis, input) : null;
                 await using var hosted = await runtime.Open(route, selection, http.RequestServices, owner, cancellation);
-                if (scope is null)
-                    return Reply(contracts, proofs, route, owner, draft, ProposalPlan<EditProposalV1>.Clarify(question!));
+                if (hosted is not null) await CheckCurrent(cancellation);
+                if (question is not null || dialogue?.Immediate is not null)
+                    return Reply(contracts, proofs, route, owner, draft,
+                        dialogue?.Immediate ?? ProposalPlan<EditProposalV1>.Clarify(question!));
                 var context = basis with { Metadata = null };
-                return await runtime.Run(route, http.TraceIdentifier, selection, hosted,
-                    (provider, profile, ct) => provider.ProposeEdit(profile, context, input.Message, scope, ct),
-                    prompts => prompts.ProposeEdit(context, input.Message, scope),
+                return await runtime.Run(dialogue is null ? route : InferenceRoute.InterpretMeal, http.TraceIdentifier, selection, hosted,
+                    async (provider, profile, ct) =>
+                    {
+                        await CheckCurrent(ct);
+                        return dialogue is not null ? await provider.InterpretMeal(profile, dialogue.Turn, ct)
+                            : await provider.ProposeEdit(profile, context, input.Message, scope!, ct);
+                    },
+                    prompts => dialogue is not null ? prompts.InterpretMeal(dialogue.Turn)
+                        : prompts.ProposeEdit(context, input.Message, scope!),
                     async (output, ct) =>
                     {
-                        await Recheck(store, owner, draft, ct);
-                        return Reply(contracts, proofs, route, owner, draft,
-                            ProposalPlanner.Edit(basis, scope, input.Message, contracts.Read<EditProposalV1>(route, output)), basis);
+                        await CheckCurrent(ct);
+                        var plan = dialogue is not null ? dialogue.Read(contracts, output)
+                            : ProposalPlanner.Edit(basis, scope!, input.Message, contracts.Read<EditProposalV1>(route, output));
+                        return Reply(contracts, proofs, route, owner, draft, plan, basis);
                     },
                     cancellation, disconnected);
+
+                async Task CheckCurrent(CancellationToken ct)
+                {
+                    await Recheck(store, owner, draft, ct);
+                    proofs.RequireUnexpired(expires);
+                }
             });
 
     private static Task<IResult> ForDraft(HttpContext http, string draftId, InferenceRoute route, DiaryStore store,
@@ -178,7 +198,9 @@ internal static partial class InferenceEndpoints
             {
                 var draft = await store.GetDraftAsync(owner, DiaryEndpoints.ResourceId(draftId), deadline.Token);
                 selection = InferenceSelection.Read(http.Request.Headers);
-                runtime.RequireConfigured(route, selection);
+                var headers = http.Request.Headers;
+                runtime.RequireConfigured(route, selection, headers.TryGetValue("X-NomNomCam-Expected-Local-Model", out var tag)
+                    ? tag.ToString() : null);
                 using var lease = await admission.Enter(owner, route, deadline.Token);
                 var result = await action(owner, draft, selection, deadline.Token, disconnected);
                 deadline.Token.ThrowIfCancellationRequested();
@@ -284,6 +306,8 @@ internal static partial class InferenceEndpoints
         Draft draft, ProposalPlan<T> plan, DiaryDocument? basis = null, string? photoBasis = null) where T : class
     {
         var version = contracts.Version(route);
+        if (plan.Answer is { } answer)
+            return Results.Ok(new DraftProposal<T>(version, draft.Revision, "answer", null, null, null, null, null, answer));
         if (plan.Document is not { } document)
             return Results.Ok(new DraftProposal<T>(version, draft.Revision, "clarification", null, null, null, null, plan.Question));
 

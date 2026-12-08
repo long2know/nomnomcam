@@ -1,11 +1,12 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace NomNomCam.Api.Inference;
 
-internal enum InferenceRoute { AnalyzePhoto, ProposeEdit, ReadMenuPhoto, ReadRecipePhoto, ReadRecipeText, ReviewComparison }
+internal enum InferenceRoute { AnalyzePhoto, ProposeEdit, ReadMenuPhoto, ReadRecipePhoto, ReadRecipeText, ReviewComparison, InterpretMeal, SuggestFoodAliases }
 internal enum InferenceCapability { Vision, Completion }
 internal enum InferenceReason
 {
@@ -67,7 +68,9 @@ internal sealed partial class InferenceProfiles
             routes.Add(route, new(profile, capability, state));
         }
         routes.Add(InferenceRoute.ReadMenuPhoto, routes[InferenceRoute.AnalyzePhoto]);
+        routes.Add(InferenceRoute.SuggestFoodAliases, routes[InferenceRoute.ProposeEdit]);
         routes.Add(InferenceRoute.ReviewComparison, routes[InferenceRoute.AnalyzePhoto]);
+        routes.Add(InferenceRoute.InterpretMeal, routes[InferenceRoute.ProposeEdit]);
         var recipe = routes[InferenceRoute.AnalyzePhoto];
         routes.Add(InferenceRoute.ReadRecipePhoto, recipe);
         routes.Add(InferenceRoute.ReadRecipeText, recipe with { Capability = InferenceCapability.Completion });
@@ -143,7 +146,9 @@ internal sealed partial class InferenceProfiles
     private static partial Regex ModelTag();
 }
 
-internal sealed record InferenceStatus(bool Available, string Code, string Guidance)
+internal sealed record InferenceStatus(bool Available, string Code, string Guidance,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? LocalModel = null)
 {
     internal static InferenceStatus For(InferenceReason reason) => reason switch
     {

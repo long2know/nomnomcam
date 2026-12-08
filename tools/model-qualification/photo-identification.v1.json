@@ -1,0 +1,35 @@
+{
+  "baseline": "3dfb2349592ac9da54606b23a9459ae537d0fe6e",
+  "model": "qwen3.5:9b-q4_K_M",
+  "digest": "56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90",
+  "protocol": "Two deliberately selected, person-free photographs. One authenticated Analyze per case per arm; no retries, answer-bearing text, hosted inference or intake writes. Score once from signed preview and visible cues, not caption-only facts. A more familiar supported dish name or more useful preparation/components is a gain; do not adopt a gain that loses serving boundaries, double counts a dish, invents a specific filling/meat cut, or loses the usable first nutrition review. Record misses and ties.",
+  "cases": [
+    {
+      "id": "A",
+      "title": "Chicken katsu curry",
+      "credit": "DraftSaturn15",
+      "license": "CC0 1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "source": "https://commons.wikimedia.org/w/index.php?oldid=855995231",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/e/ea/Chicken_katsu_curry.jpg",
+      "bytes": 2513137,
+      "sha256": "675415385973d4bf8a6104a1515a202ddf97287237111df8a3bc7e3242c57a45",
+      "anchors": ["Tentative cutlet curry or equivalent breaded-cutlet-and-curry dish label, not just meal/food", "Sliced crumb-coated main and cooked white rice as separate rows", "Brown curry-like sauce and mixed green salad in two small bowls resting ON the main plate; not background", "No definite animal/cut, exact sauce recipe or dressing inferred from the caption; ask about an unresolved identity when useful"]
+    },
+    {
+      "id": "B",
+      "title": "Hamburguesa de carne clásica, sándwich de pollo y papas fritas argentinas",
+      "credit": "Horacio Cambeiro (Tubby3)",
+      "license": "CC BY-SA 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "source": "https://commons.wikimedia.org/w/index.php?oldid=1291353139",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/ad/Hamburguesa_de_carne_cl%C3%A1sica%2C_s%C3%A1ndwich_de_pollo_y_papas_fritas_argentinas.jpg",
+      "bytes": 2153807,
+      "sha256": "8f338837736daff0b9c297fefdf497f056a278308a4619bbb3dca2d5a63d3c28",
+      "stillBytes": 2086296,
+      "stillSha256": "5c3112f448095c3c766adf9d37d2fb2e63fa17accde9e06458ff9a45c6500e81",
+      "preparation": "Extract only the primary JPEG through its EOI; the original has trailing data. Both decode to identical 3818x2432 pixels (RGB SHA-256 e1f590e6aa95e7849c28e4502704d31defa6ee3036951fed902487892b686ea3). No crop or pixel edits. Same CC BY-SA 3.0 terms.",
+      "anchors": ["Familiar burger/sandwich label, not a cutlet curry", "Two distinguishable foreground sandwiches: seeded buns, visible fillings; dark patty vs crumb-coated filling where distinguishable", "No duplicate nutrients from counting complete sandwiches AND their fillings", "Fries on a different plate behind the sandwiches must not count; preferred explicitly identified as background"]
+    }
+  ]
+}

@@ -14,6 +14,7 @@ type Session =
 type SessionContextValue = {
   session: Session;
   privateEpoch: number;
+  privateSignal: AbortSignal;
   notice: "signedOut" | "deleted" | null;
   refresh: () => Promise<Session>;
   requestCode: (body: CodeRequestV1) => Promise<AuthChallengeV1>;
@@ -145,7 +146,7 @@ export function SessionProvider({ connect, children }: { connect: boolean; child
 
   return (
     <SessionContext.Provider value={{
-      session, privateEpoch, notice, refresh, privateRequest, verifyCode, savePreferences,
+      session, privateEpoch, privateSignal: scope.current.signal, notice, refresh, privateRequest, verifyCode, savePreferences,
       requestCode: (body) => body.purpose === "delete_account"
         ? privateRequest<AuthChallengeV1>("/api/v1/auth/code", { method: "POST", body })
         : identityRequest<AuthChallengeV1>("/api/v1/auth/code", { method: "POST", body }),

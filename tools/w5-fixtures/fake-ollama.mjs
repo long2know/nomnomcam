@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { access, constants, readFile, writeFile } from "node:fs/promises";
+import { access, appendFile, constants, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -9,6 +9,7 @@ const profile = await json("./profile.json");
 const photoFormat = await json("../../contracts/schemas/photo-proposal.v1.schema.json");
 const editFormat = await json("../../contracts/schemas/edit-proposal.v1.schema.json");
 const menuFormat = await json("../../contracts/schemas/menu-extraction.v1.schema.json");
+const aliasFormat = await json("../../contracts/schemas/food-aliases.v1.schema.json");
 const recipeFormat = await json("../../contracts/schemas/recipe-extraction.v1.schema.json");
 const reviewerFormat = await json("../../contracts/schemas/comparison-review.v1.schema.json");
 const controlDir = process.env.W5_FIXTURE_CONTROL;
@@ -45,6 +46,11 @@ const measuredRice = {
   assumptions: [],
   questions: [],
 };
+const ranchPlate = {
+  ...measuredRice,
+  groups: [{ label: "Rice and dip", components: [{ ...measuredRice.groups[0].components[0], portion: { quantity: 180, unit: "g" } },
+    component("White dipping sauce", "unknown", "portion"), measuredRice.groups[0].components[1]] }],
+};
 const grams = (name, preparation, quantity, low, high) => ({
   ...component(name, preparation, "g"), portion: { quantity, unit: "g" }, nutritionEstimate: { low, high },
 });
@@ -76,8 +82,16 @@ export const server = createServer(async (req, res) => {
     assert.ok(input.model === profile.model && input.stream === false && input.think === false &&
       input.options.num_thread === profile.threads && input.messages.length === 2);
     const { images, content } = input.messages[1];
+    if (mode === "ranch-chat") await appendFile(state("ranch-generations"), images ? "photo\n" : "dialogue\n");
     const complete = (output) => respond(200, { model: profile.model, done: true, done_reason: "stop",
       message: { role: "assistant", content: JSON.stringify(output) } });
+    if (input.format?.title === aliasFormat.title) {
+      assert.deepEqual(input.format, aliasFormat);
+      assert.equal(images, undefined);
+      assert.equal(input.options.num_predict, 120);
+      assert.equal(content, "Synthetic public pork dumpling");
+      return complete({ terms: ["pork soup dumplings", "pork xiaolongbao", "chicken soup dumplings"] });
+    }
     if (images && input.format?.title === reviewerFormat.title) {
       assert.deepEqual(input.format, reviewerFormat);
       assert.equal(images.length, 1);
@@ -87,7 +101,8 @@ export const server = createServer(async (req, res) => {
       assert.ok(candidates.A.length && candidates.B.length && allowedReasons.length, "compare the two different signed photo projections");
       for (const row of [...candidates.A, ...candidates.B])
         assert.deepEqual(Object.keys(row).sort(), ["included", "name", "portion"]);
-      return complete({ recommendation: "uncertain", reason: "The photo does not clearly distinguish these options.",
+      return complete({ recommendation: mode === "workflow-review-b" ? "b" : "uncertain",
+        reason: mode === "workflow-review-b" ? allowedReasons[0] : "The photo does not clearly distinguish these options.",
         checks: ["Confirm the amounts using your own measurements."] });
     }
     if (images && input.format?.title === menuFormat.title) {
@@ -120,8 +135,23 @@ export const server = createServer(async (req, res) => {
       assert.equal(images.length, 1);
       const jpeg = Buffer.from(images[0], "base64");
       assert.ok(jpeg[0] === 255 && jpeg[1] === 216 && jpeg.length > 200, "W4 must sanitize the browser PNG to JPEG");
-      output = mode === "meal-chat" ? measuredRice : mode === "photo-macros" ? supper
+      output = mode === "ranch-chat" ? ranchPlate : mode === "meal-chat" ? measuredRice : mode === "photo-macros" ? supper
         : mode === "unresolved-photo" ? { ...supper, groups: [{ label: "Sauce dish", components: [supper.groups[0].components[2]] }] } : tray;
+    } else if (mode === "ranch-chat" || mode === "photo-macros" && input.format?.title === "MealDialogueV1") {
+      assert.equal(input.format?.title, "MealDialogueV1");
+      const { message, rows } = JSON.parse(content);
+      assert.ok(Array.isArray(rows) && rows.length <= 6);
+      assert.ok(rows.every((r) => Object.keys(r).every((key) => ["handle", "label"].includes(key))));
+      const handle = (label) => rows.find((r) => label.test(r.label)).handle;
+      if (message === "The white sipping sauce is ranch.") output = { kind: "replaceFood", row: handle(/sauce/i), targetText: "white sipping sauce", valueText: "ranch" };
+      else if (message === "Why are the sauce macros unknown?") output = { kind: "rowNutrition", row: handle(/sauce/i), targetText: "sauce", valueText: "" };
+      else if (message === "Why might ranch add more calories than soy sauce to this rice?") output = {
+        kind: "explain", explanation: "Ranch often gets its creamy body from oil or dairy; soy sauce is usually water-based. Which preparation did you use?",
+      };
+      else {
+        assert.equal(message, "What if I didn’t eat the rice?");
+        output = { kind: "rowInclusion", row: handle(/rice/i), targetText: "rice", valueText: "" };
+      }
     } else {
       assert.deepEqual(input.format, editFormat);
       const edit = JSON.parse(content);

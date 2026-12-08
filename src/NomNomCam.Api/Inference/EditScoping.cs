@@ -39,6 +39,12 @@ internal static partial class EditScoping
             var contrastTarget = AutoTarget(draft, contrast.Groups["food"].Value, selected);
             return (null, contrastTarget is null ? ChooseItem() : NeedSpoonPortion(contrastTarget, Units(contrastTarget)));
         }
+        if (MealDialogue.IsReadOnly(messageText) && !NegatedCommand().IsMatch(messageText))
+        {
+            if (messageText.Contains('?') && ReadReplacement(messageText, false).Groups["command"].Success)
+                return (null, new("choose_intent", "Are you asking about the current food, or do you want to replace it? No row was changed.", selected?.Id));
+            return (null, null);
+        }
         if (intent is null)
             return ResolveAuto(messageText, draft, selected);
         if (intent == "replaceFood")
@@ -92,10 +98,8 @@ internal static partial class EditScoping
         string message, DiaryDocument draft, DiaryItem? selected)
     {
         if (Negated().IsMatch(message))
-            return (null, NegatedInstruction(selected));
-        if (message.Contains('?'))
-            return (null, ChooseIntent(selected));
-
+            return NegatedCommand().IsMatch(message) || Measures().IsMatch(message) || Unmeasured().IsMatch(message)
+                ? (null, NegatedInstruction(selected)) : (null, null);
         var text = message.TrimEnd('.').TrimEnd();
         var replacement = ReadReplacement(text, allowShorthand: false);
         if (replacement.Success)
@@ -115,7 +119,9 @@ internal static partial class EditScoping
 
         var action = ActionCommand().Match(text);
         if (!action.Success)
-            return (null, ChooseIntent(selected));
+            return UnresolvedAlternative().IsMatch(text) ? (null, new("choose_intent",
+                "Did you want to ask about this food or correct one detail? For a portion, give one measured amount.", selected?.Id))
+                : (null, null); // Neither a scoped operation nor a definitive safety clarification: interpret this turn.
         var target = AutoTarget(draft, action.Groups["food"].Value, selected);
         if (target is null)
             return (null, ChooseItem());
@@ -140,19 +146,28 @@ internal static partial class EditScoping
     {
         var targetName = replacement.Groups["target"].Value.Trim();
         var food = replacement.Groups["replacement"].Value.Trim();
-        if (!replacement.Success || !ReplacementName().IsMatch(targetName) || food.Length > 120 ||
-            !ReplacementName().IsMatch(food) || CompoundReplacement().IsMatch(food) ||
-            food.StartsWith("no ", StringComparison.OrdinalIgnoreCase) || Measures().IsMatch(food) || SpoonAmount().IsMatch(food))
+        if (!replacement.Success || !ReplacementName().IsMatch(targetName) || !ValidFood(food))
             return (null, new("choose_intent", "State one change, such as “Replace basil with cilantro”. Use the manual editor for multiple changes.", selected?.Id));
 
         var target = AutoTarget(draft, targetName, selected);
         if (target is null)
             return (null, new("choose_item", "Name the exact row, or select it and say “Replace this item with” the new food."));
-        if (target.ManualPerUnit is { } nutrients &&
-            (nutrients.KcalMilli.HasValue || nutrients.CarbsMg.HasValue || nutrients.ProteinMg.HasValue || nutrients.FatMg.HasValue))
-            return (null, new("manual_nutrition_pinned", "Replace this food manually to review its pinned nutrition.", target.Id));
-        return (new("replaceFood", target.Id, null, food), null);
+        return Replace(target, food);
     }
+
+    internal static bool ValidFood(string food) => food.Length is > 0 and <= 120 && ReplacementName().IsMatch(food) &&
+        !CompoundReplacement().IsMatch(food) && !food.StartsWith("no ", StringComparison.OrdinalIgnoreCase) &&
+        !Measures().IsMatch(food) && !SpoonAmount().IsMatch(food);
+
+    internal static (EditScope? Scope, InferenceQuestion? Question) Replace(DiaryItem target, string food) =>
+        target.ManualPerUnit is { } nutrients &&
+        (nutrients.KcalMilli.HasValue || nutrients.CarbsMg.HasValue || nutrients.ProteinMg.HasValue || nutrients.FatMg.HasValue)
+            ? (null, new("manual_nutrition_pinned", $"Replace {MealDialogue.Label(target)} manually to review its pinned nutrition.", target.Id))
+            : (new("replaceFood", target.Id, null, food), null);
+
+    internal static Portion? GroundedPortion(string evidence, string message, DiaryItem target) =>
+        WholeMatch(Measures(), evidence) && Measures().Matches(message).Count == 1 && !Relative().IsMatch(message) &&
+        !Unmeasured().IsMatch(message) ? ReadMeasures(evidence, Units(target)).SingleOrDefault() : null;
 
     private static (EditScope? Scope, InferenceQuestion? Question) AutoPortion(
         string amount, DiaryItem? target, DiaryDocument draft)
@@ -184,11 +199,10 @@ internal static partial class EditScoping
         var name = key.StartsWith("the ", StringComparison.Ordinal) ? key[4..] : key;
         if (name is "it" or "this item" or "this row")
             return selected;
-        var isShortName = ShortNames.Contains(name, StringComparer.Ordinal);
         var matches = draft.Items.Where(item =>
         {
             var row = Key(item.Name);
-            return row == key || row == name || isShortName && Contains(row, name);
+            return row == key || row == name || MealDialogue.IsFoodReference(name) && Contains(MealDialogue.AliasKey(item.Name), name);
         }).Take(2).ToArray();
         return matches is [var match] && (selected is null || match.Id == selected.Id) ? match : null;
     }
@@ -210,26 +224,23 @@ internal static partial class EditScoping
             (stated == $"{name} {preparation}" || stated == $"{preparation} {name}");
     }
 
-    private static InferenceQuestion ChooseIntent(DiaryItem? item) =>
-        new("choose_intent", "State one change, such as “Set rice to half a cup” or “Replace basil with cilantro”, or choose an action.", item?.Id);
-
     private static InferenceQuestion ChooseItem() =>
         new("choose_item", "Which food row should this change? Select one row.");
 
     private static InferenceQuestion NegatedInstruction(DiaryItem? item) =>
-        new("choose_intent", "State the single change to propose, rather than a negated instruction.", item?.Id);
+        new("choose_intent", $"No change proposed. Do you want to correct the amount or whether to count {(item is null ? "a food in this meal" : MealDialogue.Label(item))}?", item?.Id);
 
     private static InferenceQuestion NeedSpoonPortion(DiaryItem? item, string[] units) =>
         NeedPortion(item, units, "Serving spoons, scoops, and ladles vary. Enter a measured quantity and unit, or edit the portion manually.");
 
-    private static InferenceQuestion NeedPortion(DiaryItem? item, string[] units,
+    internal static InferenceQuestion NeedPortion(DiaryItem? item, string[] units,
         string message = "Enter one measured quantity and a supported unit. No conversion was assumed.") =>
         new("need_portion", message, item?.Id, item?.Portion, units);
 
     internal static bool ValidQuantity(decimal quantity) =>
         quantity is >= 0.001m and <= 10000m && decimal.Round(quantity, 3) == quantity;
 
-    private static string[] Units(DiaryItem? item)
+    internal static string[] Units(DiaryItem? item)
     {
         if (item?.Food is { } food)
             return food.Servings.Select(serving => serving.Unit).ToArray();
@@ -262,7 +273,7 @@ internal static partial class EditScoping
         return RecognizedAmount(amount) ? amount : null;
     }
 
-    private static string Key(string value) => string.Join(' ', Words().Matches(value.Normalize(NormalizationForm.FormKC).ToLowerInvariant())
+    internal static string Key(string value) => string.Join(' ', Words().Matches(value.Normalize(NormalizationForm.FormKC).ToLowerInvariant())
         .Select(match => match.Value));
 
     private static bool RefersToSelection(string message, string intent)
@@ -342,6 +353,14 @@ internal static partial class EditScoping
 
     [GeneratedRegex(@"\b(?:not|never|[\p{L}]+n['’]t)\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex Negated();
+
+    [GeneratedRegex(@"\A(?:do\s+not|don['’]t)\s+(?:set|change|replace|include|exclude|remove|add|log|confirm)\b",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex NegatedCommand();
+
+    [GeneratedRegex(@"\Ai was thinking of\b|\bor\b.+\b(?:g|cups?|grams?|tbsp|tsp)\b",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex UnresolvedAlternative();
 
     [GeneratedRegex(@"\Ait\s+was\s+(?<amount>[^,\r\n]+?)\s+of\s+(?<food>[^,?\r\n]+),\s+not\s+a\s+cup\.?\z",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]

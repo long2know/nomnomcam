@@ -47,32 +47,37 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-"${compose[@]}" run --rm --no-deps --entrypoint sh app -eu -c \
-  'umask 077; head -c 32 /dev/urandom | base64 > /data/identity.key'
-"${compose[@]}" up --no-build --wait --wait-timeout 75
-container="$("${compose[@]}" ps -q app)"
-[[ "$(docker inspect --format '{{.Image}}' "$container")" == "$W6_CANDIDATE_ID" ]] ||
-  die 'Compose did not start the supplied image ID.'
-"${compose[@]}" exec -T app sh -eu -c '
-  test ! -e /fixture-src
-  if [ "${NomNomCam__AI__Profiles__local__Digest+x}" = x ]; then
-    echo "W5 requires a local model profile with no configured digest." >&2
-    exit 1
-  fi
-  for executable in node ollama; do
-    if command -v "$executable" >/dev/null; then exit 1; fi
-  done'
-app_port="$("${compose[@]}" port app 8080)"
-mailpit_port="$("${compose[@]}" port mailpit 8025)"
-[[ "$app_port" == 127.0.0.1:* && "$mailpit_port" == 127.0.0.1:* ]] || die 'Browser and SMTP fixtures must stay on loopback.'
-mount="${BASE_URL:-/nomnomcam}"
-export W5_URL="http://${app_port}${mount%/}"
-export W5_MAILPIT_URL="http://${mailpit_port}"
-curl --silent --show-error --fail --max-time 5 "$W5_URL/health/ready" >/dev/null
-curl --silent --show-error --fail --max-time 5 --retry 8 --retry-connrefused "$W5_MAILPIT_URL/readyz" >/dev/null
+start_fixture() {
+  "${compose[@]}" run --rm --no-deps --entrypoint sh app -eu -c \
+    'umask 077; head -c 32 /dev/urandom | base64 > /data/identity.key'
+  "${compose[@]}" up --no-build --wait --wait-timeout 75
+  local container app_port mailpit_port mount
+  container="$("${compose[@]}" ps -q app)"
+  [[ "$(docker inspect --format '{{.Image}}' "$container")" == "$W6_CANDIDATE_ID" ]] ||
+    die 'Compose did not start the supplied image ID.'
+  "${compose[@]}" exec -T app sh -eu -c '
+    test ! -e /fixture-src
+    if [ "${NomNomCam__AI__Profiles__local__Digest+x}" = x ]; then
+      echo "W5 requires a local model profile with no configured digest." >&2
+      exit 1
+    fi
+    for executable in node ollama; do
+      if command -v "$executable" >/dev/null; then exit 1; fi
+    done'
+  app_port="$("${compose[@]}" port app 8080)"
+  mailpit_port="$("${compose[@]}" port mailpit 8025)"
+  [[ "$app_port" == 127.0.0.1:* && "$mailpit_port" == 127.0.0.1:* ]] || die 'Browser and SMTP fixtures must stay on loopback.'
+  mount="${BASE_URL:-/nomnomcam}"
+  export W5_URL="http://${app_port}${mount%/}"
+  export W5_MAILPIT_URL="http://${mailpit_port}"
+  curl --silent --show-error --fail --max-time 5 "$W5_URL/health/ready" >/dev/null
+  curl --silent --show-error --fail --max-time 5 --retry 8 --retry-connrefused "$W5_MAILPIT_URL/readyz" >/dev/null
+}
 printf 'Testing candidate %s with isolated W5 fixtures.\n' "$W6_CANDIDATE_ID"
 
 for browser in chromium webkit; do
+  # Independent private accounts per browser, without weakening the notebook's network email-code limit.
+  start_fixture
   for spec in inference kept-photo menu-photo meal-intake model-selection; do
     log="$work/$browser-$spec.tap"
     if ! NOMNOMCAM_TEST_BROWSER="$browser" node --test --test-reporter=tap "apps/client/test/$spec.test.mjs" 2>&1 |
@@ -83,6 +88,7 @@ for browser in chromium webkit; do
       inference) scenarios=(
         'photo and one-row edit review stay unlogged until one explicit confirmation'
         'meal chat answers from and revises an unapplied photo without writing'
+        'meal conversation copies turns and reviews sourced ranch calories without writing'
         'initial photo macros distinguish estimated and catalog nutrition from an unresolved sauce'
       );;
       kept-photo) scenarios=(
@@ -90,13 +96,18 @@ for browser in chromium webkit; do
         'a rejected photo can be dropped explicitly, and attaching later needs its own save'
         'private photo matching is explicit, falls back safely, and reuses the current owned meal'
       );;
-      menu-photo) scenarios=('Add Meal menu photo and exact typed fallback review an unlogged reference');;
+      menu-photo) scenarios=('Add Meal menu photo and ranked typed search review an unlogged reference');;
       meal-intake) scenarios=(
         'Add Meal barcode decodes local pixels and adds one USDA label serving only on Use'
         'Add Meal recipe reads photo and pasted text and reviews half of one of four portions'
         'Add Meal restaurant uses published fractional serving nutrition and preserves notebook details'
+        'Add Meal name searches offer sourced alternatives and scale only explicitly selected label pieces'
       );;
       model-selection) scenarios=(
+        'one reviewed workflow runs A then B then one signed advisory and hands only B to independently chosen Chat'
+        'declining or replacing a workflow photo sends nothing and a local-only run never checks GitHub'
+        'a reused A survives a denied workflow B without replay, fallback or advisory'
+        'a reviewer-only workflow can be canceled without rerunning two held estimates or accepting a late advisory'
         'one second photo, optional advisory and independently consented text chat use the chosen signed review'
         'canceling an in-flight comparison and disconnecting never replace the photo or revive an old proof'
         'menu and recipe inference require one confirmation while catalog and portion operations stay private'
@@ -110,4 +121,5 @@ for browser in chromium webkit; do
     done
   done
   printf 'W5 live acceptance passed on %s.\n' "$browser"
+  if [[ "$browser" == chromium ]]; then "${compose[@]}" down --volumes --remove-orphans; fi
 done

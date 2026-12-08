@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MealDialogueV1",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "row", "targetText", "valueText"],
+      "properties": {
+        "kind": { "enum": ["replaceFood", "setPortion", "rowIdentity", "rowNutrition", "rowInclusion", "rowPortion", "mealContents", "mealNutrition", "excludedFoods", "missingReferences", "askTarget", "askFood", "askPortion", "askChange"] },
+        "row": { "$ref": "#/$defs/handle" },
+        "targetText": { "$ref": "#/$defs/evidence" },
+        "valueText": { "$ref": "#/$defs/evidence" },
+        "followUp": { "enum": ["identity", "amount", "inclusion", "reference"] }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "explanation"],
+      "properties": {
+        "kind": { "const": "explain" },
+        "explanation": { "type": "string", "minLength": 1, "maxLength": 340 },
+        "fact": { "enum": ["rowNutrition", "rowPortion", "mealNutrition"] },
+        "row": { "$ref": "#/$defs/handle" },
+        "targetText": { "$ref": "#/$defs/evidence" },
+        "valueText": { "const": "" }
+      }
+    }
+  ],
+  "$defs": {
+    "handle": { "enum": ["", "r1", "r2", "r3", "r4", "r5", "r6"] },
+    "evidence": { "type": "string", "maxLength": 120 }
+  }
+}
