@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using NomNomCam.Api.Diary;
 using NomNomCam.Core.Diary;
@@ -47,7 +46,7 @@ internal static partial class InferenceEndpoints
             async (deadline, disconnected) =>
             {
                 var input = await ReadInput(http, TimeSpan.FromSeconds(8), deadline, disconnected,
-                    (request, ct) => ReadBoundedJson<RecipeTextInputV1>(request, 16 * 1024, ct));
+                    (request, ct) => ReadPrivateJson<RecipeTextInputV1>(request, 16 * 1024, ct));
                 if (string.IsNullOrWhiteSpace(input.Text) || input.Text.Length > MaxRecipeText ||
                     input.Text.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')))
                     throw new DiaryFailure(400, "invalid_request", "Send one recipe as plain text of at most 3,000 characters.");
@@ -100,7 +99,7 @@ internal static partial class InferenceEndpoints
     {
         RejectQuery(http);
         var input = await ReadInput(http, TimeSpan.FromSeconds(8), disconnected, disconnected,
-            (request, ct) => ReadBoundedJson<RecipeIngredientSearchInputV1>(request, 1024, ct));
+            (request, ct) => ReadPrivateJson<RecipeIngredientSearchInputV1>(request, 1024, ct));
         var term = input.Query;
         if (term.Length > 120 || string.IsNullOrWhiteSpace(term) || term.Any(char.IsControl))
             throw new DiaryFailure(400, "invalid_request", "Enter an ingredient name of at most 120 characters.");
@@ -112,38 +111,9 @@ internal static partial class InferenceEndpoints
     {
         RejectQuery(http);
         var input = await ReadInput(http, TimeSpan.FromSeconds(8), disconnected, disconnected,
-            (request, ct) => ReadBoundedJson<RecipeReviewInputV1>(request, 32 * 1024, ct));
+            (request, ct) => ReadPrivateJson<RecipeReviewInputV1>(request, 32 * 1024, ct));
         return Results.Ok(RecipePortions.Review(input, disconnected));
     });
-
-    private static async Task<T> ReadBoundedJson<T>(HttpRequest request, int maxBytes, CancellationToken cancellation,
-        string kind = "recipe") where T : class
-    {
-        if (!request.HasJsonContentType())
-            throw new DiaryFailure(415, "unsupported_media_type", $"Send the {kind} request as JSON.");
-        if (request.ContentLength > maxBytes)
-            throw TooLarge();
-        PhotoUpload.BoundBody(request, maxBytes);
-        try
-        {
-            using var bytes = new MemoryStream();
-            if (!await BoundedRead.Copy(request.Body, bytes, maxBytes, cancellation))
-                throw TooLarge();
-            return JsonSerializer.Deserialize<T>(bytes.GetBuffer().AsSpan(0, (int)bytes.Length), ProposalContracts.StrictJson)
-                ?? throw Invalid();
-        }
-        catch (JsonException)
-        {
-            throw Invalid();
-        }
-        catch (BadHttpRequestException error) when (error.StatusCode == 413)
-        {
-            throw TooLarge();
-        }
-
-        DiaryFailure Invalid() => new(400, "invalid_request", $"Send a valid {kind} request.");
-        DiaryFailure TooLarge() => new(413, "request_too_large", $"The {kind} request exceeds the size limit.");
-    }
 
     private static RecipeIntakeV1 ValidateRecipeExtraction(string version, RecipeExtractionV1 recipe, string? text,
         CancellationToken cancellation)

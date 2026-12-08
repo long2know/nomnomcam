@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Json.Schema;
 using NomNomCam.Core.Diary;
@@ -7,7 +8,11 @@ namespace NomNomCam.Api.Inference;
 
 internal sealed record PhotoProposalV1(PhotoGroup[] Groups, string[] Assumptions, string[] Questions);
 internal sealed record PhotoGroup(string Label, PhotoComponent[] Components);
-internal sealed record PhotoComponent(string Name, string Preparation, string Placement, string Role, PhotoPortion Portion);
+internal sealed record PhotoComponent(string Name, string Preparation, string Placement, string Role, PhotoPortion Portion,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PhotoNutrientBounds? NutritionEstimate = null)
+{
+    internal string? NutritionEstimateStatus { get; init; }
+}
 internal sealed record PhotoPortion(decimal Quantity, string Unit,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortionRange? Range = null);
 internal sealed record PortionRange(decimal Min, decimal Max);
@@ -67,15 +72,58 @@ internal sealed class ProposalContracts
         {
             using var json = JsonDocument.Parse(output, new JsonDocumentOptions { MaxDepth = 20, AllowDuplicateProperties = false });
             stage = InferenceOutputStage.Schema;
-            if (schemas[route].Schema.Evaluate(json.RootElement).IsValid &&
-                json.RootElement.Deserialize<T>(StrictJson) is { } proposal)
+            var root = json.RootElement;
+            List<(int Group, int Row)> invalid = [];
+            if (route == InferenceRoute.AnalyzePhoto)
+                root = WithoutInvalidEstimates(root, invalid);
+            if (schemas[route].Schema.Evaluate(root).IsValid && root.Deserialize<T>(StrictJson) is { } proposal)
+            {
+                if (proposal is PhotoProposalV1 photo)
+                    foreach (var (group, row) in invalid)
+                    {
+                        var components = photo.Groups[group].Components;
+                        components[row] = components[row] with { NutritionEstimateStatus = "invalid" };
+                    }
                 return proposal;
+            }
         }
         catch (JsonException)
         {
             throw InferenceFailure.InvalidOutput(stage);
         }
         throw InferenceFailure.InvalidOutput(stage);
+    }
+
+    private static JsonElement WithoutInvalidEstimates(JsonElement root, List<(int, int)> invalid)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("groups", out var groups) ||
+            groups.ValueKind != JsonValueKind.Array || groups.GetArrayLength() > 6)
+            return root;
+        JsonNode? repaired = null;
+        for (var g = 0; g < groups.GetArrayLength(); g++)
+        {
+            if (groups[g].ValueKind != JsonValueKind.Object || !groups[g].TryGetProperty("components", out var rows) ||
+                rows.ValueKind != JsonValueKind.Array || rows.GetArrayLength() > 4)
+                continue;
+            for (var r = 0; r < rows.GetArrayLength(); r++)
+            {
+                var row = rows[r];
+                if (row.ValueKind != JsonValueKind.Object || !row.TryGetProperty("nutritionEstimate", out var value) ||
+                    value.ValueKind == JsonValueKind.Null || !row.TryGetProperty("portion", out var portion))
+                    continue;
+                try
+                {
+                    if (value.Deserialize<PhotoNutrientBounds>(StrictJson) is { } bounds &&
+                        portion.Deserialize<PhotoPortion>(StrictJson) is { } amount && bounds.ValidFor(amount))
+                        continue;
+                }
+                catch (JsonException) { } // Only the optional estimate is recoverable; the outer schema still runs.
+                repaired ??= JsonNode.Parse(root.GetRawText())!;
+                repaired["groups"]![g]!["components"]![r]!.AsObject().Remove("nutritionEstimate");
+                invalid.Add((g, r));
+            }
+        }
+        return repaired is null ? root : JsonSerializer.SerializeToElement(repaired);
     }
 
     private static Contract Load(string resource)

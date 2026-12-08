@@ -707,7 +707,7 @@
       "post": {
         "operationId": "readRecipePhoto",
         "summary": "Read the title, stated serving count and ingredients from one recipe photo",
-        "description": "Stateless. Re-encodes one still image and uses local vision by default or an explicitly selected GitHub Copilot vision model. No nutrition is generated and no diary data is changed.",
+        "description": "Stateless. Re-encodes one still image for the selected local or explicitly chosen GitHub Copilot vision model. The same generation can propose rough nutrition bounds for a visible portion. The server prefers compatible catalog references and computes all projected totals. No diary data is changed.",
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/SameOrigin" },
@@ -950,6 +950,43 @@
           "502": { "$ref": "#/components/responses/ApiProblem" },
           "503": { "$ref": "#/components/responses/InferenceRetry" },
           "504": { "$ref": "#/components/responses/ApiProblem" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
+    "/api/v1/drafts/{draftId}/nutrition-review": {
+      "post": {
+        "operationId": "reviewDraftNutrition",
+        "summary": "Review sourced nutrition without changing or logging a draft",
+        "description": "Calculates locally from the saved draft or an exact signed working proposal. Without choices, may propose strong references for included unknowns with documented amounts. With choices, only the specified eligible rows can change. Does not use any inference provider. Apply separately with PATCH.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/DraftId" },
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DraftNutritionReviewInputV1" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Server-calculated preview, coverage, generic references and any newly signed substitution",
+            "headers": {
+              "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DraftNutritionReviewV1" } } }
+          },
+          "400": { "$ref": "#/components/responses/ApiProblem" },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "403": { "$ref": "#/components/responses/ApiProblem" },
+          "404": { "$ref": "#/components/responses/DiaryNotFound" },
+          "408": { "$ref": "#/components/responses/ApiProblem" },
+          "409": { "$ref": "#/components/responses/InferenceDraftConflict" },
+          "413": { "$ref": "#/components/responses/ApiProblem" },
+          "415": { "$ref": "#/components/responses/ApiProblem" },
+          "422": { "$ref": "#/components/responses/ApiProblem" },
           "default": { "$ref": "#/components/responses/ApiProblem" }
         }
       }
@@ -1646,6 +1683,70 @@
           "proposeEdit": { "$ref": "#/components/schemas/InferenceStatusV1" }
         }
       },
+      "DraftSignedSourceV1": {
+        "type": "object", "additionalProperties": false, "required": ["document", "proposalToken"],
+        "description": "Exact document and token from an unexpired photo, edit or nutrition proposal for this account, draft and revision. Omit to use the saved draft.",
+        "properties": {
+          "document": { "$ref": "#/components/schemas/DiaryDocumentInputV1" },
+          "proposalToken": { "type": "string", "minLength": 1, "maxLength": 8192 }
+        }
+      },
+      "DraftNutritionReviewInputV1": {
+        "type": "object", "additionalProperties": false, "required": ["baseRevision"],
+        "description": "At most 256 KiB. If specified, choices must be distinct by itemId and compatible with the same basis as the review.",
+        "properties": {
+          "baseRevision": { "type": "integer", "minimum": 1 },
+          "sourceProposal": { "$ref": "#/components/schemas/DraftSignedSourceV1" },
+          "choices": { "type": "array", "minItems": 1, "maxItems": 100, "items": { "$ref": "#/components/schemas/DraftNutritionChoiceV1" } }
+        }
+      },
+      "DraftNutritionChoiceV1": {
+        "type": "object", "additionalProperties": false, "required": ["itemId", "foodId", "foodVersion"],
+        "properties": {
+          "itemId": { "type": "string", "format": "uuid" },
+          "foodId": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "foodVersion": { "type": "integer", "minimum": 1 },
+          "portion": { "$ref": "#/components/schemas/DiaryPortionV1" }
+        }
+      },
+      "DraftNutritionReviewV1": {
+        "type": "object", "additionalProperties": false,
+        "required": ["baseRevision", "preview", "document", "proposalToken", "knownSubtotal", "unresolvedCount", "resolutions"],
+        "properties": {
+          "baseRevision": { "type": "integer", "minimum": 1 },
+          "preview": { "$ref": "#/components/schemas/DiaryDocumentV1" },
+          "document": {
+            "description": "New exact PATCH/continuation document, or null when the signed or saved basis did not change. Retain the previous signed source in that case.",
+            "oneOf": [{ "$ref": "#/components/schemas/DiaryDocumentInputV1" }, { "type": "null" }]
+          },
+          "proposalToken": { "type": ["string", "null"], "minLength": 1, "maxLength": 8192 },
+          "knownSubtotal": {
+            "description": "Sum of each known field of included rows only. A field without any known values is null. The entire subtotal is null when no included field is known. Not a complete meal total while unresolvedCount is positive.",
+            "oneOf": [{ "$ref": "#/components/schemas/DiaryNutritionFieldsV1" }, { "type": "null" }]
+          },
+          "unresolvedCount": { "type": "integer", "minimum": 0, "maximum": 100, "description": "Included rows missing at least one nutrient." },
+          "resolutions": { "type": "array", "maxItems": 100, "items": { "$ref": "#/components/schemas/DraftNutritionResolutionV1" } }
+        }
+      },
+      "DraftNutritionResolutionV1": {
+        "type": "object", "additionalProperties": false, "required": ["itemId", "status", "note", "suggestedFoodId", "candidates"],
+        "properties": {
+          "itemId": { "type": "string", "format": "uuid" },
+          "status": { "enum": ["known", "partial", "needsPortion", "chooseReference", "unmatched", "excluded"] },
+          "note": { "type": "string" },
+          "suggestedFoodId": { "type": ["string", "null"], "description": "Preferred generic reference, not a consumed quantity." },
+          "candidates": { "type": "array", "maxItems": 4, "items": { "$ref": "#/components/schemas/DraftNutritionCandidateV1" } }
+        }
+      },
+      "DraftNutritionCandidateV1": {
+        "type": "object", "additionalProperties": false, "required": ["food", "standardPortion", "standardNutrition"],
+        "description": "Linked bundled USDA snapshot and an illustrative documented serving (or 100 g). Standard nutrition is not counted unless the row actually uses this reference and a supported portion.",
+        "properties": {
+          "food": { "$ref": "#/components/schemas/FoodV1" },
+          "standardPortion": { "$ref": "#/components/schemas/DiaryPortionV1" },
+          "standardNutrition": { "$ref": "#/components/schemas/Nutrition" }
+        }
+      },
       "DraftChatInputV1": {
         "type": "object", "additionalProperties": false, "required": ["baseRevision", "message"],
         "description": "Limited to 8 KiB without a source proposal, or 256 KiB with one.",
@@ -1653,14 +1754,7 @@
           "baseRevision": { "type": "integer", "minimum": 1 },
           "message": { "type": "string", "minLength": 1, "maxLength": 600 },
           "context": { "oneOf": [{ "$ref": "#/components/schemas/DraftChatContextV1" }, { "type": "null" }] },
-          "sourceProposal": {
-            "type": "object", "additionalProperties": false, "required": ["document", "proposalToken"],
-            "description": "The exact authored document and token from a photo or edit proposal on the current draft revision. Omit to use the saved draft.",
-            "properties": {
-              "document": { "$ref": "#/components/schemas/DiaryDocumentInputV1" },
-              "proposalToken": { "type": "string", "minLength": 1, "maxLength": 8192 }
-            }
-          }
+          "sourceProposal": { "$ref": "#/components/schemas/DraftSignedSourceV1" }
         }
       },
       "DraftChatContextV1": {
@@ -1735,6 +1829,12 @@
         "required": ["schemaVersion", "baseRevision", "decision", "proposal", "preview", "document", "proposalToken", "question"],
         "properties": {
           "schemaVersion": { "const": "photo-proposal.v1" },
+          "nutritionEstimateIssues": {
+            "type": "array", "maxItems": 24, "description": "Per-preview-row notice when the optional photo bounds were unusable. Catalog matches remain authoritative.",
+            "items": { "type": "object", "additionalProperties": false, "required": ["itemId", "status"], "properties": {
+              "itemId": { "type": "string", "format": "uuid" }, "status": { "enum": ["invalid", "unavailable"] }
+            } }
+          },
           "baseRevision": { "type": "integer", "minimum": 1 },
           "decision": { "enum": ["proposal", "clarification"] },
           "proposal": { "oneOf": [{ "$ref": "#/components/schemas/PhotoProposalV1" }, { "type": "null" }] },
@@ -1782,6 +1882,13 @@
           "preparation": { "type": "string", "minLength": 1, "maxLength": 80 },
           "placement": { "enum": ["plate", "background"] },
           "role": { "enum": ["whole", "component"] },
+          "nutritionEstimate": {
+            "type": ["object", "null"], "additionalProperties": false, "required": ["low", "high"],
+            "properties": {
+              "low": { "$ref": "#/components/schemas/PhotoNutrientVectorV1" },
+              "high": { "$ref": "#/components/schemas/PhotoNutrientVectorV1" }
+            }
+          },
           "portion": {
             "type": "object", "additionalProperties": false, "required": ["quantity", "unit"],
             "properties": {
@@ -1797,6 +1904,11 @@
             }
           }
         }
+      },
+      "PhotoNutrientVectorV1": {
+        "type": "array", "minItems": 4, "maxItems": 4,
+        "description": "For the proposed portion: [energy kcal, carbohydrate g, protein g, fat g].",
+        "items": { "type": "number", "minimum": 0, "maximum": 10000, "multipleOf": 0.001 }
       },
       "EditProposalV1": {
         "type": "object", "additionalProperties": false, "required": ["operations"],
@@ -2289,6 +2401,32 @@
       "DiaryNoteV1": {
         "type": "string", "minLength": 1, "maxLength": 200
       },
+      "PhotoEstimateBasisV1": {
+        "type": "object", "additionalProperties": false, "required": ["quantityMilli", "unit", "low", "high"],
+        "description": "Server-authored bounds at the original portion. Only an authenticated proposal can introduce these values; ordinary writes use only the saved same-row basis.",
+        "properties": {
+          "quantityMilli": { "type": "integer", "minimum": 1, "maximum": 10000000 },
+          "unit": { "type": "string" },
+          "low": { "$ref": "#/components/schemas/Nutrition" },
+          "high": { "$ref": "#/components/schemas/Nutrition" }
+        }
+      },
+      "DiaryNutritionRangeV1": {
+        "type": "object", "additionalProperties": false, "required": ["low", "high"],
+        "description": "Rough bounds projected to the displayed portion. An entered nutrient overrides both its bounds.",
+        "properties": { "low": { "$ref": "#/components/schemas/Nutrition" }, "high": { "$ref": "#/components/schemas/Nutrition" } }
+      },
+      "DiaryNutritionCoverageV1": {
+        "type": "object", "additionalProperties": false, "required": ["subtotal", "low", "high", "coveredCount", "missingNames"],
+        "description": "Sums only included rows with all four nutrients. Point and bounds are null if no row contributes; missingNames lists the other included rows.",
+        "properties": {
+          "subtotal": { "oneOf": [{ "$ref": "#/components/schemas/Nutrition" }, { "type": "null" }] },
+          "low": { "oneOf": [{ "$ref": "#/components/schemas/Nutrition" }, { "type": "null" }] },
+          "high": { "oneOf": [{ "$ref": "#/components/schemas/Nutrition" }, { "type": "null" }] },
+          "coveredCount": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "missingNames": { "type": "array", "maxItems": 100, "items": { "type": "string" } }
+        }
+      },
       "DiaryItemInputV1": {
         "type": "object",
         "description": "A manual item uses name and optional manualPerUnit. A catalog item uses both foodId and foodVersion, never name or manual nutrition. Provide groupId and groupRole together, or omit both.",
@@ -2299,9 +2437,11 @@
           "included": { "type": "boolean" },
           "portion": { "$ref": "#/components/schemas/DiaryPortionV1" },
           "name": { "type": ["string", "null"], "minLength": 1, "maxLength": 160 },
+          "preparation": { "type": ["string", "null"], "minLength": 1, "maxLength": 80, "description": "Optional observed preparation of an unlinked food. A catalog food uses the preparation in its own snapshot." },
           "foodId": { "type": ["string", "null"], "minLength": 1, "maxLength": 64 },
           "foodVersion": { "type": ["integer", "null"], "minimum": 1 },
           "manualPerUnit": { "oneOf": [{ "$ref": "#/components/schemas/DiaryManualNutritionInputV1" }, { "type": "null" }] },
+          "estimateBasis": { "$ref": "#/components/schemas/PhotoEstimateBasisV1" },
           "groupId": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9._-]{1,64}$" },
           "groupRole": { "oneOf": [{ "type": "string", "enum": ["whole", "component"] }, { "type": "null" }] }
         },
@@ -2314,7 +2454,7 @@
             "required": ["foodId", "foodVersion"],
             "properties": {
               "foodId": { "type": "string" }, "foodVersion": { "type": "integer" },
-              "name": { "type": "null" }, "manualPerUnit": { "type": "null" }
+              "name": { "type": "null" }, "manualPerUnit": { "type": "null" }, "preparation": { "type": "null" }
             }
           }
         ]
@@ -2380,6 +2520,7 @@
         "properties": {
           "id": { "type": "string", "format": "uuid" },
           "name": { "type": "string" },
+          "preparation": { "type": "string", "minLength": 1, "maxLength": 80 },
           "included": { "type": "boolean" },
           "portion": { "$ref": "#/components/schemas/DiaryPortionV1" },
           "weightMg": { "type": ["integer", "null"], "minimum": 1 },
@@ -2388,6 +2529,8 @@
           "food": { "oneOf": [{ "$ref": "#/components/schemas/FoodV1" }, { "type": "null" }] },
           "manualPerUnit": { "oneOf": [{ "$ref": "#/components/schemas/DiaryNutritionFieldsV1" }, { "type": "null" }] },
           "nutrition": { "$ref": "#/components/schemas/DiaryNutritionFieldsV1" },
+          "estimateBasis": { "$ref": "#/components/schemas/PhotoEstimateBasisV1" },
+          "nutritionEstimate": { "$ref": "#/components/schemas/DiaryNutritionRangeV1" },
           "origins": { "$ref": "#/components/schemas/DiaryItemOriginsV1" }
         }
       },
@@ -2404,6 +2547,7 @@
           "assumptions": { "type": "array", "maxItems": 12, "items": { "$ref": "#/components/schemas/DiaryNoteV1" } },
           "questions": { "type": "array", "maxItems": 12, "items": { "$ref": "#/components/schemas/DiaryNoteV1" } },
           "totals": { "$ref": "#/components/schemas/DiaryNutritionFieldsV1" },
+          "nutritionCoverage": { "$ref": "#/components/schemas/DiaryNutritionCoverageV1" },
           "metadata": { "$ref": "#/components/schemas/MealMetadataV1" }
         }
       },

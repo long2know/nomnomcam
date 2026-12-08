@@ -10,6 +10,8 @@ public static partial class RecipeIngredientCatalog
     private const string Publisher = "USDA Agricultural Research Service";
     private static readonly Lazy<Index> Catalog = new(Read);
 
+    internal static IEnumerable<FoodSnapshot> Ingredients => Catalog.Value.Entries.Select(entry => entry.Food);
+
     public static FoodSnapshot? Find(string id, int version) =>
         version == 1 && id.StartsWith("fdc-", StringComparison.Ordinal) ? Catalog.Value.ById.GetValueOrDefault(id) : null;
 
@@ -51,7 +53,7 @@ public static partial class RecipeIngredientCatalog
         return (entry.Phrase.Contains(phrase, StringComparison.Ordinal) ? 1 : 100) + entry.Words.Count - terms.Length;
     }
 
-    private static string[] Words(string value) =>
+    internal static string[] Words(string value) =>
         SplitWords().Split(value.ToLowerInvariant()).Where(word => word.Length > 0).Select(word => word switch
         {
             "tomatoes" => "tomato",

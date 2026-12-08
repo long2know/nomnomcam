@@ -105,19 +105,76 @@ export type InferenceAvailabilityV1 = {
 };
 
 /**
+ * Exact document and token from an unexpired photo, edit or nutrition proposal for this account, draft and revision. Omit to use the saved draft.
+ */
+export type DraftSignedSourceV1 = {
+    document: DiaryDocumentInputV1;
+    proposalToken: string;
+};
+
+/**
+ * At most 256 KiB. If specified, choices must be distinct by itemId and compatible with the same basis as the review.
+ */
+export type DraftNutritionReviewInputV1 = {
+    baseRevision: number;
+    sourceProposal?: DraftSignedSourceV1;
+    choices?: Array<DraftNutritionChoiceV1>;
+};
+
+export type DraftNutritionChoiceV1 = {
+    itemId: string;
+    foodId: string;
+    foodVersion: number;
+    portion?: DiaryPortionV1;
+};
+
+export type DraftNutritionReviewV1 = {
+    baseRevision: number;
+    preview: DiaryDocumentV1;
+    /**
+     * New exact PATCH/continuation document, or null when the signed or saved basis did not change. Retain the previous signed source in that case.
+     */
+    document: DiaryDocumentInputV1 | null;
+    proposalToken: string | null;
+    /**
+     * Sum of each known field of included rows only. A field without any known values is null. The entire subtotal is null when no included field is known. Not a complete meal total while unresolvedCount is positive.
+     */
+    knownSubtotal: DiaryNutritionFieldsV1 | null;
+    /**
+     * Included rows missing at least one nutrient.
+     */
+    unresolvedCount: number;
+    resolutions: Array<DraftNutritionResolutionV1>;
+};
+
+export type DraftNutritionResolutionV1 = {
+    itemId: string;
+    status: 'known' | 'partial' | 'needsPortion' | 'chooseReference' | 'unmatched' | 'excluded';
+    note: string;
+    /**
+     * Preferred generic reference, not a consumed quantity.
+     */
+    suggestedFoodId: string | null;
+    candidates: Array<DraftNutritionCandidateV1>;
+};
+
+/**
+ * Linked bundled USDA snapshot and an illustrative documented serving (or 100 g). Standard nutrition is not counted unless the row actually uses this reference and a supported portion.
+ */
+export type DraftNutritionCandidateV1 = {
+    food: FoodV1;
+    standardPortion: DiaryPortionV1;
+    standardNutrition: Nutrition;
+};
+
+/**
  * Limited to 8 KiB without a source proposal, or 256 KiB with one.
  */
 export type DraftChatInputV1 = {
     baseRevision: number;
     message: string;
     context?: DraftChatContextV1 | null;
-    /**
-     * The exact authored document and token from a photo or edit proposal on the current draft revision. Omit to use the saved draft.
-     */
-    sourceProposal?: {
-        document: DiaryDocumentInputV1;
-        proposalToken: string;
-    };
+    sourceProposal?: DraftSignedSourceV1;
 };
 
 export type DraftChatContextV1 = {
@@ -165,6 +222,13 @@ export type ComparisonReviewV1 = {
 
 export type PhotoDraftProposalV1 = {
     schemaVersion: 'photo-proposal.v1';
+    /**
+     * Per-preview-row notice when the optional photo bounds were unusable. Catalog matches remain authoritative.
+     */
+    nutritionEstimateIssues?: Array<{
+        itemId: string;
+        status: 'invalid' | 'unavailable';
+    }>;
     baseRevision: number;
     decision: 'proposal' | 'clarification';
     proposal: PhotoProposalV1 | null;
@@ -199,6 +263,10 @@ export type PhotoComponentV1 = {
     preparation: string;
     placement: 'plate' | 'background';
     role: 'whole' | 'component';
+    nutritionEstimate?: {
+        low: PhotoNutrientVectorV1;
+        high: PhotoNutrientVectorV1;
+    } | null;
     portion: {
         quantity: number;
         unit: 'g' | 'cup' | 'cup_cooked' | 'tbsp' | 'tbsp_cooked' | 'tsp' | 'piece' | 'portion';
@@ -208,6 +276,16 @@ export type PhotoComponentV1 = {
         };
     };
 };
+
+/**
+ * For the proposed portion: [energy kcal, carbohydrate g, protein g, fat g].
+ */
+export type PhotoNutrientVectorV1 = [
+    number,
+    number,
+    number,
+    number
+];
 
 export type EditProposalV1 = {
     operations: [
@@ -579,6 +657,35 @@ export type DiaryNutritionFieldsV1 = {
 
 export type DiaryNoteV1 = string;
 
+/**
+ * Server-authored bounds at the original portion. Only an authenticated proposal can introduce these values; ordinary writes use only the saved same-row basis.
+ */
+export type PhotoEstimateBasisV1 = {
+    quantityMilli: number;
+    unit: string;
+    low: Nutrition;
+    high: Nutrition;
+};
+
+/**
+ * Rough bounds projected to the displayed portion. An entered nutrient overrides both its bounds.
+ */
+export type DiaryNutritionRangeV1 = {
+    low: Nutrition;
+    high: Nutrition;
+};
+
+/**
+ * Sums only included rows with all four nutrients. Point and bounds are null if no row contributes; missingNames lists the other included rows.
+ */
+export type DiaryNutritionCoverageV1 = {
+    subtotal: Nutrition | null;
+    low: Nutrition | null;
+    high: Nutrition | null;
+    coveredCount: number;
+    missingNames: Array<string>;
+};
+
 export type DiaryItemInputV1 = ({
     name: string;
     foodId?: null;
@@ -588,6 +695,7 @@ export type DiaryItemInputV1 = ({
     foodVersion: number;
     name?: null;
     manualPerUnit?: null;
+    preparation?: null;
 }) & {
     /**
      * Omit for a new item. Reuse an existing ID only in its owning draft.
@@ -596,9 +704,14 @@ export type DiaryItemInputV1 = ({
     included: boolean;
     portion: DiaryPortionV1;
     name?: string | null;
+    /**
+     * Optional observed preparation of an unlinked food. A catalog food uses the preparation in its own snapshot.
+     */
+    preparation?: string | null;
     foodId?: string | null;
     foodVersion?: number | null;
     manualPerUnit?: DiaryManualNutritionInputV1 | null;
+    estimateBasis?: PhotoEstimateBasisV1;
     groupId?: string | null;
     groupRole?: 'whole' | 'component' | null;
 };
@@ -650,6 +763,7 @@ export type DiaryItemOriginsV1 = {
 export type DiaryItemV1 = {
     id: string;
     name: string;
+    preparation?: string;
     included: boolean;
     portion: DiaryPortionV1;
     weightMg: number | null;
@@ -658,6 +772,8 @@ export type DiaryItemV1 = {
     food: FoodV1 | null;
     manualPerUnit: DiaryNutritionFieldsV1 | null;
     nutrition: DiaryNutritionFieldsV1;
+    estimateBasis?: PhotoEstimateBasisV1;
+    nutritionEstimate?: DiaryNutritionRangeV1;
     origins: DiaryItemOriginsV1;
 };
 
@@ -673,6 +789,7 @@ export type DiaryDocumentV1 = {
     assumptions: Array<DiaryNoteV1>;
     questions: Array<DiaryNoteV1>;
     totals: DiaryNutritionFieldsV1;
+    nutritionCoverage?: DiaryNutritionCoverageV1;
     metadata?: MealMetadataV1;
 };
 
@@ -2560,6 +2677,79 @@ export type ReviewDraftComparisonResponses = {
 };
 
 export type ReviewDraftComparisonResponse = ReviewDraftComparisonResponses[keyof ReviewDraftComparisonResponses];
+
+export type ReviewDraftNutritionData = {
+    body: DraftNutritionReviewInputV1;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path: {
+        draftId: string;
+    };
+    query?: never;
+    url: '/api/v1/drafts/{draftId}/nutrition-review';
+};
+
+export type ReviewDraftNutritionErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * not_found: unavailable or not owned by the current account
+     */
+    404: unknown;
+    /**
+     * Typed request failure
+     */
+    408: ApiProblemV1;
+    /**
+     * Draft revision or signed proposal is stale, or GitHub Copilot must be connected or reconnected (copilot_not_connected).
+     */
+    409: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    413: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    415: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    422: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type ReviewDraftNutritionError = ReviewDraftNutritionErrors[keyof ReviewDraftNutritionErrors];
+
+export type ReviewDraftNutritionResponses = {
+    /**
+     * Server-calculated preview, coverage, generic references and any newly signed substitution
+     */
+    200: DraftNutritionReviewV1;
+};
+
+export type ReviewDraftNutritionResponse = ReviewDraftNutritionResponses[keyof ReviewDraftNutritionResponses];
 
 export type ProposeDiaryDraftEditData = {
     body: DraftChatInputV1;

@@ -41,7 +41,7 @@ internal static partial class InferenceEndpoints
             CopilotAuthorization auth, CopilotInference copilot, InferenceAdmission admission) =>
             ResearchAction(http, admission, source, copilot, TimeSpan.FromSeconds(12), async (owner, ct) =>
             {
-                var input = await ReadBoundedJson<PublicFoodQuery>(http.Request, 512, ct, "research");
+                var input = await ReadPrivateJson<PublicFoodQuery>(http.Request, 512, ct);
                 if (!input.Confirmed || !FoodResearchReview.ValidQuery(input.PublicQuery)) throw InvalidResearch();
                 if (!await IsConnected(http, owner, auth, ct)) throw CopilotInference.NotConnected();
                 var references = await source.Find(input.PublicQuery, ct);
@@ -52,7 +52,7 @@ internal static partial class InferenceEndpoints
             CopilotInference copilot, InferenceAdmission admission) =>
             ResearchAction(http, admission, source, copilot, TimeSpan.FromSeconds(45), async (owner, ct) =>
             {
-                var input = await ReadBoundedJson<PublicFoodReview>(http.Request, 10 * 1024, ct, "research");
+                var input = await ReadPrivateJson<PublicFoodReview>(http.Request, 10 * 1024, ct);
                 if (!input.Confirmed || !InferenceSelection.ValidModelId(input.Model)) throw InvalidResearch();
                 var material = review.Verify(owner, Session(http), input.ReviewTicket);
                 await using var hosted = await copilot.Open(http.RequestServices, owner, ct);

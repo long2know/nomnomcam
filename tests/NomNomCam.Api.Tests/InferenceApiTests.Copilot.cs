@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NomNomCam.Api.Identity;
 using NomNomCam.Api.Inference;
+using NomNomCam.Core.Diary;
 using SkiaSharp;
 using Xunit;
 using static NomNomCam.Api.Tests.DiaryIdentityApiTests;
@@ -27,7 +28,7 @@ public sealed partial class InferenceApiTests
         var sdk = new CopilotSpy
         {
             Generate = (selection, prompt, _) => Task.FromResult(selection.Model == "chat-text"
-                ? ApprovedCorrection(prompt) : RicePhoto())
+                ? ApprovedCorrection(prompt) : selection.Model == "photo-two" ? MixedPlate : RicePhoto())
         };
         using var app = site.StartWith(HostedServices(local, sdk, new CredentialsSpy()), CopilotConfig);
         using var browser = IdentityTestSite.Browser(app);
@@ -43,6 +44,9 @@ public sealed partial class InferenceApiTests
         var second = await JsonAsync(Photo(browser, path, image, "image/png", change: Select("photo-two")));
         Assert.Equal("photo-proposal.v1", Text(first, "schemaVersion"));
         Assert.Equal("proposal", Text(second, "decision"));
+        var rough = Row(second.GetProperty("preview"), 2);
+        Assert.Equal(new NutritionFields(200000, 6000, 30000, 8000), Nutrients(rough, "nutrition"));
+        Origins(rough, "estimated");
         Assert.NotEqual(Text(first, "proposalToken"), Text(second, "proposalToken"));
         var row = Row(first.GetProperty("preview"), 2);
         var itemId = Text(row, "id");
@@ -62,6 +66,7 @@ public sealed partial class InferenceApiTests
         foreach (var turn in sdk.Turns.Take(2))
         {
             Assert.StartsWith("Propose a rough estimate", turn.Prompt.System);
+            Assert.Contains("nutritionEstimate for the entire proposed portion", turn.Prompt.System);
             Assert.DoesNotContain("Synthetic lunch", turn.Prompt.User);
             var blob = Assert.IsType<AttachmentBlob>(Assert.Single(CopilotSdk.Message(turn.Prompt).Attachments!));
             Assert.Equal("image/jpeg", blob.MimeType);

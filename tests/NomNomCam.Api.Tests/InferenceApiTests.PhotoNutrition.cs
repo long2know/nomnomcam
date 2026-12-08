@@ -1,0 +1,278 @@
+using System.Net;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using NomNomCam.Api.Inference;
+using NomNomCam.Core.Diary;
+using SkiaSharp;
+using Xunit;
+using static NomNomCam.Api.Tests.DiaryIdentityApiTests;
+
+namespace NomNomCam.Api.Tests;
+
+public sealed partial class InferenceApiTests
+{
+    private const string MixedPlate = """
+        {"groups":[{"label":"Chicken and sides","components":[
+          {"name":"Chicken breast with mushrooms and asparagus","preparation":"cooked","placement":"plate","role":"component",
+           "portion":{"quantity":150,"unit":"g"},"nutritionEstimate":{"low":[160,3,22,5],"high":[240,9,38,11]}},
+          {"name":"Mashed potatoes","preparation":"cooked","placement":"plate","role":"component",
+           "portion":{"quantity":120,"unit":"g"},"nutritionEstimate":{"low":[200,20,3,10],"high":[300,30,6,16]}},
+          {"name":"Unidentified sauce","preparation":"unknown","placement":"plate","role":"component",
+           "portion":{"quantity":30,"unit":"g"},"nutritionEstimate":null}
+        ]}],"assumptions":[],"questions":["What was the sauce?"]}
+        """;
+
+    [Fact]
+    public async Task InitialPhotoComputesMixedPortionAndRepresentativePotatoesWithoutCountingAnUnknownSauce()
+    {
+        using var site = new IdentityTestSite();
+        var fake = new FakeProvider { Photo = (_, _, _) => Task.FromResult(MixedPlate),
+            Edit = (scope, _) => Task.FromResult(PortionOperation(scope.ItemId!, scope.Portion!)) };
+        using var app = site.StartWith(Services(fake), Config);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var draft = await CreateDraftAsync(browser, Lunch with { Items = [MeasuredRice with { Included = false }] });
+        var path = PathFor(draft);
+        var image = Encode(16, 16, SKEncodedImageFormat.Jpeg);
+        var reply = await JsonAsync(Photo(browser, path, image));
+        Assert.Equal(1, fake.Generations);
+        Assert.Equal("photo-proposal.v1", Text(reply, "schemaVersion"));
+        var preview = reply.GetProperty("preview");
+        var chicken = Row(preview, 1);
+        var potato = Row(preview, 2);
+        Assert.Equal(Row(draft.GetProperty("document"), 0).GetRawText(), Row(preview, 0).GetRawText());
+        Assert.Equal(JsonValueKind.Null, chicken.GetProperty("food").ValueKind);
+        Assert.Equal(new NutritionFields(200000, 6000, 30000, 8000), Nutrients(chicken, "nutrition"));
+        Assert.Equal(new NutritionFields(160000, 3000, 22000, 5000), Nutrients(chicken.GetProperty("nutritionEstimate"), "low"));
+        Assert.Equal(new NutritionFields(240000, 9000, 38000, 11000), Nutrients(chicken.GetProperty("nutritionEstimate"), "high"));
+        Origins(chicken, "estimated");
+        Assert.Equal("fdc-169768", Text(potato.GetProperty("food"), "foodId"));
+        Assert.Equal(new NutritionFields(127200, 15960, 2364, 6012), Nutrients(potato, "nutrition"));
+        Origins(potato, "catalog");
+        Assert.Equal(new NutritionFields(), Nutrients(Row(preview, 3), "nutrition"));
+        var issue = Assert.Single(reply.GetProperty("nutritionEstimateIssues").EnumerateArray());
+        Assert.Equal((Text(Row(preview, 3), "id"), "unavailable"), (Text(issue, "itemId"), Text(issue, "status")));
+        var published = reply.GetProperty("proposal");
+        Assert.DoesNotContain("nutritionEstimateStatus", published.GetRawText());
+        Assert.NotEmpty(new ProposalContracts().Read<PhotoProposalV1>(InferenceRoute.AnalyzePhoto, published.GetRawText()).Groups);
+        Origins(Row(preview, 3), "unknown");
+        Assert.Equal(new NutritionFields(), Totals(preview));
+        var coverage = preview.GetProperty("nutritionCoverage");
+        Assert.Equal(2, coverage.GetProperty("coveredCount").GetInt32());
+        Assert.Equal("Unidentified sauce", Assert.Single(coverage.GetProperty("missingNames").EnumerateArray()).GetString());
+        Assert.Equal(new NutritionFields(327200, 21960, 32364, 14012), Nutrients(coverage, "subtotal"));
+        Assert.Equal(new NutritionFields(287200, 18960, 24364, 11012), Nutrients(coverage, "low"));
+        Assert.Equal(new NutritionFields(367200, 24960, 40364, 17012), Nutrients(coverage, "high"));
+
+        var repeat = await JsonAsync(Photo(browser, path, image));
+        Assert.Equal(4, repeat.GetProperty("preview").GetProperty("items").GetArrayLength());
+        var measured = await JsonAsync(Chat(browser, path, new ChatInput(1, "Set this item to 75 g.",
+            new(SelectedItemId: Text(chicken, "id")), Source(reply))));
+        var resized = Row(measured.GetProperty("preview"), 1);
+        Assert.Equal(new NutritionFields(100000, 3000, 15000, 4000), Nutrients(resized, "nutrition"));
+        Origins(resized, "estimated");
+        Assert.Equal(3, fake.Generations);
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+        await AssertNoMeal(browser);
+        var applied = await Apply(browser, path, measured);
+        Assert.Equal(measured.GetProperty("preview").GetRawText(), applied.GetProperty("document").GetRawText());
+        await AssertNoMeal(browser);
+
+        var saved = applied.GetProperty("document").Deserialize<DiaryDocument>(ProposalContracts.StrictJson)!;
+        var rows = saved.Items.Select(row => ProposalPlanner.Editable(row) with { EstimateBasis = null }).ToArray();
+        rows[3] = rows[3] with { Included = false };
+        var included = await JsonAsync(browser.SendAsync(HttpMethod.Patch, path, new
+        {
+            expectedRevision = 2, document = ProposalPlanner.Document(saved, rows)
+        }));
+        var complete = included.GetProperty("document");
+        Assert.Equal(resized.GetRawText(), Row(complete, 1).GetRawText());
+        Assert.Equal(new NutritionFields(227200, 18960, 17364, 10012), Totals(complete));
+        Assert.Empty(complete.GetProperty("nutritionCoverage").GetProperty("missingNames").EnumerateArray());
+        await AssertNoMeal(browser);
+        var receipt = await JsonAsync(browser.SendAsync(HttpMethod.Post, path + "/confirm", new { expectedRevision = 3 },
+            request => request.Headers.Add("Idempotency-Key", "explicit-synthetic-log")));
+        var meal = await JsonAsync(browser.SendAsync(HttpMethod.Get, "/meals/" + Text(receipt, "mealId")));
+        Assert.Equal(complete.GetRawText(), meal.GetProperty("document").GetRawText());
+        Origins(Row(meal.GetProperty("document"), 1), "estimated");
+    }
+
+    [Fact]
+    public async Task OnlyAnOwnedSignedPhotoCanIntroduceAnEstimateAndItIsNotAManualPinOnReplacement()
+    {
+        using var site = new IdentityTestSite();
+        var plate = PhotoOf(new PhotoComponent("White herb sauce", "creamy", "plate", "component", new(30, "g"),
+            new([20, 1, 0, 1], [70, 5, 2, 6])));
+        var fake = new FakeProvider
+        {
+            Photo = (_, _, _) => Task.FromResult(plate),
+            Edit = (scope, _) => Task.FromResult(ReplacementOperation(scope.ItemId!, scope.ReplacementFood!))
+        };
+        using var app = site.StartWith(Services(fake), Config);
+        using var alice = IdentityTestSite.Browser(app);
+        using var bob = IdentityTestSite.Browser(app);
+        await SignInAsync(alice, site.Mail, Alice);
+        await SignInAsync(bob, site.Mail, Bob);
+        var empty = Lunch with { Items = [] };
+        var path = PathFor(await CreateDraftAsync(alice, empty));
+        var bobsPath = PathFor(await CreateDraftAsync(bob, empty));
+        var reply = await JsonAsync(Photo(alice, path, Encode(16, 16, SKEncodedImageFormat.Jpeg)));
+        var source = Source(reply);
+        var input = Assert.Single(source.Document.Items);
+        var forged = input with { EstimateBasis = input.EstimateBasis! with { High = new(7_000_000, 10, 10, 10) } };
+        var changed = source.Document with { Items = [forged] };
+        await ProblemAsync(Patch(alice, path, 1, changed, source.ProposalToken), HttpStatusCode.UnprocessableEntity,
+            "invalid_proposal_token");
+        await ProblemAsync(Patch(bob, bobsPath, 1, source.Document, source.ProposalToken), HttpStatusCode.UnprocessableEntity,
+            "invalid_proposal_token");
+        var unsigned = await JsonAsync(Patch(bob, bobsPath, 1, changed, null));
+        var notAnEstimate = Row(unsigned.GetProperty("document"), 0);
+        Origins(notAnEstimate, "unknown");
+        Assert.False(notAnEstimate.TryGetProperty("estimateBasis", out _));
+        Assert.Equal(new NutritionFields(), Nutrients(notAnEstimate, "nutrition"));
+
+        var applied = await Apply(alice, path, reply);
+        var original = applied.GetProperty("document").Deserialize<DiaryDocument>(ProposalContracts.StrictJson)!;
+        var herb = Assert.Single(original.Items);
+        Assert.False(herb.ManualPerUnit!.HasKnownValue());
+        Assert.Equal(new NutritionFields(45000, 3000, 1000, 3500), herb.Nutrition);
+        await ProblemAsync(Patch(alice, path, 2, source.Document, source.ProposalToken), HttpStatusCode.UnprocessableEntity,
+            "invalid_proposal_token");
+        var correction = await JsonAsync(Chat(alice, path, new ChatInput(2, "Replace this item with ranch.", new(SelectedItemId: herb.Id))));
+        var ranch = Row(correction.GetProperty("preview"), 0);
+        Assert.Equal(herb.Id, Text(ranch, "id"));
+        Assert.Equal("fdc-173592", Text(ranch.GetProperty("food"), "foodId"));
+        Assert.Equal(new NutritionFields(129000, 1770, 396, 13350), Nutrients(ranch, "nutrition"));
+        Assert.False(ranch.TryGetProperty("nutritionEstimate", out _));
+        Origins(ranch, "catalog");
+        var entered = input with { Id = herb.Id, EstimateBasis = forged.EstimateBasis, ManualPerUnit = new(KcalMilli: 0) };
+        var overrideReply = await JsonAsync(Patch(alice, path, 2, source.Document with { Items = [entered] }, null));
+        var overridden = Row(overrideReply.GetProperty("document"), 0);
+        Assert.Equal(new NutritionFields(0, 3000, 1000, 3500), Nutrients(overridden, "nutrition"));
+        Assert.True(overridden.GetProperty("origins").GetProperty("kcalMilli").GetProperty("pinned").GetBoolean());
+        Assert.Equal("estimated", Text(overridden.GetProperty("origins").GetProperty("fatMg"), "kind"));
+        Assert.Equal(0, overridden.GetProperty("nutritionEstimate").GetProperty("high").GetProperty("kcalMilli").GetInt64());
+        await AssertNoMeal(alice);
+        await AssertNoMeal(bob);
+
+        static Task<HttpResponseMessage> Patch(BrowserClient browser, string path, int revision, DiaryDocumentInput document,
+            string? token) => browser.SendAsync(HttpMethod.Patch, path, new { expectedRevision = revision, document, proposalToken = token });
+    }
+
+    [Theory]
+    [InlineData("""{"low":[210,2,20,3],"high":[140,5,30,7]}""")]
+    [InlineData("""{"low":[10,1,1,0],"high":[9000,2,2,1]}""")]
+    [InlineData("""{"low":[0,0,20,50],"high":[10,1,30,55]}""")]
+    [InlineData("""{"low":[0,1,-1,0],"high":[10,2,1,0]}""")]
+    [InlineData("""{"low":[-1,2],"high":"untrusted-provider-note"}""")]
+    [InlineData("""{"low":[0,0,0,0],"high":[0,0,0,0],"total":200}""")]
+    public void MalformedOrImplausibleBoundsCannotDiscardTheRestOfThePlate(string bad)
+    {
+        var root = JsonNode.Parse(MixedPlate)!;
+        root["groups"]![0]!["components"]![0]!["nutritionEstimate"] = JsonNode.Parse(bad);
+        var (proposal, preview) = PreviewPhoto(root.ToJsonString());
+        var discarded = proposal.Groups[0].Components[0];
+        Assert.Equal("invalid", discarded.NutritionEstimateStatus);
+        Assert.Null(discarded.NutritionEstimate);
+        Assert.Null(preview.Items[0].Nutrition.KcalMilli);
+        Assert.Equal("fdc-169768", preview.Items[1].Food?.FoodId);
+        Assert.Equal(1, preview.NutritionCoverage.CoveredCount);
+        Assert.Equal(new[] { "Chicken breast with mushrooms and asparagus", "Unidentified sauce" }, preview.NutritionCoverage.MissingNames);
+        root["totals"] = JsonNode.Parse("""{"kcal":500}""");
+        Assert.Equal(InferenceOutputStage.Schema, Assert.Throws<InferenceFailure>(() => PreviewPhoto(root.ToJsonString())).OutputStage);
+    }
+
+    [Fact]
+    public void UnidentifiedSauceAndNoncountingAlternativesDoNotTurnARealZeroIntoMissingData()
+    {
+        var zero = new PhotoNutrientBounds([0, 0, 0, 0], [0, 0, 0, 0]);
+        var other = new PhotoNutrientBounds([30, 2, 1, 1], [60, 5, 3, 4]);
+        var (proposal, preview) = PreviewPhoto(PhotoOf(
+            new("Whole meal", "unknown", "plate", "whole", new(1, "portion"), other),
+            new("Herbal iced infusion", "unsweetened", "plate", "component", new(1, "portion"), zero),
+            new("Sauce", "unknown", "plate", "component", new(30, "g"), other),
+            new("Snack mix", "unknown", "background", "component", new(1, "portion"), other)));
+        Assert.Equal("unavailable", proposal.Groups[0].Components[2].NutritionEstimateStatus);
+        Assert.Null(preview.Items[2].Nutrition.KcalMilli);
+        Assert.False(preview.Items[0].Included);
+        Assert.False(preview.Items[3].Included);
+        Assert.Equal(new NutritionFields(0, 0, 0, 0), preview.Items[1].Nutrition);
+        Assert.Equal(FieldOrigin.Estimated, preview.Items[1].Origins.FatMg);
+        Assert.Equal(1, preview.NutritionCoverage.CoveredCount);
+        Assert.Equal(0, preview.NutritionCoverage.Subtotal?.KcalMilli);
+        Assert.Equal(0, preview.NutritionCoverage.High?.FatMg);
+        Assert.Equal("Sauce", Assert.Single(preview.NutritionCoverage.MissingNames));
+        var unknownOnly = DiaryEditor.Save(ProposalPlanner.Document(preview,
+            [ProposalPlanner.Editable(preview.Items[2])]), preview.EntryTimeZone, preview);
+        Assert.Null(unknownOnly.NutritionCoverage.Subtotal);
+        Assert.Null(unknownOnly.NutritionCoverage.Low);
+        Assert.Null(unknownOnly.NutritionCoverage.High);
+    }
+
+    [Fact]
+    public void SameRowEditsProjectFromOriginalPortionButIdentityAndIncompatibleUnitChangesDropTheEstimate()
+    {
+        var (_, doc) = PreviewPhoto(PhotoOf(new PhotoComponent("Savory vegetable stew", "simmered", "plate", "component",
+            new(1, "cup"), new([100, 8, 3, 2], [180, 16, 7, 6]))));
+        var original = Assert.Single(doc.Items);
+        var input = ProposalPlanner.Editable(original) with { EstimateBasis = null };
+        var spoon = Edit(input with { Portion = new(2, "tbsp") });
+        Assert.Equal(new NutritionFields(17500, 1500, 625, 500), spoon.Nutrition);
+        Assert.Equal(new NomNomCam.Core.Nutrition(12500, 1000, 375, 250), spoon.NutritionEstimate!.Low);
+        Assert.Equal(original.EstimateBasis, spoon.EstimateBasis);
+        var tiny = DiaryEditor.Save(ProposalPlanner.Document(doc, [input with { Portion = new(0.001m, "tsp") }]),
+            doc.EntryTimeZone, doc);
+        Assert.Equal(original.Nutrition, Assert.Single(DiaryEditor.Save(ProposalPlanner.Document(tiny, [input]),
+            tiny.EntryTimeZone, tiny).Items).Nutrition);
+        foreach (var changed in new[] { input with { Name = "Another stew" }, input with { Preparation = "fried" },
+            input with { Portion = new(100, "g") } })
+        {
+            var cleared = Edit(changed);
+            Assert.Null(cleared.EstimateBasis);
+            Assert.Equal(new NutritionFields(), cleared.Nutrition);
+        }
+        DiaryItem Edit(DiaryItemInput item) =>
+            Assert.Single(DiaryEditor.Save(ProposalPlanner.Document(doc, [item]), doc.EntryTimeZone, doc).Items);
+    }
+
+    [Theory]
+    [InlineData("Plain cooked mashed potatoes", "unknown", true)]
+    [InlineData("Potatoes", "boiled and mashed", true)]
+    [InlineData("Mashed potatoes", "ready-to-eat", true)]
+    [InlineData("Instant dry potato flakes", "mashed", false)]
+    [InlineData("Mashed potatoes", "fried", false)]
+    [InlineData("Mashed potatoes", "restaurant side", false)]
+    [InlineData("Sweet mashed potatoes", "cooked", false)]
+    public void GenericMashMatchesOnlyTheReadyToEatFood(string name, string prep, bool representative)
+    {
+        var (_, doc) = PreviewPhoto(PhotoOf(new PhotoComponent(name, prep, "plate", "component", new(1, "cup"))));
+        var row = Assert.Single(doc.Items);
+        Assert.Equal(representative, row.Food?.FoodId == "fdc-169768");
+        if (representative)
+        {
+            Assert.Equal(229000L, row.WeightMg);
+            Assert.Equal(new NutritionFields(242740, 30457, 4511, 11473), row.Nutrition);
+        }
+    }
+
+    private static (PhotoProposalV1 Proposal, DiaryDocument Preview) PreviewPhoto(string json)
+    {
+        var proposal = new ProposalContracts().Read<PhotoProposalV1>(InferenceRoute.AnalyzePhoto, json);
+        var prior = DiaryEditor.Save(Lunch with { Items = [] }, "Etc/UTC");
+        var plan = ProposalPlanner.Photo(prior, proposal);
+        return (proposal, ProposalProof.Author(plan.Document!, prior, prior, plan.Estimates).Preview);
+    }
+
+    private static NutritionFields Nutrients(JsonElement row, string property) =>
+        row.GetProperty(property).Deserialize<NutritionFields>(ProposalContracts.StrictJson)!;
+
+    private static void Origins(JsonElement item, string kind)
+    {
+        foreach (var field in new[] { "kcalMilli", "carbsMg", "proteinMg", "fatMg" })
+        {
+            var origin = item.GetProperty("origins").GetProperty(field);
+            Assert.Equal(kind, Text(origin, "kind"));
+            Assert.False(origin.GetProperty("pinned").GetBoolean());
+        }
+    }
+}
