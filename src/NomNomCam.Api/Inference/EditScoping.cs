@@ -201,7 +201,9 @@ internal static partial class EditScoping
             return false;
         var stated = Key(scope.ReplacementFood);
         var preparation = Key(candidate.Preparation);
-        return stated == name || preparation is not ("" or "unknown") &&
+        if (stated == name)
+            return preparation == "unknown" || preparation.Length > 0 && Contains(stated, preparation);
+        return preparation is not ("" or "unknown") &&
             (stated == $"{name} {preparation}" || stated == $"{preparation} {name}");
     }
 

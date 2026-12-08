@@ -32,7 +32,8 @@ Explicit controls still accept `{ intent?, selectedItemId?, portion? }`. Use a
 saved item ID with `setPortion`, `replaceFood`, `include`, `exclude`, or
 `removeItem`; `addItem` takes no item ID. With an intent but no ID, the server
 can bind a single unambiguous name. Adding a food still requires explicit
-intent. A replacement keeps the row's portion, inclusion and group.
+intent. A replacement keeps the row's portion, inclusion and group and uses
+only preparation stated in the message.
 Nutrition updates only for a compatible match in the local catalog; an
 unmatched correction stays unknown. Replace a food with pinned manual
 nutrition in the manual editor.
@@ -78,10 +79,12 @@ result fields. On `proposal`:
   unknown nutrition stays `null`. Plain cooked white rice can match the
   bundled cooked rice entry even with a note about the white-rice variety.
   Brown, fried, raw, or mixed rice and rice with added fats are not treated
-  as plain white rice. Show `estimated` name/portion/inclusion or
-  grouping separately from manual choices. Unmatched included rows require
-  nutrition or exclusion before confirm. Free-text assumptions and questions
-  are for review and aren't copied into storage.
+  as plain white rice. If a matched plate food has a cooked-cup serving but
+  no plain-cup serving, a photo estimate in cups can use the cooked cup
+  without changing the amount or estimated range. Show `estimated` name,
+  portion, inclusion or grouping separately from manual choices. Unmatched
+  included rows require nutrition or exclusion before confirm. Free-text
+  assumptions and questions are for review and aren't copied into storage.
 - To accept the proposal **as shown**, PATCH the existing W2 draft with
   `{ expectedRevision: baseRevision, document, proposalToken }`. The token
   binds that exact document to the account, draft and revision, is valid for

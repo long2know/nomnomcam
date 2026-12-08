@@ -381,6 +381,8 @@ public sealed class InferenceApiTests
         var rice = Row(original, 0);
         Assert.Equal(new NutritionFields(330000, 60200, 9690, 4280), Totals(original));
 
+        await ProblemAsync(Chat(browser, path, new ChatInput(1, "Replace rice with lentils.")),
+            HttpStatusCode.BadGateway, "ai_invalid_output");
         var result = await JsonAsync(Chat(browser, path, new ChatInput(1, "Replace rice with lentils cooked without salt.")));
         Assert.Equal("proposal", Text(result, "decision"));
         var preview = result.GetProperty("preview");
@@ -399,7 +401,7 @@ public sealed class InferenceApiTests
         Assert.Equal(preview.GetRawText(), saved.GetProperty("document").GetRawText());
         var followUp = new ChatInput(1, "Set lentils to 50 g.");
         await ProblemAsync(Chat(browser, path, followUp), HttpStatusCode.Conflict, "draft_revision_conflict");
-        Assert.Equal(1, fake.Generations);
+        Assert.Equal(2, fake.Generations);
         var next = await JsonAsync(Chat(browser, path, followUp with { BaseRevision = 2 }));
         Assert.Equal("proposal", Text(next, "decision"));
         Assert.Equal(2, next.GetProperty("baseRevision").GetInt32());
@@ -895,22 +897,25 @@ public sealed class InferenceApiTests
     }
 
     [Theory]
-    [InlineData("Steamed White Rice", "Plain steamed rice, likely jasmine or long-grain variety", true)]
-    [InlineData("Plain Cooked White Rice", "Cooked white rice", true)]
-    [InlineData("Steamed Brown Rice", "Plain steamed rice", false)]
-    [InlineData("White Rice", "Fried rice", false)]
-    [InlineData("White Rice", "Raw", false)]
-    [InlineData("Steamed White Rice with Chicken", "Plain steamed rice", false)]
-    [InlineData("Steamed White Rice", "Plain steamed rice, likely jasmine or long-grain variety, with butter", false)]
-    [InlineData("Steamed White Rice", "Plain steamed rice, likely jasmine or brown rice", false)]
-    public async Task PhotoCatalogMatchRequiresPlainCookedWhiteRice(string name, string preparation, bool matched)
+    [InlineData("Steamed White Rice", "Plain steamed rice, likely jasmine or long-grain variety", "g", true)]
+    [InlineData("Steamed White Rice", "Plain steamed rice, likely jasmine or long-grain variety", "cup", true)]
+    [InlineData("Plain Cooked White Rice", "Cooked white rice", "g", true)]
+    [InlineData("Steamed White Rice", "Plain steamed rice", "tbsp", false)]
+    [InlineData("Steamed Brown Rice", "Plain steamed rice", "cup", false)]
+    [InlineData("White Rice", "Fried rice", "g", false)]
+    [InlineData("White Rice", "Raw", "g", false)]
+    [InlineData("Steamed White Rice with Chicken", "Plain steamed rice", "g", false)]
+    [InlineData("Steamed White Rice", "Plain steamed rice, likely jasmine or long-grain variety, with butter", "g", false)]
+    [InlineData("Steamed White Rice", "Plain steamed rice, likely jasmine or brown rice", "g", false)]
+    public async Task PhotoCatalogMatchRequiresPlainCookedWhiteRice(string name, string preparation, string unit, bool matched)
     {
         using var site = new IdentityTestSite();
-        var estimate = new PhotoPortion(180, "g", new(160, 200));
+        var estimate = unit == "g" ? new PhotoPortion(180, unit, new(160, 200)) : new(1, unit, new(0.75m, 1.25m));
+        PhotoComponent backgroundCandidate = unit == "cup"
+            ? new("Steamed White Rice", "Plain steamed rice", "background", "component", new(1, "cup"))
+            : new("Unidentified drink", "unknown", "background", "component", new(1, "portion"));
         var output = new PhotoProposalV1(
-            [new("Plated meal",
-                [new(name, preparation, "plate", "component", estimate),
-                    new("Unidentified drink", "unknown", "background", "component", new(1, "portion"))])], [], []);
+            [new("Plated meal", [new(name, preparation, "plate", "component", estimate), backgroundCandidate])], [], []);
         var fake = new FakeProvider
         {
             Photo = (_, _, _) => Task.FromResult(JsonSerializer.Serialize(output, ProposalContracts.StrictJson))
@@ -929,7 +934,15 @@ public sealed class InferenceApiTests
         Assert.Equal(2, preview.GetProperty("items").GetArrayLength());
         var rice = Row(preview, 0);
         Assert.True(rice.GetProperty("included").GetBoolean());
-        var expected = matched ? new NutritionFields(234000, 50760, 4842, 504) : new NutritionFields();
+        NutritionFields expected = (matched, unit) switch
+        {
+            (false, _) => new(),
+            (true, "cup") => new(205400, 44556, 4250, 442),
+            _ => new(234000, 50760, 4842, 504)
+        };
+        var expectedPortion = new Portion(estimate.Quantity, matched && unit == "cup" ? "cup_cooked" : unit);
+        Assert.Equal(expectedPortion, rice.GetProperty("portion").Deserialize<Portion>(ProposalContracts.StrictJson));
+        Assert.Equal(expectedPortion, Row(result.GetProperty("document"), 0).GetProperty("portion").Deserialize<Portion>(ProposalContracts.StrictJson));
         if (matched)
             Assert.Equal("fdc-168878", Text(rice.GetProperty("food"), "foodId"));
         else
