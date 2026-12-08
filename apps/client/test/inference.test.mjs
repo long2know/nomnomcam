@@ -316,6 +316,8 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   assert.equal(await review.getByText(/Background · excluded/).count(), 2);
   const photoTotal = review.getByTestId("projected-totals");
   const riceSubtotal = ["205.4 kcal", "44.6 g", "4.3 g", "0.4 g"];
+  assert.equal(photoProposal.preview.nutritionCoverage.subtotal.kcalMilli, 205400);
+  assert.equal(photoProposal.preview.totals.kcalMilli, null, "the covered subtotal is not the meal total");
   await photoTotal.getByRole("heading", { name: "Estimated subtotal · 1 of 3 foods" }).waitFor();
   await assertFacts(photoTotal, "summary", riceSubtotal);
   await photoTotal.getByText(/Not counted: Vegetable curry, Mango chutney/).waitFor();
@@ -682,7 +684,7 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await button("Save unlogged draft").click();
   const manualDraft = await (await manualCreated).json();
   await page.waitForURL((value) => value.searchParams.get("draft") === manualDraft.draftId);
-  await heading("Saved draft totals").waitFor();
+  await main.getByTestId("draft-totals").getByRole("heading", { name: "Nutrition needs a reference" }).waitFor();
   await chooseUpload(tray);
   await mode("no-vision");
   const noVision = check();
@@ -1065,6 +1067,10 @@ test("initial photo macros distinguish estimated and catalog nutrition from an u
   assert.equal(potato.food.foodId, "fdc-169768");
   assert.deepEqual(keys.map((key) => potato.nutrition[key]), [127200, 15960, 2364, 6012]);
   assert.deepEqual(keys.map((key) => sauce.nutrition[key]), [null, null, null, null]);
+  const coverage = proposal.preview.nutritionCoverage;
+  assert.equal(coverage.coveredCount, 2);
+  assert.deepEqual(coverage.missingNames, ["Sauce"]);
+  assert.deepEqual(keys.map((key) => coverage.subtotal[key]), [327200, 21960, 32364, 14012]);
   assert.equal((await read(diary)).mealCount, 0);
   assert.deepEqual(await read(path), stub);
   assert.deepEqual(requests, ["POST /drafts", `POST ${path}/analyze`], "no nutrition re-query, saved foods, edit, or confirmation");
@@ -1095,10 +1101,11 @@ test("initial photo macros distinguish estimated and catalog nutrition from an u
   await partial(summary);
   const next = summary.getByText(/Not counted: Sauce\..*in Chat/);
   await next.waitFor();
-  const visibleInFirstView = async (locator) => assert.ok(await locator.evaluate((element) => {
-    const { left, right, top, bottom } = element.getBoundingClientRect();
-    return left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight;
-  }), `${locator} must fit when the review first receives focus`);
+  const visibleInFirstView = async (locator) => {
+    const box = await locator.boundingBox(), view = page.viewportSize();
+    assert.ok(box && box.x >= 0 && box.x + box.width <= view.width && box.y >= 0 && box.y + box.height <= view.height,
+      `${locator} must fit on first review: ${JSON.stringify({ box, view })}`);
+  };
   const capture = async (name) => {
     if (engine !== "chromium" || process.env.W5_VISUALS !== "1" || process.env.CI) return;
     const directory = fileURLToPath(new URL("../../../artifacts/w5-visuals/chromium/", import.meta.url));
@@ -1106,10 +1113,10 @@ test("initial photo macros distinguish estimated and catalog nutrition from an u
     await page.screenshot({ path: join(directory, `08-initial-photo-macros-${name}.png`), animations: "disabled" });
   };
   await noOverflow(main);
+  await capture("320-dark");
   await visibleInFirstView(summary);
   await visibleInFirstView(rough.getByTestId("food-kcalMilli").getByText("200 kcal", { exact: true }));
   await assertReadable(next, "dark");
-  await capture("320-dark");
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.emulateMedia({ colorScheme: "light" });
   await page.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === "light");
@@ -1167,6 +1174,7 @@ test("initial photo macros distinguish estimated and catalog nutrition from an u
   const confirmed = response(`${path}/confirm`, "POST", 200);
   await button("Log meal").click();
   await confirmed;
+  await main.getByText("150 g · AI estimate", { exact: true }).waitFor();
   assert.equal((await read(diary)).mealCount, 1);
   assert.equal(requests.filter((entry) => entry.endsWith("/confirm")).length, 1);
 
@@ -1178,6 +1186,37 @@ test("initial photo macros distinguish estimated and catalog nutrition from an u
   await summary.getByText(/Not counted: Sauce\..*in Chat/).waitFor();
   assert.equal(await summary.getByTestId(/^summary-/).count(), 0, "no covered food means no four-number panel");
   assert.equal((await read(diary)).mealCount, 1);
+
+  // An older pre-analysis draft may lack the optional coverage projection. Omit only that response field.
+  const { csrfToken } = await read("/auth/session");
+  const unit = { quantity: 1, unit: "portion" };
+  const legacy = await context.request.post(`${apiBase}/drafts`, {
+    headers: { Origin: app.origin, "X-CSRF-Token": csrfToken }, data: {
+      title: "Synthetic manual plate", eatenAtUtc: stub.document.eatenAtUtc, diaryDate: stub.document.diaryDate, items: [
+        { name: "Label serving", portion: unit, included: true,
+          manualPerUnit: { kcalMilli: 94000, carbsMg: 23500, proteinMg: 0, fatMg: 0 } },
+        { name: "Unidentified side", portion: unit, included: true },
+        { name: "Not eaten", portion: unit, included: false },
+      ],
+    },
+  });
+  assert.equal(legacy.status(), 201);
+  const { draftId } = await legacy.json();
+  await page.route(`${apiBase}/drafts/${draftId}`, async (route) => {
+    const result = await route.fetch();
+    const body = await result.json();
+    delete body.document.nutritionCoverage;
+    await route.fulfill({ response: result, json: body });
+  }, { times: 1 });
+  const beforeLegacy = requests.length;
+  await page.goto(`${base}/add-meal?diary=1&draft=${draftId}`);
+  const oldSaved = main.getByTestId("draft-totals");
+  await oldSaved.getByRole("heading", { name: "Known subtotal · 1 of 2 foods" }).waitFor();
+  await assertFacts(oldSaved, "summary", ["94 kcal", "23.5 g", "0 g", "0 g"]);
+  await oldSaved.getByText(/Not counted: Unidentified side\./).waitFor();
+  await button("Chat about this meal").click();
+  await assertFacts(compact, "summary", ["94 kcal", "23.5 g", "0 g", "0 g"]);
+  assert.deepEqual(requests.slice(beforeLegacy), [], "the pre-analysis saved subtotal needs no inference or writes");
 });
 
 async function paste(target, { file, text }) {

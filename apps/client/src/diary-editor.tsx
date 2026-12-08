@@ -13,7 +13,7 @@ import { answersForDraft, useDraftInference } from "./draft-inference";
 import { DraftNutritionSummary, DraftRowNutrition } from "./draft-nutrition";
 import { decimalValue, Field, PortionControl } from "./fields";
 import type {
-  CreateDiaryDraftResponse, DiaryDraftRevisionV1, DiaryDraftUpdateV1, DiaryDraftV1, DiaryItemV1, FoodV1,
+  CreateDiaryDraftResponse, DiaryDocumentV1, DiaryDraftRevisionV1, DiaryDraftUpdateV1, DiaryDraftV1, DiaryItemV1, FoodV1,
   GetDiaryDraftResponse, MealConfirmationV1, MealMetadataV1, SearchFoodsResponse, UpdateDiaryDraftResponse,
 } from "./generated/types.gen";
 import { EatenAtEditor, ManualItemEditor } from "./meal-editor";
@@ -306,9 +306,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
             )}
           </LedgerSection>
           {draft && !dirty && (draft.document.items.length
-            ? draft.document.items.some((item) => Object.values(item.origins).some(({ kind }) => kind === "estimated"))
-              ? <DraftNutritionSummary title="Saved draft totals" document={draft.document} testID="draft-totals" />
-              : <NutritionSummary title="Saved draft totals" nutrition={draft.document.totals} testID="draft-totals" />
+            ? <SavedDraftSummary document={draft.document} />
             : <Caption>No foods in the saved draft yet.</Caption>)}
           {draft && dirty && <Caption>Save the draft to see updated server totals.</Caption>}
         </>
@@ -360,6 +358,18 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
         confirmLabel={dialog === "reload" ? "Reload draft" : "Discard draft"} onCancel={() => setDialog(null)} onConfirm={confirmDialog} />
     </Page>
   );
+}
+
+function SavedDraftSummary({ document }: { document: DiaryDocumentV1 }) {
+  const included = document.items.filter((row) => row.included);
+  const complete = included.filter((row) => Object.values(row.nutrition).every((value) => value !== null)).length;
+  const suggested = document.items.some((row) => Object.values(row.origins).some(({ kind }) => kind === "estimated"));
+  // Keep the manual editor's known individual fields visible while someone fills in a single incomplete food.
+  if (!suggested && included.length && (complete === included.length ||
+    !complete && Object.values(document.totals).some((value) => value !== null))) {
+    return <NutritionSummary title="Saved draft totals" nutrition={document.totals} testID="draft-totals" />;
+  }
+  return <DraftNutritionSummary title="Saved draft totals" document={document} testID="draft-totals" />;
 }
 
 function ItemEditor({ item, index, disabled, saved, onChange, onRemove }: {

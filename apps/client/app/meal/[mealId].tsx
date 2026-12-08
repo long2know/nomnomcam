@@ -11,7 +11,7 @@ import type {
 } from "../../src/generated/types.gen";
 import { MealPhotoSection } from "../../src/meal-photo";
 import { DiaryReadNotice, formatEntryTime, PrivateDiary } from "../../src/private-diary";
-import { formatPortion } from "../../src/nutrition";
+import { formatPortion, hasAiNutrition } from "../../src/nutrition";
 import { useSession } from "../../src/session";
 import { Action, ActionGroup, Body, Heading, LedgerSection, Message, NotebookGrid, Page } from "../../src/ui";
 import { ApiError } from "../../src/web-api";
@@ -88,7 +88,7 @@ function MealContent({ mealId, range }: { mealId: string; range: HistoryRange })
               <MealRow
                 key={item.id}
                 title={item.name}
-                detail={formatPortion(item.portion.quantity, item.portion.unit)}
+                detail={`${formatPortion(item.portion.quantity, item.portion.unit)}${hasAiNutrition(item) ? " · AI estimate" : ""}`}
                 nutrition={item.nutrition}
                 excluded={!item.included}
               />

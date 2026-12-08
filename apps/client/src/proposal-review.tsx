@@ -40,18 +40,17 @@ export function ProposalReview(props: Props) {
     <View ref={region} role="region" aria-labelledby={titleId} tabIndex={-1} testID="proposal-review" style={[styles.review, wide && styles.roomy]}>
       <View style={styles.copy}>
         <Kicker tone="review">{photo ? "Photo review" : "Edit review"} · {status}</Kicker>
-        <Caption>{selectionLabel(props.answer.selection)}</Caption>
+        <Caption>{selectionLabel(props.answer.selection)}{photo && !readOnly ? " · Not logged" : ""}</Caption>
         <Heading level={2} id={titleId}>{photo ? "Check what’s on the plate" : "Review one change"}</Heading>
-        <Body>{readOnly ? "These are the original photo estimates, not your current draft. This review can no longer be applied."
-          : photo ? "Check the portions below. Apply adds these foods to your draft, not your diary."
-          : `Compare the ${edit?.answer.basis === "photo" ? "working photo preview" : edit?.answer.basis === "chat" ? "previous chat preview"
-            : "saved draft"} with the proposed change. Keep editing in Chat or apply the full preview to the draft without logging it.`}</Body>
+        {readOnly && <Body>These are the original photo estimates, not your current draft. This review can no longer be applied.</Body>}
+        {edit && <Body>{`Compare the ${edit.answer.basis === "photo" ? "working photo preview" : edit.answer.basis === "chat" ? "previous chat preview"
+          : "saved draft"} with the proposed change. Keep editing in Chat or apply the full preview to the draft without logging it.`}</Body>}
         {!photo && <Caption>Editing your draft clears this pending review.</Caption>}
       </View>
       <View style={[styles.sheet, wide && styles.split]}>
         <View style={[styles.copy, wide && styles.totals]}>
           <DraftNutritionSummary title={readOnly ? "Original projected draft total" : "Projected draft total"}
-            document={reply.preview} testID="projected-totals" readOnly={readOnly} />
+            document={reply.preview} testID="projected-totals" readOnly={readOnly} showContext={!photo || readOnly} />
           {saved && <View style={styles.current} testID="current-draft-totals">
             {saved.items.length ? <DraftNutritionSummary title="Current saved total" document={saved} /> :
               <Caption>No foods in the saved draft yet.</Caption>}
