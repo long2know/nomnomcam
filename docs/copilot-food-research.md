@@ -74,9 +74,9 @@ USDA's public demonstration quota may apply.
 
 ## Two deliberate actions
 
-The standalone `CopilotFoodResearch({disabled})` component takes **no** query,
-photo, draft, history, or mutation callback. Compose it in the external-method
-slot only when selected, not as a failure path from local or Google search.
+In **Menu photo or text → Published source research → USDA records with optional GitHub Copilot comparison**,
+`CopilotFoodResearch({disabled})` takes **no** query, photo, draft, history, or mutation callback.
+Only the selected public-source panel is mounted; it is never a failure path from local or Google search.
 Opening it checks local configuration/connection; typing never contacts a
 provider. The field begins empty. Enter only a public food, filling and/or brand
 (2–72 characters, up to 8 words). Do not enter private names or meal notes.

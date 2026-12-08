@@ -6,7 +6,9 @@ const fillings = (text: string) => new Set((text.match(fillingWords) ?? []).map(
 
 // Model wording is a suggestion, not authority to replace an expressly named filling.
 export function searchTerms(suggested: string[], original: string, modelInput: string) {
-  const required = fillings(`${original} ${modelInput}`);
+  const wanted = fillings(original), publicFillings = fillings(modelInput);
+  if (wanted.size && [...publicFillings].some(word => !wanted.has(word))) return [];
+  const required = wanted.size ? wanted : publicFillings;
   const seen = new Set([fold(original), fold(modelInput)]);
   const terms: string[] = [];
   for (const raw of suggested.slice(0, 3)) {

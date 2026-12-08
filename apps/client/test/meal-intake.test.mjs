@@ -282,6 +282,20 @@ test("Add Meal name searches offer sourced alternatives and scale only explicitl
   await item.getByText(/previous results are unchanged/).waitFor();
   await button("MìLà Classic Pork Xiao Long Bao", item).waitFor();
   await page.unroute("**/api/v1/inference/food-aliases");
+  const entered = Promise.withResolvers(), release = Promise.withResolvers();
+  await page.route("**/api/v1/inference/food-aliases", async route => {
+    entered.resolve(); await release.promise;
+    await route.fulfill({ json: { terms: ["wrong stale name"] } }).catch(() => undefined);
+  });
+  await button("Try alternate names automatically", item).click();
+  await entered.promise;
+  await button("Cancel lookup", item).click();
+  release.resolve();
+  await item.getByText("Stopped. Your search and previous results are unchanged.", { exact: true }).waitFor();
+  assert.equal(await catalog.inputValue(), "Synthetic public pork dumpling");
+  await button("MìLà Classic Pork Xiao Long Bao", item).waitFor();
+  assert.equal(watch().some(request => request.includes("wrong+stale+name")), false);
+  await page.unroute("**/api/v1/inference/food-aliases");
   assert.equal(await field("Quantity", item).count(), 0, "no product or count is picked for the user");
   await button("Manual", item).click();
 
@@ -295,7 +309,24 @@ test("Add Meal name searches offer sourced alternatives and scale only explicitl
   await field("Public research source", group).selectOption("google");
   assert.equal(await field("Public food name", group).inputValue(), "");
   assert.deepEqual(watch().slice(researchStart), [], "choosing Google merely mounts a blank public research field");
+  await field("Public food name", group).fill("Synthetic public dumpling");
+  const checking = response("/food-research/google", "GET", 200);
+  await button("Review public name", group).click();
+  assert.equal((await (await checking).json()).configured, false, "the loopback fixture has no Gemini key");
+  const direct = group.getByRole("link", { name: "Open Google Search" });
+  assert.equal(await direct.getAttribute("href"), "https://www.google.com/search?q=Synthetic%20public%20dumpling");
+  assert.equal(await button("Send reviewed name to Gemini", group).count(), 0);
+  const capability = response("/food-research/copilot", "GET", 200);
+  await field("Public research source", group).selectOption("usda-copilot");
+  assert.deepEqual(await (await capability).json(), { referenceAvailable: false, webSearchAvailable: false, reason: "disabled" });
+  await group.getByText(/operator has not enabled USDA and GitHub Copilot research/).waitFor();
+  assert.equal(await direct.count(), 0, "only the selected source remains mounted");
+  await field("Public research source", group).selectOption("google");
+  assert.equal(await field("Public food name", group).inputValue(), "", "switching back does not resurrect a public query");
+  assert.deepEqual(watch().slice(researchStart), ["GET /food-research/google", "GET /food-research/copilot"],
+    "no public query, model turn, or external provider traffic before consent");
   await field("Lookup method", group).selectOption("auto");
+  assert.equal(await query.inputValue(), "Private local text", "public research stays separate from the local search");
   await query.fill("steamed pork xiaolongbo");
   const before = watch();
   const search = response("/foods/references?query=steamed+pork+xiaolongbo&limit=30", "GET", 200);

@@ -30,6 +30,9 @@ food IDs, piece weights, or source URLs.
 
 On the signed-in menu, **Published source research → Google Search or optional Gemini research** is separate.
 It opens with a blank public-food field, not the local search. Choosing this source does not send anything to Google.
+The [USDA records / optional GitHub Copilot comparison](copilot-food-research.md) choice is independent: it checks local
+capability first, requires fresh consent for USDA retrieval and again for a tool-free comparison of those records.
+It is **not general web browsing**. Switching sources unmounts the previous one; neither changes catalog portions or the diary.
 
 ## Worked example: xiao long bao
 

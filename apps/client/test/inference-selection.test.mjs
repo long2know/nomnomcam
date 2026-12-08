@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { comparisonRetryAt, inferenceHeaders, localModel, retryMatches, sameModel } from "../src/inference-selection.ts";
+import { searchTerms } from "../src/food-search-terms.ts";
+
+test("Auto bounds distinct search terms and does not change an explicitly stated filling", () => {
+  assert.deepEqual(searchTerms(["broth dumplings", "Pork broth dumplings", "steamed dumplings", "more"],
+    "pork rareword", "pork rareword"), ["pork broth dumplings", "pork steamed dumplings"]);
+  assert.deepEqual(searchTerms(["chicken dumplings"], "pork rareword", "chicken rareword"), []);
+  assert.deepEqual(searchTerms(["pork rareword", "beef dumplings"], "pork rareword", "rareword"), []);
+});
 
 test("selection is explicit and cannot decorate private reads, writes or lookalike paths", () => {
   const hosted = { provider: "github-copilot", model: "fixture-vision", reasoningEffort: "high" };
