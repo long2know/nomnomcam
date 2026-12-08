@@ -21,27 +21,27 @@ in the tab until cleared or closed. A chosen reference fills the current
 unlogged row, where the user sets the quantity.
 
 All paths below are under `/api/v1` on the configured mount. Start with the
-current **saved** draft, including its `revision` and item `id`s. The two
-read-only POSTs still require the session, same `Origin` and `X-CSRF-Token`.
+current **saved** draft and its `revision`. The two read-only POSTs still
+require the session, same `Origin` and `X-CSRF-Token`.
 
 | Route | Request |
 |---|---|
 | `GET /inference/availability` | `{ analyzePhoto, proposeEdit }`, each `{ available, code, guidance }`. Poll on demand, not with every diary load. |
 | `POST /drafts/{draftId}/analyze` | `multipart/form-data`: exactly one `baseRevision` decimal integer field and one file part named `image`. Let the browser set the boundary. Still JPEG/PNG/WebP only, 10 MiB and 24 megapixels maximum. |
-| `POST /drafts/{draftId}/chat` | JSON `{ baseRevision, message, context? }`. Message ≤600 characters; body ≤8 KiB. See below. |
+| `POST /drafts/{draftId}/chat` | JSON `{ baseRevision, message, context?, sourceProposal? }`. Message ≤600 characters; body ≤8 KiB without a source proposal and ≤256 KiB with one. See below. |
 
 Omit `context` (or `context.intent`) for Auto. The server recognizes narrow,
-single-row requests such as `Set rice to half a cup`, `It was half a cup of
-rice`, or `Exclude the chutney`. To correct a food, try `The Thai basil leaves
-are actually cilantro` or `Replace rice with tofu`. It matches a whole saved
-row name or a unique known short name, not a model's guess. With
+single-row requests such as `Set rice to half a cup`, `I only ate 120 g of
+the rice`, or `Exclude the chutney`. To correct a food, try `The Thai basil
+leaves are actually cilantro` or `Replace rice with tofu`. It matches a
+whole row name or a unique known short name, not a model's guess. With
 `context.selectedItemId`, `Replace this item with tofu` targets the selection
-and a measured reply such as `half a cup` can answer a portion question on
-the current draft revision. Unclear, conflicting, negated or compound
-requests get a clarification instead of an edit.
+and a reply such as `Actually, make that 100 g` can update the selected row.
+Unclear, conflicting, negated or compound requests get a clarification instead
+of an edit.
 
 Explicit controls still accept `{ intent?, selectedItemId?, portion? }`. Use a
-saved item ID with `setPortion`, `replaceFood`, `include`, `exclude`, or
+row ID with `setPortion`, `replaceFood`, `include`, `exclude`, or
 `removeItem`; `addItem` takes no item ID. With an intent but no ID, the server
 can bind a single unambiguous name. Adding a food still requires explicit
 intent. A replacement keeps the row's portion, inclusion and group and uses
@@ -70,11 +70,17 @@ cooked for the rice:
 }
 ```
 
-Apply a correction before referring to it in another message. Each request
-uses the current saved revision and a standalone message/context, not a
-transcript. Setting a portion never changes inclusion or another row. An
-`include` that would double-count a whole dish asks for clarification rather
-than excluding another row.
+To correct an unapplied photo or chat preview, send its exact `{ document,
+proposalToken }` as `sourceProposal`. For a selected row, use the ID from
+that response's `preview`, not its authored `document`. The server verifies
+the signed document, account, draft, base revision, and expiry before
+reconstructing the rows and nutrition. Do not send the preview, photo,
+prior messages, or browser edits as a source. Send the latest working proposal
+on each turn; the server does not store a conversation or invalidate other
+unexpired proposals on the same saved revision. A clarification leaves the
+working proposal intact. Setting a portion never changes inclusion or another
+row. An `include` that would double-count a whole dish asks for clarification
+rather than excluding another row.
 
 Both POSTs return `{ schemaVersion, baseRevision, decision, proposal, preview,
 document, proposalToken, question }`. The version is `photo-proposal.v1` or
@@ -85,7 +91,8 @@ result fields. On `proposal`:
   estimated ranges and background separately. Photo proposals **append** rows;
   they never change prior items. Background and alternative wholes do not
   contribute to totals. In `preview`, appended IDs appear in group/component
-  order. Exact apply retains those IDs; new items in `document` omit `id`.
+  order. Chat and exact apply retain those IDs; items not yet in the saved
+  draft have a null or omitted `id` in `document`.
 - Use `preview` for authoritative nutrition and origins, not model estimates of
   calories. The local catalog is used only for compatible known foods/units;
   unknown nutrition stays `null`. Plain cooked white rice can match the
@@ -106,7 +113,9 @@ result fields. On `proposal`:
   user may confirm with the current revision and an idempotency key.
 
 A stale request or late reply receives `409 draft_revision_conflict`; reload
-the draft. No POST updates a draft or extends its expiry. Unsupported uploads
+the draft. An expired or mismatched source receives `422 invalid_proposal_token`;
+discard that working proposal rather than silently editing the saved draft.
+No inference POST updates a draft or extends its expiry. Unsupported uploads
 receive `415 unsupported_image` plus conversion guidance; oversized uploads
 receive `413 request_too_large`. Handle `408 ai_input_timeout`, `429 ai_quota`,
 `503 ai_busy`/configuration/offline states, `502 ai_invalid_output` and
@@ -177,10 +186,15 @@ job per account, with eight suggestion requests (at most three photos) and
 twelve availability requests per account per minute. Queue wait is at most
 two seconds; sending a photo is capped at 20 seconds. Total budgets are 120
 seconds for photo, 45 for chat. Three transient provider failures open a
-profile's breaker for 30 seconds; the next request can probe it. Photos are
-decoded only after size/header checks, oriented and rendered to a fresh JPEG
-(longest edge ≤1600) and never stored. The app records operational codes and
-timings, not photo data, text, OTPs, raw models' responses or endpoint URLs.
+profile's breaker for 30 seconds; the next request can probe it. A generation
+rejected by Ollama with `429` or `503` can retry once with the same model,
+private endpoint, and request deadline. The adapter waits 100 ms when
+`Retry-After` is absent, honors valid hints up to two seconds, and does not
+retry memory allocation failures, timeouts, resets, or invalid results.
+Photos are decoded only after size/header checks, oriented and rendered to a
+fresh JPEG (longest edge ≤1600), and never stored. The app records operational
+codes and timings, not photo data, text, OTPs, raw models' responses or endpoint
+URLs.
 
 Photo analysis sends the same published JSON Schema in both `format` and the
 system prompt, as [Ollama recommends](https://docs.ollama.com/capabilities/structured-outputs).
@@ -262,11 +276,12 @@ desktop loopback relay.
    An installed model's capabilities are not an accuracy score.
 2. Create an empty draft, POST the image and revision, then verify the response
    against the photo contract and inspect `preview` for estimated portions,
-   excluded background, and honest unknowns. On a saved rice draft, send the
-   serving-spoon contrast above with no context and verify the rice-only
-   clarification. Follow it with an explicitly chosen measured amount and
-   verify only rice changes in the preview. Do not retain the
-   image, cookies, OTP, transcript or raw model output in release evidence.
+   excluded background, and honest unknowns. Pass the photo proposal as the
+   chat source and send the serving-spoon contrast above with no context.
+   Verify the rice-only clarification, then send a measured amount. Verify
+   only rice changes and a subsequent edit can use the new working preview.
+   Do not retain the image, cookies, OTP, transcript or raw model output in
+   release evidence.
 3. GET the draft/history and check nothing changed without PATCH/confirm. Stop
    your disposable processes. Real-model smoke is a feasibility check, not
    the W6 held-out evaluation.

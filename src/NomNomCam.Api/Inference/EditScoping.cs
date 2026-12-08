@@ -1,12 +1,15 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using NomNomCam.Api.Diary;
 using NomNomCam.Core.Diary;
 
 namespace NomNomCam.Api.Inference;
 
-internal sealed record ChatInput(int BaseRevision, string Message, ChatContext? Context = null);
+internal sealed record ChatInput(int BaseRevision, string Message, ChatContext? Context = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ChatSourceProposal? SourceProposal = null);
+internal sealed record ChatSourceProposal(DiaryDocumentInput Document, string ProposalToken);
 internal sealed record ChatContext(string? Intent = null, string? SelectedItemId = null, Portion? Portion = null);
 internal sealed record InferenceQuestion(string Code, string Message, string? ItemId = null,
     Portion? SuggestedPortion = null, string[]? Units = null);
@@ -107,8 +110,8 @@ internal static partial class EditScoping
         }
         if (portion.Success)
             return AutoPortion(portion.Groups["amount"].Value, AutoTarget(draft, portion.Groups["food"].Value, selected), draft);
-        if (RecognizedAmount(text))
-            return AutoPortion(text, selected, draft);
+        if (FollowUpAmount(text) is { } amount)
+            return AutoPortion(amount, selected, draft);
 
         var action = ActionCommand().Match(text);
         if (!action.Success)
@@ -252,6 +255,13 @@ internal static partial class EditScoping
 
     private static bool RecognizedAmount(string text) => WholeMatch(Measures(), text) || WholeMatch(SpoonAmount(), text);
 
+    private static string? FollowUpAmount(string text)
+    {
+        var followUp = PortionFollowUp().Match(text);
+        var amount = followUp.Success ? followUp.Groups["amount"].Value : text;
+        return RecognizedAmount(amount) ? amount : null;
+    }
+
     private static string Key(string value) => string.Join(' ', Words().Matches(value.Normalize(NormalizationForm.FormKC).ToLowerInvariant())
         .Select(match => match.Value));
 
@@ -259,6 +269,8 @@ internal static partial class EditScoping
     {
         if (intent == "setPortion")
         {
+            if (FollowUpAmount(message.Trim().TrimEnd('.').TrimEnd()) is not null)
+                return true;
             var text = SpoonAmount().Replace(Measures().Replace(message.Trim(), " amount "), " amount ");
             return Key(text) is "amount" or "set amount" or "change amount" or "make it amount" or "set it to amount"
                 or "change it to amount" or "set this to amount" or "use amount" or "use this amount" or "set the portion";
@@ -338,8 +350,13 @@ internal static partial class EditScoping
     [GeneratedRegex(@"\A(?:set|change)\s+(?<food>.+?)\s+to\s+(?<amount>.+)\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex PortionCommand();
 
-    [GeneratedRegex(@"\A(?:it\s+was\s+)?(?<amount>.+?)\s+of\s+(?<food>.+)\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\A(?:(?:it\s+was|i\s+(?:only\s+)?(?:ate|had))\s+)?(?<amount>.+?)\s+of\s+(?<food>.+)\z",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex PortionStatement();
+
+    [GeneratedRegex(@"\A(?:actually,?[ \t]+)?(?:(?:make (?:it|that)|it was|i (?:only )?(?:ate|had))[ \t]+)?(?<amount>.+)\z",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex PortionFollowUp();
 
     [GeneratedRegex(@"\A(?<action>include|exclude|remove)\s+(?<food>.+)\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex ActionCommand();

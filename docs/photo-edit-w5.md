@@ -17,32 +17,44 @@
    first if analysis is available.
 3. Check the itemized estimates, ranges, and projected draft total. Background
    foods and alternative wholes are separate from foods counted on the plate.
-   You can open **Chat about this meal** and return to the same preview using
-   **Review original photo**. Apply or dismiss a pending photo review before
-   sending a correction. **Apply to draft** saves the exact review as shown
-   and opens Chat. After applying or editing the draft, you can still see the
-   original estimates as a read-only reference, not as the current draft.
+   Open **Chat about this meal** to see working totals and ask questions like
+   “What did the photo find?” or “What about macros?” **Enter** or **Send**
+   sends your message; **Shift+Enter** adds a new line in the browser. Nutrition
+   answers use the displayed preview or saved draft, even when Ollama is
+   unavailable. Excluded foods don’t count, and unknown values aren’t zero.
+   **Review original photo** returns to the original estimates.
 4. Describe one correction at a time in your own words, for example: “It was
    two serving spoons of rice, not a cup.” When Chat asks for a measurement
    for a named row, you can reply “half a cup” or use the quantity and unit
-   controls. The prefilled amount is from your saved draft, not a conversion.
+   controls. The prefilled amount comes from the current preview or saved
+   draft, not a conversion.
    If a note is ambiguous, **Choose action or food** lets you identify the row
-   and change explicitly. Review the before/after and projected total, then
-   choose **Apply to draft**. Chat shows the current saved calories and macros
-   after applying, ready for your next correction.
+   and change explicitly. Corrections can build on a pending photo review or
+   the latest working Chat preview without saving intermediate steps. When
+   you’re done refining, **Apply to draft** saves the latest preview exactly
+   as shown. After revising the photo in Chat, applying it, or changing the
+   draft by hand, the original estimates are a read-only reference.
+   If the model is busy or times out, your message stays in the composer.
+   Send again when ready; Chat never retries the correction on its own.
 5. The app calculates nutrition for catalog foods. For unknown foods, choose
    a catalog match, enter nutrition by hand, or exclude the item. **Log meal**
    (or **Save correction** for an existing meal) is a separate choice. Neither
    the photo nor chat suggestions are intake until you explicitly log.
 
-Chat is for one edit to this draft, not general questions. The server uses
-the current saved draft, the new note, and the selected row when needed, not
-the photo or earlier messages. The photo, original review, and recent chat
-messages live only in the open editor tab. Clearing, closing, or replacing
-the photo removes its reference and review. Leaving the editor, reloading
-the browser tab, discarding or logging the draft, or signing out clears the
-whole workspace. If the draft changed elsewhere, **Reload saved draft**
-updates it without removing the conversation or the read-only photo review.
+Chat answers questions about this meal and proposes one correction at a time,
+not general conversation. Nutrition answers don’t contact the server. For
+corrections, the server uses the saved draft or an authenticated working
+preview, the new note, and the selected row when needed, not the photo or
+earlier messages. If the only available source is an original read-only
+photo review, Chat can explain its nutrition but you must analyze again or
+save foods before requesting a correction.
+
+The photo, original review, and recent chat messages live only in the open
+editor tab. Clearing, closing, or replacing the photo removes its reference
+and review. Leaving the editor, reloading the browser tab, discarding or
+logging the draft, or signing out clears the whole workspace. If the draft
+changed elsewhere, **Reload saved draft** updates it without removing the
+conversation or the read-only photo review.
 
 Photo and chat are an opt-in local beta. **Check local model** tells you
 whether Ollama is ready, not enabled in Compose, or unavailable. The notebook
@@ -69,7 +81,7 @@ W6_CANDIDATE_IMAGE="$candidate" W6_CANDIDATE_ID="$image_id" \
 For smoke only, explicitly use `W5_PR_SMOKE=1` instead of supplying a release
 manifest digest. Still supply the reference and full image ID from your
 locally built PR candidate. The gate checks the running container’s image ID
-and requires both browser tests to execute and pass without skipping. It uses
+and requires every browser test to execute and pass without skipping. It uses
 its own networks, diary volume and fixture directory; it removes them on
 exit. Mailpit uses only synthetic addresses. The fake Ollama endpoint is not
 published to the host and is never part of the app image.
@@ -90,6 +102,11 @@ including the narrow-screen fallback. It doesn't operate a physical phone
 camera or the phone's clipboard menu. A separate synthetic menu case verifies
 explicit upload, review of extracted text and catalog references, and a
 manually chosen amount without logging.
+
+The meal Chat case checks that a typed nutrition question sends no request,
+shows all four nutrients from a known rice estimate, and works when the model
+is unavailable. It also checks that successive corrections use the exact
+pending server preview and never save or log intermediate steps.
 
 For plate or chat review, both browsers must abort their pending fetch on a
 manual edit, even after browser garbage collection, and discard a valid late

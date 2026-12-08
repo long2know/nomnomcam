@@ -56,8 +56,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   const staleMeal = failure instanceof ApiError && failure.code === "meal_version_conflict";
   const locked = pending || !!intent || inference.working === "apply";
   const answers = answersForDraft(inference, !dirty && !staleDraft && !staleMeal ? draft : undefined);
-  const reviewing = answers.photo?.reply.decision === "proposal" ? "photo" :
-    answers.chat?.reply.decision === "proposal" ? "chat" : undefined;
+  const reviewing = answers.chat ? "chat" : answers.photo ? "photo" : undefined;
   const suggesting = inference.working === "photo" || inference.working === "chat" || inference.working === "apply";
   const clock = resolveDiaryTime(fields.eatenAt, zone);
   const status = intent ? "Confirmation pending" : "Draft — not logged";
@@ -149,7 +148,8 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   const assistant = (
     <DraftAssistant key={assistantVersion} inference={inference} draft={draft} answers={answers} reviewing={reviewing}
       dirty={dirty} locked={locked || dialog !== null}
-      blocked={staleDraft || staleMeal} preparePhotoDraft={preparePhotoDraft ? startPhoto : undefined} onApplied={accept}
+      blocked={staleDraft ? "draft" : staleMeal ? "meal" : undefined}
+      preparePhotoDraft={preparePhotoDraft ? startPhoto : undefined} onApplied={accept}
       manualFirst={startManually} onManual={() => focusInView(mealName.current)} />
   );
   return (
@@ -179,7 +179,9 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
               </>
             )}
           </LedgerSection>
-          {draft && !dirty && <NutritionSummary title="Saved draft totals" nutrition={draft.document.totals} testID="draft-totals" />}
+          {draft && !dirty && (draft.document.items.length
+            ? <NutritionSummary title="Saved draft totals" nutrition={draft.document.totals} testID="draft-totals" />
+            : <Caption>No foods in the saved draft yet.</Caption>)}
           {draft && dirty && <Caption>Save the draft to see updated server totals.</Caption>}
         </>
       )} detail={(
