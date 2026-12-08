@@ -121,6 +121,12 @@ words, select a stored fact or follow-up, or suggest one replacement or
 measured portion with quoted evidence. The server binds a handle back to the
 authenticated working rows and checks the user's actual words, units and
 scope before building a preview. An echoed label is not sufficient evidence.
+When an affirmative subject uniquely names a working row and its predicate
+explicitly names a recognized food, both transports narrow that turn’s
+schema to the exact quoted subject, replacement and handle, or a clarification.
+The model cannot narrate the change instead, swap the old and new names, or
+trigger a second generation. Other word orders still use the full dialogue
+model; a question or hypothetical is never treated as that assertion.
 Questions, alternatives and hypothetical amounts never authorize an edit.
 For example, `Why might ranch make these dumplings more caloric than soy
 sauce?` can return a short model-written qualitative explanation. This is a

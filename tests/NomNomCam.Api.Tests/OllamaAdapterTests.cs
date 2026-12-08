@@ -223,6 +223,30 @@ public sealed class OllamaAdapterTests
     }
 
     [Fact]
+    public async Task AffirmativeFoodIdentityPinsOnlyTheStatedEvidenceNotAnExplanationOrASecondGeneration()
+    {
+        var responses = new ReplyHandler();
+        var contracts = new ProposalContracts();
+        using var provider = new OllamaAdapter(new HttpClient(responses), contracts);
+        var draft = DiaryEditor.Save(new("Synthetic", "2026-12-05T00:00:00Z", new(2026, 12, 5),
+            [new(true, new(1, "portion"), Name: "White dipping sauce")]), "Etc/UTC");
+        foreach (var message in new[] { "The white sipping sauce is ranch.", "Is the white dipping sauce ranch?" })
+        {
+            var turn = new MealDialogue(draft, new ChatInput(1, message)).Turn;
+            await provider.InterpretMeal(Profile, turn, CancellationToken.None);
+        }
+        Assert.Equal(2, responses.Requests.Count);
+        var constrained = responses.Requests[0].Body.GetProperty("format");
+        var op = constrained.GetProperty("oneOf")[0].GetProperty("properties");
+        Assert.Equal("r1", op.GetProperty("row").GetProperty("const").GetString());
+        Assert.Equal("The white sipping sauce", op.GetProperty("targetText").GetProperty("const").GetString());
+        Assert.Equal("ranch", op.GetProperty("valueText").GetProperty("const").GetString());
+        Assert.DoesNotContain("explanation", constrained.GetRawText());
+        Assert.DoesNotContain(draft.Items[0].Id, responses.Requests[0].Body.GetRawText());
+        Assert.True(JsonElement.DeepEquals(contracts.Format(InferenceRoute.InterpretMeal), responses.Requests[1].Body.GetProperty("format")));
+    }
+
+    [Fact]
     public async Task ComparisonUsesOneSchemaConstrainedVisionTurnWithoutRetryingABusyModel()
     {
         var responses = new ReplyHandler();

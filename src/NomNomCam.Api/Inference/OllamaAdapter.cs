@@ -84,13 +84,13 @@ internal sealed partial class OllamaAdapter(HttpClient http, ProposalContracts c
         Chat(profile, InferenceRoute.ProposeEdit, prompts.ProposeEdit(draft, message, context), cancellation);
 
     public Task<string> InterpretMeal(OllamaProfile profile, MealTurn turn, CancellationToken cancellation) =>
-        Chat(profile, InferenceRoute.InterpretMeal, prompts.InterpretMeal(turn), cancellation);
+        Chat(profile, InferenceRoute.InterpretMeal, prompts.InterpretMeal(turn), cancellation, contracts.DialogueFormat(turn));
 
     public Task<string> ReadMenuPhoto(OllamaProfile profile, ReadOnlyMemory<byte> image, CancellationToken cancellation) =>
         Chat(profile, InferenceRoute.ReadMenuPhoto, prompts.ReadMenuPhoto(image), cancellation);
 
     private async Task<string> Chat(OllamaProfile profile, InferenceRoute route, InferencePrompt prompt,
-        CancellationToken cancellation)
+        CancellationToken cancellation, JsonElement? format = null)
     {
         object user = prompt.Image.IsEmpty ? new { role = "user", content = prompt.User } :
             new { role = "user", content = prompt.User, images = new[] { Convert.ToBase64String(prompt.Image.Span) } };
@@ -99,7 +99,7 @@ internal sealed partial class OllamaAdapter(HttpClient http, ProposalContracts c
             model = profile.Model,
             stream = false,
             think = false,
-            format = contracts.Format(route),
+            format = format ?? contracts.Format(route),
             messages = new object[] { new { role = "system", content = prompt.System }, user },
             options = new { temperature = 0, num_ctx = route == InferenceRoute.InterpretMeal ? 1536 : 4096,
                 num_predict = prompt.MaxTokens, num_thread = profile.Threads }
