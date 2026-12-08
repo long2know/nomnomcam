@@ -1,15 +1,15 @@
 import { useEffect, useId, useRef, useState, type ComponentRef, type RefObject } from "react";
 import { StyleSheet, View } from "react-native";
 import { isProposal, type DraftInference, type PhotoAnswer } from "./draft-inference";
+import { DraftNutritionSummary, DraftRowNutrition } from "./draft-nutrition";
 import type { DiaryDraftV1, DiaryItemV1 } from "./generated/types.gen";
 import { retryMatches, sameModel, selectionLabel, type ComparisonAttempt } from "./inference-selection";
 import { HostedConfirmation, ModelSettings, type ModelControl } from "./model-settings";
-import { formatNutrition, formatPortion, nutrients, type DisplayNutrition } from "./nutrition";
+import { formatPortion } from "./nutrition";
 import { space } from "./tokens";
 import { Action, ActionGroup, Body, Caption, focusInView, Heading, Kicker } from "./ui";
 
 type Props = { inference: DraftInference; draft: DiaryDraftV1; disabled: boolean; blocked: boolean; onChat: () => void };
-const nutrition = (n: DisplayNutrition) => nutrients.map(({ key, label, unit }) => `${label}: ${formatNutrition(n[key], unit)}`).join(" · ");
 const byName = (rows: DiaryItemV1[]) => {
   const grouped = new Map<string, DiaryItemV1[]>();
   for (const row of rows) {
@@ -24,7 +24,7 @@ function CandidateRows({ label, rows }: { label: string; rows?: DiaryItemV1[] })
     <Kicker>{label}</Kicker>
     {!rows ? <Caption>Not identified</Caption> : rows.map((row) => <View key={row.id}>
       <Body>{`${formatPortion(row.portion.quantity, row.portion.unit)} · ${row.included ? "Included" : "Excluded"}`}</Body>
-      <Caption>{nutrition(row.nutrition)}</Caption>
+      <DraftRowNutrition row={row} />
     </View>)}
   </View>;
 }
@@ -72,7 +72,7 @@ function Differences({ a, b, region }: { a: PhotoAnswer; b: PhotoAnswer; region:
       </View>)}
     {([a, b] as const).map(({ reply, selection }, i) => <View key={i} style={styles.copy}>
       <Kicker>{`${i ? "Second opinion" : "First review"} · ${selectionLabel(selection)}`}</Kicker>
-      <Body>{`Projected draft total · ${nutrition(reply.preview!.totals)}`}</Body>
+      <DraftNutritionSummary document={reply.preview!} title="Projected draft total" />
       <Caption>{`Assumptions: ${reply.proposal!.assumptions.join(" • ") || "None reported"}`}</Caption>
       <Caption>{`Things to check: ${reply.proposal!.questions.join(" • ") || "None reported"}`}</Caption>
     </View>)}

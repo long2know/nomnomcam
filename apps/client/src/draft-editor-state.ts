@@ -4,6 +4,7 @@ import type {
   DiaryDocumentInputV1, DiaryDocumentV1, DiaryItemInputV1, DiaryItemV1, DiaryManualNutritionInputV1, FoodV1, MealMetadataV1,
 } from "./generated/types.gen";
 import type { ManualItemFields } from "./meal-editor";
+import { hasAiNutrition } from "./nutrition";
 
 type PortionFields = { quantity: string; unit: string };
 export type ItemFields = {
@@ -13,6 +14,7 @@ export type ItemFields = {
   mode: "manual" | "lookup";
   manual: ManualItemFields & PortionFields;
   catalog: PortionFields & { food: FoodV1 | null };
+  original?: DiaryItemV1;
   groupId?: DiaryItemInputV1["groupId"];
   groupRole?: DiaryItemInputV1["groupRole"];
 };
@@ -69,7 +71,7 @@ export function editDiaryDraft(document: DiaryDocumentV1): DraftFields {
 function readItem(item: DiaryItemV1): ItemFields {
   const portion = { quantity: String(item.portion.quantity), unit: item.portion.unit };
   return {
-    key: item.id, id: item.id, included: item.included, mode: item.food ? "lookup" : "manual",
+    key: item.id, id: item.id, original: item, included: item.included, mode: item.food ? "lookup" : "manual",
     manual: item.food ? { ...emptyManual } : {
       ...portion, name: item.name, calories: asField(item.manualPerUnit?.kcalMilli), carbs: asField(item.manualPerUnit?.carbsMg),
       protein: asField(item.manualPerUnit?.proteinMg), fat: asField(item.manualPerUnit?.fatMg),
@@ -132,10 +134,14 @@ function writeItem(item: ItemFields, number: number, confirming: boolean): Diary
     proteinMg: scaled(item.manual.protein, number),
     fatMg: scaled(item.manual.fat, number),
   };
-  if (confirming && item.included && Object.values(nutrition).some((value) => value === null)) {
+  const original = item.original?.name === name && !item.original.food ? item.original : undefined;
+  const blank = Object.values(nutrition).every((value) => value === null);
+  // A signed estimate belongs to the saved row. Never copy its projected values into manual input.
+  const retainEstimate = blank && original && hasAiNutrition(original) && original.portion.unit === unit;
+  if (confirming && item.included && !retainEstimate && Object.values(nutrition).some((value) => value === null)) {
     throw new DraftInputError(`Enter all nutrition values for included item ${number} before logging. Use 0 only for a known zero.`);
   }
-  return { ...common, name, manualPerUnit: nutrition };
+  return { ...common, name, preparation: original?.preparation, manualPerUnit: blank ? null : nutrition };
 }
 
 function scaled(text: string, item: number): number | null {

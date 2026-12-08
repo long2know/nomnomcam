@@ -17,8 +17,13 @@
    empty, unlogged draft first if analysis is available.
    You can also choose [**Find similar saved meals**](photo-matching.md)
    before Analyze to compare against your own kept photos without using Ollama.
-3. Check the itemized estimates, ranges, and projected draft total. Background
-   foods and alternative wholes are separate from foods counted on the plate.
+3. Check calories, carbs, protein and fat **in the first photo review**.
+   The amount is approximate: a catalog row names its publisher, while an
+   **AI estimate** shows rough values and a range for that portion. When an
+   included food is unresolved, the **subtotal** covers only the named number
+   of foods with all four values; it is not the whole meal. Identify the
+   missing food and portion in Chat, enter nutrition by hand, or exclude it.
+   Background foods and alternative wholes don’t count.
    Open **Chat** to see working totals and ask questions like
    “What did the photo find?” or “What about macros?” **Enter** or **Send**
    sends your message; **Shift+Enter** adds a new line in the browser. Nutrition
@@ -38,7 +43,8 @@
    draft by hand, the original estimates are a read-only reference.
    If the model is busy or times out, your message stays in the composer.
    Send again when ready; Chat never retries the correction on its own.
-5. The app calculates nutrition for catalog foods. For unknown foods, choose
+5. Applying a photo saves the reviewed values and their sources; it does not
+   turn an AI estimate into measured intake. For unknown foods, choose
    a catalog match, enter nutrition by hand, or exclude the item. **Log meal**
    (or **Save correction** for an existing meal) is a separate choice. Neither
    the photo nor chat suggestions are intake until you explicitly log.
@@ -181,6 +187,14 @@ The meal Chat case checks that a typed nutrition question sends no request,
 shows all four nutrients from a known rice estimate, and works when the model
 is unavailable. It also checks that successive corrections use the exact
 pending server preview and never save or log intermediate steps.
+
+The initial-macros case uses authored synthetic pixels and a fake vision
+reply for mixed chicken, mashed potatoes and unidentified sauce. Both browsers
+must show the rough ranges, the USDA potato values rather than the model’s
+guess, and a two-of-three subtotal before Apply. It checks the original and
+saved reviews, then excludes the sauce in Chat and logs only by a separate
+explicit action. It also checks that a sauce-only review offers a next step
+instead of four unknowns.
 
 For plate or chat review, both browsers must abort their pending fetch on a
 manual edit, even after browser garbage collection, and discard a valid late
