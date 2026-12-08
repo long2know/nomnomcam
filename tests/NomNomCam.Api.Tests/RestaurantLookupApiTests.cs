@@ -140,7 +140,9 @@ public sealed class RestaurantLookupApiTests
         var confirmed = await Confirm(browser, draft, 1, "restaurant-half");
         var mealPath = $"/meals/{Text(confirmed, "mealId")}";
         var history = await JsonAsync(browser.SendAsync(HttpMethod.Get, "/meals?from=2026-12-05&to=2026-12-05"));
-        Assert.Equal(Text(confirmed, "mealId"), Text(Assert.Single(history.GetProperty("meals").EnumerateArray()), "mealId"));
+        var summary = Assert.Single(history.GetProperty("meals").EnumerateArray());
+        Assert.Equal(Text(confirmed, "mealId"), Text(summary, "mealId"));
+        Assert.Equal(Text(metadata, "description"), Text(summary, "description"));
         var meal = await JsonAsync(browser.SendAsync(HttpMethod.Get, mealPath));
         Assert.Equal(draftDocument.GetRawText(), meal.GetProperty("document").GetRawText());
 

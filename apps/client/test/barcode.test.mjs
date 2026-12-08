@@ -164,10 +164,10 @@ test("barcode pixels stay local, and only explicit use emits an unlogged label-b
         preview: [video.hidden, video.readyState, video.muted, video.videoWidth],
       };
     });
-    await page.getByText(/Barcode read on this device/).waitFor();
-    await button("Find product").click();
     throw new Error(`Synthetic camera did not start: ${JSON.stringify(state)}`, { cause: error });
   });
+  await page.getByText(/Barcode read on this device/).waitFor();
+  await button("Find product").click();
   await page.getByRole("heading", { name: "BOVETTI CHOCOLATIER, DARK CHOCOLATE WITH VIOLET FLOWERS" }).waitFor();
   await page.getByText("BOVETTI CHOCOLATIER · GTIN 03501940287003", { exact: true }).waitFor();
   await page.waitForFunction(() => window.barcodeProof.tracks[0]?.readyState === "ended");

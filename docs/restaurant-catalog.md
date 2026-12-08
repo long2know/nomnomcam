@@ -1,6 +1,6 @@
 # Offline restaurant nutrition
 
-The restaurant lookup searches a snapshot of published U.S. menu listings.
+**Add Meal → Restaurant** searches a snapshot of published U.S. menu listings.
 Enter the restaurant and printed dish name/size, or a single phrase such as
 `Cheeseburger Protein Style from In-N-Out`. Known chain aliases are accepted.
 An exact normalized restaurant and item title takes precedence. Partial dish
@@ -10,13 +10,14 @@ missing, or the restaurant has changed the recipe, use manual nutrition from
 the current restaurant. The separate [USDA FNDDS lookup](fndds-catalog.md) is a
 generic historical reference, not an exact match to a restaurant meal.
 
-Enter the number of listed servings actually eaten (for example `0.5`).
+Enter the number of listed servings actually eaten (for example `0.5`) and review the scaled nutrition.
 The listing does not document a weight, so there is no grams conversion.
 Choosing a listing adds nothing until you explicitly **Use in draft** after
 entering a quantity; saving a draft still does not log the meal. Editable dish
 name, restaurant and short description are optional notebook details. They do
-not override the label. Lookup runs locally on the NomNomCam server without a
-model, third-party request, or saved search.
+not override the label. Edit them in Meal details; the description appears in
+History and on the confirmed meal. Lookup runs locally on the NomNomCam server
+without a model, third-party request, or saved search.
 
 ## Attribution and reproducibility
 

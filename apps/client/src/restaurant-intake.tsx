@@ -15,7 +15,7 @@ const route = "/api/v1/restaurants/lookup" satisfies LookupRestaurantDishData["u
 
 export type RestaurantIntakeProps = {
   disabled: boolean;
-  onUse: (items: ItemFields[], title?: string, metadata?: MealMetadataV1) => void;
+  onUse: (items: ItemFields[], title?: string, metadata?: MealMetadataV1) => boolean | void;
 };
 
 export function RestaurantIntake({ disabled, onUse }: RestaurantIntakeProps) {
@@ -32,6 +32,7 @@ export function RestaurantIntake({ disabled, onUse }: RestaurantIntakeProps) {
   const [added, setAdded] = useState(false);
   const portion = portionQuantity(quantity);
   const serving = selected?.servings.find(({ unit }) => unit === "listed_serving");
+  const nutrition = selected?.nutritionPerServing;
   const [chainText, dishText] = [restaurant.trim(), dish.trim()];
   const phrase = !dishText && /\S\s+from\s+\S/i.test(chainText);
   const canSearch = Boolean(phrase || (chainText && dishText && chainText.length <= 120));
@@ -85,8 +86,7 @@ export function RestaurantIntake({ disabled, onUse }: RestaurantIntakeProps) {
       ...newDiaryItem(), mode: "lookup", catalog: { food: selected, quantity, unit: serving.unit },
     };
     const dishName = metadata.dishName?.trim();
-    onUse([item], dishName && dishName.length <= 120 ? dishName : selected.name, metadata);
-    setAdded(true);
+    if (onUse([item], dishName && dishName.length <= 120 ? dishName : selected.name, metadata) !== false) setAdded(true);
   };
 
   return (
@@ -136,6 +136,10 @@ export function RestaurantIntake({ disabled, onUse }: RestaurantIntakeProps) {
           <Field label="Listed servings eaten" hint="Use a decimal, such as 0.5 for half a listed serving."
             value={quantity} inputMode="decimal" editable={!disabled && !added} onChangeText={setQuantity}
             error={quantity && portion === undefined ? "Enter 0.001 to 10,000, with up to three decimal places." : undefined} />
+          {portion !== undefined && nutrition && (
+            <Body>{`For the amount eaten: ${nutrients.map(({ key, label, unit }) =>
+              `${label}: ${formatNutrition(Math.round(nutrition[key] * Math.round(portion * 1000) / 1000), unit)}`).join(" · ")}`}</Body>
+          )}
           <RestaurantMetadataFields value={metadata} onChange={setMetadata} disabled={disabled || added} />
           <ActionGroup>
             <Action disabled={disabled || added || portion === undefined} onPress={useInDraft}>Use in draft</Action>

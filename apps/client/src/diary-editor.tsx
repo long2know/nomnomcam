@@ -13,13 +13,14 @@ import { answersForDraft, useDraftInference } from "./draft-inference";
 import { decimalValue, Field, PortionControl } from "./fields";
 import type {
   CreateDiaryDraftResponse, DiaryDraftRevisionV1, DiaryDraftUpdateV1, DiaryDraftV1, DiaryItemV1, FoodV1,
-  GetDiaryDraftResponse, MealConfirmationV1, SearchFoodsResponse, UpdateDiaryDraftResponse,
+  GetDiaryDraftResponse, MealConfirmationV1, MealMetadataV1, SearchFoodsResponse, UpdateDiaryDraftResponse,
 } from "./generated/types.gen";
 import { EatenAtEditor, ManualItemEditor } from "./meal-editor";
 import { MenuIntake } from "./menu-intake";
 import { formatPortion, portionUnitLabel } from "./nutrition";
 import { supportsPhoto } from "./photo-picker";
 import { RecipeIntake } from "./recipe-intake";
+import { RestaurantIntake, RestaurantMetadataFields } from "./restaurant-intake";
 import { useSession } from "./session";
 import { space } from "./tokens";
 import { Action, ActionGroup, Body, Caption, focusInView, Heading, LedgerSection, Message, NotebookGrid, Page } from "./ui";
@@ -31,6 +32,7 @@ const modes = [
   { value: "menu", text: "Menu photo or text" },
   { value: "barcode", text: "Barcode" },
   { value: "recipe", text: "Recipe" },
+  { value: "restaurant", text: "Restaurant" },
   { value: "manual", text: "Manual entry" },
   { value: "chat", text: "Chat", label: "Chat about this meal" },
 ] as const;
@@ -53,6 +55,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   const [assistantVersion, resetAssistant] = useState(0);
   const [mode, setMode] = useState<IntakeMode>(manualFirst || startingDraft?.correction || !supportsPhoto ? "manual" : "photo");
   const [intakeNotice, setIntakeNotice] = useState<{ error: boolean; message: string }>();
+  const [metadataOpen, setMetadataOpen] = useState(Boolean(startingDraft?.document.metadata));
   useEffect(() => {
     if (mode === "manual" && intakeNotice && !intakeNotice.error) focusInView(manualIntro.current);
   }, [mode, intakeNotice]);
@@ -90,20 +93,27 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
     setMode(next);
     if (next === "manual") focusInView(mealName.current);
   };
-  const useIntake = (items: ItemFields[], title?: string) => {
-    if (intakeDisabled || staleDraft || staleMeal || !items.length) return;
+  const useIntake = (items: ItemFields[], title?: string, metadata?: MealMetadataV1) => {
+    if (intakeDisabled || staleDraft || staleMeal || !items.length) return false;
     const existing = fields.items;
     const placeholder = existing.findIndex(isUntouchedItem);
     if (existing.length + items.length - (placeholder >= 0 ? 1 : 0) > 100) {
       setIntakeNotice({ error: true, message: "There’s not enough room in this draft. Remove unused items before adding this selection." });
-      return;
+      return false;
     }
     change({
       ...fields, title: fields.title.trim() ? fields.title : title || fields.title,
       items: placeholder < 0 ? [...existing, ...items] : [...existing.slice(0, placeholder), ...items, ...existing.slice(placeholder + 1)],
+      metadata: metadata ? {
+        dishName: fields.metadata?.dishName?.trim() ? fields.metadata.dishName : metadata.dishName,
+        restaurantName: fields.metadata?.restaurantName?.trim() ? fields.metadata.restaurantName : metadata.restaurantName,
+        description: fields.metadata?.description?.trim() ? fields.metadata.description : metadata.description,
+      } : fields.metadata,
     });
+    if (metadata) setMetadataOpen(true);
     setMode("manual");
     setIntakeNotice({ error: false, message: `Added ${items.length === 1 ? "one item" : `${items.length} items`} to the draft. Nothing has been saved or logged.` });
+    return true;
   };
   const preparePhotoDraft = draft ? !dirty : hasOnlyBlankItems(fields);
   const startPhoto = async (signal: AbortSignal) => {
@@ -179,6 +189,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
       } else {
         setFields(blankDiaryDraft(zone));
         setDirty(false);
+        setMetadataOpen(false);
         inference.refreshDraft();
       }
     });
@@ -199,10 +210,11 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
         </View>
         {intakeNotice && <Message error={intakeNotice.error}>{intakeNotice.message}</Message>}
         {mode !== "photo" && mode !== "chat" && mode !== "manual" && (
-          <LedgerSection key={assistantVersion}>
+          <LedgerSection key={`intake-${assistantVersion}`}>
             {mode === "menu" && <MenuIntake disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
             {mode === "barcode" && <BarcodeIntake inline disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
             {mode === "recipe" && <RecipeIntake inline disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
+            {mode === "restaurant" && <RestaurantIntake disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
           </LedgerSection>
         )}
         <DraftAssistant key={assistantVersion} inference={inference} draft={draft} answers={answers} reviewing={reviewing}
@@ -218,6 +230,15 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
             <Field label="Meal name" inputRef={mealName} value={fields.title} onChangeText={(title) => change({ ...fields, title })} maxLength={120} editable={!locked} />
             <EatenAtEditor value={fields.eatenAt} onChange={(eatenAt) => change({ ...fields, eatenAt, occurrence: null })} disabled={locked} />
             <Caption>Entry time zone: {zone}</Caption>
+            {mode !== "restaurant" && (
+              <>
+                <Action variant="secondary" selected={metadataOpen} onPress={() => setMetadataOpen(!metadataOpen)}>
+                  Dish, restaurant and description
+                </Action>
+                {metadataOpen && <RestaurantMetadataFields value={fields.metadata ?? {}} disabled={locked}
+                  onChange={(metadata) => change({ ...fields, metadata })} />}
+              </>
+            )}
             {clock.kind === "gap" && <Message error>This local time doesn’t exist in {zone}. Choose another time.</Message>}
             {clock.kind === "ambiguous" && (
               <>

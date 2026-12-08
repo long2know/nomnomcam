@@ -570,6 +570,10 @@ export type DiaryMealSummaryV1 = {
     entryTimeZone: string;
     diaryDate: string;
     totals: Nutrition;
+    /**
+     * Optional notebook description, for the current owner's diary.
+     */
+    description?: string;
 };
 
 export type DiaryHistoryPageV1 = {

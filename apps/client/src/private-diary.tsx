@@ -56,7 +56,7 @@ export function MealSummaries({ meals, range, groupByDate = false, children }: {
             {entries.map((meal) => (
               <MealRow key={meal.mealId} title={meal.title}
                 detail={`${formatEntryTime(meal.eatenAtUtc, meal.entryTimeZone)} · ${meal.entryTimeZone}`}
-                nutrition={meal.totals} href={mealHref(meal.mealId, range)} />
+                description={meal.description} nutrition={meal.totals} href={mealHref(meal.mealId, range)} />
             ))}
           </View>
         </LedgerSection>

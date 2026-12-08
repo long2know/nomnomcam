@@ -1700,7 +1700,8 @@
           "eatenAtUtc": { "type": "string", "format": "date-time" },
           "entryTimeZone": { "type": "string" },
           "diaryDate": { "type": "string", "format": "date" },
-          "totals": { "$ref": "#/components/schemas/Nutrition" }
+          "totals": { "$ref": "#/components/schemas/Nutrition" },
+          "description": { "type": "string", "maxLength": 240, "description": "Optional notebook description, for the current owner's diary." }
         }
       },
       "DiaryHistoryPageV1": {

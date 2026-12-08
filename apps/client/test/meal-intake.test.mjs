@@ -83,7 +83,11 @@ test("Add Meal recipe reads photo and pasted text and reviews half of one of fou
   assert.equal(await field("Recipe photo camera", group).getAttribute("capture"), "environment");
   assert.equal(await field("Meal photo file").count(), 0);
   const card = await syntheticCard(page);
-  await field("Recipe photo file", group).setInputFiles(card);
+  assert.equal(await main.evaluate((element, { mimeType, name, data }) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([Uint8Array.from(atob(data), (character) => character.charCodeAt(0))], name, { type: mimeType }));
+    return element.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }));
+  }, { name: card.name, mimeType: card.mimeType, data: card.buffer.toString("base64") }), false, "the active recipe picker handles the pasted photo");
   await photo.waitFor();
   const blob = await photo.getAttribute("src");
   assert.match(blob, /^blob:/);
@@ -151,6 +155,77 @@ test("Add Meal recipe reads photo and pasted text and reviews half of one of fou
   await unchangedDiary();
 });
 
+test("Add Meal restaurant uses published fractional serving nutrition and preserves notebook details", { timeout: 65_000 }, async (t) => {
+  const { page, main, button, field, row, watch, response, unchangedDiary } = await addMeal(t);
+  await button("Restaurant").press("Enter");
+  const group = main.getByRole("group", { name: "Restaurant dish lookup" });
+  const restaurantQuery = field("Restaurant or dish from restaurant", group);
+  const lookup = button("Find restaurant nutrition", group);
+  await restaurantQuery.fill("Cheeseburger Protein Style from In-N-Out");
+  assert.deepEqual(watch(), [], "opening Restaurant and typing does not search");
+  const found = response("/restaurants/lookup", "POST", 200);
+  await lookup.press("Enter");
+  const reply = await found;
+  assert.ok(await reply.request().headerValue("x-csrf-token"));
+  const { match, foods } = await reply.json();
+  assert.equal(match, "exact");
+  assert.equal(foods.length, 1);
+  const [reference] = foods;
+  assert.equal(reference.restaurant, "In-N-Out Burger");
+  assert.equal(reference.per100Grams, null);
+  assert.equal(reference.servings.find(({ unit }) => unit === "listed_serving").milligramsPerUnit, null);
+  await group.getByText("Nutrition for one listed serving · No documented weight", { exact: true }).waitFor();
+  const attribution = group.getByRole("link", { name: reference.source.publisher, exact: true });
+  assert.equal(await attribution.getAttribute("href"), reference.source.url);
+  await button("Select Cheeseburger Protein Style", group).press("Enter");
+  const selection = group.getByRole("group", { name: "Selected restaurant serving" });
+  const use = button("Use in draft", selection);
+  assert.equal(await field("Listed servings eaten", selection).inputValue(), "");
+  assert.equal(await use.isDisabled(), true);
+  await field("Listed servings eaten", selection).fill("0.5");
+  await selection.getByText("For the amount eaten: Calories: 140 kcal · Carbs: 5.5 g · Protein: 8 g · Fat: 9.5 g", { exact: true }).waitFor();
+  const title = "My cheeseburger";
+  const description = "Half of the lettuce-wrapped burger.";
+  await field("Meal dish name", selection).fill(title);
+  await field("Short meal description", selection).fill(description);
+  assert.equal(await field("Food name", row(1)).inputValue(), "");
+  await use.click();
+  await group.waitFor({ state: "detached" });
+  assert.deepEqual(watch(), ["POST /restaurants/lookup"], "Use does not save or confirm");
+  assert.equal(await field("Meal name").inputValue(), title);
+  assert.equal(await field("Quantity", row(1)).inputValue(), "0.5");
+  assert.equal(await row(2).count(), 0);
+  assert.equal(await field("Meal restaurant name").inputValue(), reference.restaurant);
+  assert.equal(await field("Short meal description").inputValue(), description);
+  const updatedDescription = `${description} No side.`;
+  await field("Short meal description").fill(updatedDescription);
+  const saving = response("/drafts", "POST", 201);
+  await button("Save unlogged draft").click();
+  const saved = await (await saving).json();
+  const [item] = saved.document.items;
+  assert.deepEqual(item.portion, { quantity: 0.5, unit: "listed_serving" });
+  assert.equal(item.weightMg, null, "unweighted servings do not gain a gram conversion");
+  assert.deepEqual(item.food, reference);
+  assert.deepEqual(item.nutrition, { kcalMilli: 140_000, carbsMg: 5_500, proteinMg: 8_000, fatMg: 9_500 });
+  assert.deepEqual(saved.document.metadata, { dishName: title, restaurantName: reference.restaurant, description: updatedDescription });
+  await unchangedDiary();
+
+  await page.waitForURL((url) => url.searchParams.get("draft") === saved.draftId);
+  await page.reload();
+  await field("Short meal description").waitFor();
+  assert.equal(await field("Short meal description").inputValue(), updatedDescription);
+  const confirming = response(`/drafts/${saved.draftId}/confirm`, "POST", 200);
+  await button("Log meal").click();
+  const receipt = await (await confirming).json();
+  await page.waitForURL(new RegExp(`/meal/${receipt.mealId}(?:\\?|$)`));
+  await main.getByText(`Restaurant: ${reference.restaurant}`, { exact: true }).waitFor();
+  await main.getByText(updatedDescription, { exact: true }).waitFor();
+  await main.getByRole("link", { name: "Back to history" }).click();
+  await main.getByRole("listitem").filter({ has: page.getByRole("link", { name: title, exact: true }) })
+    .getByText(updatedDescription, { exact: true }).waitFor();
+  assert.equal(watch().filter((entry) => entry.includes("/confirm")).length, 1);
+});
+
 async function addMeal(t) {
   const control = process.env.W5_FIXTURE_CONTROL;
   assert.ok(control, "Set W5_FIXTURE_CONTROL to the isolated Ollama fixture");
@@ -173,6 +248,7 @@ async function addMeal(t) {
   await field("Food name").waitFor();
   assert.equal(await button("Barcode").count(), 0);
   assert.equal(await button("Recipe").count(), 0);
+  assert.equal(await button("Restaurant").count(), 0);
   await main.getByRole("link", { name: "Sign in for meal photos" }).click();
   const address = `${randomUUID()}@example.test`;
   await field("Email address").fill(address);
@@ -180,7 +256,7 @@ async function addMeal(t) {
   await field("Six-digit code").fill((await getCode(address)).code);
   await button("Verify and sign in").click();
   await field("Meal name").waitFor();
-  for (const name of ["Meal photo", "Menu photo or text", "Barcode", "Recipe", "Manual entry", "Chat about this meal"]) {
+  for (const name of ["Meal photo", "Menu photo or text", "Barcode", "Recipe", "Restaurant", "Manual entry", "Chat about this meal"]) {
     const bounds = await button(name).boundingBox();
     assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 320 && bounds.y + bounds.height <= 780 &&
       bounds.height >= 44, `${name} is a visible touch target at 320 px`);

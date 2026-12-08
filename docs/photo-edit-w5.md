@@ -17,7 +17,7 @@
    first if analysis is available.
 3. Check the itemized estimates, ranges, and projected draft total. Background
    foods and alternative wholes are separate from foods counted on the plate.
-   Open **Chat about this meal** to see working totals and ask questions like
+   Open **Chat** to see working totals and ask questions like
    “What did the photo find?” or “What about macros?” **Enter** or **Send**
    sends your message; **Shift+Enter** adds a new line in the browser. Nutrition
    answers use the displayed preview or saved draft, even when Ollama is
@@ -102,8 +102,10 @@ including the narrow-screen fallback. It doesn't operate a physical phone
 camera or the phone's clipboard menu. On the real signed-in Add Meal route,
 synthetic cases verify menu photo review and exact typed lookup, on-device
 barcode decoding against the bundled USDA catalog, and recipe photo/text
-review and portion calculation. Each requires explicit use and saving, and
-none logs a meal automatically.
+review and portion calculation. A restaurant case checks a published half
+serving without invented grams and that the optional description survives
+saving and appears in History only after explicit logging. None of the
+intakes logs a meal automatically.
 
 The meal Chat case checks that a typed nutrition question sends no request,
 shows all four nutrients from a known rice estimate, and works when the model

@@ -24,6 +24,7 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
   const [pasteNotice, setPasteNotice] = useState<string>();
   const [pasteFocused, setPasteFocused] = useState(false);
   const photo = purpose === "meal" ? "photo" : `${purpose} photo`;
+  const photoLabel = `${purpose[0].toUpperCase()}${purpose.slice(1)} photo`;
 
   useEffect(() => () => { attempt.current++; }, []);
   useEffect(() => {
@@ -125,9 +126,9 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
     <>
       <ActionGroup>
         <input ref={camera} type="file" accept="image/*" capture="environment"
-          aria-label={`${purpose[0].toUpperCase()}${purpose.slice(1)} photo camera`} hidden disabled={disabled} onChange={choose} />
+          aria-label={`${photoLabel} camera`} hidden disabled={disabled} onChange={choose} />
         <input ref={upload} type="file" accept="image/jpeg,image/png,image/webp,.jpeg,.jpg,.png,.webp"
-          aria-label={`${purpose[0].toUpperCase()}${purpose.slice(1)} photo file`} hidden disabled={disabled} onChange={choose} />
+          aria-label={`${photoLabel} file`} hidden disabled={disabled} onChange={choose} />
         <Action variant={hasPhoto ? "secondary" : "primary"} disabled={disabled} onPress={() => camera.current?.click()}>
           {`Take ${photo}`}
         </Action>

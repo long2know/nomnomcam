@@ -85,6 +85,7 @@ for browser in chromium webkit; do
       meal-intake) scenarios=(
         'Add Meal barcode decodes local pixels and adds one USDA label serving only on Use'
         'Add Meal recipe reads photo and pasted text and reviews half of one of four portions'
+        'Add Meal restaurant uses published fractional serving nutrition and preserves notebook details'
       );;
     esac
     grep -qx "# pass ${#scenarios[@]}" "$log" && grep -qx '# skipped 0' "$log" ||

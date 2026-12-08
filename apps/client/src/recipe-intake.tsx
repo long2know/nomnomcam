@@ -279,8 +279,9 @@ function Ingredient({ row, number, disabled, review, onChange, onRemove }: {
       }
     }
   };
-  const units = row.food ? [...mass, ...row.food.servings.filter(({ unit }) => !mass.some(({ value }) => unit === value))
-    .map((serving) => ({ value: serving.unit, label: `${serving.label} (${formatPortion(serving.milligramsPerUnit / 1000, "g")})` }))] : [];
+  const units = row.food ? [...mass, ...row.food.servings.flatMap(({ unit, label, milligramsPerUnit }) =>
+    milligramsPerUnit === null || mass.some(({ value }) => unit === value) ? []
+      : [{ value: unit, label: `${label} (${formatPortion(milligramsPerUnit / 1000, "g")})` }])] : [];
   return (
     <View role="group" accessibilityLabel={`Recipe ingredient ${number}`} style={styles.group}>
       {row.evidence && <Caption>{`Read: ${row.evidence.name} · ${row.evidence.amount ?? "amount not stated"}${row.evidence.unit ? ` ${row.evidence.unit}` : ""}`}</Caption>}

@@ -71,6 +71,7 @@ export function MenuPhotoLookup({ disabled, selected, onSelect, onUseName }: Men
             onError={() => reset(null, "This menu photo could not be previewed. Choose another.")} />
           <ActionGroup>
             <Action disabled={disabled || reading} onPress={() => void read()}>Read menu photo</Action>
+            {reading && <Action variant="secondary" disabled={disabled} onPress={() => reset(null)}>Cancel reading and clear photo</Action>}
           </ActionGroup>
         </>
       )}
