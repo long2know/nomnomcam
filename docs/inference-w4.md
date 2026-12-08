@@ -19,10 +19,13 @@ of up to 100 eligible conversation models. Each model has `id`, `name`,
 `supportsVision`, `supportsCompletion`, and `reasoningEfforts`.
 Selection uses the case-sensitive `id`; input support and reasoning efforts
 come from the official SDK for this account, not hardcoded model names.
-Requirements, entitlement and catalog entries can change. Before sending a
-prompt the SDK retrieves and enforces the owner's organization-managed
-model rules. If the selected model or effort conflicts with those rules,
-NomNomCam fails without sending the prompt or choosing another model.
+Requirements, entitlement and catalog entries can change. Before opening
+a session, NomNomCam uses the SDK to resolve managed policy without running
+a policy helper. It declines policies requiring capabilities beyond
+read-only inference, such as managed hooks, plugins or MCP servers.
+The session enforces supported managed model rules. If policy cannot be
+verified or conflicts with the selected model or effort, NomNomCam fails
+without sending the prompt or choosing another model.
 
 Send these headers on the individual action to use GitHub Copilot:
 

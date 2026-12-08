@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Copilot;
 using Microsoft.Copilot.Rpc;
 using NomNomCam.Api.Diary;
@@ -58,6 +59,65 @@ public sealed class CopilotSdkTests
         Assert.Contains("recipe-extraction", options.SystemMessage.Content);
         var deny = options.Permissions.OnRequest!;
         Assert.IsType<PermissionDecisionReject>(await deny(null!, null!));
+    }
+
+    [Fact]
+    public async Task SessionlessPolicyResolutionUsesOnlyTheOwnerTokenAndAcceptsPassiveModelRestrictions()
+    {
+        const string token = "ghu_synthetic_test_token";
+        var session = CopilotSdk.SessionOptions(new("selected-model", "max"), new("system", "prompt", 10), token);
+        var policy = JsonSerializer.SerializeToElement(new { model = "selected-model", effortLevel = "max" });
+        await CopilotSdk.RequireReadOnlyPolicy(token, (request, _) =>
+        {
+            Assert.Equal(token, request.GitHubToken);
+            Assert.Equal(session.ClientName, request.ClientName);
+            Assert.Null(request.SelectionId);
+            Assert.Null(request.WorkingDirectory);
+            return Task.FromResult(new ManagedSettingsResolveResult
+            {
+                Account = "synthetic-owner",
+                Layers = [new() { Source = "server", Settings = policy }, new() { Source = "device" }],
+                Resolved = new() { ServerManaged = true, Settings = policy, ManagedKeys = ["model", "effortLevel"] }
+            });
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData("server", "hooks")]
+    [InlineData("server", "enabledPlugins")]
+    [InlineData("server", "mcpServers")]
+    [InlineData("server", "policyHelper")]
+    [InlineData("server", "futureSetting")]
+    [InlineData("device", "model")]
+    public async Task DisallowedManagedLayersAreRejectedEvenIfTheMergedModelLooksSafe(string source, string setting)
+    {
+        var activeLayer = JsonSerializer.SerializeToElement(new Dictionary<string, object?> { [setting] = new object() });
+        var safeModel = JsonSerializer.SerializeToElement(new { model = "selected-model" });
+        var failure = await Assert.ThrowsAsync<DiaryFailure>(() => CopilotSdk.RequireReadOnlyPolicy("ghu_synthetic_test_token", (_, _) =>
+            Task.FromResult(new ManagedSettingsResolveResult
+            {
+                Account = "synthetic-owner",
+                Layers = [new() { Source = source, Settings = activeLayer }],
+                Resolved = new() { ServerManaged = true, Settings = safeModel, ManagedKeys = ["model"] }
+            }), CancellationToken.None));
+        Assert.Equal(503, failure.Status);
+        Assert.Equal("copilot_unavailable", failure.Code);
+    }
+
+    [Theory]
+    [InlineData(null, false, false)]
+    [InlineData("synthetic-owner", true, false)]
+    [InlineData("synthetic-owner", false, true)]
+    public async Task UnconfirmedPolicyIsNotTreatedAsAnUnmanagedAccount(string? account, bool failClosed, bool stale)
+    {
+        var failure = await Assert.ThrowsAsync<DiaryFailure>(() => CopilotSdk.RequireReadOnlyPolicy("ghu_synthetic_test_token", (_, _) =>
+            Task.FromResult(new ManagedSettingsResolveResult
+            {
+                Account = account,
+                Diagnostics = stale ? [new() { Message = "synthetic stale policy warning", Path = "" }] : [],
+                Resolved = new() { FailClosed = failClosed }
+            }), CancellationToken.None));
+        Assert.Equal("copilot_unavailable", failure.Code);
     }
 
     [Theory]

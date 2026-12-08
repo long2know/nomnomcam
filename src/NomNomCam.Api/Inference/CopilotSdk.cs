@@ -11,6 +11,7 @@ internal sealed class CopilotSdk : ICopilotSdk
 {
     internal const string RuntimeVersion = "1.0.122";
     private const string Jpeg = "image/jpeg";
+    private const string PolicyClientName = "NomNomCam";
     private static string EmptyHome => Path.Combine(AppContext.BaseDirectory, "copilot-empty-home");
 
     internal static void RequireIsolationPaths()
@@ -69,6 +70,7 @@ internal sealed class CopilotSdk : ICopilotSdk
     {
         Model = selection.Model,
         Name = "NomNomCam suggestion",
+        ClientName = PolicyClientName,
         WorkingDirectory = CopilotSessionFiles.Workspace,
         EnableConfigDiscovery = false,
         SystemMessage = new()
@@ -183,6 +185,44 @@ internal sealed class CopilotSdk : ICopilotSdk
     private static Diary.DiaryFailure UnavailableModel() => new(422, "copilot_model_unavailable",
         "GitHub Copilot could not use this exact model and reasoning effort. Select another model or edit manually.");
 
+    internal static async Task RequireReadOnlyPolicy(string accessToken,
+        Func<ManagedSettingsResolveRequest, CancellationToken, Task<ManagedSettingsResolveResult>> resolve,
+        CancellationToken cancellation)
+    {
+        // Empty mode and EnableHostHooks=false do not suppress required managed hooks or plugins.
+        // Resolve through the SDK's shared per-account policy cache before creating a session; a
+        // sessionless request without a WorkingDirectory does not run the policy helper.
+        var result = await resolve(new() { GitHubToken = accessToken, ClientName = PolicyClientName }, cancellation);
+        if (string.IsNullOrWhiteSpace(result.Account) || result.Diagnostics is { Count: > 0 } ||
+            result.Layers?.Any(layer => layer.Source switch
+            {
+                "server" => !ReadOnlyDocument(layer.Settings),
+                "device" => layer.Settings is { ValueKind: not JsonValueKind.Null },
+                _ => true
+            }) == true)
+            throw UnavailablePolicy();
+        RequireReadOnlySettings(result.Resolved);
+    }
+
+    private static void RequireReadOnlySettings(ManagedSettingsResolvedData? settings)
+    {
+        if (settings is not { FailClosed: false, DeviceManaged: false, ClientManaged: not true,
+                PolicyHelperManaged: not true, PolicyHelperFailure: null } ||
+            settings.ServerManaged && settings.Settings is not { ValueKind: JsonValueKind.Object } ||
+            settings.ManagedKeys?.Any(key => !ReadOnlyKey(key)) == true || !ReadOnlyDocument(settings.Settings))
+            throw UnavailablePolicy();
+    }
+
+    private static bool ReadOnlyDocument(JsonElement? settings) =>
+        settings is null or { ValueKind: JsonValueKind.Null } ||
+        settings is { ValueKind: JsonValueKind.Object } document && document.EnumerateObject().All(entry => ReadOnlyKey(entry.Name));
+
+    private static bool ReadOnlyKey(string key) =>
+        key is "model" or "allowedModels" or "contextTier" or "effortLevel" or "autoTier" or "fusionTier" or "permissions";
+
+    private static Diary.DiaryFailure UnavailablePolicy() => new(503, "copilot_unavailable",
+        "GitHub Copilot policy could not be verified for read-only inference. Choose local inference or keep editing manually.");
+
     private static async ValueTask<bool> Retire(CopilotClient client)
     {
         var clean = true;
@@ -217,8 +257,10 @@ internal sealed class CopilotSdk : ICopilotSdk
             var toolAttempt = 0;
             try
             {
+                await RequireReadOnlyPolicy(accessToken, client.Rpc.ManagedSettings.ResolveAsync, cancellation);
                 var options = SessionOptions(selection, prompt, accessToken, () => Interlocked.Exchange(ref toolAttempt, 1));
                 session = await client.CreateSessionAsync(options, cancellation);
+                RequireReadOnlySettings(await session.Rpc.ManagedSettings.GetAsync(cancellation));
                 await RequireExactModel(selection, session.Rpc.Model.GetCurrentAsync,
                     session.Rpc.Model.SetAllowedModelsAsync, cancellation);
 
