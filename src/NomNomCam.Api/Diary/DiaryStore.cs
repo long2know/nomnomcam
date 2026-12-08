@@ -10,9 +10,9 @@ internal sealed record CorrectionTarget(string MealId, int ExpectedVersion);
 internal sealed record Draft(string DraftId, int Revision, DateTimeOffset ExpiresAtUtc, CorrectionTarget? Correction,
     DiaryDocument Document);
 internal sealed record ConfirmationResult(string MealId, int Version);
-internal sealed record Meal(string MealId, int Version, DateTimeOffset ConfirmedAtUtc, DiaryDocument Document);
+internal sealed record Meal(string MealId, int Version, DateTimeOffset ConfirmedAtUtc, DiaryDocument Document, bool HasPhoto);
 internal sealed record MealSummary(string MealId, int Version, string Title, DateTimeOffset EatenAtUtc,
-    string EntryTimeZone, DateOnly DiaryDate, Nutrition Totals);
+    string EntryTimeZone, DateOnly DiaryDate, Nutrition Totals, bool HasPhoto);
 internal sealed record HistoryPage(IReadOnlyList<MealSummary> Meals, string? NextCursor);
 internal sealed record DiaryDay(DateOnly DiaryDate, string TimeZone, long MealCount, Nutrition Totals,
     IReadOnlyList<MealSummary> Meals, string? NextCursor);
@@ -92,7 +92,7 @@ internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
         }, ct);
 
     public Task<ConfirmationResult> ConfirmAsync(string owner, string draftId, int expectedRevision, string key,
-        CancellationToken ct) =>
+        CancellationToken ct, byte[]? jpeg = null) =>
         WriteAsync(async () =>
         {
             var prior = await db.Receipts.AsNoTracking().Where(receipt => receipt.OwnerId == owner && receipt.Key == key)
@@ -152,6 +152,11 @@ internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
             meal.CarbsMg = totals.CarbsMg;
             meal.ProteinMg = totals.ProteinMg;
             meal.FatMg = totals.FatMg;
+            if (jpeg is not null)
+            {
+                await SavePhotoAsync(owner, meal.Id, jpeg, draft.CorrectionMealId is not null, ct);
+            }
+
             db.Confirmations.Add(new ConfirmationRow
             {
                 OwnerId = owner, DraftId = draftId, Revision = expectedRevision,
@@ -165,10 +170,50 @@ internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
     public async Task<Meal> GetMealAsync(string owner, string mealId, CancellationToken ct)
     {
         var row = await db.Meals.AsNoTracking().Where(meal => meal.OwnerId == owner && meal.Id == mealId)
-            .Select(meal => new { meal.Id, meal.Version, meal.ConfirmedAtUtcTicks, meal.DocumentJson })
+            .Select(meal => new
+            {
+                meal.Id, meal.Version, meal.ConfirmedAtUtcTicks, meal.DocumentJson,
+                HasPhoto = db.MealPhotos.Any(photo => photo.OwnerId == meal.OwnerId && photo.MealId == meal.Id)
+            })
             .SingleOrDefaultAsync(ct) ?? throw DiaryFailure.NotFound();
         return new Meal(row.Id, row.Version, FromTicks(row.ConfirmedAtUtcTicks),
-            ReadSnapshot<DiaryDocument>(row.DocumentJson));
+            ReadSnapshot<DiaryDocument>(row.DocumentJson), row.HasPhoto);
+    }
+
+    public async Task<byte[]> GetPhotoAsync(string owner, string mealId, CancellationToken ct) =>
+        await OwnedPhoto(owner, mealId).Select(photo => photo.Jpeg).SingleOrDefaultAsync(ct)
+        ?? throw DiaryFailure.NotFound();
+
+    public async Task RequireMealAsync(string owner, string mealId, CancellationToken ct)
+    {
+        if (!await db.Meals.AnyAsync(meal => meal.OwnerId == owner && meal.Id == mealId, ct))
+            throw DiaryFailure.NotFound();
+    }
+
+    public Task PutPhotoAsync(string owner, string mealId, byte[] jpeg, CancellationToken ct) =>
+        WriteAsync(async () =>
+        {
+            await RequireMealAsync(owner, mealId, ct);
+            await SavePhotoAsync(owner, mealId, jpeg, replace: true, ct);
+            return true;
+        }, ct);
+
+    public Task DeletePhotoAsync(string owner, string mealId, CancellationToken ct) =>
+        WriteAsync(async () =>
+        {
+            if (await OwnedPhoto(owner, mealId).ExecuteDeleteAsync(ct) == 0)
+                throw DiaryFailure.NotFound();
+            return true;
+        }, ct);
+
+    private IQueryable<MealPhotoRow> OwnedPhoto(string owner, string mealId) =>
+        db.MealPhotos.Where(photo => photo.OwnerId == owner && photo.MealId == mealId);
+
+    private async Task SavePhotoAsync(string owner, string mealId, byte[] jpeg, bool replace, CancellationToken ct)
+    {
+        if (!replace || await OwnedPhoto(owner, mealId)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(photo => photo.Jpeg, jpeg), ct) == 0)
+            db.MealPhotos.Add(new MealPhotoRow { OwnerId = owner, MealId = mealId, Jpeg = jpeg });
     }
 
     public Task DeleteMealAsync(string owner, string mealId, int expectedVersion, CancellationToken ct) =>
@@ -234,7 +279,7 @@ internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
         return query;
     }
 
-    private static async Task<HistoryPage> PageAsync(IQueryable<MealRow> query, DiaryDateRange range,
+    private async Task<HistoryPage> PageAsync(IQueryable<MealRow> query, DiaryDateRange range,
         HistoryPosition? after, int limit, CancellationToken ct)
     {
         if (after is { } position)
@@ -248,7 +293,8 @@ internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
             .ThenByDescending(meal => meal.Id).Take(limit + 1)
             .Select(meal => new MealSummary(meal.Id, meal.Version, meal.Title,
                 FromTicks(meal.EatenAtUtcTicks), meal.EntryTimeZone, meal.DiaryDate,
-                new Nutrition(meal.KcalMilli, meal.CarbsMg, meal.ProteinMg, meal.FatMg))).ToListAsync(ct);
+                new Nutrition(meal.KcalMilli, meal.CarbsMg, meal.ProteinMg, meal.FatMg),
+                db.MealPhotos.Any(photo => photo.OwnerId == meal.OwnerId && photo.MealId == meal.Id))).ToListAsync(ct);
         string? cursor = null;
         if (meals.Count > limit)
         {

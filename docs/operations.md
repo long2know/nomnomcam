@@ -165,11 +165,15 @@ mount. Use recent Docker (28+ for loopback publish isolation).
   missing asset or API response into the SPA. The app handles refreshes of
   known routes and distinguishes asset 404s from API problem responses.
 - The example applies a `10248k` body limit (10 MiB image plus 8 KiB multipart
-  framing) and a `130s` upstream read timeout only to plate analysis
-  (`/nomnomcam/api/v1/drafts/<id>/analyze`) and menu lookup
-  (`/nomnomcam/api/v1/inference/menu-photo`). The app still enforces image,
-  request body and 120-second processing bounds. Leave other routes and limits
-  unchanged. If you use an alternate mount, match both routes at that mount.
+  framing) and a `130s` upstream read timeout only to plate analysis and
+  optional-photo confirmation (`/nomnomcam/api/v1/drafts/<id>/analyze` and
+  `/nomnomcam/api/v1/drafts/<id>/confirm`), menu lookup
+  (`/nomnomcam/api/v1/inference/menu-photo`), and
+  the owner-only meal photo route (`/nomnomcam/api/v1/meals/<id>/photo`).
+  The app still enforces JSON and image body limits, the 120-second inference
+  budget, and a 30-second upload and sanitation budget on kept photos.
+  Leave other routes and limits unchanged and match the same paths if using
+  an alternate mount. Keep upload bodies out of proxy logs and captures.
 - Reject unapproved `Host` at the proxy, then pass the original allowlisted
   `Host` (including port if applicable) and the original `Origin` unchanged.
   Do not rewrite `Origin` to match `Host`. Strip incoming forwarding headers.
@@ -328,6 +332,16 @@ Verify that restored files are accessible to the app without exposing them
 to other host users. Store the manifest digest, original app UID/GID,
 version, source revision, and applied identity/diary migration IDs with it.
 Do not include the SMTP password or registry credentials.
+
+Explicitly kept meal photos are sanitized JPEGs inside the same SQLite DB
+(at most 2 MiB each), not files served by the proxy. The app does not encrypt
+the DB; protect the DB, WAL and backups with encrypted storage and restricted
+access. Removing a photo, meal or account deletes its live row, not bytes in
+past backups, sidecars or forensic copies. Offline account-deletion replay
+cascades to that account's kept photos on the staged copy. The ledger does not
+track individual meal or photo removals for active accounts; an older restore
+can contain them. Apply known individual removals before exposing a staged
+restore, and expire past copies under the same backup policy.
 
 ### Snapshot before a migration
 

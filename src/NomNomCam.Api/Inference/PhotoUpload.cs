@@ -23,6 +23,9 @@ internal sealed class PhotoUpload(int? baseRevision, string mediaType, MemoryStr
         Read(request, requiresRevision: true, cancellation);
 
     internal static Task<PhotoUpload> ReadMenuImage(HttpRequest request, CancellationToken cancellation) =>
+        ReadImage(request, cancellation);
+
+    internal static Task<PhotoUpload> ReadImage(HttpRequest request, CancellationToken cancellation) =>
         Read(request, requiresRevision: false, cancellation);
 
     private static async Task<PhotoUpload> Read(HttpRequest request, bool requiresRevision, CancellationToken cancellation)
@@ -105,7 +108,9 @@ internal sealed class PhotoUpload(int? baseRevision, string mediaType, MemoryStr
             ? "Send exactly one image file and one positive baseRevision." : "Send exactly one image file.");
     }
 
-    internal ReadOnlyMemory<byte> Sanitize(CancellationToken cancellation)
+    internal ReadOnlyMemory<byte> Sanitize(CancellationToken cancellation) => Sanitize(cancellation, int.MaxValue);
+
+    internal byte[] Sanitize(CancellationToken cancellation, int maxEncodedBytes)
     {
         if (!HasSignature(out var contiguous))
             throw Unsupported();
@@ -143,6 +148,9 @@ internal sealed class PhotoUpload(int? baseRevision, string mediaType, MemoryStr
         canvas.Flush();
         cancellation.ThrowIfCancellationRequested();
         using var encoded = clean.Encode(SKEncodedImageFormat.Jpeg, 85) ?? throw InvalidImage();
+        cancellation.ThrowIfCancellationRequested();
+        if (encoded.Size > maxEncodedBytes)
+            throw new DiaryFailure(413, "request_too_large", "The sanitized photo is too large to keep.");
         return encoded.ToArray();
     }
 

@@ -7,6 +7,7 @@ public sealed class DiaryDbContext(DbContextOptions<DiaryDbContext> options) : D
     internal DbSet<DiaryAccount> Accounts => Set<DiaryAccount>();
     internal DbSet<DraftRow> Drafts => Set<DraftRow>();
     internal DbSet<MealRow> Meals => Set<MealRow>();
+    internal DbSet<MealPhotoRow> MealPhotos => Set<MealPhotoRow>();
     internal DbSet<ConfirmationRow> Confirmations => Set<ConfirmationRow>();
     internal DbSet<ReceiptRow> Receipts => Set<ReceiptRow>();
 
@@ -82,6 +83,18 @@ public sealed class DiaryDbContext(DbContextOptions<DiaryDbContext> options) : D
                 .IsDescending(false, true, true, true);
             meal.HasOne<DiaryAccount>().WithMany().HasForeignKey(x => x.OwnerId).OnDelete(DeleteBehavior.Cascade);
         });
+
+        model.Entity<MealPhotoRow>(photo =>
+        {
+            photo.ToTable("diary_meal_photos", table => table.HasCheckConstraint("CK_diary_meal_photos_jpeg_size",
+                $"length(jpeg_data) BETWEEN 1 AND {MealPhotoRow.MaxJpegBytes}"));
+            photo.HasKey(x => new { x.OwnerId, x.MealId });
+            photo.Property(x => x.OwnerId).HasColumnName("owner_id");
+            photo.Property(x => x.MealId).HasColumnName("meal_id");
+            photo.Property(x => x.Jpeg).HasColumnName("jpeg_data").IsRequired();
+            photo.HasOne<MealRow>().WithOne().HasForeignKey<MealPhotoRow>(x => new { x.OwnerId, x.MealId })
+                .OnDelete(DeleteBehavior.Cascade);
+        });
     }
 }
 
@@ -133,4 +146,12 @@ internal sealed class MealRow
     public long CarbsMg { get; set; }
     public long ProteinMg { get; set; }
     public long FatMg { get; set; }
+}
+
+internal sealed class MealPhotoRow
+{
+    internal const int MaxJpegBytes = 2 * 1024 * 1024;
+    public required string OwnerId { get; init; }
+    public required string MealId { get; init; }
+    public required byte[] Jpeg { get; init; }
 }

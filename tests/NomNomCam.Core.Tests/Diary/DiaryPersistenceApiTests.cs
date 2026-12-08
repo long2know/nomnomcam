@@ -175,7 +175,7 @@ public sealed class DiaryPersistenceApiTests
         await host.Services.MigrateDiaryAsync();
         Assert.Equal("wal", await host.ScalarAsync("PRAGMA journal_mode"));
         Assert.Equal("TestIdentitySeam", await host.ScalarAsync("SELECT MigrationId FROM __identity_migrations"));
-        Assert.Equal(1L, await host.ScalarAsync("SELECT count(*) FROM __diary_migrations"));
+        Assert.Equal("20261208044500_KeptMealPhotos", await host.ScalarAsync("SELECT max(MigrationId) FROM __diary_migrations"));
         Assert.Equal(0L, await host.ScalarAsync("SELECT count(*) FROM pragma_foreign_key_check"));
 
         await host.ScalarAsync("DELETE FROM accounts WHERE id = $owner", Alice);

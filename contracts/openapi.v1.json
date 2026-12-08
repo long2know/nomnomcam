@@ -475,7 +475,7 @@
       "post": {
         "operationId": "confirmDiaryDraft",
         "summary": "Atomically confirm a draft or replace the version it corrects",
-        "description": "Retrying the same account/key and draft revision returns the original meal ID and version. A different key for an already confirmed revision also replays it. No receipt contains meal details.",
+        "description": "JSON confirms without keeping a new photo. Multipart explicitly opts into keeping one sanitized photo atomically with confirmation. Retry of the same draft and revision returns the original receipt without changing the photo, even with a different image or a new key. No receipt contains meal details.",
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/DraftId" },
@@ -489,7 +489,13 @@
         ],
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DiaryDraftRevisionV1" } } }
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/DiaryDraftRevisionV1" } },
+            "multipart/form-data": {
+              "schema": { "$ref": "#/components/schemas/DiaryDraftPhotoConfirmationV1" },
+              "encoding": { "image": { "contentType": "image/jpeg, image/png, image/webp" } }
+            }
+          }
         },
         "responses": {
           "200": {
@@ -500,10 +506,14 @@
             },
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MealConfirmationV1" } } }
           },
+          "400": { "$ref": "#/components/responses/ApiProblem" },
           "401": { "$ref": "#/components/responses/ApiProblem" },
           "403": { "$ref": "#/components/responses/ApiProblem" },
           "404": { "$ref": "#/components/responses/DiaryNotFound" },
+          "408": { "$ref": "#/components/responses/ApiProblem" },
           "409": { "$ref": "#/components/responses/DiaryConflict" },
+          "413": { "$ref": "#/components/responses/ApiProblem" },
+          "415": { "$ref": "#/components/responses/ApiProblem" },
           "422": { "$ref": "#/components/responses/ApiProblem" },
           "503": { "$ref": "#/components/responses/DiaryBusy" },
           "default": { "$ref": "#/components/responses/ApiProblem" }
@@ -588,7 +598,7 @@
       },
       "delete": {
         "operationId": "deleteDiaryMeal",
-        "summary": "Delete the expected confirmed meal version, its snapshot and any open correction drafts",
+        "summary": "Delete the expected confirmed meal version, its snapshot, kept photo and any open correction drafts",
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/SameOrigin" },
@@ -601,6 +611,82 @@
           "403": { "$ref": "#/components/responses/ApiProblem" },
           "404": { "$ref": "#/components/responses/DiaryNotFound" },
           "409": { "$ref": "#/components/responses/DiaryConflict" },
+          "503": { "$ref": "#/components/responses/DiaryBusy" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
+    "/api/v1/meals/{mealId}/photo": {
+      "parameters": [{ "$ref": "#/components/parameters/MealId" }],
+      "get": {
+        "operationId": "getDiaryMealPhoto",
+        "summary": "Read the kept photo of an owned meal",
+        "security": [{ "nomNomCamSession": [] }],
+        "responses": {
+          "200": {
+            "description": "Sanitized JPEG preview; no more than 1600 pixels on the longest side and 2 MiB encoded",
+            "headers": {
+              "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" },
+              "X-Content-Type-Options": { "schema": { "type": "string", "const": "nosniff" } }
+            },
+            "content": { "image/jpeg": { "schema": { "type": "string", "format": "binary" } } }
+          },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "404": { "$ref": "#/components/responses/DiaryNotFound" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      },
+      "put": {
+        "operationId": "putDiaryMealPhoto",
+        "summary": "Explicitly keep or replace one photo on an owned meal",
+        "description": "Stores a sanitized JPEG without changing the meal document or version. Original uploads are never saved.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object", "additionalProperties": false, "required": ["image"],
+                "properties": {
+                  "image": { "type": "string", "format": "binary", "description": "One still JPEG, PNG or WebP of at most 10 MiB and 24 megapixels." }
+                }
+              },
+              "encoding": { "image": { "contentType": "image/jpeg, image/png, image/webp" } }
+            }
+          }
+        },
+        "responses": {
+          "204": { "$ref": "#/components/responses/NoContent" },
+          "400": { "$ref": "#/components/responses/ApiProblem" },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "403": { "$ref": "#/components/responses/ApiProblem" },
+          "404": { "$ref": "#/components/responses/DiaryNotFound" },
+          "408": { "$ref": "#/components/responses/ApiProblem" },
+          "413": { "$ref": "#/components/responses/ApiProblem" },
+          "415": { "$ref": "#/components/responses/ApiProblem" },
+          "422": { "$ref": "#/components/responses/ApiProblem" },
+          "503": { "$ref": "#/components/responses/DiaryBusy" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      },
+      "delete": {
+        "operationId": "deleteDiaryMealPhoto",
+        "summary": "Remove the kept photo without changing the meal",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" }
+        ],
+        "responses": {
+          "204": { "$ref": "#/components/responses/NoContent" },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "403": { "$ref": "#/components/responses/ApiProblem" },
+          "404": { "$ref": "#/components/responses/DiaryNotFound" },
           "503": { "$ref": "#/components/responses/DiaryBusy" },
           "default": { "$ref": "#/components/responses/ApiProblem" }
         }
@@ -1296,6 +1382,15 @@
           "expectedRevision": { "type": "integer", "minimum": 1 }
         }
       },
+      "DiaryDraftPhotoConfirmationV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["baseRevision", "image"],
+        "properties": {
+          "baseRevision": { "type": "integer", "minimum": 1, "description": "Current draft revision (send as one form field)." },
+          "image": { "type": "string", "format": "binary", "description": "One still JPEG, PNG or WebP of at most 10 MiB and 24 megapixels." }
+        }
+      },
       "DiaryMealVersionV1": {
         "type": "object",
         "additionalProperties": false,
@@ -1321,7 +1416,8 @@
           "mealId": { "type": "string", "format": "uuid" },
           "version": { "type": "integer", "minimum": 1 },
           "confirmedAtUtc": { "type": "string", "format": "date-time" },
-          "document": { "$ref": "#/components/schemas/DiaryDocumentV1" }
+          "document": { "$ref": "#/components/schemas/DiaryDocumentV1" },
+          "hasPhoto": { "type": "boolean", "description": "Whether this confirmed meal currently has a kept photo." }
         }
       },
       "DiaryMealSummaryV1": {
@@ -1335,7 +1431,8 @@
           "eatenAtUtc": { "type": "string", "format": "date-time" },
           "entryTimeZone": { "type": "string" },
           "diaryDate": { "type": "string", "format": "date" },
-          "totals": { "$ref": "#/components/schemas/Nutrition" }
+          "totals": { "$ref": "#/components/schemas/Nutrition" },
+          "hasPhoto": { "type": "boolean", "description": "Whether this confirmed meal currently has a kept photo." }
         }
       },
       "DiaryHistoryPageV1": {

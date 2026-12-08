@@ -407,6 +407,17 @@ export type DiaryDraftRevisionV1 = {
     expectedRevision: number;
 };
 
+export type DiaryDraftPhotoConfirmationV1 = {
+    /**
+     * Current draft revision (send as one form field).
+     */
+    baseRevision: number;
+    /**
+     * One still JPEG, PNG or WebP of at most 10 MiB and 24 megapixels.
+     */
+    image: Blob | File;
+};
+
 export type DiaryMealVersionV1 = {
     expectedVersion: number;
 };
@@ -421,6 +432,10 @@ export type DiaryMealV1 = {
     version: number;
     confirmedAtUtc: string;
     document: DiaryDocumentV1;
+    /**
+     * Whether this confirmed meal currently has a kept photo.
+     */
+    hasPhoto?: boolean;
 };
 
 export type DiaryMealSummaryV1 = {
@@ -431,6 +446,10 @@ export type DiaryMealSummaryV1 = {
     entryTimeZone: string;
     diaryDate: string;
     totals: Nutrition;
+    /**
+     * Whether this confirmed meal currently has a kept photo.
+     */
+    hasPhoto?: boolean;
 };
 
 export type DiaryHistoryPageV1 = {
@@ -1312,6 +1331,10 @@ export type ConfirmDiaryDraftErrors = {
     /**
      * Typed request failure
      */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
     401: ApiProblemV1;
     /**
      * Typed request failure
@@ -1322,9 +1345,21 @@ export type ConfirmDiaryDraftErrors = {
      */
     404: unknown;
     /**
+     * Typed request failure
+     */
+    408: ApiProblemV1;
+    /**
      * draft_revision_conflict, meal_version_conflict, or idempotency_conflict
      */
     409: unknown;
+    /**
+     * Typed request failure
+     */
+    413: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    415: ApiProblemV1;
     /**
      * Typed request failure
      */
@@ -1521,6 +1556,172 @@ export type GetDiaryMealResponses = {
 };
 
 export type GetDiaryMealResponse = GetDiaryMealResponses[keyof GetDiaryMealResponses];
+
+export type DeleteDiaryMealPhotoData = {
+    body?: never;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path: {
+        mealId: string;
+    };
+    query?: never;
+    url: '/api/v1/meals/{mealId}/photo';
+};
+
+export type DeleteDiaryMealPhotoErrors = {
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * not_found: unavailable or not owned by the current account
+     */
+    404: unknown;
+    /**
+     * diary_busy: bounded SQLite lock wait exhausted; retry confirmation with the same idempotency key
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type DeleteDiaryMealPhotoError = DeleteDiaryMealPhotoErrors[keyof DeleteDiaryMealPhotoErrors];
+
+export type DeleteDiaryMealPhotoResponses = {
+    /**
+     * Succeeded
+     */
+    204: void;
+};
+
+export type DeleteDiaryMealPhotoResponse = DeleteDiaryMealPhotoResponses[keyof DeleteDiaryMealPhotoResponses];
+
+export type GetDiaryMealPhotoData = {
+    body?: never;
+    path: {
+        mealId: string;
+    };
+    query?: never;
+    url: '/api/v1/meals/{mealId}/photo';
+};
+
+export type GetDiaryMealPhotoErrors = {
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * not_found: unavailable or not owned by the current account
+     */
+    404: unknown;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type GetDiaryMealPhotoError = GetDiaryMealPhotoErrors[keyof GetDiaryMealPhotoErrors];
+
+export type GetDiaryMealPhotoResponses = {
+    /**
+     * Sanitized JPEG preview; no more than 1600 pixels on the longest side and 2 MiB encoded
+     */
+    200: Blob | File;
+};
+
+export type GetDiaryMealPhotoResponse = GetDiaryMealPhotoResponses[keyof GetDiaryMealPhotoResponses];
+
+export type PutDiaryMealPhotoData = {
+    body: {
+        /**
+         * One still JPEG, PNG or WebP of at most 10 MiB and 24 megapixels.
+         */
+        image: Blob | File;
+    };
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path: {
+        mealId: string;
+    };
+    query?: never;
+    url: '/api/v1/meals/{mealId}/photo';
+};
+
+export type PutDiaryMealPhotoErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * not_found: unavailable or not owned by the current account
+     */
+    404: unknown;
+    /**
+     * Typed request failure
+     */
+    408: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    413: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    415: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    422: ApiProblemV1;
+    /**
+     * diary_busy: bounded SQLite lock wait exhausted; retry confirmation with the same idempotency key
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type PutDiaryMealPhotoError = PutDiaryMealPhotoErrors[keyof PutDiaryMealPhotoErrors];
+
+export type PutDiaryMealPhotoResponses = {
+    /**
+     * Succeeded
+     */
+    204: void;
+};
+
+export type PutDiaryMealPhotoResponse = PutDiaryMealPhotoResponses[keyof PutDiaryMealPhotoResponses];
 
 export type OpenMealEditDraftData = {
     body: DiaryMealVersionV1;

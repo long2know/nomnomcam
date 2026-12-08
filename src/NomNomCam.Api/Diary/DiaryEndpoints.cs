@@ -35,6 +35,9 @@ public static class DiaryEndpoints
         diary.MapGet("/diary", GetDiary);
         diary.MapGet("/meals", GetHistory);
         diary.MapGet("/meals/{mealId}", GetMeal);
+        diary.MapGet("/meals/{mealId}/photo", GetMealPhoto);
+        diary.MapPut("/meals/{mealId}/photo", PutMealPhoto);
+        diary.MapDelete("/meals/{mealId}/photo", DeleteMealPhoto);
         diary.MapPost("/meals/{mealId}/edit-draft", OpenCorrection);
         diary.MapDelete("/meals/{mealId}", DeleteMeal);
         return diary;
@@ -93,6 +96,13 @@ public static class DiaryEndpoints
                     "Supply a single Idempotency-Key with 1–128 ASCII letters, digits, or .-_: characters.");
             }
 
+            if (http.Request.HasFormContentType)
+            {
+                var id = ResourceId(draftId);
+                var (revision, jpeg) = await ReadKeptPhotoAsync(http.Request, withRevision: true, ct);
+                return Results.Ok(await store.ConfirmAsync(owner, id, revision, key, ct, jpeg));
+            }
+
             var input = await ReadBody<ConfirmDraftInput>(http, ct);
             return Results.Ok(await store.ConfirmAsync(owner, ResourceId(draftId),
                 Positive(input.ExpectedRevision, "expectedRevision"), key, ct));
@@ -120,6 +130,57 @@ public static class DiaryEndpoints
 
     private static Task<IResult> GetMeal(HttpContext http, string mealId, DiaryStore store) => Handle(http,
         async (owner, ct) => Results.Ok(await store.GetMealAsync(owner, ResourceId(mealId), ct)));
+
+    private static Task<IResult> GetMealPhoto(HttpContext http, string mealId, DiaryStore store) => Handle(http,
+        async (owner, ct) =>
+        {
+            var jpeg = await store.GetPhotoAsync(owner, ResourceId(mealId), ct);
+            http.Response.Headers.XContentTypeOptions = "nosniff";
+            return Results.Bytes(jpeg, "image/jpeg");
+        });
+
+    private static Task<IResult> PutMealPhoto(HttpContext http, string mealId, DiaryStore store) => Handle(http,
+        async (owner, ct) =>
+        {
+            var id = ResourceId(mealId);
+            await store.RequireMealAsync(owner, id, ct);
+            OnlyQuery(http);
+            var (_, jpeg) = await ReadKeptPhotoAsync(http.Request, withRevision: false, ct);
+            // Recheck the meal under the same writer lock as attachment; it may have been deleted during upload.
+            await store.PutPhotoAsync(owner, id, jpeg, ct);
+            return Results.NoContent();
+        });
+
+    private static Task<IResult> DeleteMealPhoto(HttpContext http, string mealId, DiaryStore store) => Handle(http,
+        async (owner, ct) =>
+        {
+            await store.DeletePhotoAsync(owner, ResourceId(mealId), ct);
+            return Results.NoContent();
+        });
+
+    private static async Task<(int Revision, byte[] Jpeg)> ReadKeptPhotoAsync(HttpRequest request, bool withRevision,
+        CancellationToken ct)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        try
+        {
+            using var upload = await (withRevision
+                ? PhotoUpload.Read(request, deadline.Token) : PhotoUpload.ReadImage(request, deadline.Token));
+            return (withRevision ? upload.BaseRevision : 0, upload.Sanitize(deadline.Token, MealPhotoRow.MaxJpegBytes));
+        }
+        catch (BadHttpRequestException error) when (error.StatusCode == 408)
+        {
+            throw SlowPhotoUpload();
+        }
+        catch (Exception error) when (!ct.IsCancellationRequested && deadline.IsCancellationRequested &&
+            error is OperationCanceledException or IOException)
+        {
+            throw SlowPhotoUpload();
+        }
+    }
+
+    private static DiaryFailure SlowPhotoUpload() => new(408, "photo_upload_timeout", "Sending or processing the photo took too long.");
 
     private static Task<IResult> OpenCorrection(HttpContext http, string mealId, DiaryStore store) => Handle(http,
         async (owner, ct) =>

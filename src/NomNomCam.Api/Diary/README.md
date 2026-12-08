@@ -13,17 +13,21 @@ with `npm --prefix apps/client run typegen`.
 | `GET /drafts/{draftId}` | — | `200 Draft` |
 | `PATCH /drafts/{draftId}` | `{ expectedRevision, document: DocumentInput, proposalToken? }` | `200 Draft`, incremented revision |
 | `DELETE /drafts/{draftId}` | `?expectedRevision=N` | `204` |
-| `POST /drafts/{draftId}/confirm` | `{ expectedRevision }` and `Idempotency-Key` header | `200 { mealId, version }`, including on a replay |
+| `POST /drafts/{draftId}/confirm` | JSON `{ expectedRevision }` or multipart `baseRevision` + `image`; `Idempotency-Key` header | `200 { mealId, version }`, including on a replay |
 | `GET /diary` | Optional `date` (`YYYY-MM-DD`, defaults to today in the account's zone), `limit` (1–50, default 20) | `200 { diaryDate, timeZone, mealCount, totals, meals: MealSummary[], nextCursor }` |
 | `GET /meals` | Optional inclusive `from` and `to` (`YYYY-MM-DD`), `cursor`, `limit` (1–50, default 20) | `200 { meals: MealSummary[], nextCursor }` |
 | `GET /meals/{mealId}` | — | `200 Meal` |
+| `GET /meals/{mealId}/photo` | — | `200 image/jpeg`, `404` if no owned photo |
+| `PUT /meals/{mealId}/photo` | Multipart `image` only | `204`, attaches or replaces |
+| `DELETE /meals/{mealId}/photo` | — | `204`, removes photo only; `404` if no owned photo |
 | `POST /meals/{mealId}/edit-draft` | `{ expectedVersion }` | `201 Draft`, mounted draft URL in `Location` |
 | `DELETE /meals/{mealId}` | `?expectedVersion=N` | `204` |
 
 `Draft = { draftId, revision, expiresAtUtc, correction, document }` where
 `correction` is `null` or `{ mealId, expectedVersion }`.
-`Meal = { mealId, version, confirmedAtUtc, document }`.
-`MealSummary = { mealId, version, title, eatenAtUtc, entryTimeZone, diaryDate, totals }`.
+`Meal = { mealId, version, confirmedAtUtc, document, hasPhoto }`.
+`MealSummary = { mealId, version, title, eatenAtUtc, entryTimeZone, diaryDate, totals, hasPhoto }`.
+`hasPhoto` is a boolean existence flag, not an image URL or image data.
 IDs are opaque strings. Versions and revisions start at 1.
 
 ### Draft editor
@@ -114,10 +118,20 @@ another meal. A key reused for another intent is `409 idempotency_conflict`.
 A failed mutation does not reserve the key. Corrections can only replace the
 version they were opened against.
 
+For an explicit Keep photo confirmation, send `multipart/form-data` with one
+positive integer text field `baseRevision` and one `image` file part. In a
+browser send `FormData` and let the browser supply the content type and boundary.
+Generated TypeScript exposes the multipart fields as `DiaryDraftPhotoConfirmationV1`;
+`ConfirmDiaryDraftData["body"]` still describes the JSON form.
+The photo and confirmed revision commit together. Invalid photo input does not
+log the meal or reserve the key. A valid replay does not add, replace or restore
+the photo even if its payload differs. JSON confirmation keeps no new photo and
+leaves any existing photo alone when confirming a correction.
+
 Module errors are `application/problem+json` with `{ type, title, status, code,
 requestId, detail? }`. Malformed input is `400` (`invalid_request`,
 `invalid_idempotency_key`, `invalid_cursor` as applicable); invalid diary
-content is `422 invalid_diary`. Write bodies require a JSON content type
+content is `422 invalid_diary`. Ordinary diary write bodies require a JSON content type
 (`415 unsupported_media_type`) and are capped at 256 KiB (`413 request_too_large`).
 A missing, discarded, expired or unowned
 resource is `404 not_found` (a confirm receipt is the exception for a consumed
@@ -135,6 +149,23 @@ remaining summaries. Newer inserts don't shift the continuation; a correction
 that changes its ordering fields can move a row across pages. Private responses
 are `Cache-Control: private, no-store`.
 
+### Kept photos
+
+Only explicit multipart confirmation or `PUT /meals/{mealId}/photo` retains
+an image. Selection, analysis, chat, opening a correction, and reusing a past
+meal never copy one into a new entry. Retention does not call an inference
+provider or pass a kept photo to a model. Photo-only updates don't change meal
+versions or nutrition data.
+
+Upload one still JPEG, PNG or WebP (up to 10 MiB and 24 megapixels; multipart
+body up to 10 MiB + 8 KiB). Upload and sanitation have a 30-second budget.
+The server decodes, orients and re-encodes the pixels into a JPEG (longest
+edge at most 1600 pixels, encoded size at most 2 MiB), without retaining the
+original, filename or metadata. Malformed multipart returns `400`, unsupported
+image types `415`, damaged images `422`, size limit violations `413`, and
+upload timeouts `408`. The authenticated owner gets the JPEG with
+`Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff`.
+
 ### Hosting and storage
 
 The host registers `services.AddDiary(sp => sp.GetRequiredService<NomNomCamDatabase>().ConnectionString)`,
@@ -150,7 +181,10 @@ private rows cascade on account deletion. Non-deferred write transactions
 serialize revision/receipt reads and updates with SQLite's single writer;
 reads use WAL, with a deferred snapshot for a diary day's aggregate and page.
 The indexed live meal row holds the current confirmed snapshot and totals.
-Deleting it removes that snapshot and any open correction drafts for the meal.
+One optional JPEG lives in `diary_meal_photos`, tied to the meal by a composite
+owner/meal foreign key. Deleting a meal removes its snapshot, photo and open
+correction drafts. Account deletion (including offline replay) cascades through
+meals to photos. See [encrypted backup and restore handling](../../../docs/operations.md#cold-backup-deletion-ledger-and-restore).
 The only retained confirmation data is opaque IDs, keys and revisions/versions,
 for exact retries while the account exists. Row deletion doesn't scrub old
 backups or forensic copies of the SQLite files.
