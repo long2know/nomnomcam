@@ -8,6 +8,7 @@ import type {
 import type { PhotoAttachment } from "./photo-picker";
 import { comparisonRetryAt, copilotGuidance, localModel, retryMatches, sameModel, type ComparisonAttempt, type InferenceSelection } from "./inference-selection";
 import { useModelSettings } from "./model-settings";
+import { formatPortion } from "./nutrition";
 import { useSession } from "./session";
 import { ApiError } from "./web-api";
 
@@ -466,7 +467,7 @@ export function useDraftInference() {
         setLookup(undefined);
         setChatQuestion(undefined);
         if (context.basis === "photo") settlePhoto("superseded");
-        addChatMessages({ speaker: "assistant", selection, proposed: true, text: editDescription(reply), snapshot: {
+        addChatMessages({ speaker: "assistant", selection, proposed: true, text: editDescription(reply, context.before), snapshot: {
           source: "chat", title: "Proposed total", description: "Not applied.", document: reply.preview,
         } });
       } else if (reply.decision === "answer" && reply.answer) {
@@ -526,12 +527,19 @@ export function useDraftInference() {
 
 export type DraftInference = ReturnType<typeof useDraftInference>;
 
-function editDescription(reply: ProposeDiaryDraftEditResponse & ProposalShape) {
+function editDescription(reply: ProposeDiaryDraftEditResponse & ProposalShape, before: DiaryDocumentV1) {
   const operation = reply.proposal.operations[0];
-  if ("itemId" in operation) {
-    const row = reply.preview.items.find((item) => item.id === operation.itemId);
-    if (row && operation.kind === "replaceFood") return `I’ve changed the food to ${row.name} in the preview.`;
-    if (row && operation.kind === "setPortion") return `I’ve updated the portion for ${row.name} in the preview.`;
+  const row = operation.kind === "addItem" ? reply.preview.items.find((item) => !before.items.some((old) => old.id === item.id)) :
+    (operation.kind === "removeItem" ? before : reply.preview).items.find((item) => item.id === operation.itemId);
+  if (row) {
+    switch (operation.kind) {
+      case "replaceFood": return `I’ve changed the food to ${row.name} in the preview.`;
+      case "setPortion": return `I’ve updated the portion for ${row.name} to ${formatPortion(row.portion.quantity, row.portion.unit)} in the preview.`;
+      case "include": return `The preview now counts ${row.name}.`;
+      case "exclude": return `The preview no longer counts ${row.name}.`;
+      case "removeItem": return `I’ve removed ${row.name} from the preview.`;
+      case "addItem": return `I’ve added ${row.name} · ${formatPortion(row.portion.quantity, row.portion.unit)} to the preview.`;
+    }
   }
   return "Your change is ready to review.";
 }
