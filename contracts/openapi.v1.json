@@ -214,6 +214,33 @@
         }
       }
     },
+    "/api/v1/foods/barcode": {
+      "get": {
+        "operationId": "lookupBarcode",
+        "summary": "Find an exact GTIN in the bundled mass-based USDA branded food catalog",
+        "description": "Validates the GS1 check digit and normalizes to 14 digits. Read-only and offline on the server. No match is returned for unlisted or unsupported labels.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          {
+            "in": "query", "name": "code", "required": true,
+            "schema": { "type": "string", "pattern": "^(?:[0-9]{8}|[0-9]{12}|[0-9]{13}|[0-9]{14})$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The exact label snapshot or null, never a similar food",
+            "headers": {
+              "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BarcodeLookupV1" } } }
+          },
+          "400": { "$ref": "#/components/responses/ApiProblem" },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
     "/api/v1/drafts": {
       "post": {
         "operationId": "createDiaryDraft",
@@ -1089,6 +1116,28 @@
         "required": ["foods"],
         "properties": {
           "foods": { "type": "array", "maxItems": 30, "items": { "$ref": "#/components/schemas/FoodV1" } }
+        }
+      },
+      "BarcodeLookupV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["gtin", "match"],
+        "properties": {
+          "gtin": { "type": "string", "pattern": "^[0-9]{14}$" },
+          "match": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["brand", "food"],
+                "properties": {
+                  "brand": { "type": "string", "minLength": 1 },
+                  "food": { "$ref": "#/components/schemas/FoodV1" }
+                }
+              },
+              { "type": "null" }
+            ]
+          }
         }
       },
       "MenuPhotoLookupV1": {

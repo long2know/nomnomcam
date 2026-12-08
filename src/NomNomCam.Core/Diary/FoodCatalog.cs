@@ -68,7 +68,7 @@ public static class FoodCatalog
     }
 
     public static FoodSnapshot? Find(string foodId, int version) =>
-        Versions.GetValueOrDefault((foodId, version));
+        Versions.GetValueOrDefault((foodId, version)) ?? BrandedFoodCatalog.Find(foodId, version);
 
     private static SearchEntry Index(FoodSnapshot food, string? aliases = null)
     {

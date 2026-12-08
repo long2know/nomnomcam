@@ -245,6 +245,14 @@ export type FoodSearchV1 = {
     foods: Array<FoodV1>;
 };
 
+export type BarcodeLookupV1 = {
+    gtin: string;
+    match: {
+        brand: string;
+        food: FoodV1;
+    } | null;
+};
+
 export type MenuPhotoLookupV1 = {
     schemaVersion: 'menu-extraction.v1';
     /**
@@ -770,6 +778,41 @@ export type SearchFoodsResponses = {
 };
 
 export type SearchFoodsResponse = SearchFoodsResponses[keyof SearchFoodsResponses];
+
+export type LookupBarcodeData = {
+    body?: never;
+    path?: never;
+    query: {
+        code: string;
+    };
+    url: '/api/v1/foods/barcode';
+};
+
+export type LookupBarcodeErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type LookupBarcodeError = LookupBarcodeErrors[keyof LookupBarcodeErrors];
+
+export type LookupBarcodeResponses = {
+    /**
+     * The exact label snapshot or null, never a similar food
+     */
+    200: BarcodeLookupV1;
+};
+
+export type LookupBarcodeResponse = LookupBarcodeResponses[keyof LookupBarcodeResponses];
 
 export type CreateDiaryDraftData = {
     body: DiaryDocumentInputV1;

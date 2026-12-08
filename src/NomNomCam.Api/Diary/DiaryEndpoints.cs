@@ -27,6 +27,7 @@ public static class DiaryEndpoints
     {
         var diary = app.MapGroup("/api/v1").RequireAuthorization();
         diary.MapGet("/foods", (Delegate)Search);
+        diary.MapGet("/foods/barcode", (Delegate)Barcode);
         diary.MapPost("/drafts", CreateDraft);
         diary.MapGet("/drafts/{draftId}", GetDraft);
         diary.MapPatch("/drafts/{draftId}", UpdateDraft);
@@ -50,6 +51,15 @@ public static class DiaryEndpoints
         }
 
         return Task.FromResult(Results.Ok(new { foods = FoodCatalog.Search(query, Limit(http, 30)) }));
+    });
+
+    private static Task<IResult> Barcode(HttpContext http) => Handle(http, (_, _) =>
+    {
+        OnlyQuery(http, "code");
+        if (!Gtin.TryNormalize(Query(http, "code"), out var gtin))
+            throw new DiaryFailure(400, "invalid_barcode", "Supply a GTIN-8, UPC-A, EAN-13, or GTIN-14 with a valid check digit.");
+
+        return Task.FromResult(Results.Ok(new { gtin, match = BrandedFoodCatalog.FindByGtin(gtin) }));
     });
 
     private static Task<IResult> CreateDraft(HttpContext http, DiaryStore store) => Handle(http, async (owner, ct) =>

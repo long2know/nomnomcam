@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <EmbeddedResource Include="Diary/fndds-2021-2023.tsv" LogicalName="NomNomCam.Core.Diary.fndds-2021-2023.tsv" />
+    <EmbeddedResource Include="Diary/branded-us-2026-10-29.tsv.gz" LogicalName="NomNomCam.Core.Diary.branded-us-2026-10-29.tsv.gz" />
   </ItemGroup>
 </Project>
