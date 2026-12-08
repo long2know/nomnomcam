@@ -14,7 +14,7 @@ public sealed class DiaryEditorApiTests
     {
         await using var host = await StartAsync();
         var result = await JsonAsync(host.SendAsync(HttpMethod.Get, "foods?query=cooked%20rice"));
-        var rice = Assert.Single(result.GetProperty("foods").EnumerateArray());
+        var rice = result.GetProperty("foods")[0];
         Assert.Equal("fdc-168878", Id(rice, "foodId"));
         Assert.Equal(1, rice.GetProperty("version").GetInt32());
         Assert.Equal("FoodData Central SR Legacy", Id(rice.GetProperty("source"), "dataset"));
@@ -51,6 +51,69 @@ public sealed class DiaryEditorApiTests
         Assert.Equal(Id(item, "id"), Id(converted, "id"));
         Assert.Equal(item.GetProperty("food").GetRawText(), converted.GetProperty("food").GetRawText());
         Assert.Equal(Totals(Document(created)), Totals(Document(updated)));
+    }
+
+    [Fact]
+    public void PreparedFoodSearchKeepsAmbiguousChoicesAndRanksCloserNamesFirst()
+    {
+        var matches = FoodCatalog.Search("Thai, Pad", 10);
+        Assert.Equal(5, matches.Length);
+        Assert.All(matches, food => Assert.StartsWith("Pad Thai", food.Name));
+        Assert.Equal(matches[..2], FoodCatalog.Search("pad-thai", 2));
+        Assert.Equal("fdc-2708806", Assert.Single(FoodCatalog.Search("Chicken / Thai Pad", 1)).FoodId);
+        Assert.Equal("fdc-2706592", Assert.Single(FoodCatalog.Search("beef-stew", 1)).FoodId);
+        Assert.Empty(FoodCatalog.Search("uncooked pad thai", 10));
+        Assert.Empty(FoodCatalog.Search("unknown", 10));
+
+        var broad = FoodCatalog.Search("chicken", int.MaxValue);
+        Assert.Equal(30, broad.Length);
+        Assert.Equal(broad.Length, broad.Select(food => food.FoodId).Distinct().Count());
+        Assert.Equal(broad, FoodCatalog.Search("Chicken!", 30));
+    }
+
+    [Fact]
+    public async Task PreparedDishReferenceUsesExplicitSelectionAndMeasuredGramNutrition()
+    {
+        await using var host = await StartAsync();
+        var result = await JsonAsync(host.SendAsync(HttpMethod.Get, "foods?query=beef%2C%20stir-fry&limit=1"));
+        var food = Assert.Single(result.GetProperty("foods").EnumerateArray());
+        var name = Id(food, "name");
+        var source = food.GetProperty("source");
+        Assert.Equal("fdc-2706751", Id(food, "foodId"));
+        Assert.Equal("Stir fried beef and vegetables in soy sauce", name);
+        Assert.Empty(Id(food, "preparation"));
+        Assert.Equal("USDA Agricultural Research Service", Id(source, "publisher"));
+        Assert.Equal("FoodData Central FNDDS 2021–2023", Id(source, "dataset"));
+        Assert.Equal("2024-10-31", Id(source, "publishedOn"));
+        Assert.Equal("https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_survey_food_json_2024-10-31.zip",
+            Id(source, "url"));
+        var serving = Assert.Single(food.GetProperty("servings").EnumerateArray());
+        Assert.Equal("g", Id(serving, "unit"));
+        Assert.Equal(1000, serving.GetProperty("milligramsPerUnit").GetInt64());
+        Assert.Equal(new Nutrition(102000, 4440, 10700, 4810),
+            food.GetProperty("per100Grams").Deserialize<Nutrition>(new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        var unknown = await host.CreateAsync(Lunch with { Items = [new(true, new Portion(162, "g"), Name: name)] });
+        var unselected = Assert.Single(Items(unknown));
+        Assert.Equal(JsonValueKind.Null, unselected.GetProperty("food").ValueKind);
+        Assert.Equal(JsonValueKind.Null, unselected.GetProperty("nutrition").GetProperty("kcalMilli").ValueKind);
+
+        var chosen = new DiaryItemInput(true, new Portion(162, "g"), FoodId: Id(food, "foodId"),
+            FoodVersion: food.GetProperty("version").GetInt32());
+        Assert.Equal(1, chosen.FoodVersion);
+        await ProblemAsync(host.SendAsync(HttpMethod.Post, "drafts",
+            Lunch with { Items = [chosen with { Portion = new(1, "cup") }] }), 422, "invalid_diary");
+        await ProblemAsync(host.SendAsync(HttpMethod.Post, "drafts",
+            Lunch with { Items = [chosen with { FoodVersion = 2 }] }), 422, "invalid_diary");
+
+        var draft = await host.CreateAsync(Lunch with { Items = [chosen] });
+        var item = Assert.Single(Items(draft));
+        Assert.Equal(162000, item.GetProperty("weightMg").GetInt64());
+        Assert.Equal(food.GetRawText(), item.GetProperty("food").GetRawText());
+        Assert.Equal("catalog", Id(item.GetProperty("origins").GetProperty("kcalMilli"), "kind"));
+        var receipt = await host.ConfirmAsync(Id(draft, "draftId"), 1, "fndds-reference");
+        var meal = await host.MealAsync(Id(receipt, "mealId"));
+        Assert.Equal(new Nutrition(165240, 7193, 17334, 7792), Totals(Document(meal)));
     }
 
     [Fact]
