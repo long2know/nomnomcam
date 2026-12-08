@@ -11,14 +11,25 @@ namespace NomNomCam.Api.Tests;
 
 public sealed class CopilotSdkTests
 {
-    [Fact]
-    public async Task OutboundSdkConfigurationCannotDiscoverToolsOrUseStoredUserCredentials()
+    [Theory]
+    [InlineData("SyntheticApp", "ghu_synthetic_test_token")]
+    [InlineData(null, "github_pat_synthetic_operator")]
+    [InlineData(null, "ghs_synthetic_installation")]
+    public async Task OutboundSdkConfigurationCannotDiscoverToolsOrUseStoredUserCredentials(string? clientId, string token)
     {
-        var client = CopilotSdk.ClientOptions("SyntheticApp", "ghu_synthetic_test_token");
+        var client = CopilotSdk.ClientOptions(clientId, token);
         Assert.Equal(CopilotClientMode.Empty, client.Mode);
         Assert.IsType<InProcessRuntimeConnection>(client.Runtime);
         Assert.False(client.GitHub.UseLoggedInUser);
-        Assert.Equal("ghu_synthetic_test_token", client.GitHub.Token);
+        Assert.Equal(clientId, client.GitHub.ClientId);
+        Assert.Equal(token, client.GitHub.Token);
+        await CopilotSdk.ReadCatalog(token, (request, _) =>
+        {
+            Assert.Equal(token, request.GitHubToken);
+            Assert.Null(request.SelectionId);
+            Assert.False(request.IncludeUtilityModels);
+            return Task.FromResult(new ModelList { Models = [] });
+        }, default);
         Assert.Equal(CopilotLogLevel.None, client.Observability.LogLevel);
         Assert.Equal("DIRECT", await client.Network!.ResolveProxy!(null!, default));
         Assert.Null(await client.Network.AuthenticateNegotiate!(null!, default));
@@ -29,6 +40,7 @@ public sealed class CopilotSdkTests
 
         var prompt = new InferencePrompts(new()).ReadRecipeText("1 cup cooked rice");
         var options = CopilotSdk.SessionOptions(new("explicit-model", "max"), prompt, client.GitHub.Token!);
+        Assert.Equal(token, options.GitHub.Token);
         Assert.Equal("explicit-model", options.Model);
         Assert.Equal("max", options.Inference.ReasoningEffort);
         Assert.False(options.EnableConfigDiscovery);

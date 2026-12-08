@@ -45,18 +45,19 @@ internal static partial class InferenceEndpoints
         DiaryEndpoints.Handle(http, async (owner, disconnected) =>
         {
             RejectQuery(http);
-            return await CopilotProbe(http, owner, disconnected, copilot, admission, catalog => catalog.Catalog());
+            return await CopilotProbe(http, owner, InferenceSelection.SourceOnly(http.Request.Headers), disconnected,
+                copilot, admission, catalog => catalog.Catalog());
         });
 
-    private static async Task<IResult> CopilotProbe<T>(HttpContext http, string owner, CancellationToken disconnected,
+    private static async Task<IResult> CopilotProbe<T>(HttpContext http, string owner, string source, CancellationToken disconnected,
         CopilotInference copilot, InferenceAdmission admission, Func<CopilotRequest, T> result)
     {
-        copilot.RequireConfigured();
+        copilot.RequireConfigured(source, owner);
         using var timeout = Deadline(disconnected, CopilotInference.CatalogTimeout);
         try
         {
             using var lease = await admission.Enter(owner, null, timeout.Token);
-            await using var catalog = await copilot.Open(http.RequestServices, owner, timeout.Token);
+            await using var catalog = await copilot.Open(http.RequestServices, owner, source, timeout.Token);
             timeout.Token.ThrowIfCancellationRequested();
             return Results.Ok(result(catalog));
         }
@@ -75,7 +76,7 @@ internal static partial class InferenceEndpoints
     {
         RejectQuery(http);
         if (InferenceSelection.Read(http.Request.Headers) is { } selection)
-            return await CopilotProbe(http, owner, disconnected, copilot, admission, catalog =>
+            return await CopilotProbe(http, owner, selection.Source, disconnected, copilot, admission, catalog =>
             {
                 var model = catalog.Model(selection, vision: false);
                 var ready = InferenceStatus.For(InferenceReason.Ready);
@@ -138,7 +139,7 @@ internal static partial class InferenceEndpoints
                         await Recheck(store, owner, draft, ct);
                         return Reply(contracts, proofs, route, owner, draft,
                             ProposalPlanner.Photo(draft.Document, contracts.Read<PhotoProposalV1>(route, output)),
-                            photoBasis: ProposalProof.PhotoBasis(owner, draft, photo.Span));
+                            photoBasis: ProposalProof.PhotoBasis(owner, draft, photo.Span), hosted: selection?.Provenance);
                     },
                     cancellation, disconnected);
             });
@@ -175,7 +176,7 @@ internal static partial class InferenceEndpoints
                         await CheckCurrent(ct);
                         var plan = dialogue is not null ? dialogue.Read(contracts, output)
                             : ProposalPlanner.Edit(basis, scope!, input.Message, contracts.Read<EditProposalV1>(route, output));
-                        return Reply(contracts, proofs, route, owner, draft, plan, basis);
+                        return Reply(contracts, proofs, route, owner, draft, plan, basis, hosted: selection?.Provenance);
                     },
                     cancellation, disconnected);
 
@@ -199,7 +200,7 @@ internal static partial class InferenceEndpoints
                 var draft = await store.GetDraftAsync(owner, DiaryEndpoints.ResourceId(draftId), deadline.Token);
                 selection = InferenceSelection.Read(http.Request.Headers);
                 var headers = http.Request.Headers;
-                runtime.RequireConfigured(route, selection, headers.TryGetValue("X-NomNomCam-Expected-Local-Model", out var tag)
+                runtime.RequireConfigured(route, selection, owner, headers.TryGetValue(InferenceSelection.LocalHeader, out var tag)
                     ? tag.ToString() : null);
                 using var lease = await admission.Enter(owner, route, deadline.Token);
                 var result = await action(owner, draft, selection, deadline.Token, disconnected);
@@ -303,19 +304,19 @@ internal static partial class InferenceEndpoints
     }
 
     private static IResult Reply<T>(ProposalContracts contracts, ProposalProof proofs, InferenceRoute route, string owner,
-        Draft draft, ProposalPlan<T> plan, DiaryDocument? basis = null, string? photoBasis = null) where T : class
+        Draft draft, ProposalPlan<T> plan, DiaryDocument? basis = null, string? photoBasis = null, CopilotProvenance? hosted = null) where T : class
     {
         var version = contracts.Version(route);
         if (plan.Answer is { } answer)
-            return Results.Ok(new DraftProposal<T>(version, draft.Revision, "answer", null, null, null, null, null, answer));
+            return Results.Ok(new DraftProposal<T>(version, draft.Revision, "answer", null, null, null, null, null, answer, hosted));
         if (plan.Document is not { } document)
-            return Results.Ok(new DraftProposal<T>(version, draft.Revision, "clarification", null, null, null, null, plan.Question));
+            return Results.Ok(new DraftProposal<T>(version, draft.Revision, "clarification", null, null, null, null, plan.Question, Hosted: hosted));
 
         try
         {
             var (authored, preview, rows) = ProposalProof.Author(document, basis ?? draft.Document, draft.Document, plan.Estimates);
             return Results.Ok(new DraftProposal<T>(version, draft.Revision, "proposal", plan.Proposal,
-                preview, authored, proofs.Issue(owner, draft, authored, rows, photoBasis), null));
+                preview, authored, proofs.Issue(owner, draft, authored, rows, photoBasis), null, Hosted: hosted));
         }
         catch (DiaryValidationException)
         {
@@ -336,6 +337,9 @@ internal static partial class InferenceEndpoints
     {
         if (http.Request.QueryString.HasValue)
             throw new DiaryFailure(400, "invalid_request", "This route does not accept query parameters.");
+        if (HttpMethods.IsGet(http.Request.Method) &&
+            http.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
+            throw new DiaryFailure(400, "invalid_request", "This route does not accept a request body.");
     }
 
     private static DiaryFailure InvalidChat() => new(400, "invalid_request",

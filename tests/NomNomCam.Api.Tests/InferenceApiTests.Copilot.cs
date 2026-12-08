@@ -354,34 +354,37 @@ public sealed partial class InferenceApiTests
         internal List<string> Owners { get; } = [];
         internal Func<string, string> Connect { get; set; } = _ => HostedToken;
 
-        public Task<string> RequireAccessTokenAsync(string owner, CancellationToken cancellationToken)
+        public Task<PersonalCopilotGrant> RequireGrantAsync(string owner, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Owners.Add(owner);
-            return Task.FromResult(Connect(owner));
+            return Task.FromResult(new PersonalCopilotGrant(Connect(owner), _ => Task.CompletedTask));
         }
     }
 
     private sealed class CopilotSpy : ICopilotSdk
     {
-        internal List<(string ClientId, string Token)> Opened { get; } = [];
+        internal List<(string? ClientId, string Token)> Opened { get; } = [];
         internal List<(InferenceSelection Selection, InferencePrompt Prompt)> Turns { get; } = [];
         internal Func<InferenceSelection, InferencePrompt, CancellationToken, Task<string>> Generate { get; set; } =
             (_, _, _) => Task.FromResult(RicePhoto());
         internal bool Offline { get; init; }
         internal int Closed { get; private set; }
 
-        public Task<ICopilotSdkClient> Open(string clientId, string accessToken, CancellationToken cancellation)
+        internal Func<string, IReadOnlyList<CopilotModel>>? Catalog { get; init; }
+        internal Func<Task>? BeforeSend { get; set; }
+
+        public Task<ICopilotSdkClient> Open(string? clientId, string accessToken, CancellationToken cancellation)
         {
             cancellation.ThrowIfCancellationRequested();
             Opened.Add((clientId, accessToken));
-            return Offline ? throw CopilotInference.Unavailable() : Task.FromResult<ICopilotSdkClient>(new Client(this));
+            return Offline ? throw CopilotInference.Unavailable() : Task.FromResult<ICopilotSdkClient>(new Client(this, accessToken));
         }
 
-        private sealed class Client(CopilotSpy spy) : ICopilotSdkClient
+        private sealed class Client(CopilotSpy spy, string token) : ICopilotSdkClient
         {
             public Task<IReadOnlyList<CopilotModel>> ListModels(CancellationToken cancellation) =>
-                Task.FromResult<IReadOnlyList<CopilotModel>>(
+                Task.FromResult<IReadOnlyList<CopilotModel>>(spy.Catalog?.Invoke(token) ??
                 [
                     new(new("photo-two", "Second Photo", true, true, []), 1024 * 1024),
                     new(new("chat-text", "Chat Text", false, true, ["low"]), 0),
@@ -389,10 +392,13 @@ public sealed partial class InferenceApiTests
                     new(new("not-text", "Not a completion model", true, false, []), 1024 * 1024)
                 ]);
 
-            public Task<string> Complete(InferenceSelection selection, InferencePrompt prompt, CancellationToken cancellation)
+            public async Task<string> Complete(InferenceSelection selection, InferencePrompt prompt, Func<CancellationToken, Task> beforeSend,
+                CancellationToken cancellation)
             {
+                if (spy.BeforeSend is not null) await spy.BeforeSend();
+                await beforeSend(cancellation);
                 spy.Turns.Add((selection, prompt));
-                return spy.Generate(selection, prompt, cancellation);
+                return await spy.Generate(selection, prompt, cancellation);
             }
 
             public ValueTask DisposeAsync()

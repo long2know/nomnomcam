@@ -55,6 +55,10 @@ async function rejectHosted(mode, browser, guest, path, analyze, chat, requests)
     { status: 409, reason: 'copilot_not_connected' };
   const before = requests.total;
   await browser.call('/account/copilot/models', denied);
+  const notebook = { 'X-NomNomCam-Copilot-Source': 'notebook' };
+  const unlisted = { status: 403, reason: 'copilot_notebook_unavailable' };
+  await browser.call('/account/copilot/models', { headers: notebook, ...unlisted });
+  await browser.call('/inference/availability', { headers: { ...headers, ...notebook }, ...unlisted });
   await browser.call('/inference/availability', { headers, ...denied });
   for (const [client, problem] of [[guest, { status: 401, reason: 'authentication_required' }], [browser, denied]]) {
     await client.call(`${path}/analyze`, { method: 'POST', headers, body: analyze(), ...problem });
@@ -68,7 +72,10 @@ async function qualify(mode, requests, cookie) {
   await browser.bootstrap(true, 'UTC');
   const { data: account } = await browser.call('/account/copilot');
   require(account.status === (mode === 'default' ? 'disabled' : 'not_connected') &&
-    account.canDisconnect === false && Object.keys(account).length === 2, 'Connector configuration did not match the disconnected fixture');
+    account.canDisconnect === false && Object.keys(account).length === 4 &&
+    uuid.test(account.accountId) &&
+    account.notebook?.available === false && account.notebook?.billing === null &&
+    Object.keys(account.notebook).length === 2, 'Connector configuration did not match the disconnected fixture');
   const guest = privateClient(app, '', origin);
   await guest.bootstrap(false);
   await guest.call('/account/copilot/models', { status: 401, reason: 'authentication_required' });

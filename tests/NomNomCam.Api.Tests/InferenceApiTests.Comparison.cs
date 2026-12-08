@@ -283,6 +283,7 @@ public sealed partial class InferenceApiTests
             valid.Replace("\"b\"", "\"uncertain\""),
             valid.Replace("\"b\"", "\"tie\""),
             valid.Insert(1, "\"score\":100,"),
+            valid.Insert(1, "\"hosted\":{\"source\":\"notebook\",\"model\":\"claimed\"},"),
             valid.Insert(1, "\"recommendation\":\"a\","),
             valid.Replace("[]", "[\"Verified 100 calories.\"]"),
             valid.Replace("[]", "[\"Check the food names against what you recognize.\",\"Check the food names against what you recognize.\"]"),
@@ -291,7 +292,11 @@ public sealed partial class InferenceApiTests
             Assert.Equal(InferenceReason.InvalidOutput, Assert.Throws<InferenceFailure>(() => ComparisonReview.Read(contracts, pair, invalid)).Reason);
         using var schema = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "contracts", "openapi.v1.json")));
         var published = schema.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("ComparisonReviewV1");
-        Assert.True(JsonElement.DeepEquals(published.GetProperty("properties"), contracts.Format(InferenceRoute.ReviewComparison).GetProperty("properties")));
+        var properties = published.GetProperty("properties").EnumerateObject().ToDictionary(p => p.Name, p => p.Value);
+        Assert.True(properties.Remove("hosted", out var provenance));
+        Assert.Equal("#/components/schemas/CopilotProvenanceV1", provenance.GetProperty("$ref").GetString());
+        Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(properties),
+            contracts.Format(InferenceRoute.ReviewComparison).GetProperty("properties")));
     }
 
     [Fact]

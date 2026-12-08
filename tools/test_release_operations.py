@@ -187,6 +187,39 @@ class ProductionComposeTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "/data must use a precreated writable bind"):
                     self.check_fixture(config)
 
+    def test_notebook_overlays_use_distinct_restricted_mounts_without_enabling_byo(self):
+        prefix = CONFIG["NOTEBOOK"]
+        a = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        b = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+        self.env.update(NOMNOMCAM_COPILOT_NOTEBOOK_APP_ID="123", NOMNOMCAM_COPILOT_NOTEBOOK_INSTALLATION_ID="456")
+        for variant, mode, ids, filename, target in [
+                ("owner", "operator_personal", a, "copilot.token", CONFIG["NOTEBOOK_TOKEN"]),
+                ("org", "organization", f"{a},{b}", "copilot-app.pem", CONFIG["NOTEBOOK_KEY"])]:
+            with self.subTest(mode=mode):
+                self.env["NOMNOMCAM_COPILOT_NOTEBOOK_ACCOUNTS"] = ids
+                path = self.install / "secrets" / filename
+                path.write_text("synthetic-nonworking-file")
+                config = self.rendered(override=f"deploy/compose.copilot-{variant}.yaml")
+                app = config["services"]["nomnomcam"]
+                env = app["environment"]
+                self.assertEqual((env[prefix + "Mode"], env[prefix + "AccountIds"]), (mode, ids))
+                self.assertEqual(env["NomNomCam__Copilot__Enabled"], "false")
+                self.assertNotIn("synthetic-nonworking-file", json.dumps(config))
+                self.assertEqual({"/data", target}, {m["target"] for m in app["volumes"]})
+                self.check_fixture(config, **{filename: 0o400})
+                with self.assertRaisesRegex(ValueError, "mode for Notebook Copilot secret"):
+                    self.check_fixture(config, **{filename: 0o644})
+                mount = next(m for m in app["volumes"] if m["target"] == target)
+                self.assertEqual(mount["source"], str(path))
+                mount["read_only"] = False
+                with self.assertRaisesRegex(ValueError, "read-only bind"):
+                    self.check_fixture(config, **{filename: 0o400})
+                mount["read_only"] = True
+                for field, value in [(prefix + "AccountIds", f"{a},{b}" if variant == "owner" else f"{a},*"),
+                                     (prefix + "MintUrl", "https://example.test/"), ("GH_TOKEN", "synthetic")]:
+                    with patch.dict(env, {field: value}), self.assertRaises(ValueError):
+                        self.check_fixture(config, **{filename: 0o400})
+
     def test_missing_mount_cannot_be_implicitly_created(self):
         (self.install / "data/keys").rmdir()
         (self.install / "data").rmdir()
@@ -394,6 +427,7 @@ class ProductionComposeTests(unittest.TestCase):
             {"HostConfig": {**runtime["HostConfig"], "NetworkMode": "default"}},
             {"Mounts": [*mounts, {**mounts[0], "Destination": "/home/app"}]},
             {"Config": {**runtime["Config"], "Env": [*runtime["Config"]["Env"], "GH_TOKEN=fixture-only"]}},
+            {"Config": {**runtime["Config"], "Env": [*runtime["Config"]["Env"], "NomNomCam__Copilot__Notebook__Mode=organization"]}},
             {"Config": {**runtime["Config"], "Env": ["COPILOT_TELEMETRY_DISABLED=false"]}},
         ]:
             with self.subTest(field=next(iter(mutation))):

@@ -4,6 +4,7 @@ import json
 import re
 import stat
 import sys
+import uuid
 from pathlib import Path
 
 IMAGE = r"ghcr\.io/long2know/nomnomcam(?::(?:latest|v[0-9]+\.[0-9]+\.[0-9]+|sha-[0-9a-f]{40})|@sha256:[0-9a-f]{64})"
@@ -11,6 +12,9 @@ SMTP = "NomNomCam__Smtp__"
 PASSWORD_FILE = "/run/nomnomcam/smtp.password"
 RESEARCH = "NomNomCam__FoodResearch__Google__"
 RESEARCH_KEY = "/run/nomnomcam/google-food.key"
+NOTEBOOK = "NomNomCam__Copilot__Notebook__"
+NOTEBOOK_TOKEN = "/run/secrets/nomnomcam-copilot-token"
+NOTEBOOK_KEY = "/run/secrets/nomnomcam-copilot-app-key"
 
 
 def require(condition, message):
@@ -18,21 +22,22 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def host_mount(service, target, read_only):
+def host_mount(service, target, read_only, label=None):
+    label = label or target
     mounts = [mount for mount in service["volumes"] if mount["target"] == target]
-    require(len(mounts) == 1, f"Expected exactly one bind for {target}.")
+    require(len(mounts) == 1, f"Expected exactly one bind for {label}.")
     mount = mounts[0]
     # Compose v2 can omit an explicit false from its normalized bind options.
     bind = mount.get("bind", {})
     require(mount.get("type") == "bind" and mount.get("read_only", False) is read_only
             and isinstance(bind, dict) and bind.get("create_host_path", False) is False,
-            f"{target} must use a precreated {'read-only' if read_only else 'writable'} bind.")
+            f"{label} must use a precreated {'read-only' if read_only else 'writable'} bind.")
     source = Path(mount["source"])
     try:
         require(source.is_absolute() and source.resolve(strict=True) == source,
-                f"{target} must use an absolute, non-symlink path.")
+                f"{label} must use an absolute, non-symlink path.")
     except OSError:
-        raise ValueError(f"Precreate the host path for {target} before startup.") from None
+        raise ValueError(f"Precreate the host path for {label} before startup.") from None
     return source
 
 
@@ -50,6 +55,30 @@ def check_type(path, kind, target, *, optional=False):
             return
         raise
     require(kind(mode), f"Incorrect file type for {target}; symbolic links are not allowed.")
+
+
+def notebook_mount(env):
+    settings = {name[len(NOTEBOOK):]: value for name, value in env.items() if name.casefold().startswith(NOTEBOOK.casefold())}
+    mode = settings.pop("Mode", "disabled")
+    require(not any(name.upper().startswith(("GH_", "GITHUB_", "COPILOT_")) and
+                    (name != "COPILOT_TELEMETRY_DISABLED" or env[name] != "true") for name in env),
+            "Do not forward ambient GitHub credentials, providers or endpoints.")
+    if mode == "disabled":
+        require(not settings, "Remove unused Notebook Copilot settings and mounts when disabled.")
+        return None
+    require(mode in {"operator_personal", "organization"}, "Unknown Notebook Copilot mode.")
+    ids = [part.strip().lower() for part in settings.pop("AccountIds", "").split(",")]
+    require(1 <= len(ids) <= 128 and len(set(ids)) == len(ids) and
+            all(re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", member) and uuid.UUID(member).int for member in ids),
+            "Notebook Copilot requires a nonempty allowlist of distinct verified account IDs.")
+    if mode == "operator_personal":
+        require(len(ids) == 1 and settings == {"TokenFile": NOTEBOOK_TOKEN},
+                "Operator personal credentials require exactly one account and only the dedicated token mount.")
+        return NOTEBOOK_TOKEN, "copilot.token"
+    require(set(settings) == {"PrivateKeyFile", "AppId", "InstallationId"} and settings["PrivateKeyFile"] == NOTEBOOK_KEY and
+            all(re.fullmatch(r"[1-9][0-9]{0,18}", settings[k]) and int(settings[k]) <= 2**63 - 1
+                for k in ("AppId", "InstallationId")), "Use only the organization app key mount and valid app/installation IDs.")
+    return NOTEBOOK_KEY, "copilot-app.pem"
 
 
 def check(config):
@@ -78,7 +107,8 @@ def check(config):
     require(env["NomNomCam__DataDirectory"] == "/data", "Use the production data bind.")
     research = env.get(RESEARCH + "Enabled", "false").casefold()
     require(research in {"true", "false"}, "Google food research enablement must be a boolean.")
-    require(len(service["volumes"]) == 1 + bool(password_file) + (research == "true"),
+    notebook = notebook_mount(env)
+    require(len(service["volumes"]) == 1 + bool(password_file) + (research == "true") + bool(notebook),
             "Use one private data bind, plus only the specifically enabled secret files.")
     data = host_mount(service, "/data", False)
     require(data.parts[-2:] == ("nomnomcam", "data"), "Use ${DOCKER_DATA}/nomnomcam/data.")
@@ -86,6 +116,12 @@ def check(config):
     check_type(data, stat.S_ISDIR, "/data")
     check_type(data / "keys", stat.S_ISDIR, "/data/keys", optional=True)
     check_type(data / "identity.lookup.v1", stat.S_ISREG, "/data/identity.lookup.v1", optional=True)
+    if notebook:
+        target, filename = notebook
+        path = host_mount(service, target, True, "Notebook Copilot secret")
+        require(path == data.parent / "secrets" / filename, "Keep Notebook Copilot secrets separate from diary backups.")
+        check_permissions(path, stat.S_ISREG, {0o400}, "Notebook Copilot secret", owner)
+        require(0 < path.stat().st_size <= 16384, "The Notebook Copilot secret has an invalid size.")
     if password_file is not None:
         require(password_file == PASSWORD_FILE and username.strip() and not password,
                 "Use the mounted SMTP password file with a username and no environment password.")

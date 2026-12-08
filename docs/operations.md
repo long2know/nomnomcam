@@ -240,11 +240,11 @@ fails, leave the serving app disabled. Use the narrow
 
 ### GitHub Copilot is a separate opt-in
 
-Set `NomNomCam__Copilot__Enabled` and `NomNomCam__Copilot__ClientId` in the
-app's environment to make the [GitHub Copilot selection](inference-w4.md#optional-github-copilot)
-available to connected owners. Leave `NomNomCam__AI__CloudAllowed=false`.
-The app does not take a Copilot CLI login, PAT, custom model endpoint or
-third-party provider configuration. Do not mount a development home,
+Set `NomNomCam__Copilot__Enabled` and `NomNomCam__Copilot__ClientId` only for
+**My Copilot**. To fund a private operator seat or an organization installation,
+use exactly one [Notebook Copilot overlay and its verified-account allowlist](github-copilot-connection.md).
+Leave `NomNomCam__AI__CloudAllowed=false`. The app takes no credential
+from the browser, Copilot CLI, ambient token environment or a custom endpoint. Do not mount a development home,
 credential store, or workspace into the app container.
 Leave `/nomnomcam-copilot-workspace`, `/nomnomcam-copilot-session`,
 `/.git`, and the `copilot-empty-home` directory beside the app absent.
@@ -353,8 +353,8 @@ existing DevBox daemon, its networks, and the desktop relay alone.
 
 ## Optional GitHub Copilot connection
 
-The connector is off by default. See [setting up an app-owned GitHub connection](github-copilot-connection.md)
-for the GitHub App settings, outbound endpoints and recovery behavior. It does
+Both sources are off by default. See [Copilot connections](github-copilot-connection.md)
+for the distinct payers, secret mounts, outbound endpoints, rotation and recovery. This does
 not change email sign-in or the existing local Ollama profile.
 
 ## Cold backup, deletion ledger, and restore
