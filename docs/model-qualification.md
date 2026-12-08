@@ -287,3 +287,74 @@ description with authored bounds. Against `62bb2ad` it failed at initial Analyze
 with HTTP 502 `ai_invalid_output`; it now returns a rough mixed row, FDC 169768
 potatoes and an unresolved sauce. The fixture verifies the subtotal, provenance,
 and Apply/edit/Log boundaries; its nutrient numbers are not a model-quality result.
+
+### Paired dish identification smoke
+
+[Frozen cases, credits, licenses, source revisions, byte hashes and visual
+anchors](../tools/model-qualification/photo-identification.v1.json). These are
+two curated public photographs, not a held-out accuracy or nutrition benchmark.
+Case A has two side bowls **on** the foreground plate. Case B has fries on a
+different dish behind two sandwiches. The ambiguous meat or sauce type should
+not become a fact just because the photographer named it. No photos are shipped.
+
+**Decision: retain the production prompt.** The tested candidate gained a useful
+dish name, but lost a source-backed rice match, repeated a side as background,
+and still asserted an unverified type of meat. The other plate did not improve.
+See the [four captured observations](../tools/model-qualification/photo-identification-observations.jsonl)
+for all component names, preparations, placements, origins, amounts and coverage.
+
+| Case / arm | Observed grouping and serving boundaries | Signed nutrition preview | Analyze |
+|---|---|---|---:|
+| A · baseline | “Fried pork cutlet”, rice, curry sauce and mixed salad as four groups. Cutlet **and** its breading counted. Both bowls included. Incorrectly asserted pork. | Five covered: rice `fdc-168878`, four rough rows. 1,424 kcal subtotal, 1,324–1,524. | 29.77 s |
+| A · candidate | “Katsu curry set” correctly connects the cutlet, rice, sauce and salad. Sliced/coated preparation is more useful. No separate breading, but repeats the same salad as an excluded “Background salad bowl”. Still calls the cutlet pork while asking whether it is pork or chicken. | Four covered, all rough. “cooked and molded into a dome shape” no longer matches the known cooked-rice reference. 965 kcal, 875–1,055. | 24.82 s |
+| B · baseline | “Burger with fries”; bun, patty, lettuce, tomato. Misses the second distinguishable sandwich. Fries recognized on the other plate and **excluded**. | Zero covered; all four included rows unresolved. No subtotal, not 0 kcal. | 15.99 s |
+| B · candidate | Same groups and almost identical rows. Fries still correctly excluded despite the label; again misses the breaded sandwich and assumes the patty type. | Zero covered; same four missing, null subtotal. | 13.58 s |
+
+These are not weighed portions. The different calorie sums do **not** show
+which estimate was accurate. Each arm made exactly one generation for each
+case; there were no retries of generated answers or hosted requests. Both
+arms saw identical, uncropped, uncaptioned images. The Commons fetch was
+rate-limited during setup, so the verified
+public cache was used. B's trailing bytes were discovered before B reached
+inference; the already-completed A result was not rerun.
+
+DevBox `http://127.0.0.1:11434`, `qwen3.5:9b-q4_K_M`, pinned model digest
+`56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90`.
+Both used `photo-proposal.v1`, temperature 0, context 4096, predict 1400,
+4 threads and thinking off. SHA-256 from the actual outbound request:
+
+| Input | SHA-256 |
+|---|---|
+| A sanitized pixels encoded as JPEG (both arms) | `e1bba5af113c05eb2b2814ce33d21770765e765f8f56ee3cc5e65cbdf9afee3b` |
+| B sanitized JPEG (both arms) | `f7722c1990bb0708589ccda5b24fef885c92cfbf19c05d2c3a042189a87de4fd` |
+| Settings including schema (all four) | `d47d54429b2e5ab3972d67aae52211fdf4c1ee1d15a57e9260c23cd98f5f231b` |
+| Baseline system + user text | `06f34429ebe7cb772a0735c55cb377d661afd746a1372cede8bd9d84e9155321` |
+| Candidate system + user text | `e15f6073317a099e1264af99e1e40beaf8033db7ef6c8a3c99c090863e18dcb4` |
+
+**Reproduce:** use two disposable checkouts of this experiment. Leave one
+unchanged (baseline code `3dfb234`, harness `6c7e2ea`); in the other,
+`git apply tools/model-qualification/photo-identification-candidate.patch`.
+This archived patch is not part of the production prompt. Restore with
+`dotnet restore NomNomCam.slnx --locked-mode`. Run once in each:
+
+```sh
+# Set ARM=baseline or ARM=candidate to match the checkout; keep the two logs.
+mkdir -p artifacts
+NOMNOMCAM_TEST_PHOTO_ID_ARM="$ARM" dotnet test tests/NomNomCam.Api.Tests -c Release \
+  --no-restore --filter FullyQualifiedName~PinnedPublicPlatesThroughAuthenticatedAnalyze \
+  --logger 'console;verbosity=detailed' > "artifacts/$ARM.log"
+```
+
+By default the opt-in test downloads only the two pinned originals. To run
+without contacting Wikimedia, set `NOMNOMCAM_PUBLIC_PHOTO_ID_CACHE` to a
+directory containing those originals named `<sha256>.jpg`. A checksum or
+length mismatch stops before inference. For B, extraction of the primary JPEG
+preserves its decoded pixels and avoids sending the file's trailing data to
+the app. Both arms use the real still-image validation and metadata removal.
+
+Run `python3 tools/model-qualification/photo_id_pair.py BASELINE.log CANDIDATE.log`
+to verify one call per case per arm, equal actual sanitized image and generation
+settings hashes, and different prompt hashes. Inspect its row-level report
+against the frozen anchors. Each success includes server coverage and a preview
+reconstructed from its owner/revision-bound proof; neither Analyze nor this
+read-only check applies or logs the synthetic draft.
