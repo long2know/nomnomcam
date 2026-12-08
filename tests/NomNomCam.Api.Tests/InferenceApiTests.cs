@@ -1236,5 +1236,8 @@ public sealed class InferenceApiTests
             Interlocked.Increment(ref generations);
             return Edit(context, cancellation);
         }
+
+        public Task<string> ReadMenuPhoto(OllamaProfile profile, ReadOnlyMemory<byte> image, CancellationToken cancellation) =>
+            throw new NotSupportedException();
     }
 }

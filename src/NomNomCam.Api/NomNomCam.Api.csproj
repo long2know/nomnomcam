@@ -13,5 +13,6 @@
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="../../contracts/schemas/photo-proposal.v1.schema.json" LogicalName="photo-proposal.v1" />
     <EmbeddedResource Include="../../contracts/schemas/edit-proposal.v1.schema.json" LogicalName="edit-proposal.v1" />
+    <EmbeddedResource Include="../../contracts/schemas/menu-extraction.v1.schema.json" LogicalName="menu-extraction.v1" />
   </ItemGroup>
 </Project>

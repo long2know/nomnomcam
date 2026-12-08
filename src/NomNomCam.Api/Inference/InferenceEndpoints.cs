@@ -6,7 +6,7 @@ namespace NomNomCam.Api.Inference;
 
 internal sealed record InferenceAvailability(InferenceStatus AnalyzePhoto, InferenceStatus ProposeEdit);
 
-internal static class InferenceEndpoints
+internal static partial class InferenceEndpoints
 {
     private const int MaxChatBytes = 8 * 1024;
     private const int MaxMessage = 600;
@@ -26,6 +26,7 @@ internal static class InferenceEndpoints
     internal static void MapLocalInference(this RouteGroupBuilder api)
     {
         api.MapGet("/inference/availability", Availability);
+        api.MapPost("/inference/menu-photo", ReadMenuPhoto);
         api.MapPost("/drafts/{draftId}/analyze", Analyze);
         api.MapPost("/drafts/{draftId}/chat", Chat);
     }

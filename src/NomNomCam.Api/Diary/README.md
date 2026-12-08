@@ -51,7 +51,7 @@ foodVersion?, manualPerUnit?, groupId?, groupRole? }`:
   item. `PATCH` replaces the editable document in full; omit removed items.
 - A draft can have up to 100 items. Portion quantity is positive, up to 10,000,
   at most three decimal places. Each manual per-unit field is 0–100,000,000 or
-  unknown. Titles, item names and units are limited to 120, 160 and 32
+  unknown. Titles, manual item names and units are limited to 120, 160 and 32
   characters; assumptions and questions each accept up to 12 strings of up
   to 200 characters. Group IDs accept 1–64 ASCII letters, digits or `._-`.
 
@@ -77,10 +77,16 @@ proposal or opening a correction never logs intake; only confirm does.
 
 `Food = { foodId, version, name, preparation, per100Grams, servings, source }`.
 `servings[] = { unit, label, milligramsPerUnit }`.
-`source = { publisher, dataset, publishedOn, url }`. The offline v1 rows use
-the displayed nutrient values and measured portions of the linked USDA FoodData
-Central SR Legacy records (2019-04-01). They represent the stated preparation,
-not a density conversion for the raw or homemade equivalent:
+`source = { publisher, dataset, publishedOn, url }`. The catalog includes USDA
+[FNDDS 2021–2023 prepared dishes](../../../docs/fndds-catalog.md) as versioned
+references for measured grams (`g`). A name search is case-insensitive,
+accepts punctuation and rearranged words, and ranks closer names ahead of looser
+matches. A blank query keeps the original shortlist. Results are choices, not
+automatic substitutions for unknown nutrition or exact matches to a meal.
+
+The five SR Legacy snapshots retain their published nutrients and measured
+portions (2019-04-01). They represent the stated preparation, not a density
+conversion for the raw or homemade equivalent:
 
 | FDC ID | Preparation | Published cup weight |
 |---|---|---|

@@ -15,6 +15,7 @@ import type {
   GetDiaryDraftResponse, MealConfirmationV1, SearchFoodsResponse, UpdateDiaryDraftResponse,
 } from "./generated/types.gen";
 import { EatenAtEditor, ManualItemEditor } from "./meal-editor";
+import { MenuPhotoLookup } from "./menu-photo-lookup";
 import { formatPortion, portionUnitLabel } from "./nutrition";
 import { useSession } from "./session";
 import { space } from "./tokens";
@@ -293,24 +294,33 @@ function ItemEditor({ item, index, disabled, saved, onChange, onRemove }: {
 }
 
 function FoodPicker({ item, disabled, onChange }: { item: ItemFields["catalog"]; disabled: boolean; onChange: (item: ItemFields["catalog"]) => void }) {
+  const queryInput = useRef<ComponentRef<typeof TextInput>>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<string>();
+  const [fromMenu, setFromMenu] = useState(false);
   const read = useDiaryRead<SearchFoodsResponse>(filter === undefined ? null : foodPath({ query: filter }));
-  const select = (food: FoodV1) => {
+  const select = (food: FoodV1, quantity: string) => {
     if (item.food?.foodId === food.foodId && item.food.version === food.version) return;
-    onChange({ food, quantity: "1", unit: food.servings[0]?.unit ?? "" });
+    onChange({ food, quantity, unit: food.servings[0]?.unit ?? "" });
   };
   return (
     <View style={styles.lookup}>
-      <Field label="Catalog food name" value={query} onChangeText={setQuery} maxLength={120} editable={!disabled} />
+      <Field label="Catalog food name" inputRef={queryInput} value={query} onChangeText={setQuery} maxLength={120} editable={!disabled} />
       <Action variant="secondary" onPress={() => filter === query.trim() ? read.reload() : setFilter(query.trim())}
         disabled={disabled || read.loading}>Search foods</Action>
+      <MenuPhotoLookup disabled={disabled} selected={item.food} onSelect={(food) => select(food, "")}
+        onUseName={(name) => {
+          setQuery(name);
+          setFilter(undefined);
+          setFromMenu(true);
+          focusInView(queryInput.current);
+        }} />
       {read.loading && <Message>Searching the food catalog…</Message>}
       {read.error ? <Message error>{diaryError(read.error)}</Message> : null}
       {read.value && (!read.value.foods.length ? <Message>No catalog foods match.</Message> : (
         <ActionGroup>
           {read.value.foods.map((food) => (
-            <Action key={`${food.foodId}-${food.version}`} variant="secondary" onPress={() => select(food)} disabled={disabled}
+            <Action key={`${food.foodId}-${food.version}`} variant="secondary" onPress={() => select(food, fromMenu ? "" : "1")} disabled={disabled}
               selected={food.foodId === item.food?.foodId && food.version === item.food.version}>{food.name}</Action>
           ))}
         </ActionGroup>
@@ -318,7 +328,7 @@ function FoodPicker({ item, disabled, onChange }: { item: ItemFields["catalog"];
       {item.food && (
         <>
           <Body>{item.food.name} · {item.food.preparation}</Body>
-          <Caption>{item.food.source.publisher} · {item.food.source.dataset}</Caption>
+          <Caption>{item.food.source.publisher} · {item.food.source.dataset} · Version {item.food.version}</Caption>
           <Caption>Serving unit</Caption>
           <ActionGroup>
             {item.food.servings.map(({ unit, label }) => (

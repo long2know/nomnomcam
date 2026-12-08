@@ -8,6 +8,7 @@ const json = async (path) => JSON.parse(await readFile(new URL(path, import.meta
 const profile = await json("./profile.json");
 const photoFormat = await json("../../contracts/schemas/photo-proposal.v1.schema.json");
 const editFormat = await json("../../contracts/schemas/edit-proposal.v1.schema.json");
+const menuFormat = await json("../../contracts/schemas/menu-extraction.v1.schema.json");
 const controlDir = process.env.W5_FIXTURE_CONTROL;
 assert.ok(controlDir, "W5 fixture requires a disposable control directory");
 await access(controlDir, constants.R_OK | constants.W_OK | constants.X_OK);
@@ -53,6 +54,17 @@ const server = createServer(async (req, res) => {
     assert.ok(input.model === profile.model && input.stream === false && input.think === false &&
       input.options.num_thread === profile.threads && input.messages.length === 2);
     const { images, content } = input.messages[1];
+    const complete = (output) => respond(200, { model: profile.model, done: true, done_reason: "stop",
+      message: { role: "assistant", content: JSON.stringify(output) } });
+    if (images && input.format?.title === menuFormat.title) {
+      assert.deepEqual(input.format, menuFormat);
+      assert.ok(input.messages[0].content.endsWith(JSON.stringify(menuFormat)));
+      assert.equal(images.length, 1);
+      const jpeg = Buffer.from(images[0], "base64");
+      assert.ok(jpeg[0] === 255 && jpeg[1] === 216 && jpeg.length > 200, "Menu lookup must sanitize the browser PNG to JPEG");
+      return complete(mode === "menu-no-match" ? { name: "Moonlight special XJ04", description: "" } :
+        { name: "8 oz. Pad Thai with chicken", description: "Rice noodles, chicken and peanuts." });
+    }
     let output;
     if (images) {
       assert.deepEqual(input.format, photoFormat);
@@ -77,8 +89,7 @@ const server = createServer(async (req, res) => {
       }
       output = { operations: [{ kind: edit.intent, itemId: edit.itemId, portion: edit.approvedPortion }] };
     }
-    respond(200, { model: profile.model, done: true, done_reason: "stop",
-      message: { role: "assistant", content: JSON.stringify(output) } });
+    complete(output);
   } catch {
     if (!scope.signal.aborted) {
       await mark("rejected-request");
