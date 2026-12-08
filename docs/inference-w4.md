@@ -186,10 +186,15 @@ job per account, with eight suggestion requests (at most three photos) and
 twelve availability requests per account per minute. Queue wait is at most
 two seconds; sending a photo is capped at 20 seconds. Total budgets are 120
 seconds for photo, 45 for chat. Three transient provider failures open a
-profile's breaker for 30 seconds; the next request can probe it. Photos are
-decoded only after size/header checks, oriented and rendered to a fresh JPEG
-(longest edge ≤1600) and never stored. The app records operational codes and
-timings, not photo data, text, OTPs, raw models' responses or endpoint URLs.
+profile's breaker for 30 seconds; the next request can probe it. A generation
+rejected by Ollama with `429` or `503` can retry once with the same model,
+private endpoint, and request deadline. The adapter waits 100 ms when
+`Retry-After` is absent, honors valid hints up to two seconds, and does not
+retry memory allocation failures, timeouts, resets, or invalid results.
+Photos are decoded only after size/header checks, oriented and rendered to a
+fresh JPEG (longest edge ≤1600), and never stored. The app records operational
+codes and timings, not photo data, text, OTPs, raw models' responses or endpoint
+URLs.
 
 Photo analysis sends the same published JSON Schema in both `format` and the
 system prompt, as [Ollama recommends](https://docs.ollama.com/capabilities/structured-outputs).

@@ -1,7 +1,9 @@
 using System.Buffers;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using NomNomCam.Core.Diary;
 
@@ -20,6 +22,14 @@ internal interface ILocalInference
 
 internal sealed class OllamaAdapter(HttpClient http, ProposalContracts contracts) : ILocalInference, IDisposable
 {
+    private static readonly TimeSpan DefaultRetryDelay = TimeSpan.FromMilliseconds(100);
+    private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(2);
+    private static readonly string[] MemoryErrors =
+    [
+        "out of memory", "out_of_memory", "outofmemory", "\"oom\"", "requires more system memory",
+        "not enough memory", "insufficient memory", "not enough vram", "failed to allocate"
+    ];
+
     internal static HttpClient CreateClient() => new(new SocketsHttpHandler
     {
         UseProxy = false,
@@ -187,25 +197,39 @@ internal sealed class OllamaAdapter(HttpClient http, ProposalContracts contracts
             ? InferenceFailure.InvalidOutput(stage) : Failure(InferenceReason.Unavailable);
         try
         {
-            using var request = new HttpRequestMessage(method, new Uri(profile.Endpoint, $"api/{operation}"));
-            if (payload is not null)
-                request.Content = JsonContent.Create(payload);
-            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
-            if (!response.IsSuccessStatusCode)
-                throw Failure(operation == "show" && response.StatusCode == HttpStatusCode.NotFound
-                    ? InferenceReason.ModelNotInstalled : InferenceReason.Unavailable);
-            if (response.Content.Headers.ContentLength > maxBytes)
-                throw InvalidReply(InferenceOutputStage.ResponseLimit);
-            await using var input = await response.Content.ReadAsStreamAsync(cancellation);
-            using var bytes = new MemoryStream();
-            if (!await BoundedRead.Copy(input, bytes, maxBytes, cancellation))
-                throw InvalidReply(InferenceOutputStage.ResponseLimit);
-            var document = JsonDocument.Parse(bytes.GetBuffer().AsMemory(0, (int)bytes.Length),
-                new JsonDocumentOptions { MaxDepth = 32, AllowDuplicateProperties = false });
-            if (document.RootElement.ValueKind == JsonValueKind.Object)
-                return document;
-            document.Dispose();
-            throw InvalidReply(InferenceOutputStage.Envelope);
+            for (TimeSpan? retry = null; ;)
+            {
+                if (retry is { } wait)
+                    await Task.Delay(wait, cancellation);
+                cancellation.ThrowIfCancellationRequested();
+                using var request = new HttpRequestMessage(method, new Uri(profile.Endpoint, $"api/{operation}"));
+                if (payload is not null)
+                    request.Content = JsonContent.Create(payload);
+                using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
+                if (!response.IsSuccessStatusCode)
+                {
+                    if (operation == "chat" && retry is null && RetryDelay(response) is { } delay &&
+                        await IsRetryableRejection(response.Content, cancellation))
+                    {
+                        retry = delay;
+                        continue;
+                    }
+                    throw Failure(operation == "show" && response.StatusCode == HttpStatusCode.NotFound
+                        ? InferenceReason.ModelNotInstalled : InferenceReason.Unavailable);
+                }
+                if (response.Content.Headers.ContentLength > maxBytes)
+                    throw InvalidReply(InferenceOutputStage.ResponseLimit);
+                await using var input = await response.Content.ReadAsStreamAsync(cancellation);
+                using var bytes = new MemoryStream();
+                if (!await BoundedRead.Copy(input, bytes, maxBytes, cancellation))
+                    throw InvalidReply(InferenceOutputStage.ResponseLimit);
+                var document = JsonDocument.Parse(bytes.GetBuffer().AsMemory(0, (int)bytes.Length),
+                    new JsonDocumentOptions { MaxDepth = 32, AllowDuplicateProperties = false });
+                if (document.RootElement.ValueKind == JsonValueKind.Object)
+                    return document;
+                document.Dispose();
+                throw InvalidReply(InferenceOutputStage.Envelope);
+            }
         }
         catch (HttpRequestException error) when (error.InnerException is InferenceFailure)
         {
@@ -219,6 +243,32 @@ internal sealed class OllamaAdapter(HttpClient http, ProposalContracts contracts
         {
             throw InvalidReply(InferenceOutputStage.EnvelopeJson);
         }
+    }
+
+    private static TimeSpan? RetryDelay(HttpResponseMessage response)
+    {
+        if (response.StatusCode is not (HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable))
+            return null;
+        if (!response.Headers.NonValidated.TryGetValues("Retry-After", out var values))
+            return DefaultRetryDelay;
+        if (values.Count != 1 || !RetryConditionHeaderValue.TryParse(values.Single(), out var hint))
+            return null;
+        var delay = hint.Delta ?? hint.Date.GetValueOrDefault() - DateTimeOffset.UtcNow;
+        return delay > MaxRetryDelay ? null : delay < TimeSpan.Zero ? TimeSpan.Zero : delay;
+    }
+
+    private static async Task<bool> IsRetryableRejection(HttpContent content, CancellationToken cancellation)
+    {
+        // A provider can report a permanent allocation failure with a transient HTTP status.
+        const int maxErrorBytes = 4 * 1024;
+        if (content.Headers.ContentLength > maxErrorBytes || content.Headers.ContentEncoding.Count > 0)
+            return false;
+        await using var input = await content.ReadAsStreamAsync(cancellation);
+        using var bytes = new MemoryStream();
+        if (!await BoundedRead.Copy(input, bytes, maxErrorBytes, cancellation))
+            return false;
+        var error = Encoding.UTF8.GetString(bytes.GetBuffer(), 0, (int)bytes.Length);
+        return !MemoryErrors.Any(phrase => error.Contains(phrase, StringComparison.OrdinalIgnoreCase));
     }
 
     private static string? Text(JsonElement value, string name) =>
