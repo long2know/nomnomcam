@@ -1,0 +1,226 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { assertReadable, assertVisibleFocus } from "./browser-helpers.mjs";
+import { apiResponse, connectToLocalServices } from "./e2e-helpers.mjs";
+
+export async function verifyChatWorkspace(t, cookies) {
+  const control = process.env.W5_FIXTURE_CONTROL;
+  assert.ok(control, "Use only the disposable loopback W5 fixture");
+  await writeFile(join(control, "mode"), "meal-chat");
+  t.after(() => writeFile(join(control, "mode"), "ready"));
+  const { app, prefix, browser, engine, getCode } = await connectToLocalServices(t, {
+    appVariable: "W5_URL", mailVariable: "W5_MAILPIT_URL", temp: join(control, "browser-scratch"),
+  });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US", timezoneId: "UTC", colorScheme: "light" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(7_000);
+  const base = `${app.origin}${prefix}`, api = `${base}/api/v1`;
+  const main = page.getByRole("main"), button = (name, root = main) => root.getByRole("button", { name, exact: true });
+  const field = (name) => main.getByLabel(name, { exact: true });
+  if (cookies) await context.addCookies(cookies);
+  else {
+    await page.goto(`${base}/account?next=meal-photo`);
+    const address = `${randomUUID()}@example.test`;
+    await field("Email address").fill(address);
+    await button("Request email code").click();
+    await field("Six-digit code").fill((await getCode(address)).code);
+    await button("Verify and sign in").click();
+    await page.waitForURL((u) => u.pathname === `${prefix}/add-meal`);
+  }
+  const { csrfToken } = await (await context.request.get(`${api}/auth/session`)).json();
+  const created = await context.request.post(`${api}/drafts`, { headers: { origin: app.origin, "x-csrf-token": csrfToken }, data: {
+    title: "Synthetic workspace lunch", diaryDate: "2026-01-02", eatenAtUtc: "2026-01-02T12:00:00Z",
+    items: [{ name: "Rice", included: true, portion: { quantity: 160, unit: "g" },
+      manualPerUnit: { kcalMilli: 1300, carbsMg: 280, proteinMg: 27, fatMg: 3 } }],
+  } });
+  assert.equal(created.status(), 201);
+  const draft = await created.json(), path = `/drafts/${draft.draftId}`;
+  const requests = [], errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("request", (r) => { if (r.url().startsWith(`${api}/`)) requests.push(r); });
+  await page.route(`${api}/account/copilot`, (r) => r.fulfill({ json: { status: "connected", canDisconnect: true } }));
+  await page.route(`${api}/account/copilot/models`, (r) => r.fulfill({ json: { models: [
+    { id: "fixture-text", name: "Synthetic text", supportsVision: false, supportsCompletion: true, reasoningEfforts: [] },
+  ] } }));
+  await page.goto(`${base}/add-meal?diary=1&draft=${draft.draftId}`);
+  await button("Chat about this meal").click();
+  const composer = field("Meal message"), log = main.getByRole("log"), pane = main.getByRole("region", { name: "Floating meal chat" });
+  const canvas = main.getByTestId("draft-tools"), you = log.getByTestId("meal-chat-you");
+  const correction = "I only ate 120 g of the rice.";
+  await composer.fill(correction);
+  const chatReply = () => apiResponse(page, app, prefix, `${path}/chat`, "POST", 200);
+  const [reply] = await Promise.all([chatReply(), composer.press("Enter")]);
+  const signed = await reply.json();
+  assert.ok(signed.proposalToken && signed.preview.items[0].portion.quantity === 120);
+  for (let i = 0; i < 4; i++) await button("Calculate nutrition").click();
+  await log.getByTestId("meal-chat-assistant").nth(4).waitFor();
+  const settings = main.getByRole("group", { name: "Chat model settings" });
+  const disclosure = settings.getByRole("button", { name: /^Chat model/ });
+  await disclosure.click();
+  await button("GitHub Copilot", settings).click();
+  await field("Chat GitHub model").selectOption("fixture-text");
+  await disclosure.click();
+  const before = requests.length, oldInput = await composer.elementHandle(), oldLog = await log.elementHandle();
+  const unsent = "100 g";
+  await composer.fill(unsent);
+  let prev;
+  const settled = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  for (const [width, height] of [[1440, 900], [1920, 1080], [2560, 1440]]) {
+    await page.setViewportSize({ width, height });
+    await settled();
+    const [frame, thread] = await Promise.all([canvas.boundingBox(), log.boundingBox()]);
+    assert.ok(frame.width > width * 0.88 && thread.height > height * 0.55, `docked transcript uses the ${width}×${height} display`);
+    if (prev) assert.ok(thread.width > prev.width + 350 && thread.height > prev.height + 80);
+    prev = thread;
+    t.diagnostic(`${engine} ${width}×${height}: canvas ${frame.width}, transcript ${thread.width}×${Math.round(thread.height)}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const first = you.first(), copy = button("Copy your message", first), glyph = copy.locator("svg");
+  const [clock, iconButton, bubble] = await Promise.all([first.getByTestId("meal-chat-time"), copy, first.getByTestId("meal-chat-bubble")].map((e) => e.boundingBox()));
+  assert.ok(bubble.height < 50 && iconButton.width >= 44 && iconButton.height >= 44 && clock.y >= iconButton.y && clock.y + clock.height <= iconButton.y + iconButton.height,
+    "a one-line bubble has no action row; Copy shares the byline with its timestamp");
+  assert.ok((await glyph.boundingBox()).width >= 16 && (await glyph.boundingBox()).width <= 20 && await glyph.locator("path").count() === 1);
+  for (const scheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.waitForFunction((s) => getComputedStyle(document.documentElement).colorScheme === s, scheme);
+    await assertReadable(glyph, scheme);
+  }
+  // WebKit does not expose a test clipboard-read grant. Capture its write, not a document read.
+  if (engine === "chromium") await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: app.origin });
+  else await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+    writeText: async (s) => { window.fixtureCopy = s; },
+  } }));
+  const clipboard = () => page.evaluate((real) => real ? navigator.clipboard.readText() : window.fixtureCopy, engine === "chromium");
+  await page.evaluate(() => navigator.clipboard.writeText("Synthetic untouched clipboard"));
+  await composer.focus();
+  const pressCopy = async () => {
+    await copy.scrollIntoViewIfNeeded();
+    const b = await copy.boundingBox();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down();
+    return b;
+  };
+  const hit = await pressCopy();
+  await page.mouse.move(hit.x - 60, hit.y + hit.height / 2); await page.mouse.up();
+  assert.equal(await clipboard(), "Synthetic untouched clipboard", "dragging off Copy cancels the press");
+  await pressCopy();
+  // Reproduce WebKit panning a focused textarea back into view between a stationary down/up.
+  assert.ok(await page.locator("#notebook-viewport").evaluate((e) => {
+    const y = e.scrollTop; e.scrollTop += y > 80 ? -72 : 72; return Math.abs(e.scrollTop - y) > 44;
+  }));
+  await page.mouse.up();
+  await first.getByRole("status").getByText("Message copied.").waitFor();
+  assert.equal(await clipboard(), correction);
+  await copy.focus(); await assertVisibleFocus(copy);
+  await first.getByText("Copy message", { exact: true }).waitFor();
+  await page.evaluate(() => navigator.clipboard.writeText("Synthetic keyboard check"));
+  await copy.press("Enter");
+  assert.equal(await clipboard(), correction);
+  await first.getByText("Message copied.").waitFor({ state: "hidden" });
+
+  const move = button("Move chat window"), resize = button("Resize chat window"), reset = button("Reset", pane);
+  const drag = async (target, dx, dy) => {
+    const b = await target.boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2;
+    assert.ok(await target.evaluate((e) => { const r = e.getBoundingClientRect(); return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }),
+      `${target} receives pointer events above the notebook`);
+    await page.mouse.move(x, y); await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 7 }); await page.mouse.up();
+    await settled();
+  };
+  await log.evaluate((e) => { e.scrollTop = 0; });
+  await settled();
+  await button("Float chat").press("Enter");
+  const initial = await pane.boundingBox(), initialLog = await log.boundingBox();
+  assert.ok(await log.evaluate((e) => e.scrollTop < 5), "floating does not jump from an older turn to the latest");
+  assert.ok(await main.evaluate((e) => {
+    for (let parent = e.parentElement; parent; parent = parent.parentElement) {
+      if (parent.scrollHeight <= parent.clientHeight || getComputedStyle(parent).overflowY !== "auto") continue;
+      const old = parent.scrollTop; parent.scrollTop = old > 40 ? 0 : 160;
+      return old !== parent.scrollTop;
+    }
+    return false;
+  }));
+  await settled();
+  assert.deepEqual(await pane.boundingBox(), initial, "scrolling the notebook does not move the floating window");
+  await composer.focus();
+  await composer.evaluate((e) => e.setSelectionRange(1, 3));
+  await drag(move, -180, 24);
+  const moved = await pane.boundingBox();
+  assert.deepEqual(moved, { ...initial, x: initial.x - 180, y: initial.y + 24 });
+  await drag(resize, 90, 40);
+  const resized = await pane.boundingBox(), tallerLog = await log.boundingBox();
+  assert.deepEqual(resized, { ...moved, width: moved.width + 90, height: moved.height + 40 });
+  assert.deepEqual(await composer.evaluate((e) => [document.activeElement === e, e.selectionStart, e.selectionEnd]), [true, 1, 3],
+    "dragging the handles does not interrupt an active composer selection");
+  assert.ok(tallerLog.width >= initialLog.width + 85 && tallerLog.height >= initialLog.height + 35, "resizing both axes resizes the transcript");
+  const input = await composer.boundingBox(), send = await button("Send").boundingBox();
+  assert.ok(input.y > tallerLog.y && send.y + send.height <= resized.y + resized.height, "the resized composer stays in the window");
+  t.diagnostic(`${engine} float [x,y,w,h]: ${[initial, moved, resized].map((b) => Object.values(b).join(",")).join(" → ")}; user bubble ${bubble.height}px`);
+  await log.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+  await settled();
+  await resize.focus(); await assertVisibleFocus(resize); await resize.press("ArrowUp");
+  await settled();
+  assert.equal((await pane.boundingBox()).height, resized.height - 24);
+  assert.ok(await log.evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight < 4), "the latest turn stays in view on a height-only resize");
+  await move.press("ArrowLeft");
+  assert.equal((await pane.boundingBox()).x, moved.x - 24);
+  await move.click(); await button("Right", pane).click();
+  assert.equal((await pane.boundingBox()).x, moved.x, "clicking steps is a single-pointer alternative to dragging");
+  await reset.click();
+  assert.deepEqual(await pane.boundingBox(), initial);
+
+  await copy.scrollIntoViewIfNeeded();
+  const textBox = await first.getByText(correction, { exact: true }).boundingBox();
+  await page.mouse.move(textBox.x + 1, textBox.y + 10); await page.mouse.down();
+  await page.mouse.move(textBox.x + 50, textBox.y + 10, { steps: 5 }); await page.mouse.up();
+  assert.ok(await page.evaluate(() => getSelection().toString().length > 0), "turn text remains selectable");
+  assert.deepEqual(await pane.boundingBox(), initial);
+  await button("Send").click();
+  const dialog = page.getByRole("dialog"), cancel = dialog.getByRole("button", { name: "Cancel", exact: true });
+  await dialog.getByText(/fixture-text.*Cancel sends nothing/).waitFor();
+  await cancel.click(); // Real hit testing: the float must not cover an approval.
+  assert.equal(requests.length, before, "copy, window operations and canceling a hosted offer send nothing");
+  await page.setViewportSize({ width: 960, height: 630 });
+  await settled();
+  const clamped = await pane.boundingBox();
+  assert.ok(clamped.x >= 0 && clamped.y >= 0 && clamped.x + clamped.width <= 960 && clamped.y + clamped.height <= 630);
+  await drag(resize, -430, -360);
+  const minimum = await pane.boundingBox();
+  assert.ok(minimum.width >= 480 && minimum.height >= 450 && minimum.width < clamped.width && minimum.height < clamped.height);
+  await main.getByTestId("meal-chat-composer").scrollIntoViewIfNeeded();
+  const minInput = await composer.boundingBox(), minSend = await button("Send").boundingBox();
+  assert.ok(minInput.y >= minimum.y && minSend.y + minSend.height <= minimum.y + minimum.height,
+    "the minimum-size window can still show the active composer and Send");
+  t.diagnostic(`${engine} 960×630 clamp ${Object.values(clamped).join(",")}; minimum ${minimum.width}×${minimum.height}`);
+  await button("Dock chat").press("Enter");
+  await pane.waitFor({ state: "hidden" });
+  await button("Float chat").press("Enter");
+  await composer.focus();
+  for (const [width, height] of [[320, 420], [740, 360]]) {
+    await page.setViewportSize({ width, height });
+    await pane.waitFor({ state: "hidden" });
+    assert.equal(await button("Float chat").count(), 0);
+    assert.ok(await main.evaluate((e) => e.scrollWidth <= document.documentElement.clientWidth));
+    await main.getByTestId("meal-chat-composer").scrollIntoViewIfNeeded();
+    const [c, s] = await Promise.all([composer.boundingBox(), button("Send").boundingBox()]);
+    assert.ok(c.y >= 0 && s.y + s.height <= height && await composer.evaluate((e) => e === document.activeElement));
+  }
+  assert.ok(await composer.evaluate((e, old) => e === old, oldInput) && await log.evaluate((e, old) => e === old, oldLog),
+    "float, reset, dock and breakpoint changes keep the same mounted textarea and log");
+  assert.equal(await composer.inputValue(), unsent);
+  assert.equal(await log.getByTestId("meal-chat-assistant").count(), 5);
+  assert.ok(await button("Apply to draft").isEnabled());
+  assert.match(await disclosure.innerText(), /fixture-text/);
+  assert.equal(requests.length, before);
+  assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
+
+  // A later explicit local continuation proves the original signed basis (not merely its label) survived.
+  await disclosure.click(); await button("Local · Ollama", settings).click();
+  const [next] = await Promise.all([chatReply(), composer.press("Enter")]);
+  assert.deepEqual(next.request().postDataJSON().sourceProposal, { proposalToken: signed.proposalToken, document: signed.document });
+  assert.equal((await next.json()).preview.items[0].portion.quantity, 100);
+  assert.deepEqual(requests.filter((r) => r.method() !== "GET").map((r) => r.url()), [`${api}${path}/chat`, `${api}${path}/chat`]);
+  assert.deepEqual(await (await context.request.get(`${api}${path}`)).json(), draft);
+  assert.deepEqual(errors, []);
+}

@@ -82,7 +82,9 @@ const webStampProps = Platform.OS === "web" && buildRevision ? { dataSet: { buil
 export function SiteFrame({ children, badge, diary = false }: { children: ReactNode; badge?: string; diary?: boolean }) {
   const styles = useStyles();
   const path = usePathname();
-  const compact = useWindowDimensions().width < 600;
+  const { width } = useWindowDimensions();
+  const compact = width < 600;
+  const gutters = Platform.OS === "web" && width >= 1040 ? { paddingHorizontal: Math.min(80, Math.round(width * 0.035)) } : undefined;
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
 
   useEffect(() => {
@@ -90,9 +92,9 @@ export function SiteFrame({ children, badge, diary = false }: { children: ReactN
   }, [path]);
 
   return (
-    <ScrollView ref={scroll} style={styles.viewport} keyboardShouldPersistTaps="handled">
+    <ScrollView ref={scroll} nativeID="notebook-viewport" style={styles.viewport} keyboardShouldPersistTaps="handled">
       <View role="banner" style={styles.banner}>
-        <View style={[styles.bannerInner, compact && styles.compact, compact && styles.compactBanner]}>
+        <View style={[styles.bannerInner, gutters, compact && styles.compact, compact && styles.compactBanner]}>
           <View style={styles.identity}>
             <PlateStamp />
             <View style={styles.wordmark}>
@@ -114,9 +116,9 @@ export function SiteFrame({ children, badge, diary = false }: { children: ReactN
           <AppearanceChoices />
         </View>
       </View>
-      <View role="main" testID="notebook-frame" style={[styles.main, compact && styles.compact]}>{children}</View>
+      <View role="main" testID="notebook-frame" style={[styles.main, gutters, compact && styles.compact]}>{children}</View>
       {badge && (
-        <View role="contentinfo" style={[styles.footer, compact && styles.compact]}>
+        <View role="contentinfo" style={[styles.footer, gutters, compact && styles.compact]}>
           <View style={styles.footerRule}><Caption>{badge}</Caption></View>
         </View>
       )}
@@ -244,7 +246,7 @@ export function Callout({ heading, children, action }: { heading: string; childr
   );
 }
 
-const frame = { width: "100%", maxWidth: 1040, alignSelf: "center", paddingHorizontal: space.xl } as const;
+const frame = { width: "100%", alignSelf: "center", paddingHorizontal: space.xl, ...(Platform.OS !== "web" && { maxWidth: 1040 }) } as const;
 const editorial = Platform.select({ web: 'Georgia, "Times New Roman", serif', ios: "Georgia", default: "serif" });
 
 const useStyles = createThemedStyles((color) => StyleSheet.create({
@@ -470,11 +472,13 @@ const useStyles = createThemedStyles((color) => StyleSheet.create({
     lineHeight: 22,
   },
   body: {
+    maxWidth: 760,
     color: color.neutralForeground2,
     fontSize: 16,
     lineHeight: 24,
   },
   caption: {
+    maxWidth: 760,
     color: color.neutralForeground2,
     fontSize: 14,
     lineHeight: 20,

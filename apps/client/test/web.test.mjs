@@ -323,14 +323,23 @@ test("the exported guest notebook is responsive, keyboard-accessible, and read-o
   const desktop = await openPage({ width: 1440, height: 900 });
   await desktop.goto(`${origin}${baseUrl}`);
   await pageHeading(desktop, "Today").waitFor();
-  const frame = await desktop.getByTestId("notebook-frame").boundingBox();
-  const summary = await desktop.getByTestId("today-example-totals").boundingBox();
-  const meals = await desktop.getByTestId("today-example-meals").boundingBox();
-  assert.equal(frame?.width, 1040, "desktop diary should use the capped notebook frame");
-  assert.equal(frame?.x, (1440 - 1040) / 2);
-  assert.ok(summary && meals && summary.y === meals.y && summary.x + summary.width < meals.x,
-    "desktop diary should place totals and meals in aligned columns");
-  await assertNoOverflow(desktop);
+  let previousWidth = 0;
+  for (const width of [1440, 1920, 2560]) {
+    await desktop.setViewportSize({ width, height: 900 });
+    const [frame, summary, meals, masthead] = await desktop.getByRole("banner").evaluate((banner) =>
+      [...["notebook-frame", "today-example-totals", "today-example-meals"].map((id) => document.querySelector(`[data-testid="${id}"]`)),
+        banner.firstElementChild.firstElementChild].map((e) => {
+        const { x, y, width } = e.getBoundingClientRect();
+        return { x, y, width };
+      }));
+    assert.ok(summary.y === meals.y && summary.x + summary.width < meals.x, "desktop diary keeps two aligned columns");
+    const span = meals.x + meals.width - summary.x;
+    assert.ok(frame.width >= span && span > width * 0.88 && span > previousWidth && summary.x >= 24,
+      `the actual diary columns use available space at ${width}px, not just a wide outer frame`);
+    assert.ok(Math.abs(masthead.x - summary.x) <= 1, "masthead and notebook share a left gutter");
+    previousWidth = span;
+    await assertNoOverflow(desktop);
+  }
   await desktop.setViewportSize({ width: 1280, height: 900 });
   await assertNoOverflow(desktop);
   await screenshot(desktop, "today-1280.png");

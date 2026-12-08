@@ -1,7 +1,8 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import { createThemedStyles } from "./appearance";
 import { mealBreakdown, nutrientLine } from "./chat-breakdown";
+import { ChatCopy } from "./chat-copy";
 import { ChoiceField } from "./choice-field";
 import { DraftNutritionSummary, DraftRowNutrition, readoutText } from "./draft-nutrition";
 import type { ChatMessage, NutritionChoice, NutritionDetails } from "./draft-inference";
@@ -64,6 +65,11 @@ export function MealChatMessage({ entry, canChoose, disabled, onUse, children }:
   const [selection, setSelection] = useState<Record<string, string>>({});
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [feedback, setFeedback] = useState("");
+  useEffect(() => {
+    if (feedback !== "Message copied.") return;
+    const timer = setTimeout(() => setFeedback(""), 2400);
+    return () => clearTimeout(timer);
+  }, [feedback]);
   const groups = (nutrition?.resolutions ?? []).flatMap((ref: Reference) => {
     const row = snapshot?.document?.items.find((item) => item.id === ref.itemId);
     if (!row?.included || !ref.candidates.length && ref.status === "known") return [];
@@ -96,8 +102,9 @@ export function MealChatMessage({ entry, canChoose, disabled, onUse, children }:
       <Text style={styles.author}>{author}</Text>
       {Platform.OS === "web" ? <time style={styles.time} dateTime={new Date(entry.time).toISOString()} data-testid="meal-chat-time">{time.format(entry.time)}</time>
         : <Text style={styles.time} testID="meal-chat-time">{time.format(entry.time)}</Text>}
+      <ChatCopy label={`Copy ${assistant ? "assistant" : "your"} message`} onPress={() => void copy()} />
     </View>
-    <View style={[styles.bubble, assistant ? styles.answer : styles.you]}>
+    <View testID="meal-chat-bubble" style={[styles.bubble, assistant ? styles.answer : styles.you]}>
       {entry.text && <View testID={question ? "inference-question" : undefined}><Text selectable style={styles.text}>{entry.text}</Text></View>}
       {snapshot && facts && <View testID="meal-chat-nutrition" style={styles.section}>
         {snapshot.document && <>{facts.summary?.heading !== snapshot.title && <Text selectable style={styles.lead}>{snapshot.title}</Text>}<Caption>{snapshot.description}</Caption></>}
@@ -127,28 +134,27 @@ export function MealChatMessage({ entry, canChoose, disabled, onUse, children }:
         {!!facts.partial && <Caption>{facts.partial}</Caption>}
       </View>}
       {children}
-      <View style={styles.tools}>{!!meta && <View style={styles.meta}><Caption>{meta}</Caption></View>}
-        <Action variant="nav" label={`Copy ${assistant ? "assistant" : "your"} message`} onPress={() => void copy()}>Copy</Action>
-      </View>
-      {!!feedback && <Message>{feedback}</Message>}
+      {!!meta && <Caption>{meta}</Caption>}
     </View>
+    <View style={!feedback && styles.quiet}><Message error={feedback.startsWith("Couldn’t")}>{feedback}</Message></View>
   </View>;
 }
 
 const useStyles = createThemedStyles((color) => StyleSheet.create({
   turn: { alignSelf: "flex-start", maxWidth: "94%", minWidth: 0, gap: space.xs },
   right: { alignSelf: "flex-end", maxWidth: "88%" },
-  byline: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 },
+  quiet: { position: "absolute", width: 1, height: 1, overflow: "hidden" },
+  byline: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6, zIndex: 1 },
   end: { justifyContent: "flex-end" },
   avatar: { width: 22, height: 22, borderRadius: 11, backgroundColor: color.reviewBackground, alignItems: "center", justifyContent: "center" },
   youAvatar: { backgroundColor: color.brandBackground2 },
   initial: { fontSize: 12, fontWeight: "700", color: color.neutralForeground1 },
   author: { fontSize: 13, fontWeight: "700", color: color.neutralForeground1 },
   time: { fontSize: 12, color: color.neutralForeground2 },
-  bubble: { minWidth: 0, paddingHorizontal: space.m, paddingTop: space.m, paddingBottom: 2, gap: space.s, borderWidth: 1, borderColor: color.subtleStroke, borderRadius: radius.large },
+  bubble: { minWidth: 0, paddingHorizontal: space.m, paddingVertical: space.s, gap: space.s, borderWidth: 1, borderColor: color.subtleStroke, borderRadius: radius.large },
   answer: { backgroundColor: color.neutralBackground1, borderTopLeftRadius: 3 },
   you: { backgroundColor: color.brandBackground2, borderTopRightRadius: 3 },
-  text: { fontSize: 16, lineHeight: 23, color: color.neutralForeground1 },
+  text: { maxWidth: 760, fontSize: 16, lineHeight: 23, color: color.neutralForeground1 },
   lead: { fontSize: 15, lineHeight: 21, fontWeight: "600", color: color.neutralForeground1 },
   small: { fontSize: 14, lineHeight: 20, color: color.neutralForeground2 },
   section: { gap: space.s, minWidth: 0 },
@@ -156,6 +162,4 @@ const useStyles = createThemedStyles((color) => StyleSheet.create({
   reference: { gap: space.s, paddingTop: space.s, borderTopWidth: 1, borderTopColor: color.subtleStroke },
   fields: { flexDirection: "row", flexWrap: "wrap", gap: space.s },
   field: { flex: 1, minWidth: 100 },
-  tools: { flexDirection: "row", justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap", gap: space.s },
-  meta: { flexShrink: 1, marginRight: "auto" },
 }));

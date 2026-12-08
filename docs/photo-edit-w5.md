@@ -110,13 +110,22 @@ transparency is flattened on white there. If a different moment is important,
 export that frame yourself and review the replacement preview. Barcode capture
 remains a separate on-device decoder; it does not upload photos.
 
-Each turn has a speaker, local time, and **Copy** for its displayed plain
+The two-document **Copy** icon beside each turn’s speaker and local time copies its displayed plain
 text, including source labels, AI estimate ranges, and foods not counted
 in the subtotal. The meal-figures button above a partial or estimated
 conversation jumps back to its current nutrition summary. If the browser denies
 clipboard access, select the text and use the device’s copy command. Paste
 ordinary text directly into **Meal message**. **New chat** clears the local
 thread, not the photo, unsent message, working preview, draft or diary.
+
+On larger web displays, chat uses the notebook width and places its optional
+controls beside the conversation when there’s room. Choose **Float chat** to
+work alongside the diary. Drag **Move** or the bottom-right **Resize** handle,
+focus a handle and use the arrow keys (Shift for larger steps), or click it
+for step buttons. **Reset** restores the starting window size and position;
+**Dock chat** puts the same conversation back in the page. A narrow or short
+viewport docks automatically. These controls don’t send a message, approve a
+model request, change the preview, or save anything.
 
 Chat answers questions about this meal, not unrestricted conversation.
 Questions about a food or its uncertainty can use the selected Chat model.
@@ -287,6 +296,12 @@ rice-and-dressing conversation checks ordinary read-only questions, Copy,
 typing and scrolling, private source choice with a measured portion, and an
 explicit Apply after New chat. Running with `W5_VISUALS=1` outside CI stores
 the phone and desktop views in local `artifacts/meal-chat-ui/`.
+
+The floating-window case starts with synthetic manual rice, checks a real
+signed correction, and exercises pointer, keyboard and step adjustments,
+browser resizes, clipboard feedback and return to inline chat. Both browsers
+must preserve the unsent note, chosen Chat model, conversation and exact
+signed basis without an extra inference request, Apply or Log.
 
 The initial-macros case uses authored synthetic pixels and a fake vision
 reply for mixed chicken, mashed potatoes and unidentified sauce. Both browsers

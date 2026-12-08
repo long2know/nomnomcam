@@ -64,7 +64,7 @@ export function Field({ label, hint, error, inputRef, autoComplete = "off", auto
           onBlur={() => { setFocused(false); setTouched(true); }}
           placeholderTextColor={color.neutralForeground2}
           onContentSizeChange={autoGrow && Platform.OS !== "web" ? (e) => setHeight(Math.max(44, Math.min(140, e.nativeEvent.contentSize.height + 4))) : undefined}
-          style={[styles.input, input.multiline && !autoGrow && styles.multiline, autoGrow && Platform.OS !== "web" && { height },
+          style={[styles.input, Platform.OS === "web" && !input.multiline && styles.shortField, input.multiline && !autoGrow && styles.multiline, autoGrow && Platform.OS !== "web" && { height },
             shownError && styles.invalid, focused && styles.focus]}
         />
       )}
@@ -130,6 +130,7 @@ const useStyles = createThemedStyles((color) => StyleSheet.create({
     lineHeight: 24,
   },
   multiline: { minHeight: 82, textAlignVertical: "top" },
+  shortField: { maxWidth: 640 },
   invalid: { borderColor: color.dangerForeground },
   focus: Platform.OS === "web" ? { ...webFocus(color), borderColor: color.focusStroke } : { borderColor: color.focusStroke },
   portion: { flexDirection: "row", alignItems: "flex-start", gap: space.s },

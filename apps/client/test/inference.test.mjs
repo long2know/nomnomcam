@@ -6,11 +6,12 @@ import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { assertAppearance, assertReadable, assertVisibleFocus } from "./browser-helpers.mjs";
+import { verifyChatWorkspace } from "./chat-workspace.mjs";
 import { apiResponse, connectToLocalServices } from "./e2e-helpers.mjs";
 
-// These two same-owner scenarios share only disposable, same-origin cookies in this worker.
-// The signed-in case still runs independently without exceeding the normal W5 sign-in quota.
-let mealChatFixtureCookies;
+// Pairs of scenarios share only disposable, same-origin cookies in this worker, staying within
+// the normal W5 sign-in quota and the separate per-owner model quota. Each also runs independently.
+let mealChatFixtureCookies, workspaceFixtureCookies;
 
 test("photo and one-row edit review stay unlogged until one explicit confirmation", { timeout: 125_000 }, async (t) => {
   const control = process.env.W5_FIXTURE_CONTROL;
@@ -988,6 +989,13 @@ test("meal chat answers from and revises an unapplied photo without writing", { 
   assert.equal(await replies.count() + await original.count(), 0, "leaving the editor keeps only the saved draft");
   assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
   await assert.rejects(access(join(control, "rejected-request")), { code: "ENOENT" });
+  workspaceFixtureCookies = await context.cookies(`${apiBase}/auth/session`);
+});
+
+test("floating meal chat moves and resizes without changing the signed conversation", { timeout: 65_000 }, async (t) => {
+  const cookies = workspaceFixtureCookies;
+  workspaceFixtureCookies = undefined;
+  await verifyChatWorkspace(t, cookies);
 });
 
 test("meal conversation copies turns and reviews sourced ranch calories without writing", { timeout: 100_000 }, async (t) => {
