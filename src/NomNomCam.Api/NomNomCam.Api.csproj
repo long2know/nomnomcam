@@ -3,6 +3,7 @@
     <PackageReference Include="JsonSchema.Net" Version="[8.0.5]" />
     <PackageReference Include="MailKit" Version="[4.18.2]" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="[10.0.15]" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="[1.24.4]" GeneratePathProperty="true" />
     <PackageReference Include="SkiaSharp" Version="[4.159.0]" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="[4.159.0]" />
     <InternalsVisibleTo Include="NomNomCam.Api.Tests" />
@@ -14,5 +15,18 @@
     <EmbeddedResource Include="../../contracts/schemas/photo-proposal.v1.schema.json" LogicalName="photo-proposal.v1" />
     <EmbeddedResource Include="../../contracts/schemas/edit-proposal.v1.schema.json" LogicalName="edit-proposal.v1" />
     <EmbeddedResource Include="../../contracts/schemas/menu-extraction.v1.schema.json" LogicalName="menu-extraction.v1" />
+    <Content Include="Models/dinov2-small-int8.onnx;Models/DINOv2-LICENSE.txt;Models/DINOv2-NOTICE.txt"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(PkgMicrosoft_ML_OnnxRuntime)/LICENSE" Link="Models/ONNXRuntime-LICENSE.txt"
+             CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(PkgMicrosoft_ML_OnnxRuntime)/ThirdPartyNotices.txt" Link="Models/ONNXRuntime-ThirdPartyNotices.txt"
+             CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="VerifyPhotoEncoder" BeforeTargets="PrepareForBuild;ComputeFilesToPublish">
+    <GetFileHash Files="$(MSBuildProjectDirectory)/Models/dinov2-small-int8.onnx">
+      <Output TaskParameter="Hash" PropertyName="PhotoEncoderHash" />
+    </GetFileHash>
+    <Error Condition="'$(PhotoEncoderHash)' != '3AFDC8BC63B50558D6E5770F5B799BB82455C2311183A2DE43803F343A29D917'"
+           Text="The bundled DINOv2 photo encoder does not match the pinned SHA-256." />
+  </Target>
 </Project>

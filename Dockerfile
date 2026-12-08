@@ -25,6 +25,7 @@ COPY --from=web /src/apps/client/dist/ src/NomNomCam.Api/wwwroot/
 RUN dotnet publish src/NomNomCam.Api/NomNomCam.Api.csproj -c Release --no-restore -o /out /p:UseAppHost=false && \
     case "${TARGETARCH:-amd64}" in amd64) rid=linux-x64 ;; arm64) rid=linux-arm64 ;; *) exit 1 ;; esac && \
     test -f "/out/runtimes/$rid/native/libSkiaSharp.so" && \
+    test -f "/out/runtimes/$rid/native/libonnxruntime.so" && \
     find /out/runtimes -mindepth 1 -maxdepth 1 -type d ! -name "$rid" -exec rm -rf {} +
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.15-noble@sha256:446dbac5f41166b69462c29c109999b5bfc893993c4fe112cfe4a25e953272c5
@@ -43,5 +44,6 @@ WORKDIR /app
 RUN install -d -m 0700 -o "$APP_UID" -g "$APP_UID" /data /data/keys
 COPY --from=publish /out/ ./
 USER $APP_UID
+RUN dotnet NomNomCam.Api.dll --photo-encoder-probe
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "NomNomCam.Api.dll"]

@@ -14,7 +14,7 @@ internal sealed class PhotoUpload(int? baseRevision, string mediaType, MemoryStr
 {
     internal const int MaxImageBytes = 10 * 1024 * 1024;
     internal const int MaxRequestBytes = MaxImageBytes + 8 * 1024;
-    private const int LongEdge = 1600;
+    internal const int LongEdge = 1600;
     private const long MaxPixels = 24_000_000;
 
     internal int BaseRevision => baseRevision ?? throw new InvalidOperationException("This upload has no draft revision.");
@@ -150,7 +150,7 @@ internal sealed class PhotoUpload(int? baseRevision, string mediaType, MemoryStr
         using var encoded = clean.Encode(SKEncodedImageFormat.Jpeg, 85) ?? throw InvalidImage();
         cancellation.ThrowIfCancellationRequested();
         if (encoded.Size > maxEncodedBytes)
-            throw new DiaryFailure(413, "request_too_large", "The sanitized photo is too large to keep.");
+            throw new DiaryFailure(413, "request_too_large", "The sanitized photo exceeds the size limit.");
         return encoded.ToArray();
     }
 
