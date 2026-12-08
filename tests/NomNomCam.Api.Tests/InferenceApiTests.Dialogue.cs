@@ -362,11 +362,27 @@ public sealed partial class InferenceApiTests
         await SignInAsync(browser, site.Mail, Alice);
         var draft = await CreateDraftAsync(browser, SauceLunch());
         var path = PathFor(draft);
+        JsonElement correction = default;
         foreach (var message in new[] { Assertion, Paraphrase })
         {
-            var result = await JsonAsync(Chat(browser, path, new ChatInput(1, message)));
-            AssertRanch(result, draft.GetProperty("document"));
+            correction = await JsonAsync(Chat(browser, path, new ChatInput(1, message)));
+            AssertRanch(correction, draft.GetProperty("document"));
         }
+        var source = Source(correction);
+        var before = correction.GetProperty("preview");
+        var info = AssertAnswer(await JsonAsync(Chat(browser, path,
+            new ChatInput(1, "Why are the ranch macros unknown?", SourceProposal: source))));
+        Assert.Equal(Text(Row(before, 3), "id"), Text(info, "itemId"));
+        Assert.Contains("reference", Text(info, "message"), StringComparison.OrdinalIgnoreCase);
+        var measured = await JsonAsync(Chat(browser, path, new ChatInput(1, "I only ate two tablespoons of ranch.", SourceProposal: source)));
+        var operation = Assert.Single(measured.GetProperty("proposal").GetProperty("operations").EnumerateArray());
+        Assert.Equal("setPortion", Text(operation, "kind"));
+        Assert.Equal(Text(Row(before, 3), "id"), Text(operation, "itemId"));
+        var after = measured.GetProperty("preview");
+        Assert.Equal(new Portion(2, "tbsp"), Row(after, 3).GetProperty("portion").Deserialize<Portion>(ProposalContracts.StrictJson));
+        Assert.False(Row(after, 3).GetProperty("included").GetBoolean());
+        for (var i = 0; i < 3; i++)
+            Assert.Equal(Row(before, i).GetRawText(), Row(after, i).GetRawText());
         Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
         await AssertNoMeal(browser);
     }
