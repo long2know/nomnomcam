@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -66,6 +67,9 @@ internal sealed class GitHubDeviceClient(IHttpClientFactory factory, TimeProvide
         code.Length == 9 && code[4] == '-' && code.Where((_, index) => index != 4).All(
             character => char.IsAsciiLetterUpper(character) || char.IsAsciiDigit(character));
 
+    internal static bool IsAccessToken([NotNullWhen(true)] string? token) =>
+        token is not null && IsToken(token, "ghu_");
+
     private async Task<GitHubTokenResult> GrantAsync(CancellationToken ct, params (string Name, string Value)[] form)
     {
         var (body, rejected, retrySeconds) = await SendFormAsync(TokenEndpoint, ct, form);
@@ -88,9 +92,10 @@ internal sealed class GitHubDeviceClient(IHttpClientFactory factory, TimeProvide
             };
         }
 
+        var access = Text(json, "access_token");
         if (rejected != GitHubGrantState.Authorized ||
             !string.Equals(Text(json, "token_type"), "bearer", StringComparison.OrdinalIgnoreCase) ||
-            Text(json, "access_token") is not { } access || !IsToken(access, "ghu_") ||
+            !IsAccessToken(access) ||
             Text(json, "refresh_token") is not { } refresh || !IsToken(refresh, "ghr_") ||
             !Seconds(json, "expires_in", 28_800, out var accessSeconds) ||
             !Seconds(json, "refresh_token_expires_in", 15_897_600, out var refreshSeconds))

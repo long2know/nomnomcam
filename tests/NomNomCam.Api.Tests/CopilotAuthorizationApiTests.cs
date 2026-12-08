@@ -14,6 +14,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
 using NomNomCam.Api.Diary;
 using NomNomCam.Api.Identity;
+using NomNomCam.Api.Inference;
 using Xunit;
 
 namespace NomNomCam.Api.Tests;
@@ -218,27 +219,28 @@ public sealed class CopilotAuthorizationApiTests
     }
 
     [Fact]
-    public async Task OpaqueBearerTokensRoundTripThroughLinkAndRefreshWithADottedClientId()
+    public async Task OpaqueBearerTokensReachTheModelSdkAfterLinkAndRefreshWithTheSameConfiguredClientId()
     {
-        const string clientId = "Iv1.syntheticApp";
+        var clientId = "Iv1." + new string('A', 124);
         var access = "ghu_Synthetic-._~+/" + new string('A', 700) + "==";
         var refresh = "ghr_Synthetic-._~+/" + new string('R', 900) + "=";
         var rotated = "ghu_Rotated./+_~-=";
         var rotatedRefresh = "ghr_Rotated./+_~-=";
         using var site = new IdentityTestSite();
         var upstream = new FakeGitHub(clientId);
-        var probe = new CredentialsProbe();
-        var app = Start(site, upstream, probe, clientId: clientId);
+        var sdk = new CatalogSpy();
+        var app = Start(site, upstream, clientId: clientId, sdk: sdk);
         using var browser = IdentityTestSite.Browser(app);
         await IdentityApiTests.SignInAsync(browser, site.Mail, Address);
         await Link(site, browser, upstream, Tokens(access, refresh, accessSeconds: 30));
         upstream.Verify(access, HttpStatusCode.OK);
-        Assert.Equal((200, null, access), await probe.RequireAsync(browser));
+        await AssertCatalog();
 
         site.Clock.Advance(TimeSpan.FromSeconds(30));
         upstream.Refresh(refresh, () => Tokens(rotated, rotatedRefresh));
         upstream.Verify(rotated, HttpStatusCode.OK);
-        Assert.Equal((200, null, rotated), await probe.RequireAsync(browser));
+        await AssertCatalog();
+        Assert.Equal(new[] { (clientId, access), (clientId, rotated) }, sdk.Opened);
         var state = await Status(browser, HttpMethod.Get, Path, "connected");
         Assert.Equal(2, state.EnumerateObject().Count());
         Assert.Equal(5, upstream.Calls);
@@ -246,6 +248,20 @@ public sealed class CopilotAuthorizationApiTests
         var wal = ReadRawSQLite(site, "nomnomcam.db-wal");
         foreach (var token in new[] { access, refresh, rotated, rotatedRefresh })
             Assert.DoesNotContain(token, wal);
+
+        async Task AssertCatalog()
+        {
+            using var response = await browser.SendAsync(HttpMethod.Get, Path + "/models");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            IdentityApiTests.AssertPrivate(response);
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("ghu_", body);
+            Assert.DoesNotContain("ghr_", body);
+            Assert.DoesNotContain(clientId, body);
+            using var json = JsonDocument.Parse(body);
+            var model = Assert.Single(json.RootElement.GetProperty("models").EnumerateArray());
+            Assert.Equal("synthetic-chat", model.GetProperty("id").GetString());
+        }
     }
 
     [Theory]
@@ -360,11 +376,15 @@ public sealed class CopilotAuthorizationApiTests
         await app.DisposeAsync();
 
         const string replacement = "Iv23replacementApp";
-        var restarted = Start(site, upstream, probe, clientId: replacement);
+        var sdk = new CatalogSpy();
+        var restarted = Start(site, upstream, probe, clientId: replacement, sdk: sdk);
         using var browser = IdentityTestSite.Browser(restarted, cookies: owner.Cookies);
         Assert.True((await browser.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
         Assert.Equal("configuration_changed",
             (await Status(browser, HttpMethod.Get, Path, "reconnect_required")).GetProperty("reason").GetString());
+        await DiaryIdentityApiTests.ProblemAsync(browser.SendAsync(HttpMethod.Get, Path + "/models"),
+            HttpStatusCode.Conflict, "copilot_not_connected");
+        Assert.Empty(sdk.Opened);
         using var moved = IdentityTestSite.OpenDatabase(restarted);
         using var changeClient = moved.CreateCommand();
         changeClient.CommandText = "UPDATE copilot_connections SET client_id = $id WHERE reconnect_reason IS NULL";
@@ -510,13 +530,34 @@ public sealed class CopilotAuthorizationApiTests
     }
 
     private static WebApplicationFactory<Program> Start(IdentityTestSite site, FakeGitHub upstream,
-        CredentialsProbe? probe = null, string enabled = "true", string clientId = ClientId) =>
+        CredentialsProbe? probe = null, string enabled = "true", string clientId = ClientId, CatalogSpy? sdk = null) =>
         site.StartWith(services =>
         {
             services.AddHttpClient(GitHubDeviceClient.Name).ConfigurePrimaryHttpMessageHandler(() => upstream.Handler());
             if (probe is not null)
                 services.AddSingleton<IStartupFilter>(probe);
+            if (sdk is not null)
+                services.AddSingleton<ICopilotSdk>(sdk);
         }, ("NomNomCam:Copilot:Enabled", enabled), ("NomNomCam:Copilot:ClientId", clientId));
+
+    private sealed class CatalogSpy : ICopilotSdk, ICopilotSdkClient
+    {
+        internal List<(string ClientId, string AccessToken)> Opened { get; } = [];
+
+        public Task<ICopilotSdkClient> Open(string clientId, string accessToken, CancellationToken cancellation)
+        {
+            Opened.Add((clientId, accessToken));
+            return Task.FromResult<ICopilotSdkClient>(this);
+        }
+
+        public Task<IReadOnlyList<CopilotModel>> ListModels(CancellationToken cancellation) =>
+            Task.FromResult<IReadOnlyList<CopilotModel>>([new(new("synthetic-chat", "Synthetic Chat", false, true, []), 0)]);
+
+        public Task<string> Complete(InferenceSelection selection, InferencePrompt prompt, CancellationToken cancellation) =>
+            throw new InvalidOperationException("The catalog must not invoke a model.");
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
 
     private static async Task Link(IdentityTestSite site, BrowserClient browser, FakeGitHub upstream,
         HttpResponseMessage? tokens = null)

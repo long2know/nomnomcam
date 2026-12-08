@@ -91,13 +91,19 @@ internal sealed class CopilotSdk : ICopilotSdk
         Hooks = new() { EnableRepositoryHooks = false, EnableHostHooks = false, Directories = [] },
         Git = new() { EnableHostGitOperations = false, CoauthorEnabled = false },
         Skills = new() { Enabled = false, IncludedBuiltinSkills = [], Directories = [] },
-        Tools = new() { AvailableTools = [], Definitions = [], ManageScheduleEnabled = false },
+        Tools = new()
+        {
+            AvailableTools = [],
+            ExcludedTools = new ToolSet().AddBuiltIn("*").AddMcp("*").AddCustom("*"),
+            Definitions = [],
+            ManageScheduleEnabled = false
+        },
         Agents = new() { IncludedBuiltInAgents = [], Definitions = [], Directories = [] },
         GitHub = new()
         {
             Token = accessToken,
             TelemetryEnabled = false,
-            FetchManagedSettings = false,
+            FetchManagedSettings = true,
             InteractiveUser = false,
             Capi = new() { EnableWebSocketResponses = false }
         },
@@ -111,7 +117,7 @@ internal sealed class CopilotSdk : ICopilotSdk
         Mcp = new() { EnableApps = false, Servers = new Dictionary<string, McpServerConfig>() },
         Plugins = new() { Directories = [] },
         Execution = new() { MaxToolTurns = 1, Autopilot = new() { ContinuationEnabled = false, MaxContinues = 0 } },
-        Policy = new() { EnforceManagedModelDefaults = false },
+        Policy = new() { EnforceManagedModelDefaults = true },
         Events = new() { Streaming = false }
     };
 
@@ -152,6 +158,31 @@ internal sealed class CopilotSdk : ICopilotSdk
         return new(new(model.Id, name, jpeg > 0, true, efforts ?? []), jpeg);
     }
 
+    internal static async Task RequireExactModel(InferenceSelection selection,
+        Func<CancellationToken, Task<CurrentModel>> getCurrent,
+        Func<IList<string>, CancellationToken, Task<ModelSetAllowedModelsResult>> setAllowedModels,
+        CancellationToken cancellation)
+    {
+        // GetCurrentAsync reapplies managed defaults before any host narrowing could reconcile the selection.
+        RequireSelected(await getCurrent(cancellation));
+
+        var allowed = await setAllowedModels([selection.Model], cancellation);
+        if (allowed.EffectiveAllowedModels is not [var allowedId] || allowedId != selection.Model ||
+            allowed.FallbackModel is { } fallback && fallback != selection.Model)
+            throw UnavailableModel();
+
+        RequireSelected(await getCurrent(cancellation));
+
+        void RequireSelected(CurrentModel current)
+        {
+            if (current.ModelId != selection.Model || selection.Effort is not null && selection.Effort != current.ReasoningEffort)
+                throw UnavailableModel();
+        }
+    }
+
+    private static Diary.DiaryFailure UnavailableModel() => new(422, "copilot_model_unavailable",
+        "GitHub Copilot could not use this exact model and reasoning effort. Select another model or edit manually.");
+
     private static async ValueTask<bool> Retire(CopilotClient client)
     {
         var clean = true;
@@ -188,11 +219,8 @@ internal sealed class CopilotSdk : ICopilotSdk
             {
                 var options = SessionOptions(selection, prompt, accessToken, () => Interlocked.Exchange(ref toolAttempt, 1));
                 session = await client.CreateSessionAsync(options, cancellation);
-                var allowed = await session.Rpc.Model.SetAllowedModelsAsync([selection.Model], cancellation);
-                var current = await session.Rpc.Model.GetCurrentAsync(cancellation);
-                if (allowed.EffectiveAllowedModels is not [var allowedId] || allowedId != selection.Model ||
-                    current.ModelId != selection.Model || selection.Effort is not null && selection.Effort != current.ReasoningEffort)
-                    throw UnavailableModel();
+                await RequireExactModel(selection, session.Rpc.Model.GetCurrentAsync,
+                    session.Rpc.Model.SetAllowedModelsAsync, cancellation);
 
                 using var errors = session.On<SessionErrorEvent>(error =>
                 {
@@ -251,8 +279,5 @@ internal sealed class CopilotSdk : ICopilotSdk
 
         private static Exception ProviderError(int status) =>
             status == 401 ? CopilotInference.NotConnected() : CopilotInference.Unavailable();
-
-        private static Diary.DiaryFailure UnavailableModel() => new(422, "copilot_model_unavailable",
-            "GitHub Copilot could not use this exact model and reasoning effort. Select another model or edit manually.");
     }
 }
