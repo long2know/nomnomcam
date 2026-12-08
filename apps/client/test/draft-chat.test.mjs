@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isMealBreakdownRequest, mealSnapshot } from "../src/draft-chat.ts";
+import { isMealBreakdownRequest, isNutritionLookupRequest, mealSnapshot } from "../src/draft-chat.ts";
 
 test("meal questions stay local without reinterpreting a correction", () => {
   for (const text of [
@@ -12,7 +12,18 @@ test("meal questions stay local without reinterpreting a correction", () => {
     "I only ate 120 g of the rice.", "Actually, make that 100 g.", "half a cup",
     "Change the rice amount; what about macros?", "Show nutrition, and remove the olives.", "Macros should be half that.",
     "What should I include to get more protein?", "What’s the weather?",
+    "What if I hadn't eaten the sauce? How many calories is that?", "Why are the sauce macros unknown?",
+    "What makes the protein low?", "What calories did the ranch contribute?", "Do I count the sauce if I didn’t eat it?",
   ]) assert.equal(isMealBreakdownRequest(text), false, text);
+});
+
+test("only explicit nutrition estimates ask the notebook for missing references", () => {
+  for (const note of ["calculate the nutrition and calories", "estimate calories/macros", "work out macros",
+    "Please calculate nutrition", "Can you help me figure out the calories?"]) {
+    assert.ok(isMealBreakdownRequest(note) && isNutritionLookupRequest(note), note);
+  }
+  for (const note of ["What about macros?", "I thought the sauce was ranch.", "Estimate calories without the ranch",
+    "Can you estimate calories and remove the olives?", "Why didn’t the calories change?"]) assert.equal(isNutritionLookupRequest(note), false, note);
 });
 
 test("meal facts prefer current working previews and never call an empty saved draft nutrition", () => {

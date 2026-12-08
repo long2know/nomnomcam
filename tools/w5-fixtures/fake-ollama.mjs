@@ -45,6 +45,11 @@ const measuredRice = {
   assumptions: [],
   questions: [],
 };
+const ranchPlate = {
+  ...measuredRice,
+  groups: [{ label: "Rice and dip", components: [measuredRice.groups[0].components[0],
+    component("White dipping sauce", "unknown", "portion"), measuredRice.groups[0].components[1]] }],
+};
 
 export const server = createServer(async (req, res) => {
   const respond = (status, body) => res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
@@ -110,7 +115,18 @@ export const server = createServer(async (req, res) => {
       assert.equal(images.length, 1);
       const jpeg = Buffer.from(images[0], "base64");
       assert.ok(jpeg[0] === 255 && jpeg[1] === 216 && jpeg.length > 200, "W4 must sanitize the browser PNG to JPEG");
-      output = mode === "meal-chat" ? measuredRice : tray;
+      output = mode === "meal-chat" ? measuredRice : mode === "ranch-chat" ? ranchPlate : tray;
+    } else if (mode === "ranch-chat") {
+      const { message, rows } = JSON.parse(content);
+      assert.ok(Array.isArray(rows) && rows.length <= 6);
+      assert.ok(rows.every((r) => Object.keys(r).every((key) => ["handle", "label"].includes(key))));
+      const row = rows.find((r) => /sauce|ranch/i.test(r.label))?.handle;
+      assert.ok(row);
+      if (message === "The white sipping sauce is ranch.") output = { kind: "replaceFood", row, targetText: "white sipping sauce", valueText: "ranch" };
+      else {
+        assert.equal(message, "Why are the sauce macros unknown?");
+        output = { kind: "rowNutrition", row, targetText: "sauce", valueText: "" };
+      }
     } else {
       assert.deepEqual(input.format, editFormat);
       const edit = JSON.parse(content);

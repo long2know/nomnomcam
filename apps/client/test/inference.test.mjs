@@ -60,7 +60,7 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   const composer = field("Meal message");
   const chatToggle = button("Chat about this meal");
   const originalPhoto = button("Review original photo");
-  const chatHeading = heading("Chat about this meal");
+  const chatHeading = heading("Meal chat");
   const conversation = main.getByRole("log", { name: "Recent meal conversation" });
   const chatTotals = main.getByTestId("chat-draft-totals");
   const assistant = main.getByTestId("meal-chat-assistant");
@@ -343,7 +343,8 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await composer.fill("What did the photo find?");
   await composer.press("Enter");
   await assistant.last().getByTestId("meal-chat-included-food").filter({ hasText: "Vegetable curry" })
-    .getByText("Calories: Unknown · Carbs: Unknown · Protein: Unknown · Fat: Unknown").waitFor();
+    .getByText("Needs a source or portion for calories, carbs, protein, fat.").waitFor();
+  await assistant.last().getByText(/Known subtotal from 1 food/).waitFor();
   await assistant.last().getByText("Excluded from totals", { exact: true }).waitFor();
   assert.ok(await composer.isEditable(), "an unapplied photo review can be corrected in Chat");
   assert.ok(await button("Log meal").isDisabled());
@@ -398,9 +399,9 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
     const { top, bottom } = element.getBoundingClientRect();
     return top >= 0 && bottom <= innerHeight;
   }, await composer.elementHandle());
-  await main.getByText(/Corrections use your working preview or saved draft and your new message, not the photo/).waitFor();
-  await chatTotals.getByText("Unknown", { exact: true }).first().waitFor();
-  await main.getByText(/choose a catalog match or enter nutrition by hand/i).waitFor();
+  await main.getByText(/Chat uses the current meal and your new message, not the photo or transcript/).waitFor();
+  await chatTotals.getByText(/foods need a reference or portion/).waitFor();
+  assert.ok(await button("Calculate nutrition").isEnabled());
   assert.equal(await field("Action").count(), 0, "the chat composer does not require choosing an action");
   assert.ok(!watch.some(({ path }) => path.endsWith("/chat")), "the automatic handoff sends nothing");
   await visual(main.getByTestId("draft-tools"), "04-chat-handoff-phone");
@@ -458,7 +459,7 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await you.getByText(ownerNote, { exact: true }).waitFor();
   await you.getByText("half a cup", { exact: true }).waitFor();
   await assistant.getByText(/Serving spoons, scoops, and ladles vary/).waitFor();
-  await assistant.getByText("Proposed one change for review.", { exact: true }).waitFor();
+  await assistant.getByText(/updated the portion for .* in the preview/).waitFor();
   assert.equal(await field("Measured quantity").count(), 0, "older questions remain visible but not actionable");
   assert.equal(await preview.getAttribute("src"), selectedUrl, "chat Apply leaves the original photo available");
   await dayUnchanged();
@@ -517,7 +518,7 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   const delta = Object.fromEntries(Object.entries(saved.document.totals).map(([field, amount]) =>
     [field, amount - measuredProposal.preview.totals[field]]));
   assert.deepEqual(delta, fixture.expectedReduction);
-  assert.match(await review.getByTestId("projected-totals").innerText(), /375 kcal/);
+  assert.match(await assistant.last().getByTestId("meal-chat-nutrition").innerText(), /375 kcal/);
   await dayUnchanged();
   await visual(review, "06-rice-diff-phone");
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -632,9 +633,10 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   assert.equal(finalProposal.baseRevision, saved.revision);
   const finalSaved = await apply(finalProposal);
   assert.match(await chatTotals.innerText(), /375 kcal/, "Chat shows the newly saved calories, not the pre-Apply 475 kcal");
-  for (const key of ["carbsMg", "proteinMg", "fatMg"]) {
+  await button("Calculate nutrition").click();
+  for (const [label, key] of [["Carbs", "carbsMg"], ["Protein", "proteinMg"], ["Fat", "fatMg"]]) {
     const grams = finalSaved.document.totals[key] / 1000;
-    await chatTotals.getByTestId(`summary-${key}`).getByText(`${grams} g`, { exact: true }).waitFor();
+    assert.ok((await assistant.last().innerText()).includes(`${label}: ${grams} g`));
   }
   assert.equal(await conversation.getByTestId(/^meal-chat-(you|assistant)$/).count(), 12, "only recent conversation entries are retained");
   await checkOriginal();
@@ -971,6 +973,198 @@ test("meal chat answers from and revises an unapplied photo without writing", { 
   assert.equal(await replies.count() + await original.count(), 0, "leaving the editor keeps only the saved draft");
   assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
   await assert.rejects(access(join(control, "rejected-request")), { code: "ENOENT" });
+});
+
+test("meal conversation copies turns and reviews sourced ranch calories without writing", { timeout: 100_000 }, async (t) => {
+  const control = process.env.W5_FIXTURE_CONTROL;
+  assert.ok(control, "Use only a disposable W5 test account and synthetic photo");
+  await writeFile(join(control, "mode"), "ranch-chat");
+  t.after(() => writeFile(join(control, "mode"), "ready"));
+  const { app, prefix, browser, engine, getCode } = await connectToLocalServices(t, {
+    appVariable: "W5_URL", mailVariable: "W5_MAILPIT_URL", temp: join(control, "browser-scratch"),
+  });
+  const context = await browser.newContext({ viewport: { width: 320, height: 760 }, colorScheme: "dark", locale: "en-US", timezoneId: "America/Los_Angeles" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8_000);
+  const base = `${app.origin}${prefix}`, api = `${base}/api/v1`;
+  const main = page.getByRole("main"), log = main.getByRole("log", { name: "Recent meal conversation" });
+  const button = (name, root = main) => root.getByRole("button", { name, exact: true });
+  const field = (name) => main.getByLabel(name, { exact: true });
+  const composer = field("Meal message"), answers = log.getByTestId("meal-chat-assistant"), users = log.getByTestId("meal-chat-you");
+  const result = (suffix, status = 200) => page.waitForResponse((r) => r.url().startsWith(`${api}/drafts`) &&
+    r.url().endsWith(suffix) && r.request().method() !== "GET").then(async (r) => {
+    assert.equal(r.status(), status, `${suffix}: ${r.status()}`); return r;
+  });
+  const received = [], errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("request", (r) => { if (r.url().startsWith(`${api}/`)) received.push(r); });
+  const read = async (path) => { const r = await context.request.get(`${api}${path}`); assert.ok(r.ok()); return r.json(); };
+  const mutations = () => received.filter((r) => r.method() === "PATCH" || r.url().endsWith("/confirm"));
+  const source = (reply) => ({ document: reply.document, proposalToken: reply.proposalToken });
+  const screenshot = async (name) => {
+    if (process.env.W5_VISUALS !== "1" || process.env.CI) return;
+    const dir = fileURLToPath(new URL("../../../artifacts/meal-chat-ui/", import.meta.url));
+    await mkdir(dir, { recursive: true });
+    await main.getByTestId("draft-tools").screenshot({ path: join(dir, `${engine}-${name}.png`), animations: "disabled" });
+  };
+  await page.goto(`${base}/account?next=meal-photo`);
+  const email = `${randomUUID()}@example.test`;
+  await field("Email address").fill(email);
+  await button("Request email code").click();
+  await field("Six-digit code").fill((await getCode(email)).code);
+  await button("Verify and sign in").click();
+  await page.waitForURL((u) => u.pathname === `${prefix}/add-meal`);
+  await field("Meal photo file").setInputFiles({ name: "synthetic-tray.png", mimeType: "image/png", buffer: await syntheticTray(page) });
+  const [created, analyzed] = await Promise.all([result("/drafts", 201), result("/analyze"), button("Analyze photo").click()]);
+  const draft = await created.json(), photo = await analyzed.json(), path = `/drafts/${draft.draftId}`;
+  const photoUrl = await main.getByRole("img", { name: "Selected meal photo" }).getAttribute("src");
+  await button("Chat about this meal").click();
+  await main.getByRole("heading", { name: "Meal chat", exact: true }).waitFor();
+  const originalHeight = (await composer.boundingBox()).height;
+  await composer.fill("A first line\nSecond line\nThird line\nFourth line");
+  await page.waitForFunction(([e, h]) => e.offsetHeight > h, [await composer.elementHandle(), originalHeight]);
+  const correction = "The white sipping sauce is ranch.";
+  await composer.fill(correction);
+  const [correctionReply] = await Promise.all([result("/chat"), composer.press("Enter")]);
+  assert.deepEqual(correctionReply.request().postDataJSON(), { baseRevision: draft.revision, message: correction, sourceProposal: source(photo) });
+  const edit = await correctionReply.json();
+  assert.equal(edit.decision, "proposal");
+  const ranch = edit.preview.items.find((i) => /ranch/i.test(i.name));
+  assert.ok(ranch && ranch.nutrition.kcalMilli === null, "identifying the dressing does not invent its serving");
+  await answers.last().getByText(/changed the food to ranch/i).waitFor();
+  const userTurn = users.first(), firstAssistant = answers.first();
+  for (const turn of [userTurn, firstAssistant]) {
+    const clock = turn.getByTestId("meal-chat-time");
+    const local = await clock.evaluate((e) => new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date(e.dateTime)));
+    assert.equal(await clock.textContent(), local, "each turn is labeled with the device's local time");
+  }
+  assert.ok((await userTurn.boundingBox()).x > (await firstAssistant.boundingBox()).x, "you are on the right, the notebook is on the left");
+  const copyUser = button("Copy your message", userTurn);
+  if (engine === "chromium") {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: app.origin });
+    await copyUser.click();
+    await userTurn.getByText("Message copied.").waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), correction);
+    await composer.focus();
+    await composer.press("Control+v");
+    assert.equal(await composer.inputValue(), correction, "normal text paste into the composer is not intercepted by photo intake");
+  } else assert.equal(await paste(composer, { text: correction }), false);
+  const writes = await page.evaluateHandle(() => {
+    const state = { texts: [], deny: true };
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+      writeText: async (s) => { if (state.deny) throw new DOMException("Denied", "NotAllowedError"); state.texts.push(s); },
+    } });
+    return state;
+  });
+  await copyUser.click();
+  await userTurn.getByText(/Couldn’t copy.*Select the message text/).waitFor();
+  assert.deepEqual(await writes.evaluate((s) => s.texts), []);
+  await writes.evaluate((s) => { s.deny = false; });
+  await copyUser.click();
+  assert.deepEqual(await writes.evaluate((s) => s.texts), [correction]);
+  const why = "Why are the sauce macros unknown?";
+  const gate = Promise.withResolvers(), arrived = Promise.withResolvers();
+  t.after(gate.resolve);
+  await page.route(`${api}${path}/chat`, async (route) => { arrived.resolve(); await gate.promise; await route.continue(); }, { times: 1 });
+  await composer.fill(why);
+  const pending = result("/chat");
+  await button("Send").click();
+  await arrived.promise;
+  await copyUser.focus();
+  await log.evaluate((e) => { e.scrollTop = 0; });
+  await page.waitForTimeout(80);
+  gate.resolve();
+  const whyReply = await pending, info = await whyReply.json();
+  assert.deepEqual(whyReply.request().postDataJSON(), { baseRevision: draft.revision, message: why, sourceProposal: source(edit) });
+  assert.equal(info.decision, "answer", "a why-question reaches semantic interpretation, not a stock command menu");
+  assert.equal(info.proposalToken, null);
+  await answers.last().getByText(info.answer.message, { exact: true }).waitFor();
+  assert.ok(await copyUser.evaluate((e) => e === document.activeElement), "async responses do not steal focus");
+  assert.ok(await log.evaluate((e) => e.scrollHeight > e.clientHeight && e.scrollTop < 10), "reading older turns is not interrupted");
+  await log.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+  await noOverflow(main);
+  await screenshot("320-dark");
+
+  // Choose a hosted Chat model without a real connection. Catalog lookup below must never use it.
+  await page.route(`${api}/account/copilot`, (route) => route.fulfill({ json: { status: "connected", canDisconnect: true } }));
+  await page.route(`${api}/account/copilot/models`, (route) => route.fulfill({ json: { models: [
+    { id: "fixture-text", name: "Synthetic text", supportsVision: false, supportsCompletion: true, reasoningEfforts: [] },
+  ] } }));
+  const settings = main.getByRole("group", { name: "Chat model settings" });
+  await settings.getByRole("button", { name: /^Chat model/ }).click();
+  await button("GitHub Copilot", settings).click();
+  await field("Chat GitHub model").selectOption("fixture-text");
+  await settings.getByRole("button", { name: /^Chat model/ }).click();
+  const lookupStart = received.length, phrase = "calculate the nutrition and calories";
+  await composer.fill(phrase);
+  const [looked] = await Promise.all([result("/nutrition-review"), composer.press("Enter")]);
+  const lookup = await looked.json();
+  assert.deepEqual(looked.request().postDataJSON(), { baseRevision: draft.revision, sourceProposal: source(edit) });
+  assert.equal(lookup.knownSubtotal.kcalMilli, 208000);
+  assert.equal(lookup.unresolvedCount, 1);
+  const options = lookup.resolutions.find((r) => r.itemId === ranch.id);
+  const regular = options.candidates.find((c) => c.food.foodId === options.suggestedFoodId) ??
+    options.candidates.find((c) => /regular/i.test(c.food.name));
+  assert.ok(regular && options.candidates.length > 1);
+  assert.equal(regular.standardNutrition.kcalMilli, 64500);
+  const ask = answers.last();
+  await ask.getByText(/Known subtotal from 1 food.*208 kcal/).waitFor();
+  const reference = ask.getByLabel(`Reference for ${ranch.name}`, { exact: true });
+  await reference.selectOption(regular.food.foodId);
+  await ask.getByText(/Reference only: 1 .*15 g.*Not an eaten amount/).waitFor();
+  await ask.getByText(/64.5 kcal.*Carbs:.*Protein:.*Fat:/).waitFor();
+  await button("Copy assistant message", ask).click();
+  let copied = await writes.evaluate((s) => s.texts.at(-1));
+  assert.ok(copied.includes(regular.food.source.dataset) && copied.includes("64.5 kcal") && copied.includes("Known subtotal from 1 food"));
+  assert.ok(!copied.includes(edit.proposalToken) && !copied.includes(draft.draftId));
+  const amount = ask.getByLabel(`Amount eaten for ${ranch.name}`, { exact: true });
+  assert.equal(await amount.inputValue(), "", "a spoon reference is not assumed to be the portion eaten");
+  await amount.fill("2");
+  await ask.getByLabel(`Unit for ${ranch.name}`, { exact: true }).selectOption(regular.standardPortion.unit);
+  const [chosen] = await Promise.all([result("/nutrition-review"), button("Use reference in preview", ask).click()]);
+  const final = await chosen.json(), continuation = lookup.proposalToken ? lookup : edit;
+  assert.deepEqual(chosen.request().postDataJSON(), { baseRevision: draft.revision, sourceProposal: source(continuation),
+    choices: [{ itemId: ranch.id, foodId: regular.food.foodId, foodVersion: regular.food.version, portion: { quantity: 2, unit: regular.standardPortion.unit } }] });
+  const serving = final.preview.items.find((i) => i.id === ranch.id);
+  assert.equal(serving.nutrition.kcalMilli, 129000);
+  assert.equal(serving.food.foodId, regular.food.foodId);
+  assert.equal(final.unresolvedCount, 0);
+  assert.deepEqual(received.slice(lookupStart).map((r) => [r.method(), new URL(r.url()).pathname.split("/").at(-1),
+    Object.keys(r.headers()).some((h) => h.startsWith("x-nomnomcam-"))]), [["POST", "nutrition-review", false], ["POST", "nutrition-review", false]]);
+  const instant = received.length;
+  await button("Calculate nutrition").click();
+  await answers.last().getByText(/Total · Calories: 337 kcal/).waitFor();
+  assert.equal(received.length, instant, "a complete signed breakdown needs neither catalog nor model");
+  await button("Copy assistant message", answers.last()).click();
+  copied = await writes.evaluate((s) => s.texts.at(-1));
+  for (const [label, key, unit] of [["Calories", "kcalMilli", "kcal"], ["Protein", "proteinMg", "g"], ["Fat", "fatMg", "g"], ["Carbs", "carbsMg", "g"]])
+    assert.ok(copied.includes(`${label}: ${serving.nutrition[key] / 1000} ${unit}`), `copied breakdown includes the server's ${label}`);
+  assert.ok(!copied.includes(final.proposalToken));
+  assert.deepEqual(await read(path), draft);
+  assert.equal(mutations().length, 0);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await noOverflow(main);
+  await screenshot("desktop-light");
+  await composer.fill("Unsent note");
+  await button("New chat").click();
+  await main.getByText(/New chat started.*unchanged/).waitFor();
+  assert.equal(await users.count() + await answers.count(), 0);
+  assert.equal(await composer.inputValue(), "Unsent note");
+  assert.equal(await main.getByRole("img", { name: "Selected meal photo" }).getAttribute("src"), photoUrl);
+  assert.ok(await button("Apply to draft").isEnabled());
+  assert.equal(received.length, instant);
+  await button("Review original photo").click();
+  await main.getByTestId("proposal-review").getByRole("heading", { name: "White dipping sauce" }).waitFor();
+  await button("Back to chat").click();
+  const patch = result(path);
+  await button("Apply to draft").click();
+  const applied = await patch;
+  assert.deepEqual(applied.request().postDataJSON(), { expectedRevision: draft.revision, ...source(final) });
+  assert.deepEqual((await read(path)).document, final.preview);
+  assert.equal((await read(`/diary?date=${draft.document.diaryDate}`)).mealCount, 0);
+  assert.deepEqual(mutations().map((r) => r.method()), ["PATCH"]);
+  assert.deepEqual(errors, []);
 });
 
 async function assertContrast(action) {

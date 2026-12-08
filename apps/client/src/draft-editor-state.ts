@@ -13,6 +13,7 @@ export type ItemFields = {
   mode: "manual" | "lookup";
   manual: ManualItemFields & PortionFields;
   catalog: PortionFields & { food: FoodV1 | null };
+  observed?: { name: string; preparation: string };
   groupId?: DiaryItemInputV1["groupId"];
   groupRole?: DiaryItemInputV1["groupRole"];
 };
@@ -75,6 +76,7 @@ function readItem(item: DiaryItemV1): ItemFields {
       protein: asField(item.manualPerUnit?.proteinMg), fat: asField(item.manualPerUnit?.fatMg),
     },
     catalog: { food: item.food, ...(item.food ? portion : { quantity: "1", unit: "" }) },
+    ...(!item.food && item.preparation ? { observed: { name: item.name, preparation: item.preparation } } : {}),
     groupId: item.groupId, groupRole: item.groupRole,
   };
 }
@@ -135,7 +137,7 @@ function writeItem(item: ItemFields, number: number, confirming: boolean): Diary
   if (confirming && item.included && Object.values(nutrition).some((value) => value === null)) {
     throw new DraftInputError(`Enter all nutrition values for included item ${number} before logging. Use 0 only for a known zero.`);
   }
-  return { ...common, name, manualPerUnit: nutrition };
+  return { ...common, name, manualPerUnit: nutrition, ...(item.observed?.name === name ? { preparation: item.observed.preparation } : {}) };
 }
 
 function scaled(text: string, item: number): number | null {

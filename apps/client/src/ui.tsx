@@ -89,7 +89,7 @@ export function SiteFrame({ children, badge, diary = false }: { children: ReactN
   }, [path]);
 
   return (
-    <ScrollView ref={scroll} style={styles.viewport}>
+    <ScrollView ref={scroll} style={styles.viewport} keyboardShouldPersistTaps="handled">
       <View role="banner" style={styles.banner}>
         <View style={[styles.bannerInner, compact && styles.compact, compact && styles.compactBanner]}>
           <View style={styles.identity}>

@@ -19,11 +19,19 @@
    before Analyze to compare against your own kept photos without using Ollama.
 3. Check the itemized estimates, ranges, and projected draft total. Background
    foods and alternative wholes are separate from foods counted on the plate.
-   Open **Chat** to see working totals and ask questions like
+   Open **Chat about this meal** for a conversation about the working plate.
+   Ask questions like
    “What did the photo find?” or “What about macros?” **Enter** or **Send**
    sends your message; **Shift+Enter** adds a new line in the browser. Nutrition
    answers use the displayed preview or saved draft, even when Ollama is
    unavailable. Excluded foods don’t count, and unknown values aren’t zero.
+   Use **Calculate nutrition** (or ask “work out macros”) for a breakdown.
+   If anything is missing, the notebook privately checks its bundled food
+   references. A **known subtotal** counts only available nutrients in
+   included foods; it isn’t the complete meal total. Compare the suggested
+   sources and documented servings, enter the amount actually eaten, and
+   choose **Use reference in preview**. A standard tablespoon shown for
+   comparison is not an assumption about what you ate.
    **Review original photo** returns to the original estimates.
 4. Describe one correction at a time in your own words, for example: “It was
    two serving spoons of rice, not a cup.” When Chat asks for a measurement
@@ -55,13 +63,19 @@
    previews it until you explicitly save it. History shows thumbnails only
    for confirmed meals with a saved photo in your private diary.
 
-Chat answers questions about this meal and proposes one correction at a time,
-not general conversation. Nutrition answers don’t contact the server. For
-corrections, the server uses the saved draft or an authenticated working
-preview, the new note, and the selected row when needed, not the photo or
-earlier messages. If the only available source is an original read-only
-photo review, Chat can explain its nutrition but you must analyze again or
-save foods before requesting a correction.
+Each turn has a speaker, local time, and **Copy** for its displayed plain
+text, including the itemized nutrition in an answer. If the browser denies
+clipboard access, select the text and use the device’s copy command. Paste
+ordinary text directly into **Meal message**. **New chat** clears the local
+thread, not the photo, unsent message, working preview, draft or diary.
+
+Chat answers questions about this meal, not unrestricted conversation.
+Questions about a food or its uncertainty can use the selected Chat model.
+Straight breakdowns use already-displayed values; source lookup for missing
+nutrition uses the private notebook API, **never a model**. Chat sends the
+new message and saved or signed working basis to the notebook—not an image
+or transcript. An old original photo remains a read-only reference, not an
+editable source. Reference selection and conversation do not save or log.
 
 The working photo, original review, and recent chat messages live only in the
 open editor tab. Clearing, closing, or replacing the photo removes its reference
@@ -108,8 +122,9 @@ default** sends no effort override. Changing a model never runs it.
 - **Working review:** Select A or B to review/apply it, or use **Use A in chat**
   or **Use B in chat**. Chat has its own model selection. An informational
   breakdown is a **Notebook calculation** with no model request. A hosted
-  correction requires fresh confirmation for the new note and relevant
-  structured food fields—not an image, previous turns or saved history. Apply
+  turn requires fresh confirmation for the new note and relevant
+  structured food fields (up to six candidate food labels for interpretation),
+  not an image, previous turns or saved history. Apply
   saves only the current signed preview; Log is still separate.
 - **Menu and recipe:** Only explicit menu/recipe *reading* can use a hosted
   model. It receives the selected sanitized image or the recipe text in the

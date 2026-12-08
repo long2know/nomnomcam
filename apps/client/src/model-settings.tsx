@@ -19,7 +19,7 @@ const operations = {
   photo: { title: "Photo", image: true, input: "one sanitized copy of this meal photo" },
   second: { title: "Second opinion", image: true, input: "one sanitized copy of the same meal photo; not the first review" },
   reviewer: { title: "Reviewer", image: true, input: "one sanitized copy of this photo and structured food estimates from both candidates; no chat or diary history" },
-  chat: { title: "Chat", image: false, input: "your new correction and relevant structured food fields; no photo, transcript or saved history" },
+  chat: { title: "Chat", image: false, input: "your new message and relevant food fields (up to six candidate food labels to interpret it); no photo, transcript or saved history" },
   menu: { title: "Menu", image: true, input: "one sanitized copy of this menu photo" },
   recipePhoto: { title: "Recipe photo", image: true, input: "one sanitized copy of this recipe photo" },
   recipeText: { title: "Recipe text", image: false, input: "only the recipe text in the field; no photo or diary history" },
