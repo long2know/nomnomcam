@@ -62,7 +62,7 @@ export function Action({ children, label, href, onPress, variant = "primary", cu
 
 export const accountHref = "/account" as const;
 
-export function focusInView(target: { focus: () => void } | null, block: "nearest" | "start" = "nearest") {
+export function focusInView(target: { focus: () => void } | null, block: "nearest" | "start" | "center" = "nearest") {
   if (!target) return;
   target.focus();
   if ("scrollIntoView" in target && typeof target.scrollIntoView === "function") {

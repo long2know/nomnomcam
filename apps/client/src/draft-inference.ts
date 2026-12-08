@@ -423,8 +423,6 @@ export function useDraftInference() {
         currentProof(source, draft);
         if (!reply.preview?.items || !Array.isArray(reply.resolutions) || Boolean(reply.document) !== Boolean(reply.proposalToken))
           throw new ApiError(502, "invalid_response");
-        const { knownSubtotal, resolutions, unresolvedCount } = reply;
-        const details = { knownSubtotal, resolutions, unresolvedCount };
         let basis = source;
         if (reply.document && reply.proposalToken) {
           basis = { kind: "nutrition", reply, ...contextFor(draft, validUntil, source) };
@@ -432,6 +430,9 @@ export function useDraftInference() {
           setChatQuestion(undefined);
           if (source && "state" in source) settlePhoto("superseded");
         }
+        const changed = basis && "kind" in basis && basis.kind === "nutrition" && basis.reply === reply ? nutritionChanges(basis) : [];
+        const details: NutritionDetails = { knownSubtotal: reply.knownSubtotal, unresolvedCount: reply.unresolvedCount,
+          resolutions: reply.resolutions.filter((r) => r.status !== "known" || changed.some((row) => row.id === r.itemId)) };
         setLookup({ details, basis, revision: draft.revision, draftId: draft.draftId });
         addChatMessages({ speaker: "assistant", nutrition: details, breakdown: true, snapshot: reply.proposalToken ? {
           source: "chat", title: "Working nutrition preview", description: "Source-backed estimate. Not applied or logged.", document: reply.preview,
@@ -568,6 +569,8 @@ function inferenceError(error: unknown, kind: RequestKind, selection: InferenceS
     if (selection.provider === "github-copilot" && copilotGuidance(error.code)) return copilotGuidance(error.code);
     if ((kind === "photo" || kind === "second") && error.photoHint) return error.photoHint;
     if (kind === "chat" && error.status === 413) return "The note is too long. Send a shorter edit.";
+    if (kind === "nutrition" && error.code === "invalid_nutrition_choice")
+      return "That reference or amount doesn’t fit this food. Calculate nutrition again and choose a listed unit. Nothing was applied.";
     return inferenceGuidance(error.code);
   }
   if (error instanceof DraftInputError) return error.message;

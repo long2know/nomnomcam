@@ -1031,7 +1031,7 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   assert.equal(edit.decision, "proposal");
   const ranch = edit.preview.items.find((i) => /ranch/i.test(i.name));
   assert.ok(ranch && ranch.nutrition.kcalMilli === null, "identifying the dressing does not invent its serving");
-  await answers.last().getByText(/changed the food to ranch/i).waitFor();
+  await answers.last().getByText(`I’ve changed the food to ${ranch.name} in the preview.`, { exact: true }).waitFor();
   const userTurn = users.first(), firstAssistant = answers.first();
   for (const turn of [userTurn, firstAssistant]) {
     const clock = turn.getByTestId("meal-chat-time");
@@ -1062,7 +1062,7 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   await writes.evaluate((s) => { s.deny = false; });
   await copyUser.click();
   assert.deepEqual(await writes.evaluate((s) => s.texts), [correction]);
-  const why = "Why are the sauce macros unknown?";
+  const why = "Why are the ranch macros unknown?";
   const gate = Promise.withResolvers(), arrived = Promise.withResolvers();
   t.after(gate.resolve);
   await page.route(`${api}${path}/chat`, async (route) => { arrived.resolve(); await gate.promise; await route.continue(); }, { times: 1 });
@@ -1082,6 +1082,14 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   assert.ok(await copyUser.evaluate((e) => e === document.activeElement), "async responses do not steal focus");
   assert.ok(await log.evaluate((e) => e.scrollHeight > e.clientHeight && e.scrollTop < 10), "reading older turns is not interrupted");
   await log.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+  const hypothetical = "What if I didn’t eat the rice?";
+  await composer.fill(hypothetical);
+  const [discussed] = await Promise.all([result("/chat"), composer.press("Enter")]);
+  const answer = await discussed.json();
+  assert.deepEqual(discussed.request().postDataJSON(), { baseRevision: draft.revision, message: hypothetical, sourceProposal: source(edit) });
+  assert.equal(answer.decision, "answer", "a hypothetical does not exclude rice");
+  assert.equal(answer.proposalToken, null);
+  await answers.last().getByText(answer.answer.message, { exact: true }).waitFor();
   await noOverflow(main);
   await screenshot("320-dark");
 
@@ -1100,7 +1108,7 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   const [looked] = await Promise.all([result("/nutrition-review"), composer.press("Enter")]);
   const lookup = await looked.json();
   assert.deepEqual(looked.request().postDataJSON(), { baseRevision: draft.revision, sourceProposal: source(edit) });
-  assert.equal(lookup.knownSubtotal.kcalMilli, 208000);
+  assert.equal(lookup.knownSubtotal.kcalMilli, 234000);
   assert.equal(lookup.unresolvedCount, 1);
   const options = lookup.resolutions.find((r) => r.itemId === ranch.id);
   const regular = options.candidates.find((c) => c.food.foodId === options.suggestedFoodId) ??
@@ -1108,7 +1116,7 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   assert.ok(regular && options.candidates.length > 1);
   assert.equal(regular.standardNutrition.kcalMilli, 64500);
   const ask = answers.last();
-  await ask.getByText(/Known subtotal from 1 food.*208 kcal/).waitFor();
+  await ask.getByText(/Known subtotal from 1 food.*234 kcal/).waitFor();
   await page.waitForFunction((e) => e.scrollHeight - e.scrollTop - e.clientHeight < 26, await log.elementHandle());
   const reference = ask.getByLabel(`Reference for ${ranch.name}`, { exact: true });
   await reference.selectOption(regular.food.foodId);
@@ -1130,11 +1138,12 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   assert.equal(serving.nutrition.kcalMilli, 129000);
   assert.equal(serving.food.foodId, regular.food.foodId);
   assert.equal(final.unresolvedCount, 0);
+  assert.deepEqual(final.preview.totals, { kcalMilli: 363000, carbsMg: 52530, proteinMg: 5238, fatMg: 13854 });
   assert.deepEqual(received.slice(lookupStart).map((r) => [r.method(), new URL(r.url()).pathname.split("/").at(-1),
     Object.keys(r.headers()).some((h) => h.startsWith("x-nomnomcam-"))]), [["POST", "nutrition-review", false], ["POST", "nutrition-review", false]]);
   const instant = received.length;
   await button("Calculate nutrition").click();
-  await answers.last().getByText(/Total · Calories: 337 kcal/).waitFor();
+  await answers.last().getByText("Total · Calories: 363 kcal · Carbs: 52.53 g · Protein: 5.238 g · Fat: 13.854 g", { exact: true }).waitFor();
   assert.equal(received.length, instant, "a complete signed breakdown needs neither catalog nor model");
   await button("Copy assistant message", answers.last()).click();
   copied = await writes.evaluate((s) => s.texts.at(-1));

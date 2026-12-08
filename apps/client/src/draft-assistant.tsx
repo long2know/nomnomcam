@@ -64,7 +64,8 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
     if (tool === "chat" && !locked && !inference.working && focusChat.current) {
       const target = focusChat.current;
       focusChat.current = null;
-      focusInView(target === "composer" ? composer.current ?? toolIntro.current : toolIntro.current);
+      if (target === "composer" && composer.current) focusInView(composer.current, "center");
+      else focusInView(toolIntro.current);
     }
   }, [tool, locked, reviewing, inference.working, inference.notice]);
 

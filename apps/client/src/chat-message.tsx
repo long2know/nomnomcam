@@ -38,7 +38,8 @@ function ReferencePortion({ row, candidate, onUse, disabled }: {
   return <View style={styles.section}>
     <View style={styles.fields}>
       <View style={styles.field}><Field label={`Amount eaten for ${row.name}`} value={quantity} onChangeText={setQuantity}
-        editable={!disabled} inputMode="decimal" placeholder="How much?" /></View>
+        editable={!disabled} inputMode="decimal" placeholder="How much?"
+        error={quantity && !valid ? "Use 0.001 to 10,000, with up to three decimals." : undefined} /></View>
       <View style={styles.field}><ChoiceField label={`Unit for ${row.name}`} options={food.servings.map((s) => ({ value: s.unit, label: s.label }))}
         value={unit} disabled={disabled} onChange={(value) => value && setUnit(value)} /></View>
     </View>
@@ -59,12 +60,14 @@ export function MealChatMessage({ entry, canChoose, disabled, onUse, children }:
     assistant?.breakdown ? "Notebook calculation · No model call" : "";
   const facts = snapshot && mealBreakdown(snapshot, !!assistant?.breakdown, nutrition?.knownSubtotal);
   const [selection, setSelection] = useState<Record<string, string>>({});
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [feedback, setFeedback] = useState("");
   const groups = (nutrition?.resolutions ?? []).flatMap((ref: Reference) => {
     const row = snapshot?.document?.items.find((item) => item.id === ref.itemId);
     if (!row?.included || !ref.candidates.length && ref.status === "known") return [];
     const candidate = ref.candidates.find((c) => c.food.foodId === (selection[row.id] ?? ref.suggestedFoodId)) ?? ref.candidates[0];
-    return [{ row, ref, candidate, lines: candidate ? referenceText(candidate) : [] }];
+    const show = ref.status !== "known" || canChoose && !!expanded[row.id];
+    return [{ row, ref, candidate, show, lines: show && candidate ? referenceText(candidate) : [] }];
   });
   const text = [
     entry.text, snapshot?.document && snapshot.title, snapshot?.document && snapshot.description,
@@ -103,10 +106,12 @@ export function MealChatMessage({ entry, canChoose, disabled, onUse, children }:
         <Text selectable style={styles.lead}>{facts.total}</Text>
         {!!facts.partial && <Caption>{facts.partial}</Caption>}
       </View>}
-      {groups.map(({ row, ref, candidate, lines }) => <View key={row.id} style={styles.reference}>
+      {groups.map(({ row, ref, candidate, show, lines }) => <View key={row.id} style={styles.reference}>
         <Text selectable style={styles.lead}>{row.name}</Text>
         <Caption>{ref.note}</Caption>
-        {!!candidate && <>
+        {canChoose && ref.status === "known" && candidate && <Action variant="nav" selected={show} onPress={() => setExpanded((old) =>
+          ({ ...old, [row.id]: !show }))}>Adjust reference or amount</Action>}
+        {show && !!candidate && <>
           {canChoose && ref.candidates.length > 1 ?
             <ChoiceField label={`Reference for ${row.name}`} disabled={disabled} value={candidate.food.foodId}
               options={ref.candidates.map(({ food }) => ({ value: food.foodId, label: food.name }))}
