@@ -689,7 +689,7 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await button("Save unlogged draft").click();
   const manualDraft = await (await manualCreated).json();
   await page.waitForURL((value) => value.searchParams.get("draft") === manualDraft.draftId);
-  await heading("Saved draft totals").waitFor();
+  await main.getByTestId("draft-totals").getByRole("heading", { name: "Nutrition needs a reference" }).waitFor();
   await chooseUpload(tray);
   await mode("no-vision");
   const noVision = check();
@@ -1443,6 +1443,37 @@ test("initial photo macros distinguish estimated and catalog nutrition from an u
   await summary.getByText(/Not counted: Sauce\..*in Chat/).waitFor();
   assert.equal(await summary.getByTestId(/^summary-/).count(), 0, "no covered food means no four-number panel");
   assert.equal((await read(diary)).mealCount, 1);
+
+  // An older pre-analysis draft may lack the optional coverage projection. Omit only that response field.
+  const { csrfToken } = await read("/auth/session");
+  const unit = { quantity: 1, unit: "portion" };
+  const legacy = await context.request.post(`${apiBase}/drafts`, {
+    headers: { Origin: app.origin, "X-CSRF-Token": csrfToken }, data: {
+      title: "Synthetic manual plate", eatenAtUtc: stub.document.eatenAtUtc, diaryDate: stub.document.diaryDate, items: [
+        { name: "Label serving", portion: unit, included: true,
+          manualPerUnit: { kcalMilli: 94000, carbsMg: 23500, proteinMg: 0, fatMg: 0 } },
+        { name: "Unidentified side", portion: unit, included: true },
+        { name: "Not eaten", portion: unit, included: false },
+      ],
+    },
+  });
+  assert.equal(legacy.status(), 201);
+  const { draftId } = await legacy.json();
+  await page.route(`${apiBase}/drafts/${draftId}`, async (route) => {
+    const result = await route.fetch();
+    const body = await result.json();
+    delete body.document.nutritionCoverage;
+    await route.fulfill({ response: result, json: body });
+  }, { times: 1 });
+  const beforeLegacy = requests.length;
+  await page.goto(`${base}/add-meal?diary=1&draft=${draftId}`);
+  const oldSaved = main.getByTestId("draft-totals");
+  await oldSaved.getByRole("heading", { name: "Known subtotal · 1 of 2 foods" }).waitFor();
+  await assertFacts(oldSaved, "summary", ["94 kcal", "23.5 g", "0 g", "0 g"]);
+  await oldSaved.getByText(/Not counted: Unidentified side\./).waitFor();
+  await button("Chat about this meal").click();
+  await assertFacts(compact, "summary", ["94 kcal", "23.5 g", "0 g", "0 g"]);
+  assert.deepEqual(requests.slice(beforeLegacy), [], "the pre-analysis saved subtotal needs no inference or writes");
 });
 
 async function paste(target, { file, text }) {
