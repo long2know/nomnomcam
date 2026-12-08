@@ -14,7 +14,7 @@ public sealed partial class InferenceApiTests
     private const string Paraphrase = "I meant ranch when I said white dipping sauce";
     private static DiaryDocumentInput SauceLunch() => Lunch with
     {
-        Items = [.. Lunch.Items, new(false, new(1, "tbsp"), Name: "White dipping sauce",
+        Items = [.. Lunch.Items, new(false, new(1, "portion"), Name: "White dipping sauce",
             GroupId: Guid.NewGuid().ToString("D"), GroupRole: "component")]
     };
 
@@ -43,7 +43,7 @@ public sealed partial class InferenceApiTests
         {
             Photo = (_, _, _) => Task.FromResult(JsonSerializer.Serialize(new PhotoProposalV1(
                 [new("Synthetic plate", [new("Roasted peas", "unknown", "plate", "component", new(100, "g")),
-                    new("White dipping sauce", "unknown", "background", "component", new(1, "tbsp"))])], [], []),
+                    new("White dipping sauce", "unknown", "background", "component", new(1, "portion"))])], [], []),
                 ProposalContracts.StrictJson)),
             Interpret = (turn, _) => Task.FromResult(Generate(turn))
         };
@@ -111,7 +111,7 @@ public sealed partial class InferenceApiTests
             ("Why are the sauce macros unknown?", "rowNutrition", "no nutrition reference"),
             ("Do I count the sauce if I didn’t eat it?", "rowInclusion", "excluded from"),
             ("Is the white sauce ranch?", "rowIdentity", "cannot verify"),
-            ("How much sauce is recorded?", "rowPortion", "1 tbsp")
+            ("How much sauce is recorded?", "rowPortion", "1 portion")
         })
         {
             sdk.Generate = (_, _, _) => Task.FromResult(Meaning(kind, "sauce"));
