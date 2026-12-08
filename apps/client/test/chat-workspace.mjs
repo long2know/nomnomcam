@@ -5,6 +5,41 @@ import { join } from "node:path";
 import { assertReadable, assertVisibleFocus } from "./browser-helpers.mjs";
 import { apiResponse, connectToLocalServices } from "./e2e-helpers.mjs";
 
+async function verifyDockedSizes(t, page, canvas, thread, engine) {
+  const frame = await canvas.elementHandle();
+  let first, previous;
+  for (const [width, height] of [[1440, 900], [1920, 1080], [2560, 1440]]) {
+    await page.setViewportSize({ width, height });
+    const receipt = await page.waitForFunction(({ frame, thread, width, height, previous }) => {
+      const canvas = frame.getBoundingClientRect().width, box = thread.getBoundingClientRect();
+      return canvas > width * 0.88 && box.height > height * 0.55 &&
+        (!previous || box.width > previous.width + 350 && box.height > previous.height + 80) &&
+        { canvas, width: box.width, height: box.height };
+    }, { frame, thread, width, height, previous });
+    previous = await receipt.jsonValue();
+    await receipt.dispose();
+    first ??= previous;
+    t.diagnostic(`${engine} ${width}×${height}: canvas ${previous.canvas}, transcript ${previous.width}×${Math.round(previous.height)}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForFunction(({ frame, thread, first }) => {
+    const box = thread.getBoundingClientRect();
+    return frame.getBoundingClientRect().width === first.canvas && box.width === first.width && box.height === first.height;
+  }, { frame, thread, first });
+}
+
+async function verifyTailResize(page, pane, log, handle, windowHeight) {
+  const thread = await log.elementHandle(), surface = await pane.elementHandle();
+  await log.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+  await page.waitForFunction((e) => e.scrollHeight - e.scrollTop - e.clientHeight < 4, thread);
+  const logHeight = await log.evaluate((e) => e.clientHeight);
+  await handle.focus(); await assertVisibleFocus(handle); await handle.press("ArrowUp");
+  // The pane can resize before RN Web delivers the log's onLayout and follows the newest turn.
+  await page.waitForFunction(({ surface, thread, windowHeight, logHeight }) =>
+    surface.getBoundingClientRect().height === windowHeight - 24 && thread.clientHeight < logHeight &&
+    thread.scrollHeight - thread.scrollTop - thread.clientHeight < 4, { surface, thread, windowHeight, logHeight });
+}
+
 export async function verifyChatWorkspace(t, cookies) {
   let stage = "fixture";
   t.after(() => t.diagnostic(`W5 workspace checkpoint: ${stage}`));
@@ -82,19 +117,9 @@ export async function verifyChatWorkspace(t, cookies) {
   const before = requests.length, oldInput = await composer.elementHandle(), oldLog = await log.elementHandle();
   const unsent = "100 g";
   await composer.fill(unsent);
-  let prev;
   stage = "docked-sizes";
   const settled = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  for (const [width, height] of [[1440, 900], [1920, 1080], [2560, 1440]]) {
-    await page.setViewportSize({ width, height });
-    await settled();
-    const [frame, thread] = await Promise.all([canvas.boundingBox(), log.boundingBox()]);
-    assert.ok(frame.width > width * 0.88 && thread.height > height * 0.55, `docked transcript uses the ${width}×${height} display`);
-    if (prev) assert.ok(thread.width > prev.width + 350 && thread.height > prev.height + 80);
-    prev = thread;
-    t.diagnostic(`${engine} ${width}×${height}: canvas ${frame.width}, transcript ${thread.width}×${Math.round(thread.height)}`);
-  }
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await verifyDockedSizes(t, page, canvas, oldLog, engine);
   stage = "turn-icon";
   const first = you.first(), copy = button("Copy your message", first), glyph = copy.locator("svg");
   const [clock, iconButton, bubble] = await Promise.all([first.getByTestId("meal-chat-time"), copy, first.getByTestId("meal-chat-bubble")].map((e) => e.boundingBox()));
@@ -194,12 +219,7 @@ export async function verifyChatWorkspace(t, cookies) {
   assert.ok(input.y > tallerLog.y && send.y + send.height <= resized.y + resized.height, "the resized composer stays in the window");
   t.diagnostic(`${engine} float [x,y,w,h]: ${[initial, moved, resized].map((b) => Object.values(b).join(",")).join(" → ")}; user bubble ${bubble.height}px`);
   stage = "tail-resize";
-  await log.evaluate((e) => { e.scrollTop = e.scrollHeight; });
-  await settled();
-  await resize.focus(); await assertVisibleFocus(resize); await resize.press("ArrowUp");
-  await settled();
-  assert.equal((await pane.boundingBox()).height, resized.height - 24);
-  assert.ok(await log.evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight < 4), "the latest turn stays in view on a height-only resize");
+  await verifyTailResize(page, pane, log, resize, resized.height);
   stage = "step-and-reset";
   await move.press("ArrowLeft");
   assert.equal((await pane.boundingBox()).x, moved.x - 24);
