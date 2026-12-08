@@ -109,7 +109,8 @@ local_ai=("${compose[@]}" -f compose.ollama.yaml --profile local-ai)
 NOMNOMCAM_LOCAL_AI_ENABLED=true "${local_ai[@]}" up --build --wait
 ```
 
-In **Add Meal**, try **Use photo** with a disposable JPEG, PNG or WebP, or
+In **Add Meal**, try **Meal photo** with a disposable JPEG, PNG, WebP or
+[supported phone photo](docs/photo-edit-w5.md#which-still-is-selected), or
 save a draft and use **Ask for an edit**. No model port is published. Stop the
 stack with `"${local_ai[@]}" down`.
 

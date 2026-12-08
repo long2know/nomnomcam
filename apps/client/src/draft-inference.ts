@@ -200,7 +200,7 @@ export function useDraftInference() {
     return () => clearTimeout(timer);
   }, [chatAnswer, clearConsent]);
 
-  const replacePhoto = (next: PhotoAttachment | null) => {
+  const replacePhoto = (next: PhotoAttachment | null, replacing = false) => {
     invalidatePlan();
     setChainStatus("");
     if (active.current?.tool === "photo" || active.current?.kind === "chat" || active.current?.kind === "nutrition") stop();
@@ -208,7 +208,7 @@ export function useDraftInference() {
     attachment.current = next;
     setPhoto(next);
     setReviews(emptyReviews);
-    if (next) models.clearConsent(); else models.reset();
+    if (next || replacing) models.clearConsent(); else models.reset();
     if (chatAnswer?.fromPhoto) setChatAnswer(undefined);
     setChatQuestion(undefined);
     setLookup(undefined);
@@ -679,9 +679,9 @@ const guidance: Readonly<Record<string, string>> = {
   ai_input_timeout: "Sending this request took too long.",
   ai_invalid_output: "The model didn’t return a usable review.",
   local_model_changed: "The local model changed. Check the local model again and review a new plan. No fallback was used.",
-  unsupported_image: "This image couldn’t be read. Use a still JPEG, PNG or WebP; export HEIC as JPEG.",
-  invalid_image: "This photo is damaged or animated. Choose an intact, still image.",
-  request_too_large: "The upload is too large. Try a still image up to 10 MB and 24 megapixels.",
+  unsupported_image: "The server couldn’t read this image format. Export the key photo as JPEG and try again.",
+  invalid_image: "The server couldn’t verify the selected still. Choose an intact copy or export the key photo as JPEG.",
+  request_too_large: "The upload is too large. Try a still image up to 10 MiB and 24 megapixels.",
   invalid_proposal_token: "This review expired or can’t be applied. Request a fresh review, or edit by hand.",
   offline: "Can’t connect. Check your connection and keep editing by hand.",
   request_timeout: "The server didn’t answer in time. Keep editing by hand or try again.",

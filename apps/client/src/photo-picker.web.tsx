@@ -1,25 +1,27 @@
-import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent } from "react";
 import { usePalette } from "./appearance";
 import type { DiaryDraftPhotoConfirmationV1, PutDiaryMealPhotoData } from "./generated/types.gen";
 import type { PhotoAttachment, PhotoPickerProps } from "./photo-picker";
+import { photoAccept, photoFormat, selectStill, supportsPhotoType } from "./photo-still.web";
+import { invalidPhoto } from "./photo-bytes";
 import { radius, space, webFocus } from "./tokens";
 import { Action, ActionGroup, Caption, focusInView, Message } from "./ui";
 
 export const supportsPhoto = true;
-const formats: Readonly<Record<string, "jpg" | "png" | "webp">> = {
+const barcodeFormats: Readonly<Record<string, "jpg" | "png" | "webp">> = {
   "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
 };
-type Format = (typeof formats)[string];
+type Format = (typeof barcodeFormats)[string];
 type Purpose = NonNullable<PhotoPickerProps["purpose"]>;
-const formatHint = "Choose JPEG, PNG or WebP. For HEIC, export a JPEG and try again.";
+const barcodeAccept = "image/jpeg,image/png,image/webp,.jpeg,.jpg,.png,.webp";
 
-export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, onClear, onChoose }: PhotoPickerProps) {
+export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, onClear, onChoose, onReplacing }: PhotoPickerProps) {
   const color = usePalette();
   const camera = useRef<HTMLInputElement>(null);
   const upload = useRef<HTMLInputElement>(null);
   const pasteArea = useRef<HTMLDivElement>(null);
   const pasteHintId = useId();
-  const attempt = useRef(0);
+  const active = useRef<AbortController | null>(null);
   const [reading, setReading] = useState(false);
   const [pasteNotice, setPasteNotice] = useState<string>();
   const [pasteFocused, setPasteFocused] = useState(false);
@@ -27,72 +29,82 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
   const photoLabel = `${purpose[0].toUpperCase()}${purpose.slice(1)} photo`;
   const stillCamera = purpose !== "barcode";
 
-  useEffect(() => () => { attempt.current++; }, []);
-  useEffect(() => {
-    if (disabled) {
-      attempt.current++;
-      setReading(false);
-    }
-  }, [disabled]);
+  useLayoutEffect(() => {
+    const stop = () => { active.current?.abort(); active.current = null; setReading(false); };
+    const inputs = [camera.current, upload.current];
+    inputs.forEach((input) => input?.addEventListener("cancel", stop));
+    stop();
+    window.addEventListener("pagehide", stop);
+    return () => {
+      inputs.forEach((input) => input?.removeEventListener("cancel", stop));
+      window.removeEventListener("pagehide", stop);
+      active.current?.abort();
+    };
+  }, [disabled, purpose]);
   useEffect(() => {
     if (pasteNotice && !disabled) focusInView(pasteArea.current);
   }, [pasteNotice, disabled]);
 
-  const clearPaste = () => {
-    attempt.current++;
+  const cancel = () => {
+    active.current?.abort();
     setReading(false);
     setPasteNotice(undefined);
     setPasteFocused(false);
   };
+  const readPhoto = async (read: File | (() => Promise<File | undefined>)) => {
+    if (disabled) return;
+    active.current?.abort();
+    const controller = new AbortController();
+    const { signal } = controller;
+    active.current = controller;
+    const paste = typeof read === "function";
+    setReading(true);
+    if (!paste) setPasteNotice(undefined);
+    try {
+      const file = paste ? await read().catch(() => { throw new Error("Clipboard access isn’t available from this button."); }) : read;
+      if (signal.aborted) return;
+      if (!file) {
+        setPasteNotice("There’s no supported photo in the clipboard. Copy the photo itself, not a link.");
+        return;
+      }
+      let source: Blob;
+      if (purpose === "barcode") {
+        const format = barcodeFormat(file);
+        if (!format || !file.size || file.size > 12 * 1024 * 1024) throw new Error("Choose a non-empty JPEG, PNG or WebP under 12 MiB.");
+        if (paste && !matchesHeader(new Uint8Array(await file.slice(0, 12).arrayBuffer()), format))
+          throw new Error("The clipboard didn’t contain a valid JPEG, PNG or WebP image.");
+        source = file.slice(0, file.size, format === "jpg" ? "image/jpeg" : `image/${format}`);
+      } else {
+        if (hasPhoto) (onReplacing ?? onClear)();
+        source = await selectStill(file, signal);
+      }
+      if (signal.aborted) return;
+      setPasteNotice(undefined);
+      onChoose(attachment(source, purpose));
+    } catch (error) {
+      if (signal.aborted) return;
+      const message = error instanceof Error ? error.message : invalidPhoto;
+      if (paste) setPasteNotice(message); else onChoose(null, message);
+    } finally {
+      if (!signal.aborted) { active.current = null; setReading(false); }
+    }
+  };
   const choose = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
-    if (disabled || !file) return;
-    clearPaste();
-    const result = validate(file, purpose);
-    if (result.format) onChoose(attachment(file, result.format, purpose));
-    else onChoose(null, result.error);
-  };
-
-  const readPhoto = async (read: () => Promise<File | undefined>) => {
-    const readingAttempt = ++attempt.current;
-    setReading(true);
-    try {
-      const file = await read();
-      if (readingAttempt !== attempt.current) return;
-      if (!file) {
-        setPasteNotice("There’s no supported photo in the clipboard. Copy a JPEG, PNG or WebP image first.");
-        return;
-      }
-      const result = validate(file, purpose);
-      if (!result.format) {
-        setPasteNotice(result.error);
-        return;
-      }
-      const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
-      if (readingAttempt !== attempt.current) return;
-      if (!matchesHeader(header, result.format)) {
-        setPasteNotice("The clipboard didn’t contain a valid JPEG, PNG or WebP image.");
-        return;
-      }
-      setPasteNotice(undefined);
-      onChoose(attachment(file, result.format, purpose));
-    } catch {
-      if (readingAttempt === attempt.current) setPasteNotice("Clipboard access isn’t available from this button.");
-    } finally {
-      if (readingAttempt === attempt.current) setReading(false);
-    }
+    if (file) void readPhoto(file); else cancel();
   };
 
   const pasteFromButton = () => {
     if (!window.isSecureContext || typeof navigator.clipboard?.read !== "function") {
+      cancel();
       setPasteNotice("This browser doesn’t let this button read the clipboard.");
       focusInView(pasteArea.current);
       return;
     }
     void readPhoto(async () => {
       for (const item of await navigator.clipboard.read()) {
-        const type = item.types.find((value) => Object.hasOwn(formats, value));
+        const type = item.types.find((value) => stillCamera ? supportsPhotoType(value) : Object.hasOwn(barcodeFormats, value));
         if (type) return new File([await item.getType(type)], "clipboard-photo", { type });
       }
     });
@@ -114,7 +126,8 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
           if (file) files.push(file);
         }
       }
-      const image = files.find((file) => Boolean(formatOf(file))) ?? files.find((file) => file.type.startsWith("image/"));
+      const image = files.find((file) => stillCamera ? photoFormat(file) : barcodeFormat(file)) ??
+        files.find((file) => file.type.startsWith("image/")) ?? (inPasteArea ? files[0] : undefined);
       if (!inPasteArea && !image) return;
       event.preventDefault();
       void readPhoto(async () => image);
@@ -128,7 +141,7 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
       <ActionGroup>
         {stillCamera && <input ref={camera} type="file" accept="image/*" capture="environment"
           aria-label={`${photoLabel} camera`} hidden disabled={disabled} onChange={choose} />}
-        <input ref={upload} type="file" accept="image/jpeg,image/png,image/webp,.jpeg,.jpg,.png,.webp"
+        <input ref={upload} type="file" accept={stillCamera ? photoAccept : barcodeAccept}
           aria-label={`${photoLabel} file`} hidden disabled={disabled} onChange={choose} />
         {!stillCamera && children}
         {stillCamera && <Action variant={hasPhoto ? "secondary" : "primary"} disabled={disabled} onPress={() => camera.current?.click()}>
@@ -138,11 +151,12 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
           {`Upload ${photo}`}
         </Action>
         <Action variant="secondary" disabled={disabled || reading} onPress={pasteFromButton}>{`Paste ${photo}`}</Action>
-        {hasPhoto && <Action variant="secondary" disabled={disabled}
-          onPress={() => { clearPaste(); onClear(); }}>{purpose === "menu" ? "Clear menu photo" : "Clear photo"}</Action>}
+        {(hasPhoto || reading) && <Action variant="secondary" disabled={disabled}
+          onPress={() => { cancel(); onClear(); }}>{purpose === "menu" ? "Clear menu photo" : "Clear photo"}</Action>}
         {stillCamera && children}
       </ActionGroup>
-      {reading && <Message>Reading a photo from the clipboard…</Message>}
+      {stillCamera && !hasPhoto && <Caption>JPEG, PNG, WebP, GIF or supported HEIC/HEIF · 10 MiB, 24 MP. Supported Motion Photos and animations open as one still. For Live Photos choose the still, not the MOV.</Caption>}
+      {reading && <Message>Preparing the photo on this device…</Message>}
       {pasteNotice && (
         <>
           <Message>{pasteNotice}</Message>
@@ -161,23 +175,12 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
   );
 }
 
-function formatOf(file: File): Format | undefined {
-  if (Object.hasOwn(formats, file.type)) return formats[file.type];
+function barcodeFormat(file: File): Format | undefined {
+  if (Object.hasOwn(barcodeFormats, file.type)) return barcodeFormats[file.type];
   if (file.type) return;
   const extension = file.name.split(".").pop()?.toLowerCase();
   if (extension === "jpeg" || extension === "jpg") return "jpg";
   if (extension === "png" || extension === "webp") return extension;
-}
-
-function validate(file: File, purpose: Purpose): { format: Format; error?: never } | { format?: never; error: string } {
-  const format = formatOf(file);
-  if (purpose === "barcode" && (!format || !file.size || file.size > 12 * 1024 * 1024)) {
-    return { error: "Choose a non-empty JPEG, PNG or WebP under 12 MiB." };
-  }
-  if (!format) return { error: formatHint };
-  if (purpose !== "barcode" && file.size > 10 * 1024 * 1024) return { error: "This photo is larger than 10 MB. Choose a smaller copy." };
-  if (!file.size) return { error: "This file is empty. Choose another photo." };
-  return { format };
 }
 
 function matchesHeader(bytes: Uint8Array, format: Format) {
@@ -187,9 +190,8 @@ function matchesHeader(bytes: Uint8Array, format: Format) {
   return matches([0x52, 0x49, 0x46, 0x46]) && matches([0x57, 0x45, 0x42, 0x50], 8);
 }
 
-function attachment(file: File, format: Format, purpose: Purpose): PhotoAttachment {
-  const type = format === "jpg" ? "image/jpeg" : `image/${format}`;
-  const source = file.type === type ? file : file.slice(0, file.size, type);
+function attachment(source: Blob, purpose: Purpose): PhotoAttachment {
+  const format = source.type === "image/jpeg" ? "jpg" : source.type.slice(6);
   const previewUrl = URL.createObjectURL(source);
   const form = (image: PutDiaryMealPhotoData["body"]["image"], revision?: number) => {
     const multipart = new FormData();

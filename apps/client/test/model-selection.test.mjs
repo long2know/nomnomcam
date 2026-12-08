@@ -6,6 +6,7 @@ import { after, test } from "node:test";
 import { assertReadable, assertVisibleFocus } from "./browser-helpers.mjs";
 import { connectToLocalServices } from "./e2e-helpers.mjs";
 import { syntheticCard } from "./intake-fixtures.mjs";
+import { motionPhoto } from "./phone-fixtures.mjs";
 
 const provider = "x-nomnomcam-inference-provider", model = "x-nomnomcam-inference-model", effort = "x-nomnomcam-reasoning-effort";
 const catalog = [
@@ -131,11 +132,21 @@ async function form(response) {
 }
 
 test("one reviewed workflow runs A then B then one signed advisory and hands only B to independently chosen Chat", { timeout: 65_000 }, async (t) => {
-  const { page, main, button, field, fixture, records, posted, mode, pick, hosted, result, consent } = await editor(t);
+  const { page, main, button, field, fixture, records, posted, mode, hosted, result, consent } = await editor(t);
   const responses = [];
   page.on("response", (r) => { if (r.request().method() === "POST" && /\/(?:drafts|analyze|review-comparison)$/.test(r.url())) responses.push(r); });
+  // WebKit's network inspector omits File contents from multipart postDataBuffer.
+  // Also inspect the actual FormData passed to fetch, without rebuilding or intercepting it.
+  await page.evaluate(() => {
+    const fetch = window.fetch;
+    window.workflowStills = [];
+    window.fetch = (input, options) => {
+      if (options?.body instanceof FormData) window.workflowStills.push(options.body.get("image"));
+      return fetch(input, options);
+    };
+  });
   await mode("photo-macros");
-  await pick();
+  await field("Meal photo file").setInputFiles(await motionPhoto());
   await field("Meal name").fill("Synthetic workflow supper");
   const image = main.getByRole("img", { name: "Selected meal photo" });
   const original = await image.getAttribute("src");
@@ -198,6 +209,12 @@ test("one reviewed workflow runs A then B then one signed advisory and hands onl
   const [a, b] = await Promise.all([first.json(), second.json()]);
   assert.notEqual(a.proposalToken, b.proposalToken);
   const uploads = await Promise.all([first, second, judged].map(form));
+  const { displayed, sent } = await image.evaluate(async (img) => {
+    const bytes = async (blob) => [...new Uint8Array(await blob.arrayBuffer())];
+    return { displayed: await bytes(await (await fetch(img.src)).blob()), sent: await Promise.all(window.workflowStills.map(bytes)) };
+  });
+  assert.deepEqual(sent, [displayed, displayed, displayed], "all three model calls reuse the prepared preview");
+  assert.ok(displayed.length > 200 && !Buffer.from(displayed).includes(Buffer.from("synthetic-only-exif")) && !Buffer.from(displayed).includes(Buffer.from("ftyp")));
   for (const upload of uploads) {
     assert.deepEqual(upload.bytes, uploads[0].bytes);
     assert.equal(upload.form.get("baseRevision"), String(empty.revision));

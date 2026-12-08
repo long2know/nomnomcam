@@ -198,7 +198,7 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await chooseUpload({
     name: "too-large.png", mimeType: "image/png", buffer: Buffer.alloc(10 * 1024 * 1024 + 1),
   });
-  await main.getByRole("alert").getByText(/larger than 10 MB/).waitFor();
+  await main.getByRole("alert").getByText(/larger than 10 MiB/).waitFor();
   await chooseUpload(tray, true);
   await preview.waitFor();
   let selectedUrl = await preview.getAttribute("src");
@@ -245,10 +245,10 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   assert.equal(await pasteArea.innerText(), "");
   const svg = { name: "clipboard.svg", mimeType: "image/svg+xml", buffer: Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>") };
   assert.ok(await paste(pasteArea, { file: svg }));
-  await main.getByText(/Choose JPEG, PNG or WebP/).waitFor();
+  await main.getByText(/Choose JPEG, PNG, WebP or GIF/).waitFor();
   assert.equal(await preview.count(), 0);
   assert.ok(await paste(pasteArea, { file: { ...tray, buffer: Buffer.from("not PNG bytes") } }));
-  await main.getByText(/didn’t contain a valid JPEG, PNG or WebP/).waitFor();
+  await main.getByText(/isn’t an intact supported photo/).waitFor();
   assert.ok(await paste(pasteArea, { file: tray }), "the touch paste area accepts real image bytes");
   await preview.waitFor();
   const touchUrl = await preview.getAttribute("src");
@@ -717,11 +717,9 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   assert.equal((await (await readyAgain).json()).analyzePhoto.code, "ready");
   const fakePng = { name: "mislabeled.png", mimeType: "image/png", buffer: Buffer.from("not actually a supported image") };
   await chooseUpload(fakePng);
-  const unsupported = response(`/drafts/${manualDraft.draftId}/analyze`, "POST", 415);
-  await button("Analyze photo").click();
-  assert.equal((await (await unsupported).json()).code, "unsupported_image");
-  await main.getByRole("alert").getByText(/Use a still JPEG, PNG or WebP/).waitFor();
-  const rejectedPhotoUrl = await preview.getAttribute("src");
+  await main.getByRole("alert").getByText(/isn’t an intact supported photo/).waitFor();
+  assert.equal(await preview.count(), 0, "mismatched bytes never become an uploadable attachment");
+  assert.equal(await button("Analyze photo").count(), 0);
   assert.equal(await field("Food name").inputValue(), "Manual apples");
   assert.deepEqual(await read(`/drafts/${manualDraft.draftId}`), manualDraft);
   assert.equal(confirms().length, 1);
@@ -729,7 +727,6 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
 
   await chooseUpload(tray);
   const stalePhotoUrl = await preview.getAttribute("src");
-  assert.ok(await photoReleased(page, rejectedPhotoUrl), "replacing a photo releases its previous URL");
   const pendingPhoto = response(`/drafts/${manualDraft.draftId}/analyze`, "POST", 200);
   await button("Analyze photo").click();
   assert.equal((await (await pendingPhoto).json()).decision, "proposal");
