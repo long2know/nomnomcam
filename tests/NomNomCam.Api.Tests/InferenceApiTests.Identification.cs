@@ -19,6 +19,9 @@ public sealed partial class InferenceApiTests
     {
         var arm = Environment.GetEnvironmentVariable("NOMNOMCAM_TEST_PHOTO_ID_ARM");
         var manifest = JsonSerializer.Deserialize<JsonElement>(Example("photo-identification.v1"));
+        var fixtures = manifest.GetProperty("cases").EnumerateArray().ToList();
+        if (arm is "diagnostic" or "challenger")
+            fixtures.Add(JsonSerializer.Deserialize<JsonElement>(Example("photo-identification.v2")).GetProperty("holdback"));
         var model = Text(manifest, "model");
         using var relay = new IdentificationRelay();
         using var site = new IdentityTestSite();
@@ -38,18 +41,19 @@ public sealed partial class InferenceApiTests
         publicFiles.DefaultRequestHeaders.UserAgent.ParseAdd("NomNomCam-public-fixture-qualification/1.0");
         var failures = new List<string>();
         var only = Environment.GetEnvironmentVariable("NOMNOMCAM_PHOTO_ID_CASE");
-        Assert.True(only is null or "A" or "B");
-        foreach (var fixture in manifest.GetProperty("cases").EnumerateArray())
+        Assert.True(only is null or "A" or "B" or "C");
+        foreach (var fixture in fixtures)
         {
             var id = Text(fixture, "id");
-            if (only is not null && id != only) continue;
+            if (only is not null && id != only || arm == "diagnostic" && id == "A") continue;
             // Only download these pinned public files. Neither their titles nor URLs enter the app request.
             var url = new Uri(Text(fixture, "url"));
-            Assert.Equal(("https", "upload.wikimedia.org"), (url.Scheme, url.Host));
+            Assert.Equal(("https", id == "C" ? "storage.googleapis.com" : "upload.wikimedia.org"), (url.Scheme, url.Host));
+            var media = fixture.TryGetProperty("media", out var type) ? type.GetString()! : "image/jpeg";
             byte[] bytes;
             if (Environment.GetEnvironmentVariable("NOMNOMCAM_PUBLIC_PHOTO_ID_CACHE") is { Length: > 0 } cache)
             {
-                var file = new FileInfo(Path.Combine(cache, Text(fixture, "sha256") + ".jpg"));
+                var file = new FileInfo(Path.Combine(cache, Text(fixture, "sha256") + (media == "image/png" ? ".png" : ".jpg")));
                 Assert.Equal(fixture.GetProperty("bytes").GetInt64(), file.Length);
                 bytes = await File.ReadAllBytesAsync(file.FullName);
             }
@@ -62,11 +66,11 @@ public sealed partial class InferenceApiTests
                 bytes = bytes[..length.GetInt32()];
                 Assert.Equal(Text(fixture, "stillSha256"), Hash(bytes));
             }
-            using var upload = new PhotoUpload(1, "image/jpeg", new MemoryStream(bytes, 0, bytes.Length, writable: true, publiclyVisible: true));
+            using var upload = new PhotoUpload(1, media, new MemoryStream(bytes, 0, bytes.Length, writable: true, publiclyVisible: true));
             relay.ExpectImage = Hash(upload.Sanitize(default).Span);
             relay.ChatCalls = 0;
             var clock = Stopwatch.StartNew();
-            using var response = await Photo(browser, path, bytes);
+            using var response = await Photo(browser, path, bytes, media);
             clock.Stop();
             report.WriteLine($"CONTROL {arm}/{id} status={(int)response.StatusCode} seconds={clock.Elapsed.TotalSeconds:F2} " +
                 $"calls={relay.ChatCalls} image={relay.ExpectImage} settings={relay.Settings} prompt={relay.Prompt}");
@@ -89,6 +93,8 @@ public sealed partial class InferenceApiTests
             var checkedSource = await JsonAsync(browser.SendAsync(HttpMethod.Post, path + "/nutrition-review",
                 new DraftNutritionReviewInputV1(1, Source(result))));
             Assert.True(JsonElement.DeepEquals(preview, checkedSource.GetProperty("preview")));
+            var issues = result.TryGetProperty("nutritionEstimateIssues", out var notices)
+                ? notices.EnumerateArray().ToDictionary(n => Text(n, "itemId"), n => Text(n, "status")) : [];
             var rows = preview.Deserialize<DiaryDocument>(ProposalContracts.StrictJson)!.Items;
             var photo = result.GetProperty("proposal").Deserialize<PhotoProposalV1>(ProposalContracts.StrictJson)!;
             var i = 0;
@@ -96,13 +102,16 @@ public sealed partial class InferenceApiTests
             {
                 group.Label, rows = group.Components.Select(c =>
                 {
+                    var rawEstimate = relay.RawEstimates[i];
                     var row = rows[i++];
                     return new { c.Name, c.Preparation, c.Placement, c.Role, row.Included, row.Portion, row.Nutrition,
-                        origin = row.Origins.KcalMilli.Kind, source = row.Food?.FoodId };
+                        origin = row.Origins.KcalMilli.Kind, source = row.Food?.FoodId, rawEstimate, estimateIssue = issues.GetValueOrDefault(row.Id) };
                 }).ToArray()
             }).ToArray();
             Assert.Equal(rows.Count, i);
+            Assert.Equal(rows.Count, relay.RawEstimates.Length);
             report.WriteLine("PREVIEW " + JsonSerializer.Serialize(new { arm, id, groups, photo.Questions, photo.Assumptions,
+                generation = relay.Generation, format = relay.Format,
                 coverage = preview.GetProperty("nutritionCoverage") }, ProposalContracts.StrictJson));
         }
         Assert.Empty(failures);
@@ -114,7 +123,7 @@ public sealed partial class InferenceApiTests
     {
         public IdentificationFactAttribute()
         {
-            if (Environment.GetEnvironmentVariable("NOMNOMCAM_TEST_PHOTO_ID_ARM") is not ("baseline" or "candidate"))
+            if (Environment.GetEnvironmentVariable("NOMNOMCAM_TEST_PHOTO_ID_ARM") is not ("baseline" or "candidate" or "diagnostic" or "challenger"))
                 Skip = "Opt in to one public, pinned fixture pair on the authorized local Qwen relay.";
         }
     }
@@ -122,7 +131,8 @@ public sealed partial class InferenceApiTests
     private sealed class IdentificationRelay : HttpMessageHandler
     {
         private readonly HttpClient local = OllamaAdapter.CreateClient();
-        internal string? ExpectImage, Settings, Prompt;
+        internal string? ExpectImage, Settings, Prompt, Generation, Format;
+        internal string[] RawEstimates = [];
         internal int ChatCalls;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -143,12 +153,27 @@ public sealed partial class InferenceApiTests
                 var settings = Hash(JsonSerializer.SerializeToUtf8Bytes(config));
                 Assert.Equal(Settings ?? settings, settings);
                 Settings = settings;
+                Format = Hash(JsonSerializer.SerializeToUtf8Bytes(config["format"]));
+                config.Remove("format");
+                Generation = Hash(JsonSerializer.SerializeToUtf8Bytes(config));
                 var prompt = Hash(Encoding.UTF8.GetBytes(Text(messages[0], "content") + "\n" + Text(messages[1], "content")));
                 Assert.Equal(Prompt ?? prompt, prompt);
                 Prompt = prompt;
             }
             using var forward = new HttpRequestMessage(request.Method, uri) { Content = request.Content };
-            return await local.SendAsync(forward, HttpCompletionOption.ResponseHeadersRead, ct);
+            var response = await local.SendAsync(forward, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (uri.AbsolutePath == "/api/chat" && response.IsSuccessStatusCode)
+            {
+                // Observe field presence only on these hash-pinned public controls. Do not store the raw response.
+                await response.Content.LoadIntoBufferAsync(96 * 1024, ct);
+                var envelope = JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsByteArrayAsync(ct));
+                var raw = JsonSerializer.Deserialize<JsonElement>(Text(envelope.GetProperty("message"), "content"));
+                RawEstimates = raw.GetProperty("groups").EnumerateArray().SelectMany(group =>
+                    group.GetProperty("components").EnumerateArray().Select(row =>
+                        !row.TryGetProperty("nutritionEstimate", out var value) ? "omitted" :
+                        value.ValueKind == JsonValueKind.Null ? "null" : value.ValueKind == JsonValueKind.Object ? "object" : "other")).ToArray();
+            }
+            return response;
         }
 
         protected override void Dispose(bool disposing)

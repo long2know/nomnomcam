@@ -10,6 +10,6 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="[3.1.5]" PrivateAssets="all" />
     <ProjectReference Include="../../src/NomNomCam.Api/NomNomCam.Api.csproj" />
     <Content Include="../../contracts/examples/*-proposal.v1.json" Link="contracts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../../tools/model-qualification/photo-identification.v1.json" Link="contracts/photo-identification.v1.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../tools/model-qualification/photo-identification.v*.json" Link="contracts/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
