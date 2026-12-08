@@ -21,6 +21,14 @@ public static partial class MealReferenceCatalog
             prep = "";
         if (RanchName().Match(name.Trim()) is { Success: true } ranch)
             return Ranch(ranch, prep);
+        var potato = name.Trim().ToLowerInvariant();
+        if (PlainMashedPotatoes().IsMatch(potato) && prep is "" or "cooked" or "plain" or "mashed" or
+                "boiled" or "cooked and mashed" or "boiled and mashed" or "ready-to-eat" or "ready to eat" ||
+            potato is "potato" or "potatoes" && prep is "mashed" or "cooked and mashed" or "boiled and mashed")
+        {
+            var representative = RecipeIngredientCatalog.Find("fdc-169768", 1)!;
+            return new(representative, [representative]);
+        }
 
         var rice = PlainRiceName().Match(name.Trim());
         var cooked = PlainCookedRicePreparation().Match(prep);
@@ -108,6 +116,10 @@ public static partial class MealReferenceCatalog
 
     [GeneratedRegex(@"\(([\p{L} -]+)\)", RegexOptions.CultureInvariant)]
     private static partial Regex ParentheticalName();
+
+    [GeneratedRegex(@"\A(?:plain +)?(?:(?:cooked|boiled) +)?(?:mashed +potato(?:es)?|potato(?:es)?, +mashed)\z",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex PlainMashedPotatoes();
 
     private const string RanchVariant = @"(?<variant>regular|fat[ -]free|nonfat|reduced[ -]fat)";
     [GeneratedRegex(@"\A(?:salad dressing,? +)?(?:" + RanchVariant + @" +)?ranch(?: +(?:dressing|dipping sauce|sauce|dip))?(?:,? +" + RanchVariant + @")?\z",

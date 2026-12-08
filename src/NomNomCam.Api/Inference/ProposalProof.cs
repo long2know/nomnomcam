@@ -37,7 +37,11 @@ internal sealed class ProposalProof(IDataProtectionProvider protection, TimeProv
                     (int)row.Fields | (int)row.Cleared << FieldBits)).ToArray(), PhotoBasis: photoBasis), Json));
 
     internal DiaryDocument Apply(string token, string owner, string draftId, int revision, DiaryDocumentInput input,
-        DiaryDocument document) => Decorate(document, Verify(token, owner, draftId, revision, input).Rows);
+        DiaryDocument prior)
+    {
+        var (rows, _) = Verify(token, owner, draftId, revision, input);
+        return Decorate(DiaryEditor.SaveProposal(input, prior), rows);
+    }
 
     internal DiaryDocument Rehydrate(ChatSourceProposal source, string owner, Draft draft) =>
         Rehydrate(source, owner, draft, null, out _);
@@ -49,7 +53,7 @@ internal sealed class ProposalProof(IDataProtectionProvider protection, TimeProv
         expiresAt = expiry;
         try
         {
-            return Decorate(DiaryEditor.Save(source.Document, draft.Document.EntryTimeZone, draft.Document), rows);
+            return Decorate(DiaryEditor.SaveProposal(source.Document, draft.Document), rows);
         }
         catch (DiaryValidationException)
         {
@@ -91,7 +95,8 @@ internal sealed class ProposalProof(IDataProtectionProvider protection, TimeProv
     internal static (DiaryDocumentInput Input, DiaryDocument Preview, EstimateRow[] Rows) Author(
         DiaryDocumentInput input, DiaryDocument basis, DiaryDocument persisted, IReadOnlyDictionary<int, EstimateFields> estimates)
     {
-        var edited = DiaryEditor.Save(input, basis.EntryTimeZone, basis);
+        var edited = DiaryEditor.SaveProposal(input, basis);
+        input = input with { Items = input.Items.Select((item, index) => item with { EstimateBasis = edited.Items[index].EstimateBasis }).ToArray() };
         var preview = edited;
         if (!ReferenceEquals(basis, persisted))
         {
@@ -99,7 +104,7 @@ internal sealed class ProposalProof(IDataProtectionProvider protection, TimeProv
             var savedIds = persisted.Items.Select(item => item.Id).ToHashSet(StringComparer.Ordinal);
             input = input with { Items = input.Items.Select(item => item.Id is { } id && !savedIds.Contains(id)
                 ? item with { Id = null } : item).ToArray() };
-            preview = DiaryEditor.Save(input, persisted.EntryTimeZone, persisted);
+            preview = DiaryEditor.SaveProposal(input, persisted);
         }
 
         var rows = new List<EstimateRow>();
