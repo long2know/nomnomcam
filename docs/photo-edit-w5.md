@@ -194,7 +194,7 @@ real CPU-backed candidate, and explicit reuse of the current meal version.
 
 The meal Chat cases check that a simple breakdown sends no request,
 shows all four nutrients from a known rice estimate, and works when the model
-is unavailable. It also checks that successive corrections use the exact
+is unavailable. They also check that successive corrections use the exact
 pending server preview and never save or log intermediate steps. A synthetic
 rice-and-dressing conversation checks ordinary read-only questions, Copy,
 typing and scrolling, private source choice with a measured portion, and an

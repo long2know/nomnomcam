@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { assertVisibleFocus } from "./browser-helpers.mjs";
+import { assertAppearance, assertReadable, assertVisibleFocus } from "./browser-helpers.mjs";
 import { apiResponse, connectToLocalServices } from "./e2e-helpers.mjs";
 
 test("photo and one-row edit review stay unlogged until one explicit confirmation", { timeout: 125_000 }, async (t) => {
@@ -982,6 +982,7 @@ test("meal chat answers from and revises an unapplied photo without writing", { 
 test("meal conversation copies turns and reviews sourced ranch calories without writing", { timeout: 100_000 }, async (t) => {
   const control = process.env.W5_FIXTURE_CONTROL;
   assert.ok(control, "Use only a disposable W5 test account and synthetic photo");
+  await writeFile(join(control, "ranch-generations"), "");
   await writeFile(join(control, "mode"), "ranch-chat");
   t.after(() => writeFile(join(control, "mode"), "ready"));
   const { app, prefix, browser, engine, getCode } = await connectToLocalServices(t, {
@@ -1005,12 +1006,18 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   const read = async (path) => { const r = await context.request.get(`${api}${path}`); assert.ok(r.ok()); return r.json(); };
   const mutations = () => received.filter((r) => r.method() === "PATCH" || r.url().endsWith("/confirm"));
   const source = (reply) => ({ document: reply.document, proposalToken: reply.proposalToken });
-  const screenshot = async (name) => {
+  const screenshot = async (name, fromQuestion = false) => {
     if (process.env.W5_VISUALS !== "1" || process.env.CI) return;
     const dir = fileURLToPath(new URL("../../../artifacts/meal-chat-ui/", import.meta.url));
     await mkdir(dir, { recursive: true });
+    const position = await log.evaluate((e) => e.scrollTop);
+    if (fromQuestion) await users.last().evaluate((turn) => {
+      const thread = turn.closest("[role=log]");
+      thread.scrollTop += turn.getBoundingClientRect().top - thread.getBoundingClientRect().top - 8;
+    });
     await main.getByTestId("draft-tools").evaluate((e) => e.scrollIntoView({ block: "start" }));
     await page.screenshot({ path: join(dir, `${engine}-${name}.png`), animations: "disabled" });
+    if (fromQuestion) await log.evaluate((e, y) => { e.scrollTop = y; }, position);
   };
   await page.goto(`${base}/account?next=meal-photo`);
   const email = `${randomUUID()}@example.test`;
@@ -1038,6 +1045,7 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   assert.ok(ranch && ranch.nutrition.kcalMilli === null, "identifying the dressing does not invent its serving");
   await answers.last().getByText(`I’ve changed the food to ${ranch.name} in the preview.`, { exact: true }).waitFor();
   const userTurn = users.first(), firstAssistant = answers.first();
+  await assertReadable(userTurn.getByText(correction, { exact: true }), "dark");
   for (const turn of [userTurn, firstAssistant]) {
     const clock = turn.getByTestId("meal-chat-time");
     const local = await clock.evaluate((e) => new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(new Date(e.dateTime)));
@@ -1095,8 +1103,21 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   assert.equal(answer.decision, "answer", "a hypothetical does not exclude rice");
   assert.equal(answer.proposalToken, null);
   await answers.last().getByText(answer.answer.message, { exact: true }).waitFor();
+  const comparison = "Why might ranch add more calories than soy sauce to this rice?";
+  await composer.fill(comparison);
+  const [explained] = await Promise.all([result("/chat"), composer.press("Enter")]);
+  const explanation = await explained.json();
+  assert.deepEqual(explained.request().postDataJSON(), { baseRevision: draft.revision, message: comparison, sourceProposal: source(edit) });
+  assert.deepEqual(explanation.answer, { itemId: null,
+    message: "Ranch often gets its creamy body from oil or dairy; soy sauce is usually water-based. Which preparation did you use?" });
+  assert.equal(explanation.decision, "answer");
+  assert.ok([explanation.proposalToken, explanation.document, explanation.preview, explanation.proposal].every((v) => v === null));
+  await answers.last().getByText(explanation.answer.message, { exact: true }).waitFor();
   await noOverflow(main);
-  await screenshot("320-dark");
+  await main.getByTestId("draft-tools").evaluate((e) => e.scrollIntoView({ block: "start" }));
+  const sendAtPhone = await button("Send").boundingBox();
+  assert.ok(sendAtPhone.y >= 0 && sendAtPhone.y + sendAtPhone.height <= 760, "the composer and Send fit with the active conversation at 320px");
+  await screenshot("320-dark", true);
 
   // Choose a hosted Chat model without a real connection. Catalog lookup below must never use it.
   await page.route(`${api}/account/copilot`, (route) => route.fulfill({ json: { status: "connected", canDisconnect: true } }));
@@ -1159,8 +1180,11 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   assert.equal(mutations().length, 0);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ colorScheme: "light" });
+  await assertAppearance(page, "System", "light");
+  await assertReadable(answers.last().getByText(/^Total · Calories:/), "light");
   await noOverflow(main);
-  await screenshot("desktop-light");
+  await screenshot("desktop-light", true);
+  await screenshot("desktop-nutrition");
   await composer.fill("Unsent note");
   await button("New chat").click();
   await main.getByText(/New chat started.*unchanged/).waitFor();
@@ -1179,6 +1203,8 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   assert.deepEqual((await read(path)).document, final.preview);
   assert.equal((await read(`/diary?date=${draft.document.diaryDate}`)).mealCount, 0);
   assert.deepEqual(mutations().map((r) => r.method()), ["PATCH"]);
+  assert.equal(await readFile(join(control, "ranch-generations"), "utf8"), "photo\ndialogue\ndialogue\ndialogue\ndialogue\n",
+    "one completion per conversational question/correction, none for reference lookup, selection, breakdown or Apply");
   assert.deepEqual(errors, []);
 });
 

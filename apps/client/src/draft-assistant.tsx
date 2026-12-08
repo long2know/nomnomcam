@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useEffectEvent, useId, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from "react";
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions, type TextInput } from "react-native";
 import { incomplete } from "./chat-breakdown";
 import { MealChatMessage } from "./chat-message";
@@ -136,13 +136,13 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
     <View ref={workspace} testID="draft-tools" style={tool ? styles.workspace : styles.hidden}>
       {tool && (
         <View ref={toolIntro} tabIndex={-1} aria-labelledby={toolTitle} style={[styles.intro, wide && styles.introWide]}>
-          <Kicker>{tool === "chat" ? "Food notebook · This meal" : `Optional · ${control.selection ? selectionLabel(control.selection) : "Configure GitHub Copilot"}`}</Kicker>
+          {tool === "photo" && <Kicker>{`Optional · ${control.selection ? selectionLabel(control.selection) : "Configure GitHub Copilot"}`}</Kicker>}
           <View style={styles.header}>
             <Heading level={2} id={toolTitle}>{tool === "chat" ? "Meal chat" : "Add from a photo"}</Heading>
             {tool === "chat" && inference.conversation.length > 0 &&
               <Action variant="nav" disabled={switchingDisabled} onPress={() => { focusChat.current = "composer"; inference.newChat(); }}>New chat</Action>}
           </View>
-          {tool === "chat" && <Caption>Your meal, in this tab. Nothing is logged here.</Caption>}
+          {tool === "chat" && <Caption>Private to this tab · Not logged</Caption>}
         </View>
       )}
       <View style={tool === "chat" ? styles.chatBench : styles.bench}>
@@ -188,10 +188,10 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
                 <PhotoPreview key={photo.previewUrl} photo={photo} compact thumbnail onError={previewError} />
               </View>
               <View style={styles.attachmentText}>
-                <Caption>Photo reference · Not sent with chat</Caption>
                 <Action variant="nav" disabled={switchingDisabled} onPress={() => chooseTool("photo")}>
                   {photoAnswer ? "Review original photo" : "View selected photo"}
                 </Action>
+                <Caption>Not sent with chat</Caption>
                 {photoError && <Message error>{photoError}</Message>}
               </View>
             </View>
@@ -257,6 +257,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
   };
   const log = useRef<ComponentRef<typeof ScrollView>>(null);
   const atBottom = useRef(true);
+  const lastOffset = useRef(0);
   const { width, height } = useWindowDimensions();
   const { question } = answers;
   const basis = answers.chat ?? answers.photo;
@@ -379,6 +380,10 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
     input.style.height = "auto";
     input.style.height = `${Math.min(140, input.scrollHeight + 4)}px`;
   }, [composer, visible, message, width]);
+  const lastMessageId = inference.conversation.at(-1)?.id;
+  useLayoutEffect(() => {
+    if (visible && atBottom.current) log.current?.scrollToEnd({ animated: false });
+  }, [visible, lastMessageId]);
 
   if (!visible) return null;
   const { conversation } = inference;
@@ -409,9 +414,16 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
         <Caption>{`Using ${inference.reviews.selected ? "estimate B" : "estimate A"} · ${selectionLabel(answers.photo.selection)} · Not applied`}</Caption>}
       <View style={styles.conversationPanel}>
         <ScrollView ref={log} role="log" aria-label="Recent meal conversation" tabIndex={0} keyboardShouldPersistTaps="handled"
-          style={[styles.chatLog, { maxHeight: Math.max(140, Math.min(460, height * 0.46)) }]} contentContainerStyle={styles.thread}
+          style={[styles.chatLog, { maxHeight: Math.max(140, Math.min(460, height * (wide ? 0.5 : 0.42))) }]} contentContainerStyle={styles.thread}
           scrollEventThrottle={16}
-          onScroll={({ nativeEvent: e }) => { atBottom.current = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height <= 24; }}
+          onScroll={({ nativeEvent: e }) => {
+            const y = e.contentOffset.y;
+            if (e.contentSize.height - y - e.layoutMeasurement.height <= 24) atBottom.current = true;
+            // A late scroll event can see a newly appended reply's height. Only moving up
+            // leaves follow mode; content growing below the viewport is not a reader gesture.
+            else if (y < lastOffset.current) atBottom.current = false;
+            lastOffset.current = y;
+          }}
           onContentSizeChange={() => { if (atBottom.current) log.current?.scrollToEnd({ animated: false }); }}>
           {!conversation.length && <View style={styles.welcome}>
             <Heading level={3}>{current.document?.items.length ? "What would you like to check?" : "Start with what’s on your plate"}</Heading>
@@ -434,7 +446,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
           {notice?.error && submittedBasis && !correctionBlock && message.trim() &&
             <Caption>Your message is still here. Send again when you’re ready.</Caption>}
           <Field label="Meal message" inputRef={composer} maxLength={600} editable={!fieldsLocked} multiline numberOfLines={1} autoGrow
-            placeholder="Ask a question or describe a change…" enterKeyHint="send" submitBehavior={Platform.OS === "web" ? undefined : "submit"}
+            placeholder="Ask about this meal…" enterKeyHint="send" submitBehavior={Platform.OS === "web" ? undefined : "submit"}
             onSubmitEditing={Platform.OS === "web" ? undefined : request}
             value={message} onChangeText={(text) => { setSubmittedBasis(undefined); updateMessage(text); }} />
           <View style={styles.toolbar}>

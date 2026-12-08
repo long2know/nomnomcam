@@ -13,10 +13,10 @@ export function mealBreakdown(snapshot: MealSnapshot, detailed: boolean, serverS
   const included = document?.items.filter((row) => row.included) ?? [];
   const unresolved = included.filter(incomplete);
   const { foods, amounts } = knownCoverage(included);
-  const values = unresolved.length ? serverSubtotal ?? amounts : document?.totals;
+  const values = unresolved.length ? serverSubtotal ?? amounts : document?.totals ?? amounts;
   const total = !document ? snapshot.description : !included.length ? "No foods are included in this total."
     : !foods ? "No nutrition is known yet. Choose a food reference and a measured portion."
-      : `${unresolved.length ? `Known subtotal from ${foods} ${foods === 1 ? "food" : "foods"}` : "Total"} · ${values && nutrientLine(values)}`;
+      : `${unresolved.length ? `Known subtotal from ${foods} ${foods === 1 ? "food" : "foods"}` : "Total"} · ${nutrientLine(values)}`;
   const rows = detailed ? included.map((row) => {
     const missing = nutrients.filter(({ key }) => row.nutrition[key] === null).map(({ label }) => label.toLowerCase());
     const portion = formatPortion(row.portion.quantity, row.portion.unit);

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { access, constants, readFile, writeFile } from "node:fs/promises";
+import { access, appendFile, constants, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -71,6 +71,7 @@ export const server = createServer(async (req, res) => {
     assert.ok(input.model === profile.model && input.stream === false && input.think === false &&
       input.options.num_thread === profile.threads && input.messages.length === 2);
     const { images, content } = input.messages[1];
+    if (mode === "ranch-chat") await appendFile(state("ranch-generations"), images ? "photo\n" : "dialogue\n");
     const complete = (output) => respond(200, { model: profile.model, done: true, done_reason: "stop",
       message: { role: "assistant", content: JSON.stringify(output) } });
     if (images && input.format?.title === reviewerFormat.title) {
@@ -121,13 +122,15 @@ export const server = createServer(async (req, res) => {
       const { message, rows } = JSON.parse(content);
       assert.ok(Array.isArray(rows) && rows.length <= 6);
       assert.ok(rows.every((r) => Object.keys(r).every((key) => ["handle", "label"].includes(key))));
-      const row = rows.find((r) => /sauce|ranch/i.test(r.label))?.handle;
-      assert.ok(row);
-      if (message === "The white sipping sauce is ranch.") output = { kind: "replaceFood", row, targetText: "white sipping sauce", valueText: "ranch" };
-      else if (message === "Why are the ranch macros unknown?") output = { kind: "rowNutrition", row, targetText: "ranch", valueText: "" };
+      const handle = (label) => rows.find((r) => label.test(r.label)).handle;
+      if (message === "The white sipping sauce is ranch.") output = { kind: "replaceFood", row: handle(/sauce/i), targetText: "white sipping sauce", valueText: "ranch" };
+      else if (message === "Why are the ranch macros unknown?") output = { kind: "rowNutrition", row: handle(/ranch/i), targetText: "ranch", valueText: "" };
+      else if (message === "Why might ranch add more calories than soy sauce to this rice?") output = {
+        kind: "explain", explanation: "Ranch often gets its creamy body from oil or dairy; soy sauce is usually water-based. Which preparation did you use?",
+      };
       else {
         assert.equal(message, "What if I didn’t eat the rice?");
-        output = { kind: "rowInclusion", row: rows.find((r) => /rice/i.test(r.label)).handle, targetText: "rice", valueText: "" };
+        output = { kind: "rowInclusion", row: handle(/rice/i), targetText: "rice", valueText: "" };
       }
     } else {
       assert.deepEqual(input.format, editFormat);
