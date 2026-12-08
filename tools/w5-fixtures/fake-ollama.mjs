@@ -101,7 +101,8 @@ export const server = createServer(async (req, res) => {
       assert.ok(candidates.A.length && candidates.B.length && allowedReasons.length, "compare the two different signed photo projections");
       for (const row of [...candidates.A, ...candidates.B])
         assert.deepEqual(Object.keys(row).sort(), ["included", "name", "portion"]);
-      return complete({ recommendation: "uncertain", reason: "The photo does not clearly distinguish these options.",
+      return complete({ recommendation: mode === "workflow-review-b" ? "b" : "uncertain",
+        reason: mode === "workflow-review-b" ? allowedReasons[0] : "The photo does not clearly distinguish these options.",
         checks: ["Confirm the amounts using your own measurements."] });
     }
     if (images && input.format?.title === menuFormat.title) {

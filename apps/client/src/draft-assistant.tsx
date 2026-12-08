@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from "react";
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions, type TextInput } from "react-native";
+import { AnalysisWorkflow } from "./analysis-workflow";
 import { incomplete } from "./chat-breakdown";
 import { MealChatMessage } from "./chat-message";
 import { ChoiceField } from "./choice-field";
@@ -50,6 +51,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
   const color = usePalette();
   const wide = useWindowDimensions().width >= 820;
   const [photoError, setPhotoError] = useState<string>();
+  const [workflowOpen, setWorkflowOpen] = useState(false);
   const { photo, photoAnswer } = inference;
   const toolIntro = useRef<ComponentRef<typeof View>>(null);
   const workspace = useRef<ComponentRef<typeof View>>(null);
@@ -84,6 +86,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
   }, [tool, locked, reviewing, inference.working, inference.notice]);
 
   const setAttachment = (next: PhotoAttachment | null, error?: string) => {
+    if (photo || !next) setWorkflowOpen(false);
     inference.replacePhoto(next);
     setPhotoError(error);
   };
@@ -125,7 +128,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
     <View style={styles.progress} role="status" aria-live="polite">
       <ActivityIndicator size="small" color={color.brandForeground} accessibilityElementsHidden aria-hidden />
       <View style={styles.flex}><Caption>{progress[inference.working]}</Caption></View>
-      {inference.working !== "apply" && inference.working !== "availability" &&
+      {!inference.chainRunning && inference.working !== "apply" && inference.working !== "availability" &&
         <Action variant="nav" onPress={() => {
           focusChat.current = tool === "chat" ? "composer" : null;
           inference.cancel();
@@ -160,11 +163,11 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
                   {!photo && <Caption>Take photo opens a picker if capture isn’t available. Paste with Ctrl+V or Command+V outside a text field. JPEG, PNG or WebP up to 10 MB and 24 MP.</Caption>}
                 </View>
                 {photoError && <Message error>{photoError}</Message>}
-                {reviewing !== "photo" && <ModelSettings key="photo" control={control} disabled={switchingDisabled} />}
+                {!workflowOpen && reviewing !== "photo" && <ModelSettings key="photo" control={control} disabled={switchingDisabled} />}
                 {reviewing === "chat" && <Message>Return to Chat to apply or dismiss the edit review before analyzing another photo.</Message>}
                 {photoInChat && <Caption>Clearing or replacing this photo would discard its pending Chat edit.</Caption>}
                 {photo && <PhotoMatches key={photo.previewUrl} photo={photo} range={range} disabled={disabled || !!reviewing} />}
-                {photo && reviewing !== "photo" && (
+                {!workflowOpen && photo && reviewing !== "photo" && (
                   <>
                     {!draft && preparePhotoDraft && <Caption>Analyze starts an empty, unlogged draft. The photo rows won’t be added until you apply.</Caption>}
                     {!preparePhotoDraft && <Caption>Save your manual edits to an unlogged draft first.</Caption>}
@@ -174,6 +177,13 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
                     </Action>
                   </>
                 )}
+                <Action variant="nav" expanded={workflowOpen} disabled={switchingDisabled} onPress={() => {
+                  inference.invalidatePlan();
+                  setWorkflowOpen(!workflowOpen);
+                  if (!workflowOpen && !inference.availability) void inference.check("photo");
+                }}>Analysis workflow</Action>
+                {workflowOpen && <AnalysisWorkflow key={photo?.previewUrl} draft={draft} prepare={preparePhotoDraft}
+                  inference={inference} locked={locked} blocked={!!blocked || !!draft && dirty} onChat={() => chooseTool("chat", true)} />}
               </View>
               {photo && (
                 <View style={[styles.photoMat, wide && styles.right]}>
@@ -211,15 +221,15 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
           {tool === "photo" && activity}
           {status && !status.available && <Message>{inferenceGuidance(status.code)} Manual entry is below.</Message>}
           {tool === "photo" && status?.available && !inference.working && !notice?.error && <Message>Local Ollama is ready.</Message>}
-          {tool === "photo" && notice && <Message error={notice.error}>{notice.text}</Message>}
+          {tool === "photo" && !workflowOpen && notice && <Message error={notice.error}>{notice.text}</Message>}
           {!control.hosted && !inference.working && (!status?.available || notice?.error) &&
             <Action variant="nav" disabled={locked} onPress={() => void inference.check(tool)}>
               {status || notice?.error ? "Check local model again" : "Check local model"}
             </Action>}
           {tool === "photo" && photoProposal && photoState &&
-            <ProposalReview answer={photoAnswer} state={photoState} actions={reviewActions}
+            <ProposalReview answer={photoAnswer} state={photoState} actions={reviewActions} focusOnReply={!workflowOpen}
               onChat={() => chooseTool("chat", true)} chatDisabled={switchingDisabled} />}
-          {tool === "photo" && draft && photo && <PhotoComparison key={photo.previewUrl} draft={draft} inference={inference}
+          {tool === "photo" && !workflowOpen && draft && photo && <PhotoComparison key={photo.previewUrl} draft={draft} inference={inference}
             disabled={locked} blocked={dirty || !!blocked} onChat={() => chooseTool("chat", true)} />}
             </View>
           )}

@@ -6,7 +6,7 @@ import { createThemedStyles, useAppearance } from "./appearance";
 import { buildRevision, buildStamp } from "./build-stamp";
 import { radius, space, webFocus } from "./tokens";
 
-type ActionProps = { children: string; label?: string; variant?: "primary" | "secondary" | "nav" | "tab" | "entry" | "danger" } & (
+type ActionProps = { children: string; label?: string; expanded?: boolean; variant?: "primary" | "secondary" | "nav" | "tab" | "entry" | "danger" } & (
   | { href: Href; current?: boolean; onPress?: never; disabled?: never; selected?: never }
   | ({ selected?: boolean; href?: never; current?: never } & (
     | { onPress: () => void; disabled?: boolean }
@@ -14,7 +14,7 @@ type ActionProps = { children: string; label?: string; variant?: "primary" | "se
   ))
 );
 
-export function Action({ children, label, href, onPress, variant = "primary", current, disabled, selected }: ActionProps) {
+export function Action({ children, label, href, onPress, variant = "primary", current, disabled, selected, expanded }: ActionProps) {
   const styles = useStyles();
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -40,6 +40,7 @@ export function Action({ children, label, href, onPress, variant = "primary", cu
       accessibilityLabel={label}
       aria-current={current ? "page" : undefined}
       aria-pressed={selected}
+      aria-expanded={expanded}
       accessibilityState={Platform.OS !== "web" && selected !== undefined ? { selected } : undefined}
       disabled={disabled}
       onPress={onPress}

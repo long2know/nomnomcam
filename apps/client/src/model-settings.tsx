@@ -32,7 +32,7 @@ type Catalog = { status: "idle" | "loading" | "ready" | "error"; models: Copilot
 const emptyCatalog: Catalog = { status: "idle", models: [] };
 type Offer = { slot: Operation; model: string; effort?: ReasoningEffort; action: () => void };
 
-export function useModelSettings(onConnectionChange?: () => void) {
+export function useModelSettings(onConnectionChange?: () => void, onSelectionChange?: () => void) {
   const { privateRequest } = useSession();
   const [choices, setChoices] = useState<Choices>({});
   const [catalog, setCatalog] = useState<Catalog>(emptyCatalog);
@@ -46,6 +46,7 @@ export function useModelSettings(onConnectionChange?: () => void) {
     setOffer((o) => !slot || o?.slot === slot ? undefined : o);
   }, []);
   const change = (slot: Operation, choice?: Choice) => {
+    onSelectionChange?.();
     clearConsent(slot);
     setChoices((old) => ({ ...old, [slot]: choice }));
   };
@@ -70,6 +71,7 @@ export function useModelSettings(onConnectionChange?: () => void) {
   }, []);
   const discover = async () => {
     if (active.current) return;
+    onSelectionChange?.();
     const controller = new AbortController();
     active.current = controller;
     const { signal } = controller;

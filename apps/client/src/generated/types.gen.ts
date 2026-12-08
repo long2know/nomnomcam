@@ -95,6 +95,10 @@ export type CopilotModelCatalogV1 = {
 
 export type InferenceStatusV1 = {
     available: boolean;
+    /**
+     * Qualified local model tag, only for a ready Ollama route. Not an endpoint or profile selector.
+     */
+    localModel?: string;
     code: 'ready' | 'ai_disabled' | 'ai_not_configured' | 'ai_misconfigured' | 'ai_cloud_disallowed' | 'ai_model_not_installed' | 'ai_model_digest_mismatch' | 'ai_model_not_local' | 'ai_vision_required' | 'ai_completion_required' | 'ai_unavailable' | 'ai_timeout' | 'copilot_vision_required';
     guidance: string;
 };
@@ -934,6 +938,11 @@ export type InferenceProvider = 'github-copilot';
  * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
  */
 export type InferenceModel = string;
+
+/**
+ * Optional precondition, not a model selector: require the exact qualified local tag from analyzePhoto availability. Never combine with hosted selection.
+ */
+export type ExpectedLocalModel = string;
 
 /**
  * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
@@ -2478,6 +2487,10 @@ export type AnalyzeDiaryDraftPhotoData = {
     };
     headers: {
         /**
+         * Optional precondition, not a model selector: require the exact qualified local tag from analyzePhoto availability. Never combine with hosted selection.
+         */
+        'X-NomNomCam-Expected-Local-Model'?: string;
+        /**
          * Browser-provided scheme, host, and port must match the request's effective origin.
          */
         Origin: string;
@@ -2530,6 +2543,10 @@ export type AnalyzeDiaryDraftPhotoErrors = {
      * Draft revision or signed proposal is stale, or GitHub Copilot must be connected or reconnected (copilot_not_connected).
      */
     409: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    412: ApiProblemV1;
     /**
      * Typed request failure
      */
@@ -2590,6 +2607,10 @@ export type ReviewDraftComparisonData = {
     };
     headers: {
         /**
+         * Optional precondition, not a model selector: require the exact qualified local tag from analyzePhoto availability. Never combine with hosted selection.
+         */
+        'X-NomNomCam-Expected-Local-Model'?: string;
+        /**
          * Browser-provided scheme, host, and port must match the request's effective origin.
          */
         Origin: string;
@@ -2642,6 +2663,10 @@ export type ReviewDraftComparisonErrors = {
      * Draft revision or signed proposal is stale, or GitHub Copilot must be connected or reconnected (copilot_not_connected).
      */
     409: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    412: ApiProblemV1;
     /**
      * Typed request failure
      */

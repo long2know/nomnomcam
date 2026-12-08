@@ -127,8 +127,12 @@ internal sealed class InferenceRuntime(InferenceProfiles profiles, ILocalInferen
 {
     private readonly ConcurrentDictionary<string, Breaker> breakers = new(StringComparer.Ordinal);
 
-    internal void RequireConfigured(InferenceRoute route, InferenceSelection? selection = null)
+    internal void RequireConfigured(InferenceRoute route, InferenceSelection? selection = null, string? expectedLocalModel = null)
     {
+        if (expectedLocalModel is not null && (selection is not null ||
+            route is not (InferenceRoute.AnalyzePhoto or InferenceRoute.ReviewComparison) ||
+            expectedLocalModel != profiles[route].Profile?.Model))
+            throw new DiaryFailure(412, "local_model_changed", "Check the local model and review a new plan. Nothing was generated.");
         if (selection is not null)
         {
             copilot.RequireConfigured();

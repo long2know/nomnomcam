@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace NomNomCam.Api.Inference;
@@ -145,7 +146,9 @@ internal sealed partial class InferenceProfiles
     private static partial Regex ModelTag();
 }
 
-internal sealed record InferenceStatus(bool Available, string Code, string Guidance)
+internal sealed record InferenceStatus(bool Available, string Code, string Guidance,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    string? LocalModel = null)
 {
     internal static InferenceStatus For(InferenceReason reason) => reason switch
     {

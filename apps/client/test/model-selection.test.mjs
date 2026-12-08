@@ -45,11 +45,13 @@ async function editor(t, shareAccount = false) {
     if (url.origin !== app.origin) { external.push(url.origin); return route.abort(); }
     if (!req.url().startsWith(`${api}/`)) return route.continue();
     const path = url.pathname.slice(`${prefix}/api/v1`.length), headers = req.headers();
-    records.push({ path, method: req.method(), provider: headers[provider], model: headers[model], effort: headers[effort] });
+    records.push({ path, method: req.method(), provider: headers[provider], model: headers[model], effort: headers[effort],
+      expectedLocal: headers["x-nomnomcam-expected-local-model"] });
     if (path === "/account/copilot") return fixture.connection === "actual" ? route.continue() :
       route.fulfill({ json: { status: fixture.connection, canDisconnect: fixture.connection === "connected" } });
     if (path === "/account/copilot/models") return route.fulfill({ json: { models: catalog } });
     if (headers[provider]) {
+      if (fixture.onHosted) await fixture.onHosted(path);
       if (fixture.hold) {
         await fixture.hold;
         return route.fulfill({ status: 503, json: { code: "ai_busy" } }).catch(() => undefined);
@@ -127,6 +129,222 @@ async function form(response) {
   const body = await new Response(request.postDataBuffer(), { headers: { "content-type": request.headers()["content-type"] } }).formData();
   return { form: body, bytes: Buffer.from(await body.get("image").arrayBuffer()) };
 }
+
+test("one reviewed workflow runs A then B then one signed advisory and hands only B to independently chosen Chat", { timeout: 65_000 }, async (t) => {
+  const { page, main, button, field, fixture, records, posted, mode, pick, hosted, result, consent } = await editor(t);
+  const responses = [];
+  page.on("response", (r) => { if (r.request().method() === "POST" && /\/(?:drafts|analyze|review-comparison)$/.test(r.url())) responses.push(r); });
+  await pick();
+  await field("Meal name").fill("Synthetic workflow supper");
+  const image = main.getByRole("img", { name: "Selected meal photo" });
+  const original = await image.getAttribute("src");
+  const disclosure = button("Analysis workflow");
+  assert.equal(await disclosure.getAttribute("aria-expanded"), "false");
+  await disclosure.focus();
+  await assertVisibleFocus(disclosure);
+  await disclosure.press("Enter");
+  assert.equal(await disclosure.getAttribute("aria-expanded"), "true");
+  const addB = button("Include independent estimate B");
+  assert.equal(await addB.getAttribute("aria-pressed"), "false");
+  await addB.click();
+  await main.getByText(/Estimate B needs a different eligible vision model/).waitFor();
+  await hosted("Second opinion", "fixture-vision-b");
+  await field("Second opinion reasoning effort").selectOption("max");
+  const includeR = button("Include advisory on A and B");
+  assert.equal(await includeR.getAttribute("aria-pressed"), "false");
+  await includeR.press("Enter");
+  await hosted("Reviewer", "fixture-vision-a");
+  await hosted("Chat", "fixture-text");
+  fixture.onHosted = (path) => mode(path.endsWith("/review-comparison") ? "workflow-review-b" : "meal-chat");
+  await button("Review one-run plan").press("Enter");
+  const dialog = page.getByRole("dialog");
+  const run = button("Run these 3 steps", dialog);
+  await dialog.getByText(/Up to 3 new model generations; 2 may use Copilot credits/).waitFor();
+  await dialog.getByText("1. Estimate A · Local · Ollama · qwen3-vl:2b-instruct · reasoning off").waitFor();
+  await dialog.getByText("2. Estimate B · GitHub Copilot · fixture-vision-b · max reasoning").waitFor();
+  await dialog.getByText("3. Advisory · GitHub Copilot · fixture-vision-a · model default reasoning").waitFor();
+  await dialog.getByText(/Chat later: GitHub Copilot · fixture-text.*sends no message/).waitFor();
+  await dialog.getByText(/Image \+ structured text.*both candidates; no chat or diary history/).waitFor();
+  const allowB = button("Allow Estimate B to GitHub for this run", dialog);
+  const allowR = button("Allow Advisory to GitHub for this run", dialog);
+  assert.deepEqual(await Promise.all([allowB, allowR].map((c) => c.getAttribute("aria-pressed"))), ["false", "false"]);
+  await allowB.press("Enter");
+  assert.ok(await run.isDisabled(), "one hosted slot does not authorize another");
+  await allowR.press("Enter");
+  assert.deepEqual(posted(), []);
+  assert.equal(responses.length, 0, "planning creates no draft");
+  assert.ok(await dialog.evaluate((e) => e.scrollWidth <= 320));
+  await button("Cancel", dialog).press("Enter");
+  await button("Review one-run plan").press("Enter");
+  assert.deepEqual(await Promise.all([allowB, allowR].map((c) => c.getAttribute("aria-pressed"))), ["false", "false"]);
+  assert.equal(responses.length, 0, "declining a fully configured plan didn't send a photo or create a draft");
+  await allowB.press("Enter");
+  await allowR.press("Enter");
+  await run.evaluate((e) => { e.click(); e.click(); });
+  await main.getByText(/Workflow complete/).waitFor();
+  assert.equal(responses.length, 4);
+  const [created, first, second, judged] = responses;
+  assert.equal(created.status(), 201);
+  const empty = await created.json();
+  assert.deepEqual(empty.document.items, []);
+  assert.equal(empty.document.title, "Synthetic workflow supper");
+  const path = `/drafts/${empty.draftId}`;
+  assert.deepEqual(posted().map(({ path, model, effort, expectedLocal }) => [path, model, effort, expectedLocal]), [
+    [`${path}/analyze`, undefined, undefined, "qwen3-vl:2b-instruct"],
+    [`${path}/analyze`, "fixture-vision-b", "max", undefined],
+    [`${path}/review-comparison`, "fixture-vision-a", undefined, undefined],
+  ]);
+  const [a, b] = await Promise.all([first.json(), second.json()]);
+  assert.notEqual(a.proposalToken, b.proposalToken);
+  const uploads = await Promise.all([first, second, judged].map(form));
+  for (const upload of uploads) {
+    assert.deepEqual(upload.bytes, uploads[0].bytes);
+    assert.equal(upload.form.get("baseRevision"), String(empty.revision));
+  }
+  assert.deepEqual([...uploads[1].form.keys()].sort(), ["baseRevision", "image"], "B did not receive A");
+  assert.deepEqual([...uploads[2].form.keys()].sort(), ["baseRevision", "candidateA", "candidateB", "image"]);
+  for (const [key, src] of [["candidateA", a], ["candidateB", b]]) {
+    assert.deepEqual(JSON.parse(uploads[2].form.get(key)), { document: src.document, proposalToken: src.proposalToken });
+  }
+  await main.getByTestId("comparison-advisory").getByText("Reviewer leans toward the second opinion").waitFor();
+  assert.equal(await button("Use first review").getAttribute("aria-pressed"), "true", "a recommendation of B is not a selection of B");
+  assert.equal(await image.getAttribute("src"), original);
+  assert.ok(await main.evaluate((e) => e.scrollWidth <= 320));
+  await button("Use B in chat").press("Enter");
+  await main.getByText(/Using estimate B .*fixture-vision-b/).waitFor();
+  const note = field("Meal message");
+  await note.fill("I only ate 120 g of the rice.");
+  await button("Send").press("Enter");
+  assert.equal(posted().length, 3, "the plan didn't pre-approve even the preconfigured Chat model");
+  const chat = result("/chat");
+  await consent();
+  assert.deepEqual((await chat).request().postDataJSON(), {
+    baseRevision: empty.revision, message: "I only ate 120 g of the rice.", sourceProposal: { document: b.document, proposalToken: b.proposalToken },
+  });
+  assert.equal(posted().at(-1).model, "fixture-text");
+  assert.equal(records.some((r) => r.method === "PATCH" || r.path.endsWith("/confirm")), false);
+  assert.deepEqual(await page.evaluate(async (url) => (await fetch(url)).json(), `${created.url()}/${empty.draftId}`), empty);
+});
+
+test("declining or replacing a workflow photo sends nothing and a local-only run never checks GitHub", { timeout: 45_000 }, async (t) => {
+  const { page, main, button, field, records, posted, pick, image, result } = await editor(t);
+  const entered = records.length;
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await pick();
+  await button("Chat about this meal").click();
+  await field("Meal message").fill("Unsent note for this meal");
+  await button("View selected photo").click();
+  const open = button("Analysis workflow"), review = button("Review one-run plan");
+  await open.press("Enter");
+  await review.press("Enter");
+  const dialog = page.getByRole("dialog");
+  await button("Cancel", dialog).press("Enter");
+  await review.press("Enter");
+  // A file picker already open when the dialog appeared can still dispatch a change.
+  await page.locator('input[aria-label="Meal photo file"]').setInputFiles({ ...image, name: "another-synthetic-photo.png" });
+  await dialog.waitFor({ state: "hidden" });
+  assert.deepEqual(posted(), []);
+  assert.equal(records.some((r) => r.method === "POST" && r.path === "/drafts"), false);
+  await open.press("Enter");
+  await review.press("Enter");
+  const a = result("/analyze");
+  await button("Run 1 step", dialog).press("Enter");
+  await a;
+  await main.getByText(/Workflow complete/).waitFor();
+  assert.equal(posted().length, 1);
+  assert.equal(posted()[0].expectedLocal, "qwen3-vl:2b-instruct");
+  assert.equal(records.slice(entered).some((r) => r.path.startsWith("/account/copilot") || r.provider), false);
+  await button("Back to chat").click();
+  assert.equal(await field("Meal message").inputValue(), "Unsent note for this meal");
+});
+
+test("a reused A survives a denied workflow B without replay, fallback or advisory", { timeout: 50_000 }, async (t) => {
+  const { page, main, button, field, records, posted, fixture, pick, hosted, analyze } = await editor(t);
+  await pick();
+  const first = await (await analyze()).json();
+  await button("Back to chat").click();
+  await field("Meal message").fill("Do not lose this edit");
+  await button("Review original photo").click();
+  await button("Analysis workflow").press("Enter");
+  await button("Include independent estimate B").click();
+  await hosted("Second opinion", "fixture-vision-a");
+  await button("Include advisory on A and B").press("Enter");
+  await button("Review one-run plan").press("Enter");
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText(/Reuse A .*qwen3-vl:2b-instruct.*No rerun/).waitFor();
+  await button("Allow Estimate B to GitHub for this run", dialog).press("Enter");
+  fixture.failure = { status: 422, code: "copilot_model_unavailable", wait: "0" };
+  await button("Run these 2 steps", dialog).press("Enter");
+  await main.getByText(/Workflow stopped at Estimate B/).waitFor();
+  await main.getByRole("alert").getByText(/isn’t available to this account/).waitFor();
+  assert.deepEqual(posted().map((r) => [r.path, r.model]), [[posted()[0].path, undefined], [posted()[0].path, "fixture-vision-a"]]);
+  assert.equal(records.filter((r) => r.path === "/drafts" && r.method === "POST").length, 1);
+  assert.equal(await button("Review one-run plan").count(), 0, "an attempted B can't be silently retried by a workflow");
+  assert.ok(await button("Apply to draft").isEnabled());
+  await button("Back to chat").click();
+  assert.equal(await field("Meal message").inputValue(), "Do not lose this edit");
+  await main.getByText(/Using estimate A · Local/).waitFor();
+  assert.ok(first.proposalToken);
+  assert.equal(records.some((r) => r.method === "PATCH" || r.path.endsWith("/confirm")), false);
+});
+
+test("a reviewer-only workflow can be canceled without rerunning two held estimates or accepting a late advisory", { timeout: 55_000 }, async (t) => {
+  const { page, main, button, posted, fixture, records, mode, pick, hosted } = await editor(t);
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await pick();
+  await button("Analysis workflow").press("Enter");
+  await button("Include independent estimate B").click();
+  await hosted("Second opinion", "fixture-vision-b");
+  fixture.onHosted = async (path) => { if (path.endsWith("/analyze")) await mode("meal-chat"); };
+  await button("Review one-run plan").click();
+  const dialog = page.getByRole("dialog");
+  await button("Allow Estimate B to GitHub for this run", dialog).press("Enter");
+  await button("Run these 2 steps", dialog).press("Enter");
+  await main.getByText(/Workflow complete/).waitFor();
+  await button("Include advisory on A and B").press("Enter");
+  await hosted("Reviewer", "fixture-vision-a");
+  // Keep the real multipart transport; delay only delivery of its verified advisory to the client.
+  const delayed = await page.evaluateHandle(() => {
+    const original = window.fetch;
+    const { promise: held, resolve: observed } = Promise.withResolvers();
+    const { promise: gate, resolve: release } = Promise.withResolvers();
+    window.fetch = async (input, options) => {
+      const response = await original(input, options);
+      if (!response.url.endsWith("/review-comparison")) return response;
+      window.fetch = original;
+      observed([response.status, (await response.clone().json()).recommendation]);
+      await gate;
+      return response;
+    };
+    return { held, release };
+  });
+  await button("Review one-run plan").press("Enter");
+  await dialog.getByText(/Reuse A .*No rerun/).waitFor();
+  await dialog.getByText(/Reuse B .*No rerun/).waitFor();
+  await button("Allow Advisory to GitHub for this run", dialog).press("Enter");
+  await button("Run 1 step", dialog).press("Enter");
+  assert.deepEqual(await delayed.evaluate(({ held }) => held), [200, "uncertain"], "hold a real signed-source advisory");
+  await main.getByText("Step 1 of 1 · Advisory in progress.").waitFor();
+  await button("Cancel workflow").press("Enter");
+  await main.getByText(/Workflow stopped at Advisory/).waitFor();
+  await delayed.evaluate(async ({ release }) => {
+    release();
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+  await delayed.dispose();
+  await main.getByText("Two opinions · Same photo").waitFor();
+  assert.equal(await main.getByTestId("comparison-advisory").count(), 0);
+  await button("Use B in chat").press("Enter");
+  await main.getByText(/Using estimate B .*fixture-vision-b/).waitFor();
+  assert.equal(await main.getByTestId("comparison-advisory").count(), 0);
+  await page.reload();
+  await button("Analysis workflow").waitFor();
+  assert.equal(await button("Analysis workflow").getAttribute("aria-expanded"), "false");
+  assert.deepEqual(posted().map((r) => [r.path.split("/").pop(), r.model]), [
+    ["analyze", undefined], ["analyze", "fixture-vision-b"], ["review-comparison", "fixture-vision-a"],
+  ]);
+  assert.equal(records.some((r) => r.method === "PATCH" || r.path.endsWith("/confirm")), false);
+});
 
 test("one second photo, optional advisory and independently consented text chat use the chosen signed review", { timeout: 90_000 }, async (t) => {
   const { page, main, button, field, group, result, count, posted, fixture, records, mode, pick, open, hosted, consent, analyze } = await editor(t);
