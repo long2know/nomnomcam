@@ -1,7 +1,7 @@
 import Constants from "expo-constants";
 import { getBrowserOrigin } from "./browser-origin";
 import type { ApiProblemV1, CsrfToken } from "./generated/types.gen";
-import { connectionEvent, inferenceHeaders, type Connection, type CopilotSource, type InferenceSelection } from "./inference-selection";
+import { inferenceHeaders, notifyConnectionChange, type Connection, type CopilotSource, type InferenceSelection } from "./inference-selection";
 import { photoReviewHint } from "./photo-review-problem";
 
 export type ApiPath = `/api/v1/${string}`;
@@ -59,8 +59,9 @@ export async function webApi<T>(path: ApiPath, options: ApiOptions = {}, csrf?: 
     if (!response.ok) {
       const problem: Partial<ApiProblemV1> | null = await response.json().catch(() => null);
       requestSignal.throwIfAborted();
-      if (method !== "GET" && (problem?.code === "copilot_not_connected" || problem?.code === "copilot_notebook_unavailable") && typeof window !== "undefined")
-        window.dispatchEvent(new Event(connectionEvent));
+      if (method !== "GET" && (response.status === 409 && problem?.code === "copilot_not_connected" ||
+          response.status === 403 && problem?.code === "copilot_notebook_unavailable"))
+        notifyConnectionChange(problem.code === "copilot_notebook_unavailable" ? "notebook" : "personal");
       throw new ApiError(response.status, typeof problem?.code === "string" ? problem.code : "request_failed",
         retryDeadline(response.headers.get("Retry-After")), photoReviewHint(response.status, problem?.code, problem?.type));
     }

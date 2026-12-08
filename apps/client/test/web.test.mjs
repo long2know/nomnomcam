@@ -111,6 +111,7 @@ test("the mounted Account shows the private GitHub approval, cancel, connect, an
   await setup.press("Enter");
   assert.equal(await setup.getAttribute("aria-expanded"), "true");
   await page.getByText(accountId, { exact: true }).waitFor();
+  await page.getByText(/compose\.copilot-org-all\.yaml.*list unset, not empty.*Every current and future verified signup.*organization’s credits/).waitFor();
   assert.match(await page.getByRole("link", { name: "Notebook Copilot operator guide" }).getAttribute("href"), /github-copilot-connection\.md#set-up-notebook-copilot$/);
   assert.match(await page.getByRole("link", { name: "Choose models in Add Meal" }).getAttribute("href"), /\/add-meal\?diary=1$/);
   assert.ok(await page.getByRole("main").evaluate(e => e.scrollWidth <= 320), "public setup names and own ID fit at phone width");

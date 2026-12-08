@@ -14,6 +14,7 @@ const catalog = [
   { id: "fixture-vision-a", name: "Synthetic camera A", supportsVision: true, supportsCompletion: true, reasoningEfforts: ["low"] },
   { id: "fixture-vision-b", name: "Synthetic camera B", supportsVision: true, supportsCompletion: true, reasoningEfforts: ["high", "max"] },
   { id: "fixture-text", name: "Synthetic text", supportsVision: false, supportsCompletion: true, reasoningEfforts: [] },
+  { id: "gpt-6.2-sol", name: "Synthetic model with optional max reasoning", supportsVision: true, supportsCompletion: true, reasoningEfforts: ["low", "max"] },
 ];
 
 let shared, closeShared;
@@ -54,12 +55,18 @@ async function editor(t, shareAccount = false) {
       const signed = await route.fetch();
       if (!signed.ok()) return route.fulfill({ response: signed });
       const { accountId } = await signed.json();
-      return route.fulfill({ response: signed, json: { accountId, notebook: fixture.notebook,
+      fixture.verifiedOwner = accountId;
+      return route.fulfill({ response: signed, json: { ...(fixture.legacy ? {} : { accountId }), notebook: fixture.notebook,
         status: fixture.connection, canDisconnect: fixture.connection === "connected" } });
     }
     if (path === "/account/copilot/models") {
       if (fixture.listHold?.source === source) await fixture.listHold.promise;
-      const models = catalog.map(m => source === "notebook" && m.id === "fixture-vision-a" ? { ...m, reasoningEfforts: ["medium"] } : m);
+      const models = catalog.map(m => {
+        if (source === "notebook" && ["fixture-vision-a", "gpt-6.2-sol"].includes(m.id)) return { ...m, reasoningEfforts: ["medium"] };
+        if (m.id === "gpt-6.2-sol" && fixture.eligibility === "effort") return { ...m, reasoningEfforts: ["low"] };
+        if (m.id === "gpt-6.2-sol" && fixture.eligibility === "vision") return { ...m, supportsVision: false };
+        return m;
+      }).filter(m => m.id !== "gpt-6.2-sol" || fixture.eligibility !== "removed");
       return route.fulfill({ json: { source: fixture.wrongEcho ? "personal" : source, models } }).catch(() => undefined);
     }
     if (headers[provider]) {
@@ -141,7 +148,7 @@ async function editor(t, shareAccount = false) {
         /\/(?:analyze|chat|review-comparison|recipe-text|recipe-photo|menu-photo|food-aliases)$/.test(r.path)),
     "provider selection never leaks into private reads, Apply, Log or catalog operations");
   });
-  return { page, main, button, field, group, result, count, posted, fixture, records, base, mode, pick, open, hosted, consent, analyze, image };
+  return { page, main, button, field, group, result, count, posted, fixture, records, base, mode, pick, open, hosted, consent, analyze, image, getCode };
 }
 
 async function form(response) {
@@ -149,6 +156,110 @@ async function form(response) {
   const body = await new Response(request.postDataBuffer(), { headers: { "content-type": request.headers()["content-type"] } }).formData();
   return { form: body, bytes: Buffer.from(await body.get("image").arrayBuffer()) };
 }
+
+test("the local default restores only a verified account’s eligible model and effort for the chosen task and payer", { timeout: 65_000 }, async (t) => {
+  const { page, main, button, field, group, fixture, posted, count, pick, open, hosted, getCode, base } = await editor(t);
+  const nextCode = Date.now() + 11_000;
+  const model = field("Photo GitHub model"), effort = field("Photo reasoning effort"), settings = group("Photo");
+  const activate = async source => {
+    const listed = page.waitForResponse(r => r.url().endsWith("/account/copilot/models") && r.request().headers()[sourceHeader] === source);
+    await button(source === "personal" ? "My Copilot" : "Notebook Copilot", settings).click();
+    await listed;
+    await model.waitFor();
+  };
+  const refresh = async () => {
+    const listed = page.waitForResponse(r => r.url().endsWith("/account/copilot/models"));
+    await button("Check GitHub models again", settings).click();
+    await listed;
+    await model.waitFor();
+  };
+  await pick();
+  await hosted("Photo", "gpt-6.2-sol");
+  await effort.selectOption("max");
+  const local = await button("Local · Ollama", settings).elementHandle();
+  await button("Analyze photo").click();
+  await page.getByRole("dialog").getByText(/My Copilot · your plan · gpt-6.2-sol · max reasoning/).waitFor();
+  await local.evaluate(e => e.click());
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  await activate("personal");
+  assert.deepEqual([await model.inputValue(), await effort.inputValue()], ["gpt-6.2-sol", "max"]);
+  await activate("notebook");
+  assert.equal(await model.inputValue(), "", "the identical model ID is not a choice on a different payer");
+  await model.selectOption("gpt-6.2-sol");
+  await effort.selectOption("medium");
+  await activate("personal");
+  assert.equal(await effort.inputValue(), "max");
+  await button("Chat about this meal").click();
+  await open("Chat");
+  await button("My Copilot", group("Chat")).click();
+  await field("Chat GitHub model").waitFor();
+  assert.equal(await field("Chat GitHub model").inputValue(), "");
+  await field("Chat GitHub model").selectOption("fixture-text");
+  const prefs = await page.evaluate(() => Object.entries(sessionStorage));
+  assert.equal(prefs.length, 1);
+  const [[key, saved]] = prefs;
+  assert.equal(key, `nomnomcam:private-session:${new URL(base).pathname.replace(/\/$/, "")}:model-preferences:v1:${fixture.verifiedOwner}`);
+  assert.deepEqual(JSON.parse(saved), {
+    "personal:photo": { id: "gpt-6.2-sol", effort: "max" }, "notebook.organization:photo": { id: "gpt-6.2-sol", effort: "medium" },
+    "personal:chat": { id: "fixture-text" },
+  });
+  const before = count("/models");
+  await page.reload();
+  await button("Photo model · Local · Ollama", settings).waitFor();
+  assert.equal(count("/models"), before);
+  await pick();
+  await open("Photo");
+  await activate("notebook");
+  assert.deepEqual([await model.inputValue(), await effort.inputValue()], ["gpt-6.2-sol", "medium"]);
+  await activate("personal");
+  assert.deepEqual([await model.inputValue(), await effort.inputValue()], ["gpt-6.2-sol", "max"]);
+  for (const change of ["effort", "vision", "removed"]) {
+    fixture.eligibility = change;
+    await refresh();
+    await settings.getByText(/last model or reasoning effort isn’t available/).waitFor();
+    assert.ok(await button("Analyze photo").isDisabled(), "missing capability, ID or effort never selects a replacement or model default");
+  }
+  assert.deepEqual(posted(), [], "toggles, reload, invalid selections and canceled consent never generate");
+  fixture.eligibility = undefined;
+
+  fixture.connection = "not_connected";
+  await page.goto(`${base}/account?next=meal-photo`);
+  await main.getByText("My Copilot is not connected.").waitFor();
+  assert.deepEqual(await page.evaluate(k => JSON.parse(sessionStorage.getItem(k)), key), {
+    "notebook.organization:photo": { id: "gpt-6.2-sol", effort: "medium" },
+  }, "revoking My Copilot discards personal preferences without clearing the notebook payer");
+  const previous = fixture.verifiedOwner;
+  await button("Sign out").click();
+  await field("Email address").waitFor();
+  assert.equal(await page.evaluate(() => sessionStorage.length), 0);
+  fixture.connection = "connected";
+  await new Promise(resolve => setTimeout(resolve, Math.max(0, nextCode - Date.now())));
+  const address = `${randomUUID()}@example.test`;
+  await field("Email address").fill(address);
+  await button("Request email code").click();
+  await field("Six-digit code").fill((await getCode(address)).code);
+  await button("Verify and sign in").click();
+  await button("Photo model · Local · Ollama", settings).waitFor();
+  // Even a tab snapshot left by the former owner cannot seed a different signed account.
+  await page.evaluate(([k, v]) => sessionStorage.setItem(k, v), [key, saved]);
+  await page.reload();
+  await open("Photo");
+  await activate("personal");
+  assert.notEqual(fixture.verifiedOwner, previous);
+  assert.equal(await model.inputValue(), "");
+  assert.equal(await effort.count(), 0);
+
+  fixture.legacy = true;
+  await page.addInitScript(() => Object.defineProperty(window, "sessionStorage", { get() { throw new DOMException("Unavailable", "SecurityError"); } }));
+  await page.reload();
+  await hosted("Photo", "gpt-6.2-sol");
+  await effort.selectOption("max");
+  await button("Local · Ollama", settings).click();
+  await activate("personal");
+  assert.deepEqual([await model.inputValue(), await effort.inputValue()], ["gpt-6.2-sol", "max"], "unsigned storage identity and blocked tab storage use only scoped memory");
+  assert.equal(await main.getByRole("dialog").count(), 0);
+  assert.deepEqual(posted(), []);
+});
 
 test("switching Copilot sources isolates model lists, payer consent and signed sessions", { timeout: 65_000 }, async (t) => {
   const { page, main, button, field, group, fixture, records, posted, count, pick, open, consent, result, base } = await editor(t);
@@ -654,7 +765,13 @@ test("one second photo, optional advisory and independently consented text chat 
   await group("Photo").getByRole("button", { name: "Photo model · Local · Ollama" }).waitFor();
   assert.equal(count("/models"), before);
   assert.equal(await main.getByTestId("proposal-review").count(), 0);
-  assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
+  const stored = await page.evaluate(() => ({ local: Object.keys(localStorage), tab: Object.entries(sessionStorage) }));
+  assert.deepEqual(stored.local, []);
+  assert.equal(stored.tab.length, 1);
+  assert.ok(stored.tab[0][0].endsWith(fixture.verifiedOwner));
+  assert.deepEqual(JSON.parse(stored.tab[0][1]), {
+    "personal:second": { id: "fixture-vision-b", effort: "max" }, "personal:reviewer": { id: "fixture-vision-a" }, "personal:chat": { id: "fixture-text" },
+  }, "only scoped model preferences survived, no signed preview, consent, inputs or transcript");
 });
 
 test("canceling an in-flight comparison and disconnecting never replace the photo or revive an old proof", { timeout: 55_000 }, async (t) => {

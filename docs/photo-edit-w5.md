@@ -209,7 +209,11 @@ model choice is independent, and your typed message stays yours. Opening
 Chat sends nothing. A hosted correction still needs fresh consent for that
 note and the relevant structured foods, never the photo or prior transcript.
 
-Selections, comparisons and consent are not browser preferences. Clearing or
+The active provider, comparisons and consent are never saved. For each task and
+payer, this tab can remember only your explicitly chosen model ID and reasoning
+effort, scoped to your verified account on this notebook. Reload starts local;
+choosing a Copilot source checks its latest catalog before restoring a choice.
+If the model, capability or effort is no longer available, choose again. Clearing or
 replacing a photo removes its candidates; edits, expiry and changed revisions
 prevent stale Apply. Disconnecting invalidates hosted proof use in the editor.
 Leaving, reloading or signing out clears the workspace. Nothing retries or

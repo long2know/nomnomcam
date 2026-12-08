@@ -78,13 +78,14 @@ function ResearchSources() {
 }
 
 function Panel({ source, scope }: { source: CopilotSource; scope: AbortSignal }) {
-  const { privateRequest, readCopilotStatus, privateSignal } = useSession();
+  const { privateRequest, readCopilotStatus, privateSignal, modelPreferences } = useSession();
   const [connection, setConnection] = useState<Connection>();
   const [capability, setCapability] = useState<FoodResearchCapabilityV1>();
   const [query, setQuery] = useState("");
   const [evidence, setEvidence] = useState<FoodResearchReferencesV1>();
   const [models, setModels] = useState<string[]>();
   const [model, setModel] = useState<string>();
+  const [unavailableChoice, setUnavailableChoice] = useState(false);
   const [review, setReview] = useState<Review>();
   const [ranking, setRanking] = useState<number[]>();
   const [message, setMessage] = useState("");
@@ -126,8 +127,12 @@ function Panel({ source, scope }: { source: CopilotSource; scope: AbortSignal })
     if (!connection) return;
     const result = await privateRequest<GetCopilotModelsResponse>("/api/v1/account/copilot/models", { signal, copilotSource: source });
     signal.throwIfAborted();
-    setModel(undefined);
-    setModels(checkedModels(result, source).filter(m => m.supportsCompletion).map(m => m.id));
+    const ids = checkedModels(result, source).filter(m => m.supportsCompletion).map(m => m.id);
+    const last = modelPreferences.get("research", connection);
+    const eligible = last && !last.effort && ids.includes(last.id);
+    setModel(eligible ? last.id : undefined);
+    setUnavailableChoice(!!last && !eligible);
+    setModels(ids);
   });
   const dispatch = () => {
     const offer = review;
@@ -169,9 +174,14 @@ function Panel({ source, scope }: { source: CopilotSource; scope: AbortSignal })
       <Caption>USDA FoodData Central · These records are references, not the food or amount you ate.</Caption>
       {evidence.references.map(row => <Reference key={row.id} row={row} />)}
       {!models && <Action variant="secondary" disabled={busy} onPress={discover}>{`List ${sourceNames[source]} models (no food sent)`}</Action>}
+      {unavailableChoice && <Message>Your last comparison model isn’t available on this connection. Choose a listed model before comparing.</Message>}
       {models && (models.length ? <ChoiceField label="Food research Copilot model" value={model}
         options={models.map(id => ({ label: id, value: id }))} placeholder="Choose a GitHub model" disabled={busy}
-        onChange={v => { setModel(v); setRanking(undefined); setReview(undefined); }} /> : <Message>No eligible Copilot model is available. You can still read the USDA records.</Message>)}
+        onChange={v => {
+          if (!connection || scope.aborted || privateSignal.aborted) return;
+          modelPreferences.set("research", connection, v ? { id: v } : undefined);
+          setModel(v); setUnavailableChoice(false); setRanking(undefined); setReview(undefined);
+        }} /> : <Message>No eligible Copilot model is available. You can still read the USDA records.</Message>)}
       {model && <Action disabled={busy} onPress={() => setReview({ kind: "compare", query: name, evidence, model })}>Review Copilot comparison</Action>}
       {ranking && <Message>{ranking.length ? `Possible matches, in Copilot’s order: ${ranking.map(id => `FDC ${id} · ${evidence.references.find(r => r.id === id)!.name}`).join("; ")}. Nothing was added.` :
         "Copilot found no plausible match among these records. Nothing was added."}</Message>}

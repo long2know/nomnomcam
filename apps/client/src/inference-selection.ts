@@ -123,6 +123,11 @@ export function inferenceHeaders(path: string, method: string, selection?: Infer
 
 export const connectionEvent = "nomnomcam:copilot-connection-changed";
 
+export function notifyConnectionChange(source?: CopilotSource) {
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function")
+    window.dispatchEvent(typeof CustomEvent === "function" ? new CustomEvent(connectionEvent, { detail: source }) : new Event(connectionEvent));
+}
+
 export function copilotGuidance(code: string, source?: CopilotSource) {
   switch (code) {
     case "copilot_notebook_unavailable": return notebookUnavailable;

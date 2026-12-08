@@ -4,7 +4,7 @@ import { Platform, Text } from "react-native";
 import { usePalette } from "./appearance";
 import { diaryHref } from "./diary-routes";
 import type { CopilotStatusV1 } from "./generated/types.gen";
-import { connectionEvent, connectionFor, connectionLabel, notebookUnavailable, personalSetup } from "./inference-selection";
+import { connectionEvent, connectionFor, connectionLabel, notebookUnavailable, notifyConnectionChange, personalSetup } from "./inference-selection";
 import { useSession } from "./session";
 import { Action, ActionGroup, Body, Card, Heading, Message } from "./ui";
 import { ApiError } from "./web-api";
@@ -44,11 +44,9 @@ export function CopilotConnectionSettings({ disabled }: { disabled: boolean }) {
     current.current = next;
     setStatus(next);
     if (next.status !== "pending") setPolling(false);
-    if (Platform.OS === "web" && typeof window !== "undefined" &&
-        (disconnected || previous && ((previous.status === "connected") !== (next.status === "connected") ||
-          previous.notebook?.available !== next.notebook?.available || previous.notebook?.billing !== next.notebook?.billing))) {
-      window.dispatchEvent(new Event(connectionEvent));
-    }
+    const personalChanged = disconnected || previous && (previous.status === "connected") !== (next.status === "connected");
+    const notebookChanged = previous && (previous.notebook?.available !== next.notebook?.available || previous.notebook?.billing !== next.notebook?.billing);
+    if (personalChanged || notebookChanged) notifyConnectionChange(personalChanged && notebookChanged ? undefined : personalChanged ? "personal" : "notebook");
   }, []);
 
   const run = useCallback(async (operation: Operation) => {
@@ -138,8 +136,10 @@ export function CopilotConnectionSettings({ disabled }: { disabled: boolean }) {
       {status && <Action variant="nav" expanded={setup} onPress={() => setSetup(!setup)}>Notebook operator setup</Action>}
       {status && setup && <>
         {status.accountId && <Body>Your own NomNomCam account ID (non-secret, for the operator): <Text selectable>{status.accountId}</Text></Body>}
-        <Body>For your own seat, deploy/compose.copilot-owner.yaml needs no GitHub App registration and authorizes only your own NomNomCam account. It does not share a personal seat. To fund multiple accounts, use an eligible organization’s GitHub App installation with deploy/compose.copilot-org.yaml.</Body>
-        <Body>For selected accounts, set NOMNOMCAM_COPILOT_NOTEBOOK_ACCOUNTS. Only an organization can opt in to fund all verified signed-in accounts. Follow the guide to set the audience and provision the secret file on the server. Never paste a token or private key here.</Body>
+        <Body>For your own seat, use deploy/compose.copilot-owner.yaml with your own ID. It needs no GitHub App registration and does not share a personal seat.</Body>
+        <Body>For an eligible organization’s GitHub App installation, use deploy/compose.copilot-org.yaml and set NOMNOMCAM_COPILOT_NOTEBOOK_ACCOUNTS to fund selected accounts.</Body>
+        <Body>To fund all verified signed-in accounts instead, use only deploy/compose.copilot-org-all.yaml with the base Compose file. Leave the account list unset, not empty. Every current and future verified signup can spend the organization’s credits, even if they aren’t an organization member.</Body>
+        <Body>Follow the operator guide to provision the required secret file on the server. Never paste a token or private key here.</Body>
         <Link href={notebookGuide} target="_blank" rel="noopener noreferrer"
           style={{ color: colors.brandForeground, textDecorationLine: "underline" }}>Notebook Copilot operator guide</Link>
       </>}

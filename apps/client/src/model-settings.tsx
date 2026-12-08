@@ -5,6 +5,7 @@ import { ConfirmationDialog } from "./confirmation-dialog";
 import type { CopilotModelV1, GetCopilotModelsResponse } from "./generated/types.gen";
 import { checkedModels, connectionEvent, connectionFor, connectionHelp, connectionLabel, copilotGuidance, localModel, sameConnection, selectionLabel, sourceNames,
   type Connection, type CopilotSource, type HostedSelection, type InferenceSelection, type ReasoningEffort } from "./inference-selection";
+import type { ModelPreference } from "./model-preferences";
 import { useSession } from "./session";
 import { space } from "./tokens";
 import { Action, ActionGroup, Caption, Message, accountHref } from "./ui";
@@ -21,17 +22,14 @@ const operations = {
   aliases: { title: "Search terms", image: false, input: "only the public food query you enter separately; no previous search, photo, draft or diary history" },
 } as const;
 type Operation = keyof typeof operations;
-type Choice = { source: CopilotSource; id?: string; effort?: ReasoningEffort };
-type Choices = Partial<Record<Operation, Choice>>; // Only an explicit local choice (or a new workspace) has no entry.
-const forgetModels = (choices: Choices, source?: CopilotSource): Choices =>
-  Object.fromEntries(Object.entries(choices).map(([slot, c]) => [slot, c && (!source || c.source === source) ? { source: c.source } : c]));
+type Sources = Partial<Record<Operation, CopilotSource>>; // No active hosted source means Ollama, regardless of remembered models.
 type Catalog = { status: "idle" | "loading" | "ready" | "error"; models: CopilotModelV1[]; connection?: Connection; message?: string };
 const emptyCatalog: Catalog = { status: "idle", models: [] };
 type Offer = { slot: Operation; selection: HostedSelection; owner: AbortSignal; action: () => void; detail?: string };
 
 export function useModelSettings(onConnectionChange?: () => void, onSelectionChange?: () => void) {
-  const { privateRequest, readCopilotStatus, privateSignal } = useSession();
-  const [choices, setChoices] = useState<Choices>({});
+  const { privateRequest, readCopilotStatus, privateSignal, modelPreferences } = useSession();
+  const [sources, setSources] = useState<Sources>({});
   const [catalogs, setCatalogs] = useState<Partial<Record<CopilotSource, Catalog>>>({});
   const [offer, setOffer] = useState<Offer>();
   const liveOffer = useRef<Offer | undefined>(undefined);
@@ -50,25 +48,24 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
       setCatalogs(old => ({ ...old, [source]: emptyCatalog }));
     }
   };
-  const change = (slot: Operation, choice?: Choice) => {
+  const change = (slot: Operation, source?: CopilotSource) => {
     onSelectionChange?.();
     clearConsent();
-    stopOtherDiscovery(choice?.source);
-    setChoices((old) => ({ ...old, [slot]: choice }));
+    stopOtherDiscovery(source);
+    setSources((old) => ({ ...old, [slot]: source }));
   };
   const reset = useCallback(() => {
     active.current?.controller.abort();
     active.current = null;
     clearConsent();
     setCatalogs({});
-    setChoices({});
+    setSources({});
   }, [clearConsent]);
   const connectionChanged = useEffectEvent(() => {
     active.current?.controller.abort();
     active.current = null;
     clearConsent();
     setCatalogs({});
-    setChoices(old => forgetModels(old));
     onConnectionChange?.();
   });
   useEffect(() => {
@@ -89,7 +86,6 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
     const { signal } = controller;
     const publish = (next: Catalog) => setCatalogs(old => ({ ...old, [source]: next }));
     clearConsent();
-    setChoices(old => forgetModels(old, source));
     publish({ status: "loading", models: [] });
     try {
       const account = await readCopilotStatus(signal);
@@ -100,7 +96,6 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
       if (cached && !sameConnection(cached, current)) {
         clearConsent();
         setCatalogs(old => ({ ...old, [other]: emptyCatalog }));
-        setChoices(old => forgetModels(old, other));
         onConnectionChange?.();
       }
       const connection = connectionFor(account, source);
@@ -114,7 +109,10 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
       publish({ status: "ready", models: checkedModels(result, source), connection });
     } catch (error) {
       if (!signal.aborted) {
-        if (error instanceof ApiError && (error.code === "copilot_not_connected" || error.code === "copilot_notebook_unavailable")) onConnectionChange?.();
+        if (error instanceof ApiError && (error.code === "copilot_not_connected" || error.code === "copilot_notebook_unavailable")) {
+          if (error.status === 403 || error.status === 409) modelPreferences.forget(source);
+          onConnectionChange?.();
+        }
         publish({ status: "error", models: [], message:
           (error instanceof ApiError && copilotGuidance(error.code, source)) || `Couldn’t verify models for ${sourceNames[source]}. Check the connection in Account, then try again.` });
       }
@@ -124,28 +122,41 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
   };
   const forOperation = (slot: Operation, exclude?: InferenceSelection) => {
     const { title, input, image } = operations[slot];
-    const choice = choices[slot];
-    const catalog = choice && catalogs[choice.source] || emptyCatalog;
+    const source = sources[slot];
+    const catalog = source && catalogs[source] || emptyCatalog;
+    const choice = catalog.connection && modelPreferences.get(slot, catalog.connection);
     const models = catalog.models.filter((m) => m.supportsCompletion && (!image || m.supportsVision) &&
       !(exclude?.provider === "github-copilot" && exclude.model === m.id));
     const model = models.find((m) => m.id === choice?.id);
     const effort = choice?.effort && model?.reasoningEfforts.includes(choice.effort) ? choice.effort : undefined;
-    const selection: InferenceSelection | undefined = !choice ? localModel : model && catalog.connection && (!choice.effort || effort) ?
+    const unavailableChoice = !!choice && (!model || !!choice.effort && !effort);
+    const selection: InferenceSelection | undefined = !source ? localModel : model && catalog.connection && !unavailableChoice ?
       { provider: "github-copilot", ...catalog.connection, model: model.id, ...(effort ? { reasoningEffort: effort } : {}) } : undefined;
-    const ready = !!selection && (!!choice || exclude?.provider !== "ollama");
+    const ready = !!selection && (!!source || exclude?.provider !== "ollama");
+    const remember = (value?: ModelPreference) => {
+      if (!source || !catalog.connection || privateSignal.aborted) return;
+      modelPreferences.set(slot, catalog.connection, value);
+      change(slot, source);
+    };
     const matches = (intent?: Offer) => !!intent && intent.slot === slot && intent.owner === privateSignal && !intent.owner.aborted &&
       selection?.provider === "github-copilot" && intent.selection.model === selection.model && sameConnection(intent.selection, selection) &&
       intent.selection.reasoningEffort === effort;
     return {
-      title, input, image, hosted: !!choice, source: choice?.source, models, model, effort, confirming: matches(offer), detail: offer?.detail, selection, ready, catalog,
+      title, input, image, hosted: !!source, source, models, model, effort, unavailableChoice, confirming: matches(offer), detail: offer?.detail, selection, ready, catalog,
       local: () => change(slot),
-      github: (source: CopilotSource) => {
-        change(slot, { source });
-        if (catalogs[source]?.status !== "ready") void discover(source);
+      github: (next: CopilotSource) => {
+        if (next === source && catalog.status === "ready") return;
+        change(slot, next);
+        void discover(next);
       },
-      refresh: () => choice && void discover(choice.source),
-      choose: (id?: string) => choice && change(slot, { source: choice.source, id: models.find((m) => m.id === id)?.id }),
-      reason: (value?: ReasoningEffort) => choice && change(slot, { source: choice.source, id: model?.id, effort: model?.reasoningEfforts.find((e) => e === value) }),
+      refresh: () => source && void discover(source),
+      choose: (id?: string) => {
+        if (id === undefined) remember();
+        else if (models.some(m => m.id === id)) remember({ id });
+      },
+      reason: (value?: ReasoningEffort) => {
+        if (model && (!value || model.reasoningEfforts.includes(value))) remember({ id: model.id, ...(value ? { effort: value } : {}) });
+      },
       request: (action: () => void, detail?: string) => {
         if (!ready || !selection || privateSignal.aborted) return;
         if (selection.provider === "ollama") action();
@@ -163,7 +174,7 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
         try { offer.action(); } finally { approved.current = undefined; }
       },
       take: () => {
-        if (!ready || privateSignal.aborted || choice && !matches(approved.current)) return;
+        if (!ready || privateSignal.aborted || source && !matches(approved.current)) return;
         approved.current = undefined;
         return selection;
       },
@@ -191,7 +202,7 @@ export function ModelSettings({ control: c, disabled, expanded = false }: {
     <View style={styles.group} role="group" accessibilityLabel={`${c.title} model settings`}>
       <Action variant="nav" disabled={disabled} selected={open} expanded={open} onPress={() => setOpen(!open)}>{`${c.title} model · ${label}`}</Action>
       {open && <>
-        <Caption>Ollama runs locally. Choosing a Copilot connection checks its available models with GitHub; no meal data is sent.</Caption>
+        <Caption>Ollama runs locally. Choosing a Copilot connection checks its available models with GitHub; no meal data is sent. This tab can remember your model and reasoning for each task and payer, never your approval.</Caption>
         <ActionGroup>
           <Action variant="secondary" selected={!c.hosted} disabled={disabled} onPress={c.local}>Local · Ollama</Action>
           {(["notebook", "personal"] as const).map(source =>
@@ -202,11 +213,16 @@ export function ModelSettings({ control: c, disabled, expanded = false }: {
           {c.catalog.status === "loading" && <Caption>Checking this connection’s available models… No meal data is sent.</Caption>}
           {c.catalog.status === "idle" && <Message>Check this connection’s models again before sending anything.</Message>}
           {c.catalog.message && <Message>{c.catalog.message}</Message>}
+          {c.unavailableChoice && <>
+            <Message>Your last model or reasoning effort isn’t available for this connection and task. Choose again; nothing else was selected.</Message>
+            {c.model ? <Action variant="nav" disabled={disabled} onPress={() => c.reason()}>Use model default reasoning</Action> :
+              <Action variant="nav" disabled={disabled} onPress={() => c.choose()}>Clear unavailable choice</Action>}
+          </>}
           {c.catalog.status === "ready" && (c.models.length ? <>
             <ChoiceField label={`${c.title} GitHub model`} disabled={disabled} value={c.model?.id} placeholder="Choose an available model"
               onChange={c.choose} options={c.models.map(({ id, name }) => ({ value: id, label: name === id ? id : `${name} (${id})` }))} />
             {!!c.model?.reasoningEfforts.length && <ChoiceField label={`${c.title} reasoning effort`} value={c.effort} disabled={disabled}
-              placeholder="Model default" onChange={c.reason}
+              placeholder={c.unavailableChoice ? "Choose an available effort" : "Model default"} onChange={c.reason}
               options={c.model.reasoningEfforts.map((value) => ({ value, label: value[0].toUpperCase() + value.slice(1) }))} />}
           </> : <Message>{`No ${c.title === "Second opinion" ? "different " : ""}${c.image ? "vision" : "text"} model is available for this account and task.`}</Message>)}
           <ActionGroup>
@@ -215,7 +231,7 @@ export function ModelSettings({ control: c, disabled, expanded = false }: {
           </ActionGroup>
         </>}
       </>}
-      {c.hosted && c.model && <>
+      {c.hosted && c.selection && c.model && <>
         <Caption>{`GitHub receives ${c.input} using ${label}. This may use Copilot credits. No automatic retry or fallback.`}</Caption>
         <HostedConfirmation control={c} />
       </>}
