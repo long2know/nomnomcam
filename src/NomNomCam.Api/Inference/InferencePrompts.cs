@@ -8,6 +8,9 @@ internal sealed record InferencePrompt(string System, string User, int MaxTokens
 
 internal sealed class InferencePrompts(ProposalContracts contracts)
 {
+    internal InferencePrompt ReviewComparison(ReadOnlyMemory<byte> image, ComparisonCandidates candidates) =>
+        new(ComparisonReview.System(contracts), ComparisonReview.User(candidates), ComparisonReview.MaxTokens, image);
+
     internal InferencePrompt AnalyzePhoto(ReadOnlyMemory<byte> image, PhotoContext context) => new(
         $$"""
         Propose a rough estimate of one plate, not a confirmed meal. Return one JSON object matching the schema below,

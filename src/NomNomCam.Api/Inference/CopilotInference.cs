@@ -73,7 +73,7 @@ internal sealed class CopilotInference(IConfiguration configuration, ICopilotSdk
         "Connect or reconnect GitHub Copilot in Account before using it.");
 
     internal static bool NeedsVision(InferenceRoute route) =>
-        route is InferenceRoute.AnalyzePhoto or InferenceRoute.ReadMenuPhoto or InferenceRoute.ReadRecipePhoto;
+        route is InferenceRoute.AnalyzePhoto or InferenceRoute.ReadMenuPhoto or InferenceRoute.ReadRecipePhoto or InferenceRoute.ReviewComparison;
 }
 
 internal sealed class CopilotRequest(ICopilotSdkClient client, IReadOnlyDictionary<string, CopilotModel> models)

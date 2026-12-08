@@ -199,6 +199,25 @@ public sealed class OllamaAdapterTests
     }
 
     [Fact]
+    public async Task ComparisonUsesOneSchemaConstrainedVisionTurnWithoutRetryingABusyModel()
+    {
+        var responses = new ReplyHandler();
+        var contracts = new ProposalContracts();
+        using var provider = new OllamaAdapter(new HttpClient(responses), contracts);
+        var pair = new ComparisonCandidates([new("Red pepper", new(1, "piece"), true)], [new("Green pepper", new(1, "piece"), true)]);
+        byte[] image = [0xff, 0xd8, 0xff, 0xd9];
+        responses.EnqueueRejection(HttpStatusCode.ServiceUnavailable, "0");
+        await Fails(provider.ReviewComparison(Profile, image, pair, CancellationToken.None), InferenceReason.Unavailable);
+        var request = Assert.Single(responses.Requests);
+        Assert.Equal("/api/chat", request.Path);
+        Assert.False(request.Body.TryGetProperty("tools", out _));
+        Assert.True(JsonElement.DeepEquals(contracts.Format(InferenceRoute.ReviewComparison), request.Body.GetProperty("format")));
+        var user = request.Body.GetProperty("messages")[1];
+        Assert.Equal(Convert.ToBase64String(image), Assert.Single(user.GetProperty("images").EnumerateArray()).GetString());
+        Assert.Equal(ComparisonReview.User(pair), user.GetProperty("content").GetString());
+    }
+
+    [Fact]
     public async Task TwoTransientRejectionsEndWithoutAThirdSend()
     {
         var responses = new ReplyHandler();

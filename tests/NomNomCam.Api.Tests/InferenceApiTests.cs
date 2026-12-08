@@ -1543,7 +1543,7 @@ public sealed partial class InferenceApiTests
         }
     }
 
-    private sealed class FakeProvider : ILocalInference
+    private sealed class FakeProvider : IComparisonInference
     {
         private int qualifications, generations;
         internal int Qualifications => Volatile.Read(ref qualifications);
@@ -1555,6 +1555,8 @@ public sealed partial class InferenceApiTests
             Task.FromResult(PortionOperation(scope.ItemId!, scope.Portion!));
         internal Func<ReadOnlyMemory<byte>, PhotoContext, CancellationToken, Task<string>> Photo = (_, _, _) =>
             Task.FromResult(Example("photo-proposal.v1"));
+        internal Func<ReadOnlyMemory<byte>, ComparisonCandidates, CancellationToken, Task<string>> Review = (_, _, _) =>
+            Task.FromResult(JsonSerializer.Serialize(new ComparisonReviewV1("uncertain", ComparisonReview.Unclear, []), ProposalContracts.StrictJson));
 
         public Task Qualify(OllamaProfile profile, InferenceCapability capability, CancellationToken cancellation)
         {
@@ -1578,5 +1580,12 @@ public sealed partial class InferenceApiTests
 
         public Task<string> ReadMenuPhoto(OllamaProfile profile, ReadOnlyMemory<byte> image, CancellationToken cancellation) =>
             throw new NotSupportedException();
+
+        public Task<string> ReviewComparison(OllamaProfile profile, ReadOnlyMemory<byte> image, ComparisonCandidates candidates,
+            CancellationToken cancellation)
+        {
+            Interlocked.Increment(ref generations);
+            return Review(image, candidates, cancellation);
+        }
     }
 }

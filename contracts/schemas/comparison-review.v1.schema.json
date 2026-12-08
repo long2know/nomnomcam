@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ComparisonReviewV1",
+  "description": "Advisory only. Reasons describe a verifiable difference, not a measured fact.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["recommendation", "reason", "checks"],
+  "properties": {
+    "recommendation": { "enum": ["a", "b", "uncertain"] },
+    "reason": {
+      "type": "string", "maxLength": 160,
+      "enum": [
+        "The food lists differ. The suggested list may better match what is visible.",
+        "The options disagree on what to count. The suggested option may better match the serving.",
+        "The portions differ. The suggested amounts look more plausible, but they are not measurements.",
+        "The photo does not clearly distinguish these options.",
+        "Both options describe the same foods, portions and inclusion choices."
+      ]
+    },
+    "checks": {
+      "type": "array", "maxItems": 3, "uniqueItems": true,
+      "items": {
+        "type": "string", "maxLength": 120,
+        "enum": [
+          "Check the food names against what you recognize.",
+          "Check what is on the plate and what is in the background.",
+          "Confirm the amounts using your own measurements."
+        ]
+      }
+    }
+  }
+}

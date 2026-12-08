@@ -3,7 +3,7 @@
   "info": {
     "title": "NomNomCam v1 API",
     "version": "1.0.0",
-    "description": "Read-only guest sample, passwordless browser identity, and a private, server-authoritative diary. No inference or proposal endpoints."
+    "description": "Read-only guest sample, passwordless browser identity, and a private, server-authoritative diary with optional uncommitted inference suggestions."
   },
   "servers": [{ "url": "/nomnomcam", "description": "Default build base path" }],
   "paths": {
@@ -734,6 +734,67 @@
         }
       }
     },
+    "/api/v1/drafts/{draftId}/review-comparison": {
+      "post": {
+        "operationId": "reviewDraftComparison",
+        "summary": "Ask for an optional reviewer suggestion about two photo proposals",
+        "description": "Read-only. Both independently issued photo proposals must be current for the owner, draft, revision and identical sanitized image. No chat or legacy proof is eligible. At most one vision generation, local by default or on an explicitly selected account-authorized GitHub Copilot vision model with per-action photo consent. No fallback. Identical projected options need no generation. This does not select, change, save or log either proposal.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/DraftId" },
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" },
+          { "$ref": "#/components/parameters/InferenceProvider" },
+          { "$ref": "#/components/parameters/InferenceModel" },
+          { "$ref": "#/components/parameters/InferenceReasoningEffort" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object", "additionalProperties": false, "required": ["baseRevision", "image", "candidateA", "candidateB"],
+                "properties": {
+                  "baseRevision": { "type": "integer", "minimum": 1, "description": "Current draft revision (one text field)." },
+                  "image": { "type": "string", "format": "binary", "description": "Same photo used for both proposals; still JPEG, PNG or WebP of at most 10 MiB and 24 megapixels." },
+                  "candidateA": { "$ref": "#/components/schemas/PhotoComparisonSourceV1" },
+                  "candidateB": { "$ref": "#/components/schemas/PhotoComparisonSourceV1" }
+                }
+              },
+              "encoding": {
+                "image": { "contentType": "image/jpeg, image/png, image/webp" },
+                "candidateA": { "contentType": "application/json" },
+                "candidateB": { "contentType": "application/json" }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Reviewer suggestion—not applied. The user can ignore it or choose either original proposal.",
+            "headers": {
+              "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ComparisonReviewV1" } } }
+          },
+          "400": { "$ref": "#/components/responses/ApiProblem" },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "403": { "$ref": "#/components/responses/ApiProblem" },
+          "404": { "$ref": "#/components/responses/DiaryNotFound" },
+          "408": { "$ref": "#/components/responses/ApiProblem" },
+          "409": { "$ref": "#/components/responses/InferenceDraftConflict" },
+          "413": { "$ref": "#/components/responses/ApiProblem" },
+          "415": { "$ref": "#/components/responses/ApiProblem" },
+          "422": { "$ref": "#/components/responses/ApiProblem", "description": "Unusable image or model selection, duplicate proposal, or invalid, expired or wrong-photo proof." },
+          "429": { "$ref": "#/components/responses/InferenceRetry" },
+          "502": { "$ref": "#/components/responses/ApiProblem" },
+          "503": { "$ref": "#/components/responses/InferenceRetry" },
+          "504": { "$ref": "#/components/responses/ApiProblem" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
     "/api/v1/drafts/{draftId}/chat": {
       "post": {
         "operationId": "proposeDiaryDraftEdit",
@@ -1405,6 +1466,42 @@
             "oneOf": [{ "$ref": "#/components/schemas/DiaryPortionV1" }, { "type": "null" }]
           },
           "units": { "type": ["array", "null"], "items": { "type": "string" } }
+        }
+      },
+      "PhotoComparisonSourceV1": {
+        "type": "object", "additionalProperties": false, "required": ["document", "proposalToken"],
+        "description": "One UTF-8 JSON text field (not a file), at most 256 KiB. Send JSON.stringify({document,proposalToken}) using the unchanged pair from analyze.",
+        "properties": {
+          "document": { "$ref": "#/components/schemas/DiaryDocumentInputV1" },
+          "proposalToken": { "type": "string", "minLength": 1, "maxLength": 8192 }
+        }
+      },
+      "ComparisonReviewV1": {
+        "type": "object", "additionalProperties": false, "required": ["recommendation", "reason", "checks"],
+        "description": "Reviewer suggestion, not a selection or an accuracy claim. Plain, bounded phrases only.",
+        "properties": {
+          "recommendation": { "enum": ["a", "b", "uncertain"] },
+          "reason": {
+            "type": "string", "maxLength": 160,
+            "enum": [
+              "The food lists differ. The suggested list may better match what is visible.",
+              "The options disagree on what to count. The suggested option may better match the serving.",
+              "The portions differ. The suggested amounts look more plausible, but they are not measurements.",
+              "The photo does not clearly distinguish these options.",
+              "Both options describe the same foods, portions and inclusion choices."
+            ]
+          },
+          "checks": {
+            "type": "array", "maxItems": 3, "uniqueItems": true,
+            "items": {
+              "type": "string", "maxLength": 120,
+              "enum": [
+                "Check the food names against what you recognize.",
+                "Check what is on the plate and what is in the background.",
+                "Confirm the amounts using your own measurements."
+              ]
+            }
+          }
         }
       },
       "PhotoDraftProposalV1": {

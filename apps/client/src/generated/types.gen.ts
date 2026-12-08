@@ -77,6 +77,23 @@ export type InferenceQuestionV1 = {
     units: Array<string> | null;
 };
 
+/**
+ * One UTF-8 JSON text field (not a file), at most 256 KiB. Send JSON.stringify({document,proposalToken}) using the unchanged pair from analyze.
+ */
+export type PhotoComparisonSourceV1 = {
+    document: DiaryDocumentInputV1;
+    proposalToken: string;
+};
+
+/**
+ * Reviewer suggestion, not a selection or an accuracy claim. Plain, bounded phrases only.
+ */
+export type ComparisonReviewV1 = {
+    recommendation: 'a' | 'b' | 'uncertain';
+    reason: 'The food lists differ. The suggested list may better match what is visible.' | 'The options disagree on what to count. The suggested option may better match the serving.' | 'The portions differ. The suggested amounts look more plausible, but they are not measurements.' | 'The photo does not clearly distinguish these options.' | 'Both options describe the same foods, portions and inclusion choices.';
+    checks: Array<'Check the food names against what you recognize.' | 'Check what is on the plate and what is in the background.' | 'Confirm the amounts using your own measurements.'>;
+};
+
 export type PhotoDraftProposalV1 = {
     schemaVersion: 'photo-proposal.v1';
     baseRevision: number;
@@ -2050,6 +2067,118 @@ export type AnalyzeDiaryDraftPhotoResponses = {
 };
 
 export type AnalyzeDiaryDraftPhotoResponse = AnalyzeDiaryDraftPhotoResponses[keyof AnalyzeDiaryDraftPhotoResponses];
+
+export type ReviewDraftComparisonData = {
+    body: {
+        /**
+         * Current draft revision (one text field).
+         */
+        baseRevision: number;
+        /**
+         * Same photo used for both proposals; still JPEG, PNG or WebP of at most 10 MiB and 24 megapixels.
+         */
+        image: Blob | File;
+        candidateA: PhotoComparisonSourceV1;
+        candidateB: PhotoComparisonSourceV1;
+    };
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+        /**
+         * Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.
+         */
+        'X-NomNomCam-Inference-Provider'?: 'github-copilot';
+        /**
+         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         */
+        'X-NomNomCam-Inference-Model'?: string;
+        /**
+         * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
+         */
+        'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
+    };
+    path: {
+        draftId: string;
+    };
+    query?: never;
+    url: '/api/v1/drafts/{draftId}/review-comparison';
+};
+
+export type ReviewDraftComparisonErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * not_found: unavailable or not owned by the current account
+     */
+    404: unknown;
+    /**
+     * Typed request failure
+     */
+    408: ApiProblemV1;
+    /**
+     * Draft revision or signed proposal is stale, or GitHub Copilot must be connected or reconnected (copilot_not_connected).
+     */
+    409: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    413: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    415: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    422: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    429: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    502: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    504: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type ReviewDraftComparisonError = ReviewDraftComparisonErrors[keyof ReviewDraftComparisonErrors];
+
+export type ReviewDraftComparisonResponses = {
+    /**
+     * Reviewer suggestion—not applied. The user can ignore it or choose either original proposal.
+     */
+    200: ComparisonReviewV1;
+};
+
+export type ReviewDraftComparisonResponse = ReviewDraftComparisonResponses[keyof ReviewDraftComparisonResponses];
 
 export type ProposeDiaryDraftEditData = {
     body: DraftChatInputV1;

@@ -21,18 +21,32 @@ internal sealed class ProposalProof(IDataProtectionProvider protection, TimeProv
     private static readonly FieldOrigin Manual = new("manual", true);
     private static readonly FieldOrigin Catalog = new("catalog", false);
 
-    internal string Issue(string owner, Draft draft, DiaryDocumentInput input, EstimateRow[] rows) =>
+    internal static string PhotoBasis(string owner, Draft draft, ReadOnlySpan<byte> sanitizedPhoto)
+    {
+        // Only inside encrypted, expiring evidence. The same image has no stable cross-draft identifier.
+        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        digest.AppendData(JsonSerializer.SerializeToUtf8Bytes(new { Purpose = "NomNomCam.ComparisonPhoto.v1", owner, draft.DraftId, draft.Revision }));
+        digest.AppendData(sanitizedPhoto);
+        return Convert.ToBase64String(digest.GetHashAndReset());
+    }
+
+    internal string Issue(string owner, Draft draft, DiaryDocumentInput input, EstimateRow[] rows, string? photoBasis = null) =>
         protector.Protect(JsonSerializer.Serialize(new Evidence(owner, draft.DraftId, draft.Revision,
             clock.GetUtcNow().AddMinutes(15), Fingerprint(input), PackedRows: rows.Select(row =>
                 new PackedRow(row.Index, Guid.ParseExact(row.ItemId, "D").ToString("N"),
-                    (int)row.Fields | (int)row.Cleared << FieldBits)).ToArray()), Json));
+                    (int)row.Fields | (int)row.Cleared << FieldBits)).ToArray(), PhotoBasis: photoBasis), Json));
 
     internal DiaryDocument Apply(string token, string owner, string draftId, int revision, DiaryDocumentInput input,
-        DiaryDocument document) => Decorate(document, Verify(token, owner, draftId, revision, input));
+        DiaryDocument document) => Decorate(document, Verify(token, owner, draftId, revision, input).Rows);
 
-    internal DiaryDocument Rehydrate(ChatSourceProposal source, string owner, Draft draft)
+    internal DiaryDocument Rehydrate(ChatSourceProposal source, string owner, Draft draft) =>
+        Rehydrate(source, owner, draft, null, out _);
+
+    internal DiaryDocument Rehydrate(ChatSourceProposal source, string owner, Draft draft, string? requiredPhotoBasis,
+        out DateTimeOffset expiresAt)
     {
-        var rows = Verify(source.ProposalToken, owner, draft.DraftId, draft.Revision, source.Document);
+        var (rows, expiry) = Verify(source.ProposalToken, owner, draft.DraftId, draft.Revision, source.Document, requiredPhotoBasis);
+        expiresAt = expiry;
         try
         {
             return Decorate(DiaryEditor.Save(source.Document, draft.Document.EntryTimeZone, draft.Document), rows);
@@ -43,7 +57,14 @@ internal sealed class ProposalProof(IDataProtectionProvider protection, TimeProv
         }
     }
 
-    private EstimateRow[] Verify(string token, string owner, string draftId, int revision, DiaryDocumentInput input)
+    internal void RequireUnexpired(DateTimeOffset expiresAt)
+    {
+        if (expiresAt <= clock.GetUtcNow())
+            throw Invalid();
+    }
+
+    private (EstimateRow[] Rows, DateTimeOffset ExpiresAt) Verify(string token, string owner, string draftId, int revision, DiaryDocumentInput input,
+        string? requiredPhotoBasis = null)
     {
         if (token.Length is 0 or > 8192 || input.Items is not { Count: <= 100 } ||
             input.Items.Any(item => item?.Portion is null))
@@ -52,11 +73,14 @@ internal sealed class ProposalProof(IDataProtectionProvider protection, TimeProv
         {
             var proof = JsonSerializer.Deserialize<Evidence>(protector.Unprotect(token), Json);
             if (proof is null || proof.Owner != owner || proof.DraftId != draftId || proof.Revision != revision ||
-                proof.ExpiresAt <= clock.GetUtcNow() || proof.Hash != Fingerprint(input))
+                proof.Hash != Fingerprint(input) ||
+                requiredPhotoBasis is not null && proof.PhotoBasis != requiredPhotoBasis)
                 throw Invalid();
-            return proof.PackedRows?.Select(row => new EstimateRow(row.Index, Guid.ParseExact(row.Id, "N").ToString("D"),
+            RequireUnexpired(proof.ExpiresAt);
+            var rows = proof.PackedRows?.Select(row => new EstimateRow(row.Index, Guid.ParseExact(row.Id, "N").ToString("D"),
                 (EstimateFields)(row.Flags & FieldMask), (EstimateFields)(row.Flags >> FieldBits))).ToArray()
                 ?? proof.Rows ?? throw Invalid();
+            return (rows, proof.ExpiresAt);
         }
         catch (Exception error) when (error is CryptographicException or JsonException or FormatException)
         {
@@ -148,5 +172,6 @@ internal sealed class ProposalProof(IDataProtectionProvider protection, TimeProv
 
     private sealed record Evidence(string Owner, string DraftId, int Revision, DateTimeOffset ExpiresAt, string Hash,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] EstimateRow[]? Rows = null,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PackedRow[]? PackedRows = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PackedRow[]? PackedRows = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PhotoBasis = null);
 }

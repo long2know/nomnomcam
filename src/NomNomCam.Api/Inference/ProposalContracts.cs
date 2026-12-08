@@ -38,6 +38,7 @@ internal sealed class ProposalContracts
     private readonly Dictionary<InferenceRoute, Contract> schemas = new()
     {
         [InferenceRoute.AnalyzePhoto] = Load("photo-proposal.v1"),
+        [InferenceRoute.ReviewComparison] = Load("comparison-review.v1"),
         [InferenceRoute.ProposeEdit] = Load("edit-proposal.v1"),
         [InferenceRoute.ReadMenuPhoto] = Load("menu-extraction.v1"),
         [InferenceRoute.ReadRecipePhoto] = Recipe,
@@ -52,6 +53,7 @@ internal sealed class ProposalContracts
     {
         var maxBytes = route switch
         {
+            InferenceRoute.ReviewComparison => 2 * 1024,
             InferenceRoute.ReadMenuPhoto => 4 * 1024,
             InferenceRoute.ReadRecipePhoto or InferenceRoute.ReadRecipeText => 12 * 1024,
             _ => MaxProposalBytes

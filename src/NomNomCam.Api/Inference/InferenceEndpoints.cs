@@ -33,6 +33,7 @@ internal static partial class InferenceEndpoints
         api.MapPost("/inference/menu-photo", ReadMenuPhoto);
         MapRecipeIntake(api);
         api.MapPost("/drafts/{draftId}/analyze", Analyze);
+        api.MapPost("/drafts/{draftId}/review-comparison", ReviewComparison);
         api.MapPost("/drafts/{draftId}/chat", Chat);
     }
 
@@ -132,7 +133,8 @@ internal static partial class InferenceEndpoints
                     {
                         await Recheck(store, owner, draft, ct);
                         return Reply(contracts, proofs, route, owner, draft,
-                            ProposalPlanner.Photo(draft.Document, contracts.Read<PhotoProposalV1>(route, output)));
+                            ProposalPlanner.Photo(draft.Document, contracts.Read<PhotoProposalV1>(route, output)),
+                            photoBasis: ProposalProof.PhotoBasis(owner, draft, photo.Span));
                     },
                     cancellation, disconnected);
             });
@@ -250,7 +252,7 @@ internal static partial class InferenceEndpoints
     }
 
     private static IResult Reply<T>(ProposalContracts contracts, ProposalProof proofs, InferenceRoute route, string owner,
-        Draft draft, ProposalPlan<T> plan, DiaryDocument? basis = null) where T : class
+        Draft draft, ProposalPlan<T> plan, DiaryDocument? basis = null, string? photoBasis = null) where T : class
     {
         var version = contracts.Version(route);
         if (plan.Document is not { } document)
@@ -260,7 +262,7 @@ internal static partial class InferenceEndpoints
         {
             var (authored, preview, rows) = ProposalProof.Author(document, basis ?? draft.Document, draft.Document, plan.Estimates);
             return Results.Ok(new DraftProposal<T>(version, draft.Revision, "proposal", plan.Proposal,
-                preview, authored, proofs.Issue(owner, draft, authored, rows), null));
+                preview, authored, proofs.Issue(owner, draft, authored, rows, photoBasis), null));
         }
         catch (DiaryValidationException)
         {

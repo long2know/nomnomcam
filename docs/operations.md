@@ -172,6 +172,9 @@ mount. Use recent Docker (28+ for loopback publish isolation).
   `/nomnomcam/api/v1/inference/recipe-photo`), private photo matching
   (`/nomnomcam/api/v1/meals/photo-matches`), and
   the owner-only meal photo route (`/nomnomcam/api/v1/meals/<id>/photo`).
+  Only `/nomnomcam/api/v1/drafts/<id>/review-comparison` uses `10760k`, to
+  allow two signed JSON fields of up to 256 KiB apiece with the same image,
+  framing and timeout limits.
   The app still enforces JSON and image body limits, the 120-second inference
   budget, and a 30-second upload and sanitation budget on kept and matching photos.
   Leave other routes and limits unchanged and match the same paths if using

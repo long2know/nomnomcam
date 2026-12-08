@@ -99,7 +99,8 @@ internal sealed partial class OllamaAdapter(HttpClient http, ProposalContracts c
             messages = new object[] { new { role = "system", content = prompt.System }, user },
             options = new { temperature = 0, num_ctx = 4096, num_predict = prompt.MaxTokens, num_thread = profile.Threads }
         };
-        using var reply = await Send(profile, HttpMethod.Post, "chat", payload, 96 * 1024, cancellation);
+        using var reply = await Send(profile, HttpMethod.Post, "chat", payload, 96 * 1024, cancellation,
+            retryRejectedChat: route != InferenceRoute.ReviewComparison);
         var envelope = reply.RootElement;
         if (Remote(envelope))
             throw Failure(InferenceReason.ModelNotLocal);
@@ -116,7 +117,7 @@ internal sealed partial class OllamaAdapter(HttpClient http, ProposalContracts c
     }
 
     private async Task<JsonDocument> Send(OllamaProfile profile, HttpMethod method, string operation, object? payload,
-        int maxBytes, CancellationToken cancellation)
+        int maxBytes, CancellationToken cancellation, bool retryRejectedChat = true)
     {
         InferenceFailure InvalidReply(InferenceOutputStage stage) => operation == "chat"
             ? InferenceFailure.InvalidOutput(stage) : Failure(InferenceReason.Unavailable);
@@ -133,7 +134,7 @@ internal sealed partial class OllamaAdapter(HttpClient http, ProposalContracts c
                 using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
                 if (!response.IsSuccessStatusCode)
                 {
-                    if (operation == "chat" && retry is null && RetryDelay(response) is { } delay &&
+                    if (retryRejectedChat && operation == "chat" && retry is null && RetryDelay(response) is { } delay &&
                         await IsRetryableRejection(response.Content, cancellation))
                     {
                         retry = delay;
