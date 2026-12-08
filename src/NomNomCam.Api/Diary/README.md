@@ -1,7 +1,7 @@
 # Diary v1
 
 The paths below are relative to the application mount, e.g. `/nomnomcam`. Every
-route requires an authenticated account. Writes use W1's same-Origin and
+route requires an authenticated account. POST, PATCH and DELETE use W1's same-Origin and
 `X-CSRF-Token` rules. No request selects an owner. The [OpenAPI v1 document](../../../contracts/openapi.v1.json)
 generates [`apps/client/src/generated/types.gen.ts`](../../../apps/client/src/generated/types.gen.ts)
 with `npm --prefix apps/client run typegen`.
@@ -9,6 +9,7 @@ with `npm --prefix apps/client run typegen`.
 | Method and path (under `/api/v1`) | Input | Success |
 |---|---|---|
 | `GET /foods` | `query` (optional text, at most 120 characters), `limit` (1–30, default 20) | `200 { foods: Food[] }` |
+| `POST /restaurants/lookup` | `{ restaurant, dish }` or `{ query }` with `dish from restaurant`; no query string | `200 { match, foods: Food[], hasMore }`, read-only |
 | `POST /drafts` | `DocumentInput` | `201 Draft`, mounted draft URL in `Location` |
 | `GET /drafts/{draftId}` | — | `200 Draft` |
 | `PATCH /drafts/{draftId}` | `{ expectedRevision, document: DocumentInput, proposalToken? }` | `200 Draft`, incremented revision |
@@ -28,12 +29,20 @@ IDs are opaque strings. Versions and revisions start at 1.
 
 ### Draft editor
 
-`DocumentInput = { title, eatenAtUtc, diaryDate, items, assumptions?, questions? }`.
+`DocumentInput = { title, eatenAtUtc, diaryDate, items, assumptions?, questions?, metadata? }`.
 `eatenAtUtc` is ISO 8601 with `Z` or `+00:00` and up to seven fractional digits.
 `diaryDate` is the selected local `YYYY-MM-DD`; it must match the instant in the
 entry time zone. The server captures the account's IANA zone at create time
 and keeps it through drafts, confirmations and corrections. Travel or account
 settings changes affect the current Today date, not prior entries.
+
+`metadata` optionally stores `dishName` (160 characters), `restaurantName`
+(120), and `description` (240), independently of the catalog label. Omit
+`metadata` or send `null` to preserve it on edit; an object replaces it and
+`{}` clears it. Blank fields are dropped. Older documents need no migration.
+Meal detail JSON, correction drafts and signed proposals carry the metadata;
+history summaries link to the full confirmed document. The application copies
+saved details into proposals without sending them to the inference provider.
 
 An item input is `{ id?, included, portion: { quantity, unit }, name?, foodId?,
 foodVersion?, manualPerUnit?, groupId?, groupRole? }`:
@@ -56,7 +65,7 @@ foodVersion?, manualPerUnit?, groupId?, groupRole? }`:
   to 200 characters. Group IDs accept 1–64 ASCII letters, digits or `._-`.
 
 The returned `document` has `{ title, eatenAtUtc, entryTimeZone, diaryDate, items,
-assumptions, questions, totals }`. Each returned item is
+assumptions, questions, totals, metadata? }`. Each returned item is
 `{ id, name, included, portion, weightMg, groupId, groupRole, food, manualPerUnit,
 nutrition, origins }`; inapplicable values are `null`. `nutrition`, `totals`
 and non-null `manualPerUnit` have `{ kcalMilli, carbsMg, proteinMg, fatMg }` in
@@ -101,6 +110,17 @@ to mg. Each nutrient is rounded once per item, half away from zero, at the
 catalog weight or manual quantity before summing. Source records are copied
 into snapshots; do not edit an already published food version. The W0
 illustrative rice fixture remains unchanged and is independent of the USDA data.
+
+The separate [restaurant catalog](../../../docs/restaurant-catalog.md) returns
+`exact`, `candidates`, or `no_match`; candidates are from the same recognized
+chain, never an automatic substitution. Lookup text is passed in the request
+body, not a URL, and lookup does not write anything. A restaurant `Food` has
+`restaurant`, `nutritionPerServing`, `per100Grams: null`, and a single
+`listed_serving` unit with `milligramsPerUnit: null`. `source` includes the
+compilation's license and immutable revision. The server scales all four
+nutrients directly by listed-serving quantity, rounds as above, and leaves
+`weightMg` null. It resolves food ID and version itself and retains the
+authored snapshot across correction and confirmation.
 
 ### Confirm, errors and paging
 

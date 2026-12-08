@@ -241,6 +241,33 @@
         }
       }
     },
+    "/api/v1/restaurants/lookup": {
+      "post": {
+        "operationId": "lookupRestaurantDish",
+        "summary": "Look up a restaurant dish in the offline published nutrition compilation",
+        "description": "Read-only. Search text stays in the request body and is not retained or sent to a provider. Exact matches and same-restaurant candidates require an explicit choice of portion before adding anything to a draft.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RestaurantLookupInputV1" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Versioned published-serving references, or no match. Never returns generic foods.",
+            "headers": {
+              "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RestaurantLookupV1" } } }
+          },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
     "/api/v1/drafts": {
       "post": {
         "operationId": "createDiaryDraft",
@@ -1216,7 +1243,7 @@
         "properties": {
           "unit": { "type": "string" },
           "label": { "type": "string" },
-          "milligramsPerUnit": { "type": "integer", "minimum": 1 }
+          "milligramsPerUnit": { "type": ["integer", "null"], "minimum": 1, "description": "Null when the published serving has no documented weight." }
         }
       },
       "FoodAttributionV1": {
@@ -1227,7 +1254,11 @@
           "publisher": { "type": "string" },
           "dataset": { "type": "string" },
           "publishedOn": { "type": "string", "format": "date" },
-          "url": { "type": "string", "format": "uri" }
+          "url": { "type": "string", "format": "uri" },
+          "license": { "type": "string" },
+          "licenseUrl": { "type": "string", "format": "uri" },
+          "revision": { "type": "string", "description": "Immutable source revision for the compiled snapshot." },
+          "snapshotUrl": { "type": "string", "format": "uri" }
         }
       },
       "FoodV1": {
@@ -1239,7 +1270,15 @@
           "version": { "type": "integer", "minimum": 1 },
           "name": { "type": "string" },
           "preparation": { "type": "string" },
-          "per100Grams": { "$ref": "#/components/schemas/Nutrition" },
+          "per100Grams": {
+            "description": "Present for mass-based foods; null for an unweighted listed serving.",
+            "oneOf": [{ "$ref": "#/components/schemas/Nutrition" }, { "type": "null" }]
+          },
+          "nutritionPerServing": {
+            "description": "Published nutrition per one listed serving, only for a non-mass restaurant reference.",
+            "$ref": "#/components/schemas/Nutrition"
+          },
+          "restaurant": { "type": "string", "description": "The chain name as listed in the restaurant source." },
           "servings": { "type": "array", "items": { "$ref": "#/components/schemas/FoodServingV1" } },
           "source": { "$ref": "#/components/schemas/FoodAttributionV1" }
         }
@@ -1272,6 +1311,38 @@
               { "type": "null" }
             ]
           }
+        }
+      },
+      "RestaurantLookupInputV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "restaurant": { "type": ["string", "null"], "minLength": 1, "maxLength": 120 },
+          "dish": { "type": ["string", "null"], "minLength": 1, "maxLength": 120 },
+          "query": { "type": ["string", "null"], "minLength": 1, "maxLength": 246, "description": "One “dish from restaurant” phrase, instead of the two separate fields." }
+        },
+        "oneOf": [
+          {
+            "required": ["restaurant", "dish"],
+            "properties": { "restaurant": { "type": "string" }, "dish": { "type": "string" }, "query": { "type": "null" } }
+          },
+          {
+            "required": ["query"],
+            "properties": { "restaurant": { "type": "null" }, "dish": { "type": "null" }, "query": { "type": "string" } }
+          }
+        ]
+      },
+      "RestaurantLookupV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["match", "foods", "hasMore"],
+        "properties": {
+          "match": {
+            "type": "string", "enum": ["exact", "candidates", "no_match"],
+            "description": "An exact normalized title, same-restaurant related titles to compare, or no safe reference."
+          },
+          "foods": { "type": "array", "maxItems": 12, "items": { "$ref": "#/components/schemas/FoodV1" } },
+          "hasMore": { "type": "boolean", "description": "More candidates match; narrow the dish name or size." }
         }
       },
       "MenuPhotoLookupV1": {
@@ -1460,6 +1531,16 @@
           }
         ]
       },
+      "MealMetadataV1": {
+        "type": "object",
+        "description": "Editable personal meal details. They do not change authoritative catalog identity or nutrition.",
+        "additionalProperties": false,
+        "properties": {
+          "dishName": { "type": ["string", "null"], "maxLength": 160 },
+          "restaurantName": { "type": ["string", "null"], "maxLength": 120 },
+          "description": { "type": ["string", "null"], "maxLength": 240 }
+        }
+      },
       "DiaryDocumentInputV1": {
         "type": "object",
         "additionalProperties": false,
@@ -1473,7 +1554,11 @@
           "diaryDate": { "type": "string", "format": "date", "description": "Must match the instant in the captured entry time zone." },
           "items": { "type": "array", "maxItems": 100, "items": { "$ref": "#/components/schemas/DiaryItemInputV1" } },
           "assumptions": { "type": ["array", "null"], "maxItems": 12, "items": { "$ref": "#/components/schemas/DiaryNoteV1" } },
-          "questions": { "type": ["array", "null"], "maxItems": 12, "items": { "$ref": "#/components/schemas/DiaryNoteV1" } }
+          "questions": { "type": ["array", "null"], "maxItems": 12, "items": { "$ref": "#/components/schemas/DiaryNoteV1" } },
+          "metadata": {
+            "description": "Omit or use null to retain saved details on edit. An object replaces the details; an empty object clears them.",
+            "oneOf": [{ "$ref": "#/components/schemas/MealMetadataV1" }, { "type": "null" }]
+          }
         }
       },
       "DiaryFieldOriginV1": {
@@ -1530,7 +1615,8 @@
           "items": { "type": "array", "maxItems": 100, "items": { "$ref": "#/components/schemas/DiaryItemV1" } },
           "assumptions": { "type": "array", "maxItems": 12, "items": { "$ref": "#/components/schemas/DiaryNoteV1" } },
           "questions": { "type": "array", "maxItems": 12, "items": { "$ref": "#/components/schemas/DiaryNoteV1" } },
-          "totals": { "$ref": "#/components/schemas/DiaryNutritionFieldsV1" }
+          "totals": { "$ref": "#/components/schemas/DiaryNutritionFieldsV1" },
+          "metadata": { "$ref": "#/components/schemas/MealMetadataV1" }
         }
       },
       "DiaryCorrectionTargetV1": {

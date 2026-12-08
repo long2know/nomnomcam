@@ -69,7 +69,7 @@ export function MenuIntake({ disabled, onUse }: { disabled: boolean; onUse: (ite
           <Heading level={3}>{food.name}</Heading>
           <Caption>{food.preparation} · {food.source.publisher} · {food.source.dataset} · {food.foodId} · Version {food.version}</Caption>
           <Caption>This is a catalog reference, not the restaurant’s nutrition or serving size.</Caption>
-          <NutritionSummary title="Catalog nutrition per 100 g" nutrition={food.per100Grams} flat />
+          {food.per100Grams && <NutritionSummary title="Catalog nutrition per 100 g" nutrition={food.per100Grams} flat />}
           <ChoiceField label="Menu amount unit" options={food.servings.map(({ label, unit }) => ({ label, value: unit }))}
             value={unit} disabled={disabled} onChange={setUnit} />
           <Field label="Menu amount eaten" value={quantity} inputMode="decimal" maxLength={16} onChangeText={setQuantity}

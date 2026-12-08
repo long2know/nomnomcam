@@ -221,7 +221,10 @@ export type Nutrition = {
 export type FoodServingV1 = {
     unit: string;
     label: string;
-    milligramsPerUnit: number;
+    /**
+     * Null when the published serving has no documented weight.
+     */
+    milligramsPerUnit: number | null;
 };
 
 export type FoodAttributionV1 = {
@@ -229,6 +232,13 @@ export type FoodAttributionV1 = {
     dataset: string;
     publishedOn: string;
     url: string;
+    license?: string;
+    licenseUrl?: string;
+    /**
+     * Immutable source revision for the compiled snapshot.
+     */
+    revision?: string;
+    snapshotUrl?: string;
 };
 
 export type FoodV1 = {
@@ -236,7 +246,18 @@ export type FoodV1 = {
     version: number;
     name: string;
     preparation: string;
-    per100Grams: Nutrition;
+    /**
+     * Present for mass-based foods; null for an unweighted listed serving.
+     */
+    per100Grams: Nutrition | null;
+    /**
+     * Published nutrition per one listed serving, only for a non-mass restaurant reference.
+     */
+    nutritionPerServing?: Nutrition;
+    /**
+     * The chain name as listed in the restaurant source.
+     */
+    restaurant?: string;
     servings: Array<FoodServingV1>;
     source: FoodAttributionV1;
 };
@@ -251,6 +272,35 @@ export type BarcodeLookupV1 = {
         brand: string;
         food: FoodV1;
     } | null;
+};
+
+export type RestaurantLookupInputV1 = ({
+    restaurant: string;
+    dish: string;
+    query?: null;
+} | {
+    restaurant?: null;
+    dish?: null;
+    query: string;
+}) & {
+    restaurant?: string | null;
+    dish?: string | null;
+    /**
+     * One “dish from restaurant” phrase, instead of the two separate fields.
+     */
+    query?: string | null;
+};
+
+export type RestaurantLookupV1 = {
+    /**
+     * An exact normalized title, same-restaurant related titles to compare, or no safe reference.
+     */
+    match: 'exact' | 'candidates' | 'no_match';
+    foods: Array<FoodV1>;
+    /**
+     * More candidates match; narrow the dish name or size.
+     */
+    hasMore: boolean;
 };
 
 export type MenuPhotoLookupV1 = {
@@ -394,6 +444,15 @@ export type DiaryItemInputV1 = ({
     groupRole?: 'whole' | 'component' | null;
 };
 
+/**
+ * Editable personal meal details. They do not change authoritative catalog identity or nutrition.
+ */
+export type MealMetadataV1 = {
+    dishName?: string | null;
+    restaurantName?: string | null;
+    description?: string | null;
+};
+
 export type DiaryDocumentInputV1 = {
     title: string;
     eatenAtUtc: string;
@@ -404,6 +463,10 @@ export type DiaryDocumentInputV1 = {
     items: Array<DiaryItemInputV1>;
     assumptions?: Array<DiaryNoteV1> | null;
     questions?: Array<DiaryNoteV1> | null;
+    /**
+     * Omit or use null to retain saved details on edit. An object replaces the details; an empty object clears them.
+     */
+    metadata?: MealMetadataV1 | null;
 };
 
 export type DiaryFieldOriginV1 = {
@@ -451,6 +514,7 @@ export type DiaryDocumentV1 = {
     assumptions: Array<DiaryNoteV1>;
     questions: Array<DiaryNoteV1>;
     totals: DiaryNutritionFieldsV1;
+    metadata?: MealMetadataV1;
 };
 
 export type DiaryCorrectionTargetV1 = {
@@ -880,6 +944,41 @@ export type LookupBarcodeResponses = {
 };
 
 export type LookupBarcodeResponse = LookupBarcodeResponses[keyof LookupBarcodeResponses];
+
+export type LookupRestaurantDishData = {
+    body: RestaurantLookupInputV1;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/restaurants/lookup';
+};
+
+export type LookupRestaurantDishErrors = {
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type LookupRestaurantDishError = LookupRestaurantDishErrors[keyof LookupRestaurantDishErrors];
+
+export type LookupRestaurantDishResponses = {
+    /**
+     * Versioned published-serving references, or no match. Never returns generic foods.
+     */
+    200: RestaurantLookupV1;
+};
+
+export type LookupRestaurantDishResponse = LookupRestaurantDishResponses[keyof LookupRestaurantDishResponses];
 
 export type CreateDiaryDraftData = {
     body: DiaryDocumentInputV1;

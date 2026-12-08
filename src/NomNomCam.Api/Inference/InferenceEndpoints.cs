@@ -106,7 +106,8 @@ internal static partial class InferenceEndpoints
                 if (scope is null)
                     return Reply(contracts, proofs, route, owner, draft, ProposalPlan<EditProposalV1>.Clarify(question!));
                 return await runtime.Run(route, http.TraceIdentifier,
-                    (provider, profile, ct) => provider.ProposeEdit(profile, basis, input.Message, scope, ct),
+                    (provider, profile, ct) => provider.ProposeEdit(profile, basis with { Metadata = null },
+                        input.Message, scope, ct),
                     async (output, ct) =>
                     {
                         await Recheck(store, owner, draft, ct);

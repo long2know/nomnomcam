@@ -1,14 +1,21 @@
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace NomNomCam.Core.Diary;
 
-public sealed record FoodServing(string Unit, string Label, long MilligramsPerUnit);
+public sealed record FoodServing(string Unit, string Label, long? MilligramsPerUnit);
 
-public sealed record FoodAttribution(string Publisher, string Dataset, DateOnly PublishedOn, string Url);
+public sealed record FoodAttribution(string Publisher, string Dataset, DateOnly PublishedOn, string Url,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? License = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LicenseUrl = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Revision = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SnapshotUrl = null);
 
 public sealed record FoodSnapshot(
-    string FoodId, int Version, string Name, string Preparation, Nutrition Per100Grams,
-    IReadOnlyList<FoodServing> Servings, FoodAttribution Source);
+    string FoodId, int Version, string Name, string Preparation, Nutrition? Per100Grams,
+    IReadOnlyList<FoodServing> Servings, FoodAttribution Source,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Nutrition? NutritionPerServing = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Restaurant = null);
 
 public static class FoodCatalog
 {

@@ -2,6 +2,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Diary/fndds-2021-2023.tsv" LogicalName="NomNomCam.Core.Diary.fndds-2021-2023.tsv" />
     <EmbeddedResource Include="Diary/branded-us-2026-10-29.tsv.gz" LogicalName="NomNomCam.Core.Diary.branded-us-2026-10-29.tsv.gz" />
+    <EmbeddedResource Include="Diary/restaurant-2026-12-06.tsv" LogicalName="NomNomCam.Core.Diary.restaurant-2026-12-06.tsv" />
     <EmbeddedResource Include="Recipes/sr-ingredients-2018-04.tsv" LogicalName="NomNomCam.Core.Recipes.sr-ingredients-2018-04.tsv" />
   </ItemGroup>
 </Project>
