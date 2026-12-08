@@ -63,7 +63,7 @@ internal static class ProposalPlanner
         var action = proposal.Operations!.Single();
         Require(action.Kind == scope.Intent && action.ItemId == scope.ItemId && action.Portion == scope.Portion);
         if (action.Food is { } candidate)
-            Require(EditScoping.NamesCandidate(message, scope.Intent, candidate.Name));
+            Require(EditScoping.NamesCandidate(message, scope, candidate));
         var items = before.Items.Select(Editable).ToList();
         var index = items.FindIndex(item => item.Id == scope.ItemId);
         var estimates = new Dictionary<int, EstimateFields>();
