@@ -12,9 +12,11 @@
 2. Select a still JPEG, PNG or WebP (up to 10 MB and 24 megapixels). Export
    HEIC as JPEG first. Choosing, pasting, changing, or clearing a photo doesn’t
    upload it. **Analyze photo** sends the selected photo to the notebook’s
-   server to process with its local Ollama model. There is no cloud fallback
-   or stored image. On a new meal, Analyze creates an empty, unlogged draft
-   first if analysis is available.
+   server to process with its local Ollama model. There is no cloud fallback,
+   and analysis does not keep the image. On a new meal, Analyze creates an
+   empty, unlogged draft first if analysis is available.
+   You can also choose [**Find similar saved meals**](photo-matching.md)
+   before Analyze to compare against your own kept photos without using Ollama.
 3. Check the itemized estimates, ranges, and projected draft total. Background
    foods and alternative wholes are separate from foods counted on the plate.
    Open **Chat** to see working totals and ask questions like
@@ -40,6 +42,18 @@
    a catalog match, enter nutrition by hand, or exclude the item. **Log meal**
    (or **Save correction** for an existing meal) is a separate choice. Neither
    the photo nor chat suggestions are intake until you explicitly log.
+6. To keep the current photo with a new meal, check **Keep photo with logged
+   meal** before choosing **Log meal**. It starts off for every selection; old
+   consent does not carry over when you clear or replace the photo. The server
+   keeps a sanitized JPEG (up to 2 MiB) only with a successful confirmation.
+   Keeping does not need Analyze or a model. If the result is uncertain,
+   retry that same confirmation before making changes. If the server rejects
+   the upload and the meal was not logged, you can retry or choose
+   **Log without photo**.
+7. Open a confirmed meal to view its picture or choose **Attach photo**,
+   **Replace photo**, or **Remove photo**. Choosing an attachment only
+   previews it until you explicitly save it. History shows thumbnails only
+   for confirmed meals with a saved photo in your private diary.
 
 Chat answers questions about this meal and proposes one correction at a time,
 not general conversation. Nutrition answers don’t contact the server. For
@@ -49,8 +63,8 @@ earlier messages. If the only available source is an original read-only
 photo review, Chat can explain its nutrition but you must analyze again or
 save foods before requesting a correction.
 
-The photo, original review, and recent chat messages live only in the open
-editor tab. Clearing, closing, or replacing the photo removes its reference
+The working photo, original review, and recent chat messages live only in the
+open editor tab. Clearing, closing, or replacing the photo removes its reference
 and review. Leaving the editor, reloading the browser tab, discarding or
 logging the draft, or signing out clears the whole workspace. If the draft
 changed elsewhere, **Reload saved draft** updates it without removing the
@@ -106,6 +120,14 @@ review and portion calculation. A restaurant case checks a published half
 serving without invented grams and that the optional description survives
 saving and appears in History only after explicit logging. None of the
 intakes logs a meal automatically.
+
+The kept-photo cases check that a manual meal can retain a photo without
+calling the model, default photo analysis and logging do not retain it, and
+an interrupted confirmation retries the original media, revision and key.
+They use synthetic Mailpit accounts and images to check replacement,
+removal, and private retrieval on the same mounted route in a second session.
+The matcher case checks an empty result, unavailable-state fallback, a
+real CPU-backed candidate, and explicit reuse of the current meal version.
 
 The meal Chat case checks that a typed nutrition question sends no request,
 shows all four nutrients from a known rice estimate, and works when the model

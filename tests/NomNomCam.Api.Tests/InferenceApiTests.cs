@@ -85,6 +85,39 @@ public sealed class InferenceApiTests
     }
 
     [Fact]
+    public async Task AnalysisStaysTransientAndKeepingPhotosDoesNotCallConfiguredProvider()
+    {
+        using var site = new IdentityTestSite();
+        var fake = new FakeProvider();
+        using var app = site.StartWith(Services(fake), Config);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var draft = await CreateDraftAsync(browser, Lunch);
+        var path = PathFor(draft);
+        var photo = Encode(16, 16, SKEncodedImageFormat.Jpeg);
+        await JsonAsync(Photo(browser, path, photo));
+        await AssertNoMeal(browser);
+        Assert.Equal(1, fake.Qualifications);
+        Assert.Equal(1, fake.Generations);
+
+        var plain = await JsonAsync(browser.SendAsync(HttpMethod.Post, path + "/confirm", new { expectedRevision = 1 },
+            request => request.Headers.Add("Idempotency-Key", "explicitly-keep-nothing")));
+        var plainMeal = $"/meals/{Text(plain, "mealId")}";
+        Assert.False((await JsonAsync(browser.SendAsync(HttpMethod.Get, plainMeal))).GetProperty("hasPhoto").GetBoolean());
+        await ProblemAsync(browser.SendAsync(HttpMethod.Get, plainMeal + "/photo"), HttpStatusCode.NotFound, "not_found");
+        var keepId = Text(await CreateDraftAsync(browser, Lunch), "draftId");
+        var kept = await JsonAsync(RequestKeptConfirm(browser, keepId, "keep-without-analysis", photo));
+        var keptMeal = $"/meals/{Text(kept, "mealId")}";
+        Assert.True((await JsonAsync(browser.SendAsync(HttpMethod.Get, keptMeal))).GetProperty("hasPhoto").GetBoolean());
+        using var keptPhoto = await browser.SendAsync(HttpMethod.Get, keptMeal + "/photo");
+        Assert.Equal("image/jpeg", keptPhoto.Content.Headers.ContentType?.MediaType);
+        await AttachPhotoAsync(browser, Text(plain, "mealId"), photo);
+        Assert.True((await JsonAsync(browser.SendAsync(HttpMethod.Get, plainMeal))).GetProperty("hasPhoto").GetBoolean());
+        Assert.Equal(1, fake.Qualifications);
+        Assert.Equal(1, fake.Generations);
+    }
+
+    [Fact]
     public async Task OnlyTheMeasuredRiceChangesAndPatchIsTheOnlyWayToApplyIt()
     {
         using var site = new IdentityTestSite();

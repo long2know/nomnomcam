@@ -73,13 +73,18 @@ curl --silent --show-error --fail --max-time 5 --retry 8 --retry-connrefused "$W
 printf 'Testing candidate %s with isolated W5 fixtures.\n' "$W6_CANDIDATE_ID"
 
 for browser in chromium webkit; do
-  for spec in inference menu-photo meal-intake; do
+  for spec in inference kept-photo menu-photo meal-intake; do
     log="$work/$browser-$spec.tap"
     NOMNOMCAM_TEST_BROWSER="$browser" node --test --test-reporter=tap "apps/client/test/$spec.test.mjs" | tee "$log"
     case "$spec" in
       inference) scenarios=(
         'photo and one-row edit review stay unlogged until one explicit confirmation'
         'meal chat answers from and revises an unapplied photo without writing'
+      );;
+      kept-photo) scenarios=(
+        'kept photos need explicit consent and remain private across sessions and changes'
+        'a rejected photo can be dropped explicitly, and attaching later needs its own save'
+        'private photo matching is explicit, falls back safely, and reuses the current owned meal'
       );;
       menu-photo) scenarios=('Add Meal menu photo and exact typed fallback review an unlogged reference');;
       meal-intake) scenarios=(

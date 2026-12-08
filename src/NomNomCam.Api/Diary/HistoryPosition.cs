@@ -11,17 +11,21 @@ internal readonly record struct DiaryDateRange(DateOnly? From, DateOnly? To)
 
 internal sealed record HistoryPosition(DateOnly DiaryDate, long EatenAtUtcTicks, string MealId)
 {
-    public static string Encode(DiaryDateRange range, MealSummary meal) => WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(
-        FormattableString.Invariant($"{range.From:yyyy-MM-dd}|{range.To:yyyy-MM-dd}|{meal.DiaryDate:yyyy-MM-dd}|{meal.EatenAtUtc.UtcTicks}|{meal.MealId}")));
+    public static string Encode(DiaryDateRange range, MealSummary meal, string? searchScope)
+    {
+        var position = FormattableString.Invariant(
+            $"{range.From:yyyy-MM-dd}|{range.To:yyyy-MM-dd}|{meal.DiaryDate:yyyy-MM-dd}|{meal.EatenAtUtc.UtcTicks}|{meal.MealId}");
+        return WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(searchScope is null ? position : $"{position}|{searchScope}"));
+    }
 
-    public static HistoryPosition? Decode(string? cursor, DiaryDateRange range)
+    public static HistoryPosition? Decode(string? cursor, DiaryDateRange range, string? searchScope)
     {
         if (cursor is null)
         {
             return null;
         }
 
-        if (cursor.Length is > 0 and <= 128 &&
+        if (cursor.Length is > 0 and <= 192 &&
             cursor.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_'))
         {
             string[]? fields = null;
@@ -33,7 +37,8 @@ internal sealed record HistoryPosition(DateOnly DiaryDate, long EatenAtUtcTicks,
             {
             }
 
-            if (fields is { Length: 5 } &&
+            if (fields is not null && fields.Length == (searchScope is null ? 5 : 6) &&
+                (searchScope is null || fields[5] == searchScope) &&
                 fields[0] == FormatDate(range.From) &&
                 fields[1] == FormatDate(range.To) &&
                 DateOnly.TryParseExact(fields[2], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) &&

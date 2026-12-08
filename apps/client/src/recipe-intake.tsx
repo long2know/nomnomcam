@@ -138,7 +138,7 @@ function RecipeReader({ disabled, onUse }: Pick<Props, "disabled" | "onUse">) {
     clearExtracted();
     const body: ReadRecipeTextData["body"] = { text };
     void run<RecipeIntakeV1>("reading", mode === "photo" ? photoRoute : textRoute,
-      mode === "photo" && photo ? photo.uploadImage() : { method: "POST", body }, (reply) => {
+      mode === "photo" && photo ? photo.imageUpload("POST") : { method: "POST", body }, (reply) => {
         setExtraction(reply);
         setTitle(reply.title ?? "");
         setRows(reply.ingredients.map(newRow));

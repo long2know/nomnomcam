@@ -1,0 +1,85 @@
+{
+  "nutrition5k": {
+    "source": "https://github.com/google-research-datasets/Nutrition5k/tree/c1f80d7227568cd2e3e8dd6ea214f6b08d5cccf1",
+    "attribution": "Quin Thames, Arjun Karpur, Wade Norris, Fangting Xia, Liviu Panait, Tobias Weyand and Jack Sim",
+    "license": "https://creativecommons.org/licenses/by/4.0/",
+    "gcsRoot": "https://storage.googleapis.com/nutrition5k_dataset/nutrition5k_dataset/imagery/",
+    "frame": 30,
+    "captures": [
+      {
+        "dish": "1563984167",
+        "overhead": ["1623824459441507", "25198655909dc7bb2e70ce4c0f78db612f9bb63323777d7d9cd6e15af6699b76"],
+        "side": ["1623823065299929", "5c5a3aa66b65fe5af669006dc3ab7b5eb2c3c487c27cd30ad4856c10f6475304"]
+      },
+      {
+        "dish": "1562172643",
+        "overhead": ["1623824450292579", "064ecc3ccf41d3ac1b866519caa44acfd75a266e8028dd53ae4d073eb7ed4c17"],
+        "side": ["1623822685441920", "bfbf3256b34152df87ab2f21dbae5e4c7a992d2db4026162c14fa7ab6a083b42"]
+      },
+      {
+        "dish": "1566851584",
+        "overhead": ["1623824452944219", "06bcdc330732579d91fb8a0b159f8a826800d835cd3451b4b469a7695cc93937"],
+        "side": ["1623822790539133", "e51a03f01ba5e41b851ef9750ecf8be54aa7480a079d91adc4dac0e2b66bf850"]
+      },
+      {
+        "dish": "1565894910",
+        "overhead": ["1623824452547035", "12cb7085a4a5b3731d117411b0be24babc4d783a2157dece1a462ab133bbe2d0"],
+        "side": ["1623822781049590", "e9af8092d9cf916bc2444212cea602cd61abf6d268c925e9aeafb8e66463c836"]
+      },
+      {
+        "dish": "1565896745",
+        "overhead": ["1623824474040425", "6818621ee1d156a30447574c0c4889803c1fd14cf681b92eb59dfb8585ad3a66"],
+        "side": ["1623823622220032", "e15648a27ceb74687badc77ac7daad8697f4481ef9589ffe55c4d7afac08abb4"]
+      },
+      {
+        "dish": "1563996509",
+        "overhead": ["1623824454469966", "0b63667857ca23483b7392a46f366759dc9624e2c125bd36c6e2a53d4a3e0a1e"],
+        "side": ["1623822849663643", "2de2bb40c2f01046a3ee7accc27a2e9e9f7ddd77ec912a8b30d57057db58b5ce"]
+      }
+    ]
+  },
+  "commons": [
+    {
+      "file": "carbonara-close.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Spaghetti_carbonara.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/3/30/Spaghetti_carbonara.jpg",
+      "author": "Popo le Chien",
+      "license": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "sha256": "9316c3af47a78dc77f2fe0a8a6bdf7af4443b5c1b304422df210735317d9f119"
+    },
+    {
+      "file": "carbonara-2008.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Spaghetti_alla_Carbonara.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/9/93/Spaghetti_alla_Carbonara.jpg",
+      "author": "Rainer Zenz",
+      "license": "Public domain dedication by copyright holder (PD-self); see source",
+      "sha256": "098cee239c776f5eaf7c13fc4904454696a11149640de3e4c95b9b6cfa2f1430"
+    },
+    {
+      "file": "cacio-2016.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Cacio_e_pepe.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/9/99/Cacio_e_pepe.jpg",
+      "author": "Popo le Chien",
+      "license": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "sha256": "c8dd0df4539bba3a8d154414c48738f2ab4ec24e76da746c71f56748271d0515"
+    },
+    {
+      "file": "cacio-2024.jpg",
+      "source": "https://commons.wikimedia.org/wiki/File:Cacio_e_pepe_2024.jpg",
+      "url": "https://upload.wikimedia.org/wikipedia/commons/a/a2/Cacio_e_pepe_2024.jpg",
+      "author": "Markx89",
+      "license": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "sha256": "d1e3299c5e431c8be76ae0037177faf30c0290d022ed739d61d5c2d8ae1463e2"
+    }
+  ],
+  "comparisons": [
+    { "query": "1563984167-side.png", "positive": "1563984167-rgb.png", "lookalike": "1562172643-rgb.png" },
+    { "query": "1562172643-side.png", "positive": "1562172643-rgb.png", "lookalike": "1563984167-rgb.png" },
+    { "query": "1566851584-side.png", "positive": "1566851584-rgb.png", "lookalike": "1565894910-rgb.png" },
+    { "query": "1565894910-side.png", "positive": "1565894910-rgb.png", "lookalike": "1566851584-rgb.png" },
+    { "query": "1565896745-side.png", "positive": "1565896745-rgb.png", "lookalike": "1563996509-rgb.png" },
+    { "query": "1563996509-side.png", "positive": "1563996509-rgb.png", "lookalike": "1565896745-rgb.png" },
+    { "query": "carbonara-2008.jpg", "positive": "carbonara-close.jpg", "lookalike": "cacio-2016.jpg" },
+    { "query": "cacio-2024.jpg", "positive": "cacio-2016.jpg", "lookalike": "carbonara-close.jpg" }
+  ]
+}

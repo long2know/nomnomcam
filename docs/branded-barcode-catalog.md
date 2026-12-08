@@ -4,8 +4,8 @@ In the private web notebook, **Add Meal → Barcode** reads UPC-A, UPC-E, EAN-13
 camera frame or a JPEG, PNG, or WebP image. It decodes on-device with pinned
 ZXing; it does not use a model, native `BarcodeDetector`, or a remote decoder.
 The camera is opt-in. Tracks and photo object URLs are released on completion,
-cancel, or leaving the reader. If camera access is unavailable, upload a photo
-or type the digits. Typed GTIN-8, UPC-A, EAN-13, and GTIN-14 are supported; a
+cancel, or leaving the reader. If camera access is unavailable, upload or
+paste a barcode photo, or type the digits. Typed GTIN-8, UPC-A, EAN-13, and GTIN-14 are supported; a
 scanned UPC-E is expanded to UPC-A, not interpreted as an EAN-8.
 
 When you select **Find product**, the client sends only the check-digit-validated, zero-padded GTIN to the

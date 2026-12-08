@@ -5,9 +5,9 @@ import { photoReviewHint } from "./photo-review-problem";
 
 export type ApiPath = `/api/v1/${string}`;
 export type ApiOptions = { signal?: AbortSignal } & (
-  | { method?: "GET"; body?: never; multipart?: never; idempotencyKey?: never }
-  | { method: "POST" | "PATCH" | "DELETE"; body?: unknown; multipart?: never; idempotencyKey?: string }
-  | { method: "POST"; body?: never; multipart: FormData; idempotencyKey?: never }
+  | { method?: "GET"; response?: "jpeg"; body?: never; multipart?: never; idempotencyKey?: never }
+  | { method: "POST" | "PATCH" | "DELETE"; response?: never; body?: unknown; multipart?: never; idempotencyKey?: string }
+  | { method: "POST" | "PUT"; response?: never; body?: never; multipart: FormData; idempotencyKey?: string }
 );
 
 export class ApiError extends Error {
@@ -28,7 +28,7 @@ export async function webApi<T>(path: ApiPath, options: ApiOptions = {}, csrf?: 
     throw new ApiError(0, "invalid_api_path");
   }
   const { method = "GET", signal, body, multipart, idempotencyKey } = options;
-  const headers = new Headers({ Accept: "application/json, application/problem+json" });
+  const headers = new Headers({ Accept: options.response === "jpeg" ? "image/jpeg, application/problem+json" : "application/json, application/problem+json" });
   if (method !== "GET") {
     if (!csrf) throw new ApiError(0, "bootstrap_required");
     headers.set("X-CSRF-Token", csrf);
@@ -36,7 +36,7 @@ export async function webApi<T>(path: ApiPath, options: ApiOptions = {}, csrf?: 
   if (body !== undefined) headers.set("Content-Type", "application/json");
   if (idempotencyKey) headers.set("Idempotency-Key", idempotencyKey);
 
-  const timeout = AbortSignal.timeout(requestBudget(url.pathname, method));
+  const timeout = AbortSignal.timeout(requestBudget(url.pathname, method, !!multipart));
   // Keep the composed signal live through body consumption; WebKit can collect a fetch-only signal.
   const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   try {
@@ -52,6 +52,7 @@ export async function webApi<T>(path: ApiPath, options: ApiOptions = {}, csrf?: 
       throw new ApiError(response.status, typeof problem?.code === "string" ? problem.code : "request_failed",
         retryDeadline(response.headers.get("Retry-After")), photoReviewHint(response.status, problem?.code, problem?.type));
     }
+    if (options.response === "jpeg") return await readKeptPhoto(response, requestSignal) as T;
     if (response.status === 204) return undefined as T;
     if (!response.headers.get("Content-Type")?.toLowerCase().startsWith("application/json")) {
       throw new ApiError(response.status, "invalid_response");
@@ -68,12 +69,41 @@ export async function webApi<T>(path: ApiPath, options: ApiOptions = {}, csrf?: 
   }
 }
 
-function requestBudget(path: string, method: string) {
+async function readKeptPhoto(response: Response, signal: AbortSignal) {
+  const limit = 2 * 1024 * 1024;
+  const type = response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
+  const invalid = () => new ApiError(response.status, "invalid_response");
+  if (response.status !== 200 || type !== "image/jpeg" || !response.body ||
+      Number(response.headers.get("Content-Length")) > limit) {
+    void response.body?.cancel().catch(() => undefined);
+    throw invalid();
+  }
+  const reader = response.body.getReader();
+  const parts: BlobPart[] = [];
+  let length = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      signal.throwIfAborted();
+      if (done) break;
+      length += value.byteLength;
+      if (length > limit) throw invalid();
+      parts.push(value);
+    }
+    if (!length) throw invalid();
+    return new Blob(parts, { type });
+  } finally {
+    void reader.cancel().catch(() => undefined);
+  }
+}
+
+function requestBudget(path: string, method: string, multipart: boolean) {
   // Give W4's 120s photo / 45s chat server deadlines time to return their problem response.
   if (method === "POST") {
     if (/\/api\/v1\/(?:drafts\/[^/]+\/analyze|inference\/(?:menu|recipe)-photo)$/.test(path)) return 125_000;
     if (/\/api\/v1\/(?:drafts\/[^/]+\/chat|inference\/recipe-text)$/.test(path)) return 50_000;
   }
+  if (multipart && (method === "PUT" || /\/(?:confirm|photo-matches)$/.test(path))) return 50_000;
   return 15_000;
 }
 

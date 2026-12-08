@@ -14,9 +14,12 @@ about this meal** to the signed-in editor. Analyze a selected photo or ask about
 saved row, review the proposal, and choose whether to apply it to the draft.
 **Log meal** or **Save correction** is separate and explicit. AI is off by
 default; the opt-in provider is local Ollama only, with no cloud fallback.
-The photo, original review, and recent messages stay in the open editor tab;
-photos and chat transcripts are not stored. Manual entry and core readiness
-work without a model. Estimates need review; the
+The selected photo and its review stay in the open editor tab; analysis is
+transient and chat transcripts are not stored. To revisit a photo, check
+**Keep photo with logged meal** and choose **Log meal**, or attach it from a
+confirmed meal. Only a sanitized copy is kept on your private server; you can
+replace or remove it from meal detail. Keeping a photo, manual entry and core
+readiness work without a model. Estimates need review; the
 [holdout evaluation](docs/model-qualification.md) is separate from smoke tests.
 
 The guest notebook works without an account or API. Its sample changes only
