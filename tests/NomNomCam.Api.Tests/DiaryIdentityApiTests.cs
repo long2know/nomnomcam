@@ -132,7 +132,7 @@ public sealed partial class DiaryIdentityApiTests
         var bobOwner = Assert.IsType<string>(await ScalarAsync(database, "SELECT owner_id FROM diary_meals WHERE id = $id", bobMeal));
         Assert.Equal("wal", await ScalarAsync(database, "PRAGMA journal_mode"));
         Assert.Equal(1L, await ScalarAsync(database, "PRAGMA foreign_keys"));
-        Assert.Equal(PhotoMigration, await ScalarAsync(database, "SELECT max(MigrationId) FROM __diary_migrations"));
+        Assert.Equal(PhotoEmbeddingsMigration, await ScalarAsync(database, "SELECT max(MigrationId) FROM __diary_migrations"));
         Assert.Equal("20261206063000_AccountDeletionTombstones",
             await ScalarAsync(database, "SELECT max(MigrationId) FROM __identity_migrations"));
         string[] tables = ["diary_drafts", "diary_meals", "diary_confirmations", "diary_confirmation_receipts", "diary_meal_photos"];
@@ -284,7 +284,7 @@ public sealed partial class DiaryIdentityApiTests
             await restored.OpenAsync();
             Assert.Equal("20261206063000_AccountDeletionTombstones",
                 await ScalarAsync(restored, "SELECT max(MigrationId) FROM __identity_migrations"));
-            Assert.Equal(PhotoMigration, await ScalarAsync(restored, "SELECT max(MigrationId) FROM __diary_migrations"));
+            Assert.Equal(PhotoEmbeddingsMigration, await ScalarAsync(restored, "SELECT max(MigrationId) FROM __diary_migrations"));
             Assert.Equal(0L, await ScalarAsync(restored, "SELECT count(*) FROM auth_challenges WHERE email_digest = $id", aliceDigest));
             Assert.Equal(1L, await ScalarAsync(restored, """
                 SELECT count(*) FROM auth_challenges WHERE id = $id AND email_digest IS NULL AND code_digest IS NULL
@@ -375,6 +375,15 @@ public sealed partial class DiaryIdentityApiTests
         var putPhoto = photo.GetProperty("put").GetProperty("requestBody").GetProperty("content")
             .GetProperty("multipart/form-data").GetProperty("schema");
         Assert.Equal("image", Assert.Single(putPhoto.GetProperty("required").EnumerateArray()).GetString());
+        var matches = paths.GetProperty("/api/v1/meals/photo-matches").GetProperty("post");
+        var matchUpload = matches.GetProperty("requestBody").GetProperty("content").GetProperty("multipart/form-data")
+            .GetProperty("schema");
+        Assert.Equal("image", Assert.Single(matchUpload.GetProperty("required").EnumerateArray()).GetString());
+        Assert.Equal("binary", Text(matchUpload.GetProperty("properties").GetProperty("image"), "format"));
+        Assert.Contains("photo_matches_unavailable",
+            Text(matches.GetProperty("responses").GetProperty("503"), "description"));
+        Assert.Equal(new[] { "diaryDate", "mealId", "title" },
+            schemas.GetProperty("DiaryPhotoMatchV1").GetProperty("properties").EnumerateObject().Select(p => p.Name).Order());
         foreach (var type in new[] { "DiaryMealV1", "DiaryMealSummaryV1" })
             Assert.Equal("boolean", Text(schemas.GetProperty(type).GetProperty("properties").GetProperty("hasPhoto"), "type"));
     }

@@ -117,7 +117,7 @@ internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
         }, ct);
 
     public Task<ConfirmationResult> ConfirmAsync(string owner, string draftId, int expectedRevision, string key,
-        CancellationToken ct, byte[]? jpeg = null) =>
+        CancellationToken ct, KeptMealPhoto? photo = null) =>
         WriteAsync(async () =>
         {
             var prior = await db.Receipts.AsNoTracking().Where(receipt => receipt.OwnerId == owner && receipt.Key == key)
@@ -177,9 +177,9 @@ internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
             meal.CarbsMg = totals.CarbsMg;
             meal.ProteinMg = totals.ProteinMg;
             meal.FatMg = totals.FatMg;
-            if (jpeg is not null)
+            if (photo is not null)
             {
-                await SavePhotoAsync(owner, meal.Id, jpeg, draft.CorrectionMealId is not null, ct);
+                await SavePhotoAsync(owner, meal.Id, photo, draft.CorrectionMealId is not null, ct);
             }
 
             db.Confirmations.Add(new ConfirmationRow
@@ -215,11 +215,11 @@ internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
             throw DiaryFailure.NotFound();
     }
 
-    public Task PutPhotoAsync(string owner, string mealId, byte[] jpeg, CancellationToken ct) =>
+    public Task PutPhotoAsync(string owner, string mealId, KeptMealPhoto photo, CancellationToken ct) =>
         WriteAsync(async () =>
         {
             await RequireMealAsync(owner, mealId, ct);
-            await SavePhotoAsync(owner, mealId, jpeg, replace: true, ct);
+            await SavePhotoAsync(owner, mealId, photo, replace: true, ct);
             return true;
         }, ct);
 
@@ -234,11 +234,22 @@ internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
     private IQueryable<MealPhotoRow> OwnedPhoto(string owner, string mealId) =>
         db.MealPhotos.Where(photo => photo.OwnerId == owner && photo.MealId == mealId);
 
-    private async Task SavePhotoAsync(string owner, string mealId, byte[] jpeg, bool replace, CancellationToken ct)
+    private async Task SavePhotoAsync(string owner, string mealId, KeptMealPhoto photo, bool replace, CancellationToken ct)
     {
-        if (!replace || await OwnedPhoto(owner, mealId)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(photo => photo.Jpeg, jpeg), ct) == 0)
-            db.MealPhotos.Add(new MealPhotoRow { OwnerId = owner, MealId = mealId, Jpeg = jpeg });
+        if (replace && await OwnedPhoto(owner, mealId)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(row => row.Jpeg, photo.Jpeg), ct) != 0)
+        {
+            await db.MealPhotoEmbeddings.Where(row => row.OwnerId == owner && row.MealId == mealId)
+                .ExecuteDeleteAsync(ct);
+        }
+        else
+            db.MealPhotos.Add(new MealPhotoRow { OwnerId = owner, MealId = mealId, Jpeg = photo.Jpeg });
+
+        if (photo.Embedding is { } embedding)
+            db.MealPhotoEmbeddings.Add(new MealPhotoEmbeddingRow
+            {
+                OwnerId = owner, MealId = mealId, ModelVersion = embedding.Version, Vector = embedding.Vector
+            });
     }
 
     public Task DeleteMealAsync(string owner, string mealId, int expectedVersion, CancellationToken ct) =>

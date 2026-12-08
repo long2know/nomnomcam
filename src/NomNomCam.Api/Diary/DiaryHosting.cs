@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using NomNomCam.Api.Inference;
 
 namespace NomNomCam.Api.Diary;
 
@@ -23,6 +24,8 @@ public static class DiaryHosting
             options.UseSqlite(sqlite.ConnectionString, configuration => configuration.MigrationsHistoryTable("__diary_migrations"));
         });
         services.AddScoped<DiaryStore>();
+        services.AddScoped<PhotoMatchIndex>();
+        services.TryAddSingleton<IPhotoEncoder, DinoPhotoEncoder>();
         services.AddHostedService<DiaryDraftCleanup>();
         return services;
     }

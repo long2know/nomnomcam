@@ -279,10 +279,10 @@ public sealed partial class DiaryIdentityApiTests
     }
 
     [Fact]
-    public async Task OfflineAccountDeletionReplayRemovesOnlyDeletedAccountPhotosFromAStagedBackup()
+    public async Task OfflineAccountDeletionReplayRemovesOnlyDeletedAccountPhotosAndEmbeddingsFromAStagedBackup()
     {
         using var site = new IdentityTestSite(DateTimeOffset.UtcNow - TimeSpan.FromMinutes(3));
-        using var app = site.Start();
+        using var app = site.StartWith(services => ConfigureMatching(services, new FixturePhotoEncoder()));
         using var alice = IdentityTestSite.Browser(app);
         using var bob = IdentityTestSite.Browser(app);
         await SignInAsync(alice, site.Mail, Alice);
@@ -290,9 +290,9 @@ public sealed partial class DiaryIdentityApiTests
         var aliceId = Text(await CreateDraftAsync(alice, Lunch), "draftId");
         var bobId = Text(await CreateDraftAsync(bob, Lunch), "draftId");
         var aliceMeal = Text(await JsonAsync(RequestKeptConfirm(alice, aliceId, "keep-alice",
-            InferenceApiTests.Encode(16, 16, SKEncodedImageFormat.Jpeg))), "mealId");
+            MatchImage(17))), "mealId");
         var bobMeal = Text(await JsonAsync(RequestKeptConfirm(bob, bobId, "keep-bob",
-            InferenceApiTests.Encode(40, 20, SKEncodedImageFormat.Jpeg))), "mealId");
+            MatchImage(29))), "mealId");
         var alicePhoto = await FetchPhotoAsync(alice, aliceMeal);
         var bobPhoto = await FetchPhotoAsync(bob, bobMeal);
         var staged = site.CreatePrivateDirectory("kept-photo-restore");
@@ -312,11 +312,16 @@ public sealed partial class DiaryIdentityApiTests
         using (var response = await alice.SendAsync(HttpMethod.Delete, "/account", deletion))
             Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         await app.DisposeAsync();
+        string bobVector;
         await using (var backup = new SqliteConnection(connectionString))
         {
             await backup.OpenAsync();
             Assert.Equal(alicePhoto, Assert.IsType<byte[]>(await ScalarAsync(backup,
                 "SELECT jpeg_data FROM diary_meal_photos WHERE meal_id = $id", aliceMeal)));
+            Assert.Equal(1536L, await ScalarAsync(backup,
+                "SELECT length(vector) FROM diary_meal_photo_embeddings WHERE meal_id = $id", aliceMeal));
+            bobVector = Assert.IsType<string>(await ScalarAsync(backup,
+                "SELECT hex(vector) FROM diary_meal_photo_embeddings WHERE meal_id = $id", bobMeal));
         }
 
         var ledger = await DeletionCliTest.RunAsync("--export-deletions", site.DataDirectory);
@@ -328,6 +333,9 @@ public sealed partial class DiaryIdentityApiTests
         Assert.Equal(0L, await ScalarAsync(restored, "SELECT count(*) FROM diary_meal_photos WHERE meal_id = $id", aliceMeal));
         Assert.Equal(bobPhoto, Assert.IsType<byte[]>(await ScalarAsync(restored,
             "SELECT jpeg_data FROM diary_meal_photos WHERE meal_id = $id", bobMeal)));
+        Assert.Equal(0L, await ScalarAsync(restored, "SELECT count(*) FROM diary_meal_photo_embeddings WHERE meal_id = $id", aliceMeal));
+        Assert.Equal(bobVector,
+            await ScalarAsync(restored, "SELECT hex(vector) FROM diary_meal_photo_embeddings WHERE meal_id = $id", bobMeal));
         Assert.Equal(0L, await ScalarAsync(restored, "SELECT count(*) FROM pragma_foreign_key_check"));
     }
 
@@ -361,7 +369,8 @@ public sealed partial class DiaryIdentityApiTests
         await AttachPhotoAsync(existing, mealId, InferenceApiTests.Encode(16, 16, SKEncodedImageFormat.Jpeg));
         var kept = await FetchPhotoAsync(existing, mealId);
         await using var dbAfter = IdentityTestSite.OpenDatabase(upgraded);
-        Assert.Equal(PhotoMigration, await ScalarAsync(dbAfter, "SELECT max(MigrationId) FROM __diary_migrations"));
+        Assert.Equal(1L, await ScalarAsync(dbAfter, "SELECT count(*) FROM __diary_migrations WHERE MigrationId = $id", PhotoMigration));
+        Assert.Equal(PhotoEmbeddingsMigration, await ScalarAsync(dbAfter, "SELECT max(MigrationId) FROM __diary_migrations"));
         var oversize = await Assert.ThrowsAsync<SqliteException>(() => ScalarAsync(dbAfter,
             "UPDATE diary_meal_photos SET jpeg_data = zeroblob(2097153) WHERE meal_id = $id", mealId));
         Assert.Equal(275, oversize.SqliteExtendedErrorCode); // SQLITE_CONSTRAINT_CHECK

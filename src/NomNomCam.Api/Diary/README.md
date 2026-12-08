@@ -184,9 +184,9 @@ are `Cache-Control: private, no-store`.
 
 Only explicit multipart confirmation or `PUT /meals/{mealId}/photo` retains
 an image. Selection, analysis, chat, opening a correction, and reusing a past
-meal never copy one into a new entry. Retention does not call an inference
-provider or pass a kept photo to a model. Photo-only updates don't change meal
-versions or nutrition data.
+meal never copy one into a new entry. Retention never sends an image to Ollama
+or a remote provider; it can index the kept JPEG using the in-process CPU
+encoder. Photo-only updates don't change meal versions or nutrition data.
 
 Upload one still JPEG, PNG or WebP (up to 10 MiB and 24 megapixels; multipart
 body up to 10 MiB + 8 KiB). Upload and sanitation have a 30-second budget.
@@ -196,6 +196,14 @@ original, filename or metadata. Malformed multipart returns `400`, unsupported
 image types `415`, damaged images `422`, size limit violations `413`, and
 upload timeouts `408`. The authenticated owner gets the JPEG with
 `Cache-Control: private, no-store` and `X-Content-Type-Options: nosniff`.
+
+Authenticated `POST /meals/photo-matches` accepts one multipart `image` under
+the same limits. It returns `{candidates:[{mealId,title,diaryDate}]}` (up to
+three possible repeats, most similar first) or `{candidates:[]}` when there is
+no strong match in the indexed photos. An unavailable encoder returns `503
+photo_matches_unavailable`, not a no-match result. The request creates no
+draft, meal, photo or saved feature; a candidate is not a recipe or portion
+estimate. See [model, limits and benchmark](../../../docs/photo-matching.md).
 
 ### Hosting and storage
 
@@ -216,9 +224,10 @@ queries use the owner/date index and filter snapshots before returning a
 limited page; no search table or migration is needed.
 The indexed live meal row holds the current confirmed snapshot and totals.
 One optional JPEG lives in `diary_meal_photos`, tied to the meal by a composite
-owner/meal foreign key. Deleting a meal removes its snapshot, photo and open
-correction drafts. Account deletion (including offline replay) cascades through
-meals to photos. See [encrypted backup and restore handling](../../../docs/operations.md#cold-backup-deletion-ledger-and-restore).
+owner/meal foreign key. `diary_meal_photo_embeddings` has a composite foreign
+key to that photo and an owner/model-version index. Removing the photo,
+deleting the meal, or deleting its account (including offline replay) also
+removes the feature row. See [encrypted backup and restore handling](../../../docs/operations.md#cold-backup-deletion-ledger-and-restore).
 The only retained confirmation data is opaque IDs, keys and revisions/versions,
 for exact retries while the account exists. Row deletion doesn't scrub old
 backups or forensic copies of the SQLite files.

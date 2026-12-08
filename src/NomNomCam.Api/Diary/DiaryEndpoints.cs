@@ -34,6 +34,7 @@ public static class DiaryEndpoints
         diary.MapPost("/drafts/{draftId}/confirm", ConfirmDraft);
         diary.MapGet("/diary", GetDiary);
         diary.MapGet("/meals", GetHistory);
+        diary.MapPost("/meals/photo-matches", MatchMealPhoto);
         diary.MapGet("/meals/{mealId}", GetMeal);
         diary.MapGet("/meals/{mealId}/photo", GetMealPhoto);
         diary.MapPut("/meals/{mealId}/photo", PutMealPhoto);
@@ -87,7 +88,7 @@ public static class DiaryEndpoints
             return Results.NoContent();
         });
 
-    private static Task<IResult> ConfirmDraft(HttpContext http, string draftId, DiaryStore store) => Handle(http,
+    private static Task<IResult> ConfirmDraft(HttpContext http, string draftId, DiaryStore store, PhotoMatchIndex matches) => Handle(http,
         async (owner, ct) =>
         {
             var header = http.Request.Headers["Idempotency-Key"];
@@ -102,7 +103,8 @@ public static class DiaryEndpoints
             {
                 var id = ResourceId(draftId);
                 var (revision, jpeg) = await ReadKeptPhotoAsync(http.Request, withRevision: true, ct);
-                return Results.Ok(await store.ConfirmAsync(owner, id, revision, key, ct, jpeg));
+                var photo = await matches.PrepareKeptPhotoAsync(jpeg, ct);
+                return Results.Ok(await store.ConfirmAsync(owner, id, revision, key, ct, photo));
             }
 
             var input = await ReadBody<ConfirmDraftInput>(http, ct);
@@ -142,15 +144,16 @@ public static class DiaryEndpoints
             return Results.Bytes(jpeg, "image/jpeg");
         });
 
-    private static Task<IResult> PutMealPhoto(HttpContext http, string mealId, DiaryStore store) => Handle(http,
+    private static Task<IResult> PutMealPhoto(HttpContext http, string mealId, DiaryStore store, PhotoMatchIndex matches) => Handle(http,
         async (owner, ct) =>
         {
             var id = ResourceId(mealId);
             await store.RequireMealAsync(owner, id, ct);
             OnlyQuery(http);
             var (_, jpeg) = await ReadKeptPhotoAsync(http.Request, withRevision: false, ct);
+            var photo = await matches.PrepareKeptPhotoAsync(jpeg, ct);
             // Recheck the meal under the same writer lock as attachment; it may have been deleted during upload.
-            await store.PutPhotoAsync(owner, id, jpeg, ct);
+            await store.PutPhotoAsync(owner, id, photo, ct);
             return Results.NoContent();
         });
 
@@ -159,6 +162,14 @@ public static class DiaryEndpoints
         {
             await store.DeletePhotoAsync(owner, ResourceId(mealId), ct);
             return Results.NoContent();
+        });
+
+    private static Task<IResult> MatchMealPhoto(HttpContext http, PhotoMatchIndex matches) => Handle(http,
+        async (owner, ct) =>
+        {
+            OnlyQuery(http);
+            var (_, jpeg) = await ReadKeptPhotoAsync(http.Request, withRevision: false, ct);
+            return Results.Ok(new { candidates = await matches.FindAsync(owner, jpeg, ct) });
         });
 
     private static async Task<(int Revision, byte[] Jpeg)> ReadKeptPhotoAsync(HttpRequest request, bool withRevision,

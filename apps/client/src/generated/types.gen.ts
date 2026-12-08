@@ -265,6 +265,16 @@ export type MenuItemTextV1 = {
     description: string;
 };
 
+export type DiaryPhotoMatchesV1 = {
+    candidates: Array<DiaryPhotoMatchV1>;
+};
+
+export type DiaryPhotoMatchV1 = {
+    mealId: string;
+    title: string;
+    diaryDate: string;
+};
+
 export type DiaryPortionV1 = {
     quantity: number;
     /**
@@ -1470,6 +1480,78 @@ export type ListDiaryMealsResponses = {
 };
 
 export type ListDiaryMealsResponse = ListDiaryMealsResponses[keyof ListDiaryMealsResponses];
+
+export type FindDiaryPhotoMatchesData = {
+    body: {
+        /**
+         * One JPEG, PNG or WebP image, up to 10 MiB.
+         */
+        image: Blob | File;
+    };
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/meals/photo-matches';
+};
+
+export type FindDiaryPhotoMatchesErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    408: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    413: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    415: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    422: ApiProblemV1;
+    /**
+     * Local encoder disabled, busy, or unavailable (photo_matches_unavailable), or diary busy (diary_busy). This is not a no-match result.
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type FindDiaryPhotoMatchesError = FindDiaryPhotoMatchesErrors[keyof FindDiaryPhotoMatchesErrors];
+
+export type FindDiaryPhotoMatchesResponses = {
+    /**
+     * Up to three possible repeats, most similar first; an empty list means no strong candidate among the indexed photos.
+     */
+    200: DiaryPhotoMatchesV1;
+};
+
+export type FindDiaryPhotoMatchesResponse = FindDiaryPhotoMatchesResponses[keyof FindDiaryPhotoMatchesResponses];
 
 export type DeleteDiaryMealData = {
     body?: never;

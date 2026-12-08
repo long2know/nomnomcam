@@ -582,6 +582,61 @@
         }
       }
     },
+    "/api/v1/meals/photo-matches": {
+      "post": {
+        "operationId": "findDiaryPhotoMatches",
+        "summary": "Suggest visually similar meals with photos kept by this account",
+        "description": "Compares a transient query against only this account's indexed kept meal photos using the local CPU encoder. No upload or feature is saved, no model server is called, and no meal or draft changes. A suggestion does not establish a recipe or portion.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["image"],
+                "properties": {
+                  "image": { "type": "string", "format": "binary", "description": "One JPEG, PNG or WebP image, up to 10 MiB." }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Up to three possible repeats, most similar first; an empty list means no strong candidate among the indexed photos.",
+            "headers": {
+              "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DiaryPhotoMatchesV1" } } }
+          },
+          "400": { "$ref": "#/components/responses/ApiProblem" },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "403": { "$ref": "#/components/responses/ApiProblem" },
+          "408": { "$ref": "#/components/responses/ApiProblem" },
+          "413": { "$ref": "#/components/responses/ApiProblem" },
+          "415": { "$ref": "#/components/responses/ApiProblem" },
+          "422": { "$ref": "#/components/responses/ApiProblem" },
+          "503": {
+            "description": "Local encoder disabled, busy, or unavailable (photo_matches_unavailable), or diary busy (diary_busy). This is not a no-match result.",
+            "headers": {
+              "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+            },
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/ApiProblemV1" } }
+            }
+          },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
     "/api/v1/meals/{mealId}": {
       "parameters": [{ "$ref": "#/components/parameters/MealId" }],
       "get": {
@@ -1266,6 +1321,27 @@
         "properties": {
           "name": { "type": "string", "minLength": 1, "maxLength": 120 },
           "description": { "type": "string", "maxLength": 240, "description": "Empty when no description is printed." }
+        }
+      },
+      "DiaryPhotoMatchesV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["candidates"],
+        "properties": {
+          "candidates": {
+            "type": "array", "maxItems": 3,
+            "items": { "$ref": "#/components/schemas/DiaryPhotoMatchV1" }
+          }
+        }
+      },
+      "DiaryPhotoMatchV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["mealId", "title", "diaryDate"],
+        "properties": {
+          "mealId": { "type": "string", "format": "uuid" },
+          "title": { "type": "string" },
+          "diaryDate": { "type": "string", "format": "date" }
         }
       },
       "DiaryPortionV1": {

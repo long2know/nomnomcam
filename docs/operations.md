@@ -168,10 +168,11 @@ mount. Use recent Docker (28+ for loopback publish isolation).
   framing) and a `130s` upstream read timeout only to plate analysis and
   optional-photo confirmation (`/nomnomcam/api/v1/drafts/<id>/analyze` and
   `/nomnomcam/api/v1/drafts/<id>/confirm`), menu lookup
-  (`/nomnomcam/api/v1/inference/menu-photo`), and
+  (`/nomnomcam/api/v1/inference/menu-photo`), private photo matching
+  (`/nomnomcam/api/v1/meals/photo-matches`), and
   the owner-only meal photo route (`/nomnomcam/api/v1/meals/<id>/photo`).
   The app still enforces JSON and image body limits, the 120-second inference
-  budget, and a 30-second upload and sanitation budget on kept photos.
+  budget, and a 30-second upload and sanitation budget on kept and matching photos.
   Leave other routes and limits unchanged and match the same paths if using
   an alternate mount. Keep upload bodies out of proxy logs and captures.
 - Reject unapproved `Host` at the proxy, then pass the original allowlisted
@@ -335,14 +336,22 @@ version, source revision, and applied identity/diary migration IDs with it.
 Do not include the SMTP password or registry credentials.
 
 Explicitly kept meal photos are sanitized JPEGs inside the same SQLite DB
-(at most 2 MiB each), not files served by the proxy. The app does not encrypt
+(at most 2 MiB each), not files served by the proxy. When the local matcher
+is available, a kept photo also receives a private versioned feature vector.
+Query photos and query features are never saved. The app does not encrypt
 the DB; protect the DB, WAL and backups with encrypted storage and restricted
-access. Removing a photo, meal or account deletes its live row, not bytes in
-past backups, sidecars or forensic copies. Offline account-deletion replay
-cascades to that account's kept photos on the staged copy. The ledger does not
-track individual meal or photo removals for active accounts; an older restore
-can contain them. Apply known individual removals before exposing a staged
-restore, and expire past copies under the same backup policy.
+access. Removing a photo, meal or account deletes the live photo and its
+features, not bytes in past backups, sidecars or forensic copies. Offline
+account-deletion replay cascades to that account's kept photos and features
+on the staged copy. The ledger does not track individual meal or photo
+removals for active accounts; an older restore can contain them. Apply known
+individual removals before exposing a staged restore, and expire past copies
+under the same backup policy.
+
+The [local photo repeat matcher](photo-matching.md) needs no Ollama or GPU and
+does not affect readiness. To disable it or change its CPU budget, set
+`NomNomCam__PhotoMatch__Enabled`, `NomNomCam__PhotoMatch__CpuThreads` or
+`NomNomCam__PhotoMatch__TimeoutSeconds` in the app process environment and restart.
 
 ### Snapshot before a migration
 

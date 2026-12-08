@@ -8,6 +8,7 @@ public sealed class DiaryDbContext(DbContextOptions<DiaryDbContext> options) : D
     internal DbSet<DraftRow> Drafts => Set<DraftRow>();
     internal DbSet<MealRow> Meals => Set<MealRow>();
     internal DbSet<MealPhotoRow> MealPhotos => Set<MealPhotoRow>();
+    internal DbSet<MealPhotoEmbeddingRow> MealPhotoEmbeddings => Set<MealPhotoEmbeddingRow>();
     internal DbSet<ConfirmationRow> Confirmations => Set<ConfirmationRow>();
     internal DbSet<ReceiptRow> Receipts => Set<ReceiptRow>();
 
@@ -95,6 +96,20 @@ public sealed class DiaryDbContext(DbContextOptions<DiaryDbContext> options) : D
             photo.HasOne<MealRow>().WithOne().HasForeignKey<MealPhotoRow>(x => new { x.OwnerId, x.MealId })
                 .OnDelete(DeleteBehavior.Cascade);
         });
+
+        model.Entity<MealPhotoEmbeddingRow>(embedding =>
+        {
+            embedding.ToTable("diary_meal_photo_embeddings", table => table.HasCheckConstraint(
+                "CK_diary_meal_photo_embeddings_vector_size", "length(vector) BETWEEN 4 AND 8192 AND length(vector) % 4 = 0"));
+            embedding.HasKey(x => new { x.OwnerId, x.MealId });
+            embedding.Property(x => x.OwnerId).HasColumnName("owner_id");
+            embedding.Property(x => x.MealId).HasColumnName("meal_id");
+            embedding.Property(x => x.ModelVersion).HasColumnName("model_version").IsRequired();
+            embedding.Property(x => x.Vector).HasColumnName("vector").IsRequired();
+            embedding.HasIndex(x => new { x.OwnerId, x.ModelVersion });
+            embedding.HasOne<MealPhotoRow>().WithOne().HasForeignKey<MealPhotoEmbeddingRow>(x => new { x.OwnerId, x.MealId })
+                .OnDelete(DeleteBehavior.Cascade);
+        });
     }
 }
 
@@ -154,4 +169,12 @@ internal sealed class MealPhotoRow
     public required string OwnerId { get; init; }
     public required string MealId { get; init; }
     public required byte[] Jpeg { get; init; }
+}
+
+internal sealed class MealPhotoEmbeddingRow
+{
+    public required string OwnerId { get; init; }
+    public required string MealId { get; init; }
+    public required string ModelVersion { get; init; }
+    public required byte[] Vector { get; init; }
 }
