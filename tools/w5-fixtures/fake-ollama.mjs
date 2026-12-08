@@ -45,7 +45,7 @@ const measuredRice = {
   questions: [],
 };
 
-const server = createServer(async (req, res) => {
+export const server = createServer(async (req, res) => {
   const respond = (status, body) => res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
   const scope = new AbortController();
   res.once("close", () => scope.abort());

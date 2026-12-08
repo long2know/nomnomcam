@@ -1,0 +1,19 @@
+# Test only. Layer on production, with a copy of the stopped synthetic W6 bind.
+services:
+  nomnomcam:
+    image: ${W6_CANDIDATE_ID:?Load the qualified candidate}
+    pull_policy: never
+    network_mode: none
+    ports: !reset []
+    restart: "no"
+    logging:
+      driver: "none"
+    environment:
+      NomNomCam__AI__Enabled: "true"
+      NomNomCam__AI__CloudAllowed: "false"
+      NomNomCam__AI__Routes__AnalyzePhoto: local
+      NomNomCam__AI__Routes__ProposeEdit: local
+      NomNomCam__AI__Profiles__local__Driver: Ollama
+      NomNomCam__AI__Profiles__local__Endpoint: http://127.0.0.1:11434
+      NomNomCam__AI__Profiles__local__Model: ${W6_LOCAL_MODEL:?Set the local fixture model}
+      NomNomCam__AI__Profiles__local__Threads: ${W6_LOCAL_THREADS:?Set the local fixture threads}

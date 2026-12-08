@@ -39,8 +39,7 @@ class ProductionComposeTests(unittest.TestCase):
         self.password.write_text("synthetic-test-password\n")
         self.password.chmod(0o600)
         self.env = {
-            **{name: value for name, value in os.environ.items()
-               if name != "BASE_URL" and not name.startswith(("NOMNOMCAM_", "NomNomCam__", "DEVBOX_OLLAMA_"))},
+            "PATH": os.environ["PATH"], "HOME": scratch.name,
             "DOCKER_CONFIG": str(Path(scratch.name) / "docker-cli"),
             "DOCKER_DATA": str(self.install.parent),
         }
@@ -99,6 +98,7 @@ class ProductionComposeTests(unittest.TestCase):
         self.assertEqual(app["environment"], {
             "ASPNETCORE_ENVIRONMENT": "Production", "BASE_URL": "/nomnomcam",
             "NomNomCam__DataDirectory": "/data", "NomNomCam__BehindHttpsProxy": "true",
+            "NomNomCam__Copilot__Enabled": "false", "NomNomCam__Copilot__ClientId": "",
             "NomNomCam__Accounts__Enabled": "false", "NomNomCam__Smtp__Enabled": "false",
             "NomNomCam__Smtp__Host": "mail.gmx.com", "NomNomCam__Smtp__Port": "587",
             "NomNomCam__Smtp__Security": "starttls", "NomNomCam__Smtp__Username": "",
@@ -338,8 +338,90 @@ class ProductionComposeTests(unittest.TestCase):
         result = verify([*mounts, {**smtp, "Destination": "/unexpected"}])
         self.assertEqual((result.returncode, result.stdout.strip()), (1, "false"))
 
+    def test_offline_inference_runs_only_the_candidate_and_synthetic_bind(self):
+        self.env.update(W6_CANDIDATE_ID=DIGEST, W6_LOCAL_MODEL="synthetic:local", W6_LOCAL_THREADS="4")
+        overlay = "tools/w6/compose-offline.yaml"
+        config = self.rendered(override=overlay, use_settings=True)
+        self.assertEqual(list(config["services"]), ["nomnomcam"])
+        app = config["services"]["nomnomcam"]
+        self.assertEqual((app["image"], app["pull_policy"], app["user"]), (DIGEST, "never", "1000:1000"))
+        self.assertEqual(app["network_mode"], "none")
+        self.assertFalse(app.get("ports") or app.get("networks") or app.get("build"))
+        self.assertEqual(app["logging"]["driver"], "none")
+        env = app["environment"]
+        self.assertEqual((env["NomNomCam__Copilot__Enabled"], env["NomNomCam__Copilot__ClientId"]), ("false", ""))
+        self.assertEqual(env["NomNomCam__AI__Profiles__local__Endpoint"], "http://127.0.0.1:11434")
+        self.assertEqual(env["NomNomCam__AI__CloudAllowed"], "false")
+        self.env.update(NOMNOMCAM_COPILOT_ENABLED="true", NOMNOMCAM_COPILOT_CLIENT_ID="Iv23syntheticApp")
+        enabled = self.rendered(override=overlay, use_settings=True)
+        env.update(NomNomCam__Copilot__Enabled="true", NomNomCam__Copilot__ClientId="Iv23syntheticApp")
+        self.assertEqual(enabled, config, "The operator opt-in should change only the connector configuration")
+
+        data = str(self.install / "data")
+        mounts = [{"Type": volume["type"], "Source": volume["source"], "Destination": volume["target"],
+                   "RW": not volume.get("read_only", False)} for volume in app["volumes"]]
+        runtime = {"Image": app["image"], "Config": {"User": app["user"], "Env": [
+                       "COPILOT_TELEMETRY_DISABLED=true", *(f"{k}={v}" for k, v in env.items())]},
+                   "Mounts": mounts, "HostConfig": {"NetworkMode": app["network_mode"], "Privileged": False,
+                       "LogConfig": {"Type": app["logging"]["driver"]},
+                       "CapDrop": app["cap_drop"], "SecurityOpt": app["security_opt"]}}
+
+        def verify(container):
+            return subprocess.run(["jq", "-e", "--arg", "id", DIGEST, "--arg", "data", data,
+                                   "-f", ROOT / "tools/w6/check-offline-container.jq"], input=json.dumps([container]),
+                                  text=True, capture_output=True)
+
+        self.assertEqual(verify(runtime).stdout.strip(), "true")
+        for mutation in [
+            {"Image": "sha256:" + "b" * 64},
+            {"HostConfig": {**runtime["HostConfig"], "NetworkMode": "default"}},
+            {"Mounts": [*mounts, {**mounts[0], "Destination": "/home/app"}]},
+            {"Config": {**runtime["Config"], "Env": [*runtime["Config"]["Env"], "GH_TOKEN=fixture-only"]}},
+            {"Config": {**runtime["Config"], "Env": ["COPILOT_TELEMETRY_DISABLED=false"]}},
+        ]:
+            with self.subTest(field=next(iter(mutation))):
+                result = verify({**runtime, **mutation})
+                self.assertEqual((result.returncode, result.stdout.strip()), (1, "false"))
+
 
 class ProductionGateFixtureTests(unittest.TestCase):
+    def test_native_probe_requires_version_callback_and_clean_exit_without_forwarding_credentials(self):
+        marker = "Copilot SDK in-process runtime 1.0.122 is available."
+        with tempfile.TemporaryDirectory(prefix="w6-native-", dir=ROOT) as directory:
+            fixture = Path(directory)
+            docker = fixture / "docker"
+            docker.write_text("""#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+root = Path(__file__).parent
+if sys.argv[1] != "run":
+    sys.exit(1)
+(root / "invocation").write_text(json.dumps([sys.argv[2:], sorted(os.environ)]))
+output, code = json.loads((root / "result").read_text())
+print(output)
+print("private-fixture-diagnostic", file=sys.stderr)
+sys.exit(code)
+""")
+            docker.chmod(0o700)
+            env = {"PATH": f"{fixture}:{os.environ['PATH']}", "HOME": str(fixture), "DOCKER_HOST": "unix:///fixture.sock",
+                   "GH_TOKEN": "synthetic-only", "GITHUB_TOKEN": "synthetic-only", "HTTPS_PROXY": "unused"}
+            for output, code, passed in [(marker, 0, True), (marker, 1, False), ("healthy", 0, False),
+                                         (marker.replace("1.0.122", "0.0.0"), 0, False)]:
+                with self.subTest(output=output, code=code):
+                    (fixture / "result").write_text(json.dumps([output, code]))
+                    result = subprocess.run(["bash", ROOT / "tools/w6/copilot-runtime-probe.sh", DIGEST],
+                                            env=env, text=True, capture_output=True)
+                    self.assertEqual(result.returncode == 0, passed, result.stderr)
+                    args, names = json.loads((fixture / "invocation").read_text())
+                    self.assertEqual(args[-2:], [DIGEST, "--copilot-runtime-probe"])
+                    self.assertEqual(args[args.index("--network") + 1], "none")
+                    self.assertEqual(args[args.index("--user") + 1], "1000:1000")
+                    self.assertEqual({args[i + 1] for i, flag in enumerate(args) if flag == "--env"},
+                                     {"HOME=/scratch", "TMPDIR=/scratch"})
+                    self.assertFalse({"--mount", "-v", "--env-file"}.intersection(args))
+                    self.assertFalse({"GH_TOKEN", "GITHUB_TOKEN", "HTTPS_PROXY"}.intersection(names))
+                    self.assertNotIn("private-fixture-diagnostic", result.stdout + result.stderr)
+
     def test_browser_failure_diagnostics_only_emit_allowlisted_fields(self):
         with tempfile.TemporaryDirectory(prefix="w6-logs-", dir=ROOT) as directory:
             tap, app = (Path(directory) / name for name in ("tap.log", "app.log"))
@@ -353,7 +435,11 @@ not ok 1 - the private browser diary drafts, logs, corrects and deletes against 
     at suite (/private/runner-path/apps/client/test/diary.test.mjs:30:45)
     at hidden-fixture-password (/private/raw-payload.mjs:123456:1)
   ...
-not ok 2 - fixture@example.test hidden-fixture-password
+not ok 2 - the mounted Account shows the private GitHub approval, cancel, connect, and disconnect states
+  ---
+  error: TEST-CODE private fixture description
+  ...
+not ok 3 - fixture@example.test hidden-fixture-password
 """)
             app.write_text("warn: NomNomCam.Api.Identity.SmtpIdentityMail[0]\n"
                            "      NomNomCam email delivery failed.\n"
@@ -363,6 +449,7 @@ not ok 2 - fixture@example.test hidden-fixture-password
             self.assertEqual(result.stdout.splitlines(), [
                 "W6 browser failure: test=private-diary phase=mail-delivery-wait "
                 "source=e2e-helpers.mjs:59:10,diary.test.mjs:30:45",
+                "W6 browser failure: test=account-connector phase=assertion source=unavailable",
                 "W6 SMTP warning: delivery-failed",
             ])
             self.assertEqual(result.stderr, "")

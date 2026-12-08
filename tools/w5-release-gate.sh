@@ -73,9 +73,12 @@ curl --silent --show-error --fail --max-time 5 --retry 8 --retry-connrefused "$W
 printf 'Testing candidate %s with isolated W5 fixtures.\n' "$W6_CANDIDATE_ID"
 
 for browser in chromium webkit; do
-  for spec in inference kept-photo menu-photo meal-intake; do
+  for spec in inference kept-photo menu-photo meal-intake model-selection; do
     log="$work/$browser-$spec.tap"
-    NOMNOMCAM_TEST_BROWSER="$browser" node --test --test-reporter=tap "apps/client/test/$spec.test.mjs" | tee "$log"
+    if ! NOMNOMCAM_TEST_BROWSER="$browser" node --test --test-reporter=tap "apps/client/test/$spec.test.mjs" 2>&1 |
+         grep -E '^ok [0-9]+ - |^# (pass|skipped) [0-9]+$' > "$log"; then
+      die "W5 $spec live acceptance failed on $browser (private diagnostics withheld)."
+    fi
     case "$spec" in
       inference) scenarios=(
         'photo and one-row edit review stay unlogged until one explicit confirmation'
@@ -91,6 +94,12 @@ for browser in chromium webkit; do
         'Add Meal barcode decodes local pixels and adds one USDA label serving only on Use'
         'Add Meal recipe reads photo and pasted text and reviews half of one of four portions'
         'Add Meal restaurant uses published fractional serving nutrition and preserves notebook details'
+      );;
+      model-selection) scenarios=(
+        'one second photo, optional advisory and independently consented text chat use the chosen signed review'
+        'canceling an in-flight comparison and disconnecting never replace the photo or revive an old proof'
+        'menu and recipe inference require one confirmation while catalog and portion operations stay private'
+        'hosted photo comparison excludes duplicate models and retains the signed first review on quota failure'
       );;
     esac
     grep -qx "# pass ${#scenarios[@]}" "$log" && grep -qx '# skipped 0' "$log" ||

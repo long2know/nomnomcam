@@ -3,94 +3,27 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { getMailCode, localServiceUrl, readMailCode, readMailpit } from '../../apps/client/test/e2e-helpers.mjs';
+import { GateError, privateClient, privateRequest, require, syntheticAddress } from './private-api.mjs';
 
 const [phase, work, extra] = process.argv.slice(2);
 const apiBase = '/api/v1';
-const api = `/nomnomcam${apiBase}`;
 const sessionCookie = '__Secure-NomNomCam.Session.v1';
 const stateFile = join(work, 'accounts.json');
-const syntheticAddress = /[a-z0-9._%+-]+@example\.test\b/i;
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const nutrition = { kcalMilli: 123000, carbsMg: 18000, proteinMg: 7000, fatMg: 3000 };
 const totalsMatch = value => Object.entries(nutrition).every(([key, amount]) => value?.[key] === amount);
 let app;
 let mailpit;
 
-class GateError extends Error {}
-
-function require(condition, message) {
-  if (!condition) throw new GateError(message);
-}
+const request = (path, { target = app, ...options } = {}) => privateRequest(target, path, options);
+const client = cookie => privateClient(app, cookie);
 
 function containsCode(text, code) {
   return new RegExp(`(?<![a-f0-9])${code}(?![a-f0-9])`, 'i').test(text);
 }
 
-async function request(path, { status = 200, method = 'GET', body, headers, reason, target = app } = {}) {
-  const label = `${method} ${path.replace(/[a-f0-9-]{36}/g, ':id')}`;
-  let response;
-  try {
-    response = await fetch(new URL(`${api}${path}`, target), {
-      method, headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...headers },
-      body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual', signal: AbortSignal.timeout(15_000),
-    });
-  } catch {
-    throw new GateError(`${label} did not reach the local app`);
-  }
-  require(response.status === status, `${label} returned ${response.status}, expected ${status}`);
-  const requestId = response.headers.get('x-request-id');
-  require(requestId && response.headers.get('cache-control') === 'private, no-store', `${label} is missing the request ID or private no-store`);
-  const text = await response.text();
-  const wire = `${text}\n${[...response.headers].map(([key, value]) => `${key}: ${value}`).join('\n')}`;
-  require(!syntheticAddress.test(wire), `${label} echoed a synthetic address`);
-  const cookies = response.headers.getSetCookie();
-  if (status === 204) {
-    require(!text, `${label} returned a body with 204`);
-    return { cookies };
-  }
-  const type = status >= 400 ? /^application\/problem\+json\b/ : /^application\/json\b/;
-  require(type.test(response.headers.get('content-type') ?? ''), `${label} returned the wrong content type`);
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    throw new GateError(`${label} did not return valid JSON`);
-  }
-  if (reason) require(data.code === reason && data.status === status && data.requestId === requestId,
-    `${label} did not return the expected safe problem`);
-  return { data, cookies, wire };
-}
-
-function client(initialCookie = '') {
-  const jar = new Map(initialCookie.split('; ').filter(Boolean).map(pair => pair.split(/=(.*)/s, 2)));
-  const header = () => [...jar].map(([key, value]) => `${key}=${value}`).join('; ');
-  let csrf;
-  return {
-    cookie: header,
-    async call(path, options = {}) {
-      const { method = 'GET', headers = {} } = options;
-      const write = method !== 'GET';
-      const result = await request(path, { ...options, headers: {
-        ...(write ? { Origin: app.origin, 'X-CSRF-Token': csrf } : {}), Cookie: header(), ...headers,
-      } });
-      for (const raw of result.cookies) {
-        const [name, value] = raw.split(';', 1)[0].split(/=(.*)/s, 2);
-        if (value) jar.set(name, value);
-        else jar.delete(name);
-      }
-      return result;
-    },
-    async bootstrap(authenticated, zone = authenticated ? 'Etc/UTC' : null, headers) {
-      const { data } = await this.call('/auth/session', { headers });
-      require(data.authenticated === authenticated && data.available === true && data.timeZone === zone &&
-        typeof data.csrfToken === 'string' && data.csrfToken.length > 0, 'HTTPS sign-in bootstrap did not match the account state');
-      csrf = data.csrfToken;
-    },
-  };
-}
-
 async function challenge(browser, email, purpose, previous) {
-  const { data, wire } = await browser.call('/auth/code', { method: 'POST', status: 202, body: { email, purpose } });
+  const { data, wire } = await browser.call('/auth/code', { method: 'POST', status: 202, body: { email, purpose }, checkEcho: true });
   const requestedAt = Date.now();
   require(data.status === 'requested' && uuid.test(data.challengeId) && data.expiresInSeconds === 600 &&
     Object.keys(data).length === 3, 'OTP challenge returned unexpected fields');
@@ -112,7 +45,7 @@ async function signIn(browser, email, zone = 'Etc/UTC', previous, checkIsolation
     await anotherBrowser.bootstrap(false);
     await anotherBrowser.call('/auth/verify', { method: 'POST', body: verification, status: 400, reason: 'invalid_challenge' });
   }
-  const { data, cookies, wire } = await browser.call('/auth/verify', { method: 'POST', body: verification });
+  const { data, cookies, wire } = await browser.call('/auth/verify', { method: 'POST', body: verification, checkEcho: true });
   require(data.status === 'verified' && data.timeZone === zone && Object.keys(data).length === 2 &&
     !containsCode(wire, verification.code), 'Verified sign-in did not return a minimal private response');
   const cookie = cookies.find(value => value.startsWith(`${sessionCookie}=`));
