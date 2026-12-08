@@ -73,8 +73,8 @@ export const server = createServer(async (req, res) => {
       assert.deepEqual(input.format, aliasFormat);
       assert.equal(images, undefined);
       assert.equal(input.options.num_predict, 120);
-      assert.equal(content, "Synthetic public dumpling");
-      return complete({ terms: ["pork soup dumplings"] });
+      assert.equal(content, "Synthetic public pork dumpling");
+      return complete({ terms: ["pork soup dumplings", "pork xiaolongbao", "chicken soup dumplings"] });
     }
     if (images && input.format?.title === reviewerFormat.title) {
       assert.deepEqual(input.format, reviewerFormat);

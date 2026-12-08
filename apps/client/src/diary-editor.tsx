@@ -19,6 +19,7 @@ import type {
 import { EatenAtEditor, ManualItemEditor } from "./meal-editor";
 import { rejectedPhotoUpload } from "./meal-photo-requests";
 import { MenuIntake } from "./menu-intake";
+import { PublicFoodResearch } from "./public-food-research";
 import { formatPortion, portionUnitLabel } from "./nutrition";
 import { KeepPhotoChoice, supportsPhoto } from "./photo-picker";
 import { RecipeIntake } from "./recipe-intake";
@@ -261,7 +262,8 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
         {intakeNotice && <Message error={intakeNotice.error}>{intakeNotice.message}</Message>}
         {mode !== "photo" && mode !== "chat" && mode !== "manual" && (
           <LedgerSection key={`intake-${assistantVersion}`}>
-            {mode === "menu" && <MenuIntake disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
+            {mode === "menu" && <MenuIntake disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake}
+              research={<PublicFoodResearch disabled={intakeDisabled || staleDraft || staleMeal} />} />}
             {mode === "barcode" && <BarcodeIntake inline disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
             {mode === "recipe" && <RecipeIntake inline disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
             {mode === "restaurant" && <RestaurantIntake disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
@@ -438,7 +440,7 @@ function FoodPicker({ item, disabled, onChange }: { item: ItemFields["catalog"];
       <Field label="Catalog food name" value={lookup.query} onChangeText={lookup.edit} maxLength={120} editable={!disabled}
         hint="Search local prepared foods, ingredients and packaged labels by name or brand." enterKeyHint="search"
         onSubmitEditing={() => { if (!disabled) lookup.search(); }} />
-      <Action variant="secondary" onPress={() => lookup.search()} disabled={disabled || lookup.read.loading}>Search foods</Action>
+      <Action variant="secondary" onPress={() => void lookup.search()} disabled={disabled || !!lookup.stage}>Search foods</Action>
       <FoodReferenceOptions lookup={lookup} selected={item.food} disabled={disabled} onSelect={select} />
       {item.food && (
         <>

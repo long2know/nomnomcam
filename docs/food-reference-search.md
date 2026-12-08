@@ -5,10 +5,13 @@ internet or asking an AI. In **Food lookup** or **Menu photo or text**, type a n
 or brand, then press **Search**. Typing does not send anything. On a menu photo, the extracted title uses
 the same lookup after you explicitly read the photo.
 
-**Auto · local catalog first** shows useful local names and aliases immediately; when there is no close
-reference it offers the selected model, but doesn't call it automatically. **Local catalog only** never asks
-a model. Changing the selected model doesn't change the lookup method. Results identify both the local source
-and whether a model supplied the wording. None of these methods silently browses.
+**Auto · local catalog first** returns useful local names and aliases without inference. Optionally authorize
+Ollama **for your next submitted search**: only if no close reference is found, the app requests one set of names
+and automatically searches up to three distinct compatible terms in the same local catalog. Or choose **Try
+alternate names automatically** after a weak result. You can cancel, retain your original query and results,
+or ask for wording only and choose a synonym yourself. Alternate results identify the actual model and search
+term; a matching suggested name is not an exact match to the original input. **Local catalog only** never asks
+a model. None of these methods silently browses or logs food.
 
 The chooser combines [prepared foods](fndds-catalog.md), [USDA ingredients](recipe-intake.md#bundled-usda-data),
 [branded labels](branded-barcode-catalog.md) and individually sourced manufacturer labels. **Exact name**
@@ -18,11 +21,15 @@ brand, filling and serving, then enter the amount actually eaten. Selecting a re
 a meal. If none fit, change the query or enter the label manually.
 
 **Suggest other names** is optional: local Ollama by default, or an authorized GitHub Copilot text model.
-GitHub starts with a **separate, blank public query** and shows the exact wording and model for a one-time
-confirmation. Only that query goes to the selected model; no photo, draft, search history, tools or browsing.
-It may use Copilot credits. No model is tried on failure. Choose one suggested term to search the local catalog.
+GitHub starts with a **separate, blank public query**. Type the public wording or explicitly choose **Use this
+search text**, then confirm the exact text and selected model for this request. Nothing is sent by copying.
+Only that query goes to the selected model; no photo, draft, search history, tools or browsing.
+It may use Copilot credits. No other model is tried on failure.
 Neither a Gemini key nor an external nutrition service is required. Model output never supplies calories,
 food IDs, piece weights, or source URLs.
+
+On the signed-in menu, **Published source research → Google Search or optional Gemini research** is separate.
+It opens with a blank public-food field, not the local search. Choosing this source does not send anything to Google.
 
 ## Worked example: xiao long bao
 

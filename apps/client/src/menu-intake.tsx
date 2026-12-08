@@ -40,7 +40,7 @@ export function MenuIntake({ disabled, onUse, research }: { disabled: boolean; o
           <Field label="Menu dish name" value={lookup.query} inputRef={queryInput} maxLength={120} editable={!disabled}
             hint="Search local references by dish, preparation, filling or brand. For a long description, try the dish name first."
             onChangeText={lookup.edit} onSubmitEditing={search} enterKeyHint="search" />
-          <Action variant="secondary" disabled={disabled || !lookup.query.trim() || lookup.read.loading} onPress={search}>Search menu names</Action>
+          <Action variant="secondary" disabled={disabled || !lookup.query.trim() || !!lookup.stage} onPress={search}>Search menu names</Action>
           <FoodReferenceOptions lookup={lookup} selected={food} disabled={disabled} menu onSelect={select} />
         </>}
       </View>

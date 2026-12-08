@@ -237,7 +237,7 @@ test("Add Meal restaurant uses published fractional serving nutrition and preser
 });
 
 test("Add Meal name searches offer sourced alternatives and scale only explicitly selected label pieces", { timeout: 65_000 }, async (t) => {
-  const { main, row, button, field, response, watch, unchangedDiary } = await addMeal(t);
+  const { page, main, row, button, field, response, watch, unchangedDiary } = await addMeal(t);
   const item = row(1);
   await button("Food lookup", item).click();
   const catalog = field("Catalog food name", item);
@@ -247,28 +247,55 @@ test("Add Meal name searches offer sourced alternatives and scale only explicitl
   await item.getByText(/Similar reference · Ingredient/).first().waitFor();
   await button("Onions, raw", item).waitFor();
   await item.getByText("Local catalog · No model used", { exact: true }).waitFor();
+  const arm = button("If needed, try other names with Ollama on my next search", item);
+  await catalog.fill("Pad Thai with chicken");
+  await arm.click();
+  await button("Search foods", item).click();
+  await item.getByText(/Exact name · Prepared food/).first().waitFor();
+  assert.equal(watch().filter(entry => entry.includes("/inference/food-aliases")).length, 0, "an armed Auto search stops on a good local hit");
+  assert.equal(await arm.getAttribute("aria-pressed"), "false", "approval applies only to the submitted search");
   await field("Lookup method", item).selectOption("catalog");
-  await catalog.fill("Synthetic public dumpling");
+  await catalog.fill("Synthetic public pork dumpling");
   assert.equal(await button("Onions, raw", item).count(), 0, "editing hides results for the old query");
   await button("Search foods", item).click();
   await item.getByText(/No local reference matched/).waitFor();
   assert.equal(await button("Suggest other names locally", item).count(), 0, "catalog-only never offers a provider");
   await field("Lookup method", item).selectOption("auto");
-  await button("Search foods", item).click();
+  await arm.click();
+  const start = watch().length;
   const model = response("/inference/food-aliases", "POST", 200);
-  await button("Suggest other names locally", item).click();
+  await button("Search foods", item).click();
   const aliasReply = await model;
-  assert.deepEqual(aliasReply.request().postDataJSON(), { query: "Synthetic public dumpling" });
+  assert.deepEqual(aliasReply.request().postDataJSON(), { query: "Synthetic public pork dumpling" });
   assert.equal(await aliasReply.request().headerValue("x-nomnomcam-inference-provider"), null);
-  await button("Search locally: pork soup dumplings", item).click();
   await button("MìLà Classic Pork Xiao Long Bao", item).waitFor();
+  assert.equal(await button("MìLà Classic Pork Xiao Long Bao", item).count(), 1);
+  assert.equal(await button("MILA · CHICKEN SOUP DUMPLINGS, CHICKEN", item).count(), 0, "a conflicting filling is not promoted by rephrasing");
+  assert.equal(await catalog.inputValue(), "Synthetic public pork dumpling");
+  assert.deepEqual(watch().slice(start), [
+    "GET /foods/references?query=Synthetic+public+pork+dumpling", "POST /inference/food-aliases",
+    "GET /foods/references?query=pork+soup+dumplings", "GET /foods/references?query=pork+xiaolongbao",
+  ], "one explicit turn, two distinct compatible local queries and no loop, web, or database write");
   await item.getByText("Local catalog · Search wording from Local · Ollama", { exact: true }).waitFor();
+  await page.route("**/api/v1/inference/food-aliases", route => route.fulfill({ status: 503, json: { code: "ai_unavailable" } }));
+  await button("Try alternate names automatically", item).click();
+  await item.getByText(/previous results are unchanged/).waitFor();
+  await button("MìLà Classic Pork Xiao Long Bao", item).waitFor();
+  await page.unroute("**/api/v1/inference/food-aliases");
   assert.equal(await field("Quantity", item).count(), 0, "no product or count is picked for the user");
   await button("Manual", item).click();
 
   await button("Menu photo or text").click();
   const group = main.getByRole("group", { name: "Type or paste a dish name" });
   const query = field("Menu dish name", group);
+  const researchStart = watch().length;
+  await query.fill("Private local text");
+  await field("Lookup method", group).selectOption("research");
+  assert.equal(await field("Public food name", group).count(), 0);
+  await field("Public research source", group).selectOption("google");
+  assert.equal(await field("Public food name", group).inputValue(), "");
+  assert.deepEqual(watch().slice(researchStart), [], "choosing Google merely mounts a blank public research field");
+  await field("Lookup method", group).selectOption("auto");
   await query.fill("steamed pork xiaolongbo");
   const before = watch();
   const search = response("/foods/references?query=steamed+pork+xiaolongbo&limit=30", "GET", 200);
