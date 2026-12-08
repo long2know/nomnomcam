@@ -5,7 +5,7 @@ namespace NomNomCam.Core.Diary;
 
 public sealed record FoodServing(string Unit, string Label, long? MilligramsPerUnit);
 
-public sealed record FoodAttribution(string Publisher, string Dataset, DateOnly PublishedOn, string Url,
+public sealed record FoodAttribution(string Publisher, string Dataset, DateOnly? PublishedOn, string Url,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? License = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LicenseUrl = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Revision = null,

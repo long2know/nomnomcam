@@ -58,7 +58,9 @@ public static class BrandedFoodCatalog
                 throw new InvalidDataException("Invalid bundled product code.");
             byGtin.Add(gtin, offset);
             byId.Add(id, offset);
-            offset += row.IndexOf((byte)'\n') + 1;
+            var endOfLine = row.IndexOf((byte)'\n');
+            if (endOfLine < 0) throw new InvalidDataException("Truncated bundled product row.");
+            offset += endOfLine + 1;
         }
         return new(byGtin, byId);
     }

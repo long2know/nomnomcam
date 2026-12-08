@@ -62,9 +62,9 @@ public static class FoodReferenceSearch
         void Product(BrandedFoodMatch product, string kind)
         {
             var food = product.Food;
-            var words = FoodWords.Terms(food.Name + " " + product.Brand +
-                (kind == "manufacturer" ? " " + food.Preparation : ""));
-            if (ordered && !HasPhrase(words, dish)) return;
+            var title = FoodWords.Terms(kind == "manufacturer" ? food.Name + " " + food.Preparation : food.Name);
+            if (ordered && !HasPhrase(title, dish)) return;
+            var words = title.Concat(FoodWords.Terms(product.Brand)).ToArray();
             var missing = plan.Terms.Count(term => !words.Contains(term));
             if (missing > 0 && (plan.Dish.Length == 0 || !plan.Dish.All(words.Contains))) return;
             var otherFilling = plan.Terms.Any(term => !words.Contains(term) && term is
@@ -82,7 +82,8 @@ public static class FoodReferenceSearch
         foreach (var offset in offsets) Product(BrandedFoodCatalog.At(offset), "packaged");
 
         // Some GTINs repeat the same brand/name across package sizes. Do not crowd out distinct choices.
-        return ranked.Values.OrderBy(hit => hit.Rank).ThenBy(hit => hit.Result.Food.Name, StringComparer.Ordinal)
+        return ranked.Values.OrderBy(hit => hit.Rank).ThenBy(hit => hit.Result.Kind == "prepared" ? 0 : 1)
+            .ThenBy(hit => hit.Result.Food.Name, StringComparer.Ordinal)
             .ThenBy(hit => hit.Result.Food.FoodId, StringComparer.Ordinal)
             .DistinctBy(hit => (hit.Result.Kind, hit.Result.Brand, hit.Result.Food.Name))
             .Take(limit).Select(hit => hit.Result).ToArray();

@@ -1831,7 +1831,7 @@
         "properties": {
           "publisher": { "type": "string" },
           "dataset": { "type": "string" },
-          "publishedOn": { "type": "string", "format": "date" },
+          "publishedOn": { "type": ["string", "null"], "format": "date", "description": "Published release date, or null when the publisher gives no date; retrievedOn is not a publication date." },
           "url": { "type": "string", "format": "uri" },
           "license": { "type": "string" },
           "licenseUrl": { "type": "string", "format": "uri" },

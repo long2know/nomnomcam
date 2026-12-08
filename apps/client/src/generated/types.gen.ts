@@ -284,7 +284,10 @@ export type FoodServingV1 = {
 export type FoodAttributionV1 = {
     publisher: string;
     dataset: string;
-    publishedOn: string;
+    /**
+     * Published release date, or null when the publisher gives no date; retrievedOn is not a publication date.
+     */
+    publishedOn: string | null;
     url: string;
     license?: string;
     licenseUrl?: string;

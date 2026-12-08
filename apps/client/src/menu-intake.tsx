@@ -29,23 +29,22 @@ export function MenuIntake({ disabled, onUse, research }: { disabled: boolean; o
 
   return (
     <View style={styles.group}>
-      <MenuPhotoLookup disabled={disabled} selected={food} onSelect={select} onUseName={(name) => {
-        if (lookup.method === "research") lookup.changeMethod("auto");
+      {lookup.method !== "research" && <MenuPhotoLookup disabled={disabled} selected={food} onSelect={select} onUseName={(name) => {
         lookup.edit(name);
         focusInView(queryInput.current);
-      }} />
+      }} />}
       <View style={styles.group} role="group" accessibilityLabel="Type or paste a dish name">
         <Heading level={3}>Type or paste a dish name</Heading>
         <FoodReferenceMethod lookup={lookup} disabled={disabled} research={!!research} />
         {lookup.method === "research" ? research : <>
-        <Field label="Menu dish name" value={lookup.query} inputRef={queryInput} maxLength={120} editable={!disabled}
-          hint="Search local references by dish, preparation, filling or brand. For a long description, try the dish name first."
-          onChangeText={lookup.edit} onSubmitEditing={search} enterKeyHint="search" />
-        <Action variant="secondary" disabled={disabled || !lookup.query.trim() || lookup.read.loading} onPress={search}>Search menu names</Action>
-        <FoodReferenceOptions lookup={lookup} selected={food} disabled={disabled} menu onSelect={select} />
+          <Field label="Menu dish name" value={lookup.query} inputRef={queryInput} maxLength={120} editable={!disabled}
+            hint="Search local references by dish, preparation, filling or brand. For a long description, try the dish name first."
+            onChangeText={lookup.edit} onSubmitEditing={search} enterKeyHint="search" />
+          <Action variant="secondary" disabled={disabled || !lookup.query.trim() || lookup.read.loading} onPress={search}>Search menu names</Action>
+          <FoodReferenceOptions lookup={lookup} selected={food} disabled={disabled} menu onSelect={select} />
         </>}
       </View>
-      {food && (
+      {food && lookup.method !== "research" && (
         <View style={styles.group} role="group" accessibilityLabel="Review menu reference">
           <Heading level={3}>{food.name}</Heading>
           {food.preparation && <Caption>{food.preparation}</Caption>}

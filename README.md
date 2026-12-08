@@ -3,7 +3,8 @@
 NomNomCam 1B is a private meal diary for the web. Sign in with an email code in
 **Account**, then choose **Open diary**. **Today** shows confirmed meals
 and server-calculated totals in your account’s time zone. **Add Meal** accepts
-manual nutrition or catalog foods and portions. Saving a draft does not log it.
+manual nutrition or [local food references by dish, filling or brand](docs/food-reference-search.md) and portions.
+Saving a draft does not log it.
 **History** lets you filter confirmed meals by date, open details, save a
 correction, or delete a meal after confirmation. See the
 [browser identity guide](docs/identity-w1.md) and

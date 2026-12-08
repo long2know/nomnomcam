@@ -67,6 +67,8 @@ public sealed class FoodReferenceTests(ITestOutputHelper output)
     {
         await using var host = await StartAsync();
         const string path = "foods/references?query=pork%20xiao%20long%20bao";
+        var old = await JsonAsync(host.SendAsync(HttpMethod.Get, "foods?query=pork%20xiao%20long%20bao"));
+        Assert.Empty(old.GetProperty("foods").EnumerateArray());
         using var guest = await host.SendAsync(HttpMethod.Get, path, owner: null);
         Assert.Equal(HttpStatusCode.Unauthorized, guest.StatusCode);
         await ProblemAsync(host.SendAsync(HttpMethod.Get, path + "&limit=31"), 400, "invalid_request");
@@ -77,6 +79,7 @@ public sealed class FoodReferenceTests(ITestOutputHelper output)
         Assert.Equal(("manufacturer", "similar", "MìLà"), (Id(result, "kind"), Id(result, "match"), Id(result, "brand")));
         var label = result.GetProperty("food");
         var src = label.GetProperty("source");
+        Assert.Equal(JsonValueKind.Null, src.GetProperty("publishedOn").ValueKind);
         Assert.Equal(("MìLà", "2026-12-07", "https://eatmila.com/products/classic-pork-xiao-long-bao"),
             (Id(src, "publisher"), Id(src, "retrievedOn"), Id(src, "url")));
         Assert.Equal(75_000, label.GetProperty("nutritionServingWeightMg").GetInt64());

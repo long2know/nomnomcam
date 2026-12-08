@@ -39,9 +39,10 @@ dish. It preserves qualifiers rather than finding the words “dumpling” and �
 | [MILA chicken soup dumplings](https://fdc.nal.usda.gov/food-details/2608525/nutrients) | **Chicken**, not the MìLà classic pork label. |
 | USDA FNDDS `fdc-2708708` | Broader steamed wonton/dumpling reference, in grams only; not a specific soup dumpling or restaurant portion. |
 
+The pinned USDA file has two records under the exact reported brand `MILA`, neither with pork in the description.
 MìLà is publisher of the linked numeric facts. The local snapshot `label-mila-classic-pork-xlb` v1 was
-compiled and retrieved **2026-12-07** (`source.publishedOn` dates this snapshot, not an asserted manufacturer
-release date). Only numeric facts and the product name are recorded. The selected label is the sole basis
+compiled and retrieved **2026-12-07**. The manufacturer did not supply a label publication date, so
+`source.publishedOn` is null. Only numeric facts and the product name are recorded. The selected label is the sole basis
 for mass, energy and all macros: one documented piece = 25 g. Four pieces = 200 kcal, 18.667 g carbs,
 9.333 g protein, 9.333 g fat; ten = **500 kcal, 46.667 g carbs, 23.333 g protein, 23.333 g fat**. The server
 scales the original 75 g serving directly and rounds once—not from rounded per-100 g display values.
@@ -66,9 +67,9 @@ the dish without its qualifiers. Broad searches are not exhaustive; add a brand 
 Other local ranking uses normalized words, plurals, bounded one-edit known aliases, and dropping menu filler
 or a trailing garnish while retaining original prepared matches. Brand/filling alternatives are never auto-selected.
 
-On one Linux .NET 10.0.404 test host, in a fresh process, the first pork `xiaolongbao` query took **146 ms**
-and retained **37.9 MiB** of additional managed memory. Median of ten warm calls: 3.05 ms pork `xiaolongbao`,
-4.19 ms `Oreo sandwich cookies`, 3.29 ms `rice`, 1.88 ms `raw onions`, 1.32 ms an unmatched name.
+On one Linux .NET 10.0.404 test host, in a fresh process, the first pork `xiaolongbao` query took **182 ms**
+and retained **37.9 MiB** of additional managed memory. Median of ten warm calls: 3.37 ms pork `xiaolongbao`,
+6.13 ms `Oreo sandwich cookies`, 4.21 ms `rice`, 1.96 ms `raw onions`, 1.50 ms an unmatched name.
 This is a small synthetic timing sample, not a coverage or accuracy claim.
 
 ```sh

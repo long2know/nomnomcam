@@ -27,7 +27,7 @@ internal static class ManufacturerLabelCatalog
                 new FoodServing("g", "Gram of this product", 1000),
                 new FoodServing("piece", FormattableString.Invariant($"Piece ({grams / pieces:0.###} g)"), servingMg / pieces),
                 new FoodServing("label_serving", FormattableString.Invariant($"Label serving ({pieces} pieces, {grams:0.###} g)"), servingMg)]),
-            new(brand, "Manufacturer nutrition label", retrieved, url, Revision: $"label.v{version}", RetrievedOn: retrieved),
+            new(brand, "Manufacturer nutrition label", null, url, Revision: $"label.v{version}", RetrievedOn: retrieved),
             perServing, NutritionServingWeightMg: servingMg));
     }
 }
