@@ -175,7 +175,7 @@ export type EditDraftProposalV1 = {
 };
 
 /**
- * Present only on decision=answer. Plain read-only text grounded in the saved or signed working document; no edit, proof or logging action.
+ * Present only on decision=answer. Plain, read-only qualitative explanation or recorded facts; any portion or nutrient values come from the saved or signed working document. No edit, proof or logging action.
  */
 export type MealAnswerV1 = {
     message: string;

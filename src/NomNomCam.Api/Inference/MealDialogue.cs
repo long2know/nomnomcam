@@ -8,8 +8,10 @@ namespace NomNomCam.Api.Inference;
 // Only this projection crosses the provider boundary. The authenticated basis and handle mapping stay here.
 internal sealed record MealTurn(string Message, MealRowLabel[] Rows);
 internal sealed record MealRowLabel(string Handle, string Label);
-internal sealed record MealDialogueV1(string Kind, string Row, string TargetText, string ValueText,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FollowUp = null);
+internal sealed record MealDialogueV1(string Kind, string Row = "", string TargetText = "", string ValueText = "",
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FollowUp = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Explanation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Fact = null);
 
 internal sealed partial class MealDialogue
 {
@@ -41,10 +43,12 @@ internal sealed partial class MealDialogue
 
     internal ProposalPlan<EditProposalV1> Read(ProposalContracts contracts, string output)
     {
-        var (kind, handle, targetText, valueText, followUp) = contracts.Read<MealDialogueV1>(InferenceRoute.InterpretMeal, output);
+        var (kind, handle, targetText, valueText, followUp, explanation, fact) =
+            contracts.Read<MealDialogueV1>(InferenceRoute.InterpretMeal, output);
         bool edit = kind is "replaceFood" or "setPortion";
         Require(edit == (valueText.Length > 0));
         Require(followUp is null || kind.StartsWith("row", StringComparison.Ordinal));
+        Require(kind == "explain" ? explanation is not null && (handle != "" || targetText == "") : explanation is null && fact is null);
         if (kind is "mealContents" or "mealNutrition" or "excludedFoods" or "missingReferences")
         {
             Require(handle == "" && targetText == "");
@@ -63,6 +67,10 @@ internal sealed partial class MealDialogue
         var rowIndex = Array.FindIndex(Turn.Rows, row => row.Handle == handle);
         Require(handle == "" || rowIndex >= 0);
         var row = rowIndex >= 0 ? candidates[rowIndex] : null;
+        // General explanations are not facts about a particular row. Even a supplied handle
+        // cannot attach one to a row or change its fields without separate, verified evidence.
+        if (kind == "explain" && fact is null or "mealNutrition")
+            return Explain(explanation!, fact, null);
         if (row is not null)
         {
             // Some models echo the supplied label (or the whole question). That is not evidence:
@@ -87,6 +95,9 @@ internal sealed partial class MealDialogue
                 return basis.Items.Count == 0 ? Contents() : Clarify(Choice(candidates));
             throw Invalid();
         }
+
+        if (kind == "explain")
+            return Explain(explanation!, fact, row);
 
         if (edit)
         {
@@ -277,6 +288,24 @@ internal sealed partial class MealDialogue
         var values = Nutrients(basis.Totals);
         return Inform(values.Length == 4 ? $"The current included rows total {string.Join(", ", values)}."
             : $"The totals are incomplete because some included foods lack nutrition.{(values.Length == 0 ? "" : $" Known totals: {string.Join(", ", values)}.")} Use nutrition review to choose references and confirm portions.");
+    }
+
+    private ProposalPlan<EditProposalV1> Explain(string prose, string? fact, DiaryItem? row)
+    {
+        var text = MealExplanation.Read(prose, Turn);
+        var reference = fact switch
+        {
+            null => null,
+            "mealNutrition" => MealNutrition().Answer!.Message,
+            "rowPortion" when row is not null => $"Recorded portion of {Label(row, 40)}: {PortionText(row)}.",
+            "rowNutrition" when row is not null => Nutrients(row.Nutrition) is { Length: > 0 } values
+                ? $"Recorded for {Label(row, 40)}: {string.Join(", ", values)}.{(!row.Included ? " Excluded from meal totals." : "")}"
+                : $"No nutrient values are recorded for {Label(row, 40)}.",
+            _ => throw Invalid()
+        };
+        if (reference is not null) text = $"{text} {reference}";
+        Require(text.Length <= 600);
+        return Inform(text, row);
     }
 
     private static ProposalPlan<EditProposalV1> RowList(IEnumerable<DiaryItem> rows, string heading, string empty)

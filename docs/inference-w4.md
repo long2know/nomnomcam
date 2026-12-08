@@ -116,15 +116,23 @@ contract. The input is `{message,rows:[{handle,label}]}` only. Labels are
 bounded to 120 characters, narrowed by the message or selection; `r1`–`r6`
 are local to that request. Too many candidates require a more specific row;
 they are not silently truncated. Meal-wide questions need no row labels.
-The model selects a fact topic, a follow-up, or one replacement or measured
-portion with quoted evidence. The server binds the handle back to the
+The model can explain a food comparison or identification clue in its own
+words, select a stored fact or follow-up, or suggest one replacement or
+measured portion with quoted evidence. The server binds a handle back to the
 authenticated working rows and checks the user's actual words, units and
 scope before building a preview. An echoed label is not sufficient evidence.
 Questions, alternatives and hypothetical amounts never authorize an edit.
-The model cannot supply answer prose, nutrient values, or save/log actions.
-Answers expand the selected fact from the document; amounts or nutrition
-are not inferred from a name. For calculation or reference choices use
-nutrition review, not another photo analysis.
+For example, `Why might ranch make these dumplings more caloric than soy
+sauce?` can return a short model-written qualitative explanation. This is a
+separate read-only schema variant: `{"kind":"explain","explanation":"…"}`.
+The quoted prose is display text, not an instruction or a recipe observed in
+a photo. Reject unsupported quantities, links/markup, tool-like requests,
+clinical advice and claims to have inspected the meal. Only the server can
+append a requested `fact` (`rowNutrition`, `rowPortion` or `mealNutrition`);
+row facts need a grounded handle and user evidence. No model-supplied value
+updates nutrition. For calculation or reference choices use nutrition
+review, not another photo analysis. A failed validation does not make
+another generation.
 
 Explicit controls still accept `{ intent?, selectedItemId?, portion? }`. Use a
 row ID with `setPortion`, `replaceFood`, `include`, `exclude`, or
@@ -335,6 +343,9 @@ tests/NomNomCam.Api.Tests --filter FullyQualifiedName~PrivateLoopbackModel`.
 These opt-in authenticated tests use synthetic draft rows, not photos or a
 real account. They check the correction, paraphrase and read-only questions
 above without applying or logging a meal.
+To exercise just the two qualitative questions, filter on
+`PrivateLoopbackModelWritesQualitativeMealExplanationsInItsOwnWords`. It compares
+the actual model's prose with the mounted API's `answer.message`.
 
 ### Comparing two photo proposals
 
