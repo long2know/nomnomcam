@@ -98,11 +98,14 @@ public sealed class DeletionMaintenanceTests
     }
 
     [Fact]
-    public void StartupRefusesToPlacePrivateDataUnderThePublicWebRoot()
+    public async Task StartupRefusesToPlacePrivateDataUnderThePublicWebRoot()
     {
         using var site = new IdentityTestSite();
-        using var app = site.Start(("NomNomCam:DataDirectory", "wwwroot/private-data"));
-        Assert.Contains("public web root", Assert.Throws<InvalidOperationException>(() => IdentityTestSite.Browser(app)).Message);
+        const string publicData = "wwwroot/private-data";
+        var result = await DeletionCliTest.RunWebStartupAsync(site.ContentRoot, publicData);
+        DeletionCliTest.AssertStartupRejected(result, "NomNomCam data must not be under the public web root.");
+        Assert.False(Path.Exists(Path.Combine(site.ContentRoot, publicData)), "Startup created storage under the public web root.");
+        Assert.False(Path.Exists(site.DataDirectory), "Startup created the default storage path instead.");
     }
 
     [Theory]
@@ -161,26 +164,33 @@ internal static class DeletionCliTest
 {
     internal static Task<Result> RunAsync(string flag, string dataDirectory, string? input = null)
     {
-        var start = CreateStartInfo(dataDirectory, dataDirectory);
+        var start = CreateStartInfo(dataDirectory);
         start.ArgumentList.Add(flag);
+        start.Environment["NomNomCam__DataDirectory"] = dataDirectory;
         start.Environment["NomNomCam__Identity__KeyFile"] = Path.Combine(dataDirectory, "unavailable-identity-key");
         return RunProcessAsync(start, input);
     }
 
-    internal static Task<Result> RunWebStartupAsync(string contentRoot, string dataDirectory)
+    internal static Task<Result> RunWebStartupAsync(string contentRoot, string dataDirectory,
+        params (string Name, string Value)[] configuration)
     {
-        var start = CreateStartInfo(contentRoot, dataDirectory);
-        start.ArgumentList.Add("--contentRoot");
-        start.ArgumentList.Add(contentRoot);
+        // A failure before app.RunAsync can surface as host disposal through WebApplicationFactory.
+        var start = CreateStartInfo(contentRoot);
+        start.ArgumentList.Add($"--contentRoot={contentRoot}");
         start.ArgumentList.Add("--urls=http://127.0.0.1:0");
-        start.Environment["BASE_URL"] = IdentityTestSite.Mount;
-        start.Environment["Logging__LogLevel__Microsoft.Hosting.Lifetime"] = "Information";
+        start.ArgumentList.Add($"--BASE_URL={IdentityTestSite.Mount}");
+        start.ArgumentList.Add($"--NomNomCam:DataDirectory={dataDirectory}");
+        start.ArgumentList.Add("--NomNomCam:Accounts:Enabled=false");
+        start.ArgumentList.Add("--Logging:LogLevel:Microsoft.Hosting.Lifetime=Information");
+        foreach (var (name, value) in configuration)
+            start.ArgumentList.Add($"--{name}={value}");
         return RunProcessAsync(start);
     }
 
-    private static ProcessStartInfo CreateStartInfo(string workingDirectory, string dataDirectory)
+    private static ProcessStartInfo CreateStartInfo(string workingDirectory)
     {
-        var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+        var dotnet = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
+        var start = new ProcessStartInfo(string.IsNullOrEmpty(dotnet) ? "dotnet" : dotnet)
         {
             WorkingDirectory = workingDirectory,
             RedirectStandardInput = true,
@@ -188,8 +198,25 @@ internal static class DeletionCliTest
             RedirectStandardError = true,
             UseShellExecute = false
         };
+        // Do not load application settings or credentials from the parent's environment.
+        start.Environment.Clear();
+        foreach (var name in new[] { "PATH", "SystemRoot" })
+            if (Environment.GetEnvironmentVariable(name) is { } value)
+                start.Environment[name] = value;
+        start.Environment["HOME"] = workingDirectory;
+        start.Environment["DOTNET_EnableDiagnostics"] = "0";
+        if (OperatingSystem.IsWindows())
+        {
+            start.Environment["USERPROFILE"] = workingDirectory;
+            start.Environment["TEMP"] = workingDirectory;
+            start.Environment["TMP"] = workingDirectory;
+        }
+        else
+        {
+            start.Environment["TMPDIR"] = workingDirectory;
+        }
+
         start.ArgumentList.Add(typeof(Program).Assembly.Location);
-        start.Environment["NomNomCam__DataDirectory"] = dataDirectory;
         return start;
     }
 
@@ -207,11 +234,27 @@ internal static class DeletionCliTest
             await process.WaitForExitAsync(timeout.Token);
             return new Result(process.ExitCode, await stdout, await stderr);
         }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+        {
+            throw new TimeoutException("The NomNomCam test process did not finish within 30 seconds.");
+        }
         finally
         {
             if (!process.HasExited)
+            {
                 process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            }
         }
+    }
+
+    internal static void AssertStartupRejected(Result result, string message)
+    {
+        Assert.NotEqual(0, result.ExitCode);
+        Assert.False(result.Output.Contains("Now listening on:", StringComparison.Ordinal), "Invalid configuration reached the web listener.");
+        var expected = $"Unhandled exception. System.InvalidOperationException: {message}";
+        var found = result.Error.Split('\n').Any(line => line.TrimEnd('\r') == expected);
+        Assert.True(found, $"Expected '{expected}' on stderr (exit {result.ExitCode}); raw subprocess output is omitted.");
     }
 
     internal static void AssertFailed(Result result, int exit, string code)
