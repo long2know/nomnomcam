@@ -244,7 +244,7 @@ public static class DiaryEditor
             {
                 var candidate = trustedProposal ? item.EstimateBasis :
                     before?.Name == name && before.Preparation == preparation ? before.EstimateBasis : null;
-                if (candidate?.Project(portion, nutrition) is { } range)
+                if (candidate?.Project(portion with { Unit = unit }, nutrition) is { } range)
                 {
                     basis = candidate;
                     nutrition = NutritionFields.From(range.Midpoint());
