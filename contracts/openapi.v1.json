@@ -1674,7 +1674,7 @@
         "description": "Local configuration and current account authorization only, not a credential, model or entitlement probe. Unavailable does not distinguish unlisted accounts from disabled/malformed setup.",
         "properties": {
           "available": { "type": "boolean" },
-          "billing": { "enum": ["operator_personal", "organization", null] }
+          "billing": { "oneOf": [{ "type": "string", "enum": ["operator_personal", "organization"] }, { "type": "null" }] }
         }
       },
       "CopilotProvenanceV1": {

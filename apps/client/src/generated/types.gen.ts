@@ -82,7 +82,7 @@ export type CopilotSourceV1 = 'personal' | 'notebook';
  */
 export type NotebookCopilotV1 = {
     available: boolean;
-    billing: 'operator_personal' | 'organization';
+    billing: 'operator_personal' | 'organization' | null;
 };
 
 /**
