@@ -4,9 +4,29 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}/nomnomcam` | (string & {});
 };
 
+export type CopilotReasoningEffortV1 = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+export type CopilotModelV1 = {
+    id: string;
+    name: string;
+    /**
+     * Accepts a sanitized JPEG for photo, menu and recipe extraction.
+     */
+    supportsVision: boolean;
+    /**
+     * Eligible for text completion, including chat and pasted recipes.
+     */
+    supportsCompletion: boolean;
+    reasoningEfforts: Array<CopilotReasoningEffortV1>;
+};
+
+export type CopilotModelCatalogV1 = {
+    models: Array<CopilotModelV1>;
+};
+
 export type InferenceStatusV1 = {
     available: boolean;
-    code: 'ready' | 'ai_disabled' | 'ai_not_configured' | 'ai_misconfigured' | 'ai_cloud_disallowed' | 'ai_model_not_installed' | 'ai_model_digest_mismatch' | 'ai_model_not_local' | 'ai_vision_required' | 'ai_completion_required' | 'ai_unavailable' | 'ai_timeout';
+    code: 'ready' | 'ai_disabled' | 'ai_not_configured' | 'ai_misconfigured' | 'ai_cloud_disallowed' | 'ai_model_not_installed' | 'ai_model_digest_mismatch' | 'ai_model_not_local' | 'ai_vision_required' | 'ai_completion_required' | 'ai_unavailable' | 'ai_timeout' | 'copilot_vision_required';
     guidance: string;
 };
 
@@ -16,19 +36,76 @@ export type InferenceAvailabilityV1 = {
 };
 
 /**
+ * Exact document and token from an unexpired photo, edit or nutrition proposal for this account, draft and revision. Omit to use the saved draft.
+ */
+export type DraftSignedSourceV1 = {
+    document: DiaryDocumentInputV1;
+    proposalToken: string;
+};
+
+/**
+ * At most 256 KiB. If specified, choices must be distinct by itemId and compatible with the same basis as the review.
+ */
+export type DraftNutritionReviewInputV1 = {
+    baseRevision: number;
+    sourceProposal?: DraftSignedSourceV1;
+    choices?: Array<DraftNutritionChoiceV1>;
+};
+
+export type DraftNutritionChoiceV1 = {
+    itemId: string;
+    foodId: string;
+    foodVersion: number;
+    portion?: DiaryPortionV1;
+};
+
+export type DraftNutritionReviewV1 = {
+    baseRevision: number;
+    preview: DiaryDocumentV1;
+    /**
+     * New exact PATCH/continuation document, or null when the signed or saved basis did not change. Retain the previous signed source in that case.
+     */
+    document: DiaryDocumentInputV1 | null;
+    proposalToken: string | null;
+    /**
+     * Sum of each known field of included rows only. A field without any known values is null. The entire subtotal is null when no included field is known. Not a complete meal total while unresolvedCount is positive.
+     */
+    knownSubtotal: DiaryNutritionFieldsV1 | null;
+    /**
+     * Included rows missing at least one nutrient.
+     */
+    unresolvedCount: number;
+    resolutions: Array<DraftNutritionResolutionV1>;
+};
+
+export type DraftNutritionResolutionV1 = {
+    itemId: string;
+    status: 'known' | 'partial' | 'needsPortion' | 'chooseReference' | 'unmatched' | 'excluded';
+    note: string;
+    /**
+     * Preferred generic reference, not a consumed quantity.
+     */
+    suggestedFoodId: string | null;
+    candidates: Array<DraftNutritionCandidateV1>;
+};
+
+/**
+ * Linked bundled USDA snapshot and an illustrative documented serving (or 100 g). Standard nutrition is not counted unless the row actually uses this reference and a supported portion.
+ */
+export type DraftNutritionCandidateV1 = {
+    food: FoodV1;
+    standardPortion: DiaryPortionV1;
+    standardNutrition: Nutrition;
+};
+
+/**
  * Limited to 8 KiB without a source proposal, or 256 KiB with one.
  */
 export type DraftChatInputV1 = {
     baseRevision: number;
     message: string;
     context?: DraftChatContextV1 | null;
-    /**
-     * The exact authored document and token from a photo or edit proposal on the current draft revision. Omit to use the saved draft.
-     */
-    sourceProposal?: {
-        document: DiaryDocumentInputV1;
-        proposalToken: string;
-    };
+    sourceProposal?: DraftSignedSourceV1;
 };
 
 export type DraftChatContextV1 = {
@@ -57,8 +134,32 @@ export type InferenceQuestionV1 = {
     units: Array<string> | null;
 };
 
+/**
+ * One UTF-8 JSON text field (not a file), at most 256 KiB. Send JSON.stringify({document,proposalToken}) using the unchanged pair from analyze.
+ */
+export type PhotoComparisonSourceV1 = {
+    document: DiaryDocumentInputV1;
+    proposalToken: string;
+};
+
+/**
+ * Reviewer suggestion, not a selection or an accuracy claim. Plain, bounded phrases only.
+ */
+export type ComparisonReviewV1 = {
+    recommendation: 'a' | 'b' | 'uncertain';
+    reason: 'The food lists differ. The suggested list may better match what is visible.' | 'The options disagree on what to count. The suggested option may better match the serving.' | 'The portions differ. The suggested amounts look more plausible, but they are not measurements.' | 'The photo does not clearly distinguish these options.' | 'Both options describe the same foods, portions and inclusion choices.';
+    checks: Array<'Check the food names against what you recognize.' | 'Check what is on the plate and what is in the background.' | 'Confirm the amounts using your own measurements.'>;
+};
+
 export type PhotoDraftProposalV1 = {
     schemaVersion: 'photo-proposal.v1';
+    /**
+     * Per-preview-row notice when the optional photo bounds were unusable. Catalog matches remain authoritative.
+     */
+    nutritionEstimateIssues?: Array<{
+        itemId: string;
+        status: 'invalid' | 'unavailable';
+    }>;
     baseRevision: number;
     decision: 'proposal' | 'clarification';
     proposal: PhotoProposalV1 | null;
@@ -93,6 +194,10 @@ export type PhotoComponentV1 = {
     preparation: string;
     placement: 'plate' | 'background';
     role: 'whole' | 'component';
+    nutritionEstimate?: {
+        low: PhotoNutrientVectorV1;
+        high: PhotoNutrientVectorV1;
+    } | null;
     portion: {
         quantity: number;
         unit: 'g' | 'cup' | 'cup_cooked' | 'tbsp' | 'tbsp_cooked' | 'tsp' | 'piece' | 'portion';
@@ -102,6 +207,16 @@ export type PhotoComponentV1 = {
         };
     };
 };
+
+/**
+ * For the proposed portion: [energy kcal, carbohydrate g, protein g, fat g].
+ */
+export type PhotoNutrientVectorV1 = [
+    number,
+    number,
+    number,
+    number
+];
 
 export type EditProposalV1 = {
     operations: [
@@ -179,6 +294,23 @@ export type AccountPreferencesV1 = {
      * Validated, case-sensitive IANA time zone; the default is Etc/UTC.
      */
     timeZone: string;
+};
+
+export type CopilotStatusV1 = {
+    status: 'disabled' | 'not_connected' | 'pending' | 'connected' | 'reconnect_required';
+    canDisconnect: boolean;
+    /**
+     * Configuration missing means the operator explicitly enabled the connector but the GitHub App Client ID is missing or invalid.
+     */
+    reason?: 'approval_in_another_session' | 'authorization_invalid' | 'authorization_unavailable' | 'configuration_changed' | 'configuration_missing' | 'connection_expired' | 'denied' | 'expired' | 'sso_required';
+    challenge?: CopilotChallengeV1;
+};
+
+export type CopilotChallengeV1 = {
+    verificationUri: 'https://github.com/login/device';
+    userCode: string;
+    expiresInSeconds: number;
+    pollAfterSeconds: number;
 };
 
 export type RiceCorrectionFixture = {
@@ -430,6 +562,35 @@ export type DiaryNutritionFieldsV1 = {
 
 export type DiaryNoteV1 = string;
 
+/**
+ * Server-authored bounds at the original portion. Only an authenticated proposal can introduce these values; ordinary writes use only the saved same-row basis.
+ */
+export type PhotoEstimateBasisV1 = {
+    quantityMilli: number;
+    unit: string;
+    low: Nutrition;
+    high: Nutrition;
+};
+
+/**
+ * Rough bounds projected to the displayed portion. An entered nutrient overrides both its bounds.
+ */
+export type DiaryNutritionRangeV1 = {
+    low: Nutrition;
+    high: Nutrition;
+};
+
+/**
+ * Sums only included rows with all four nutrients. Point and bounds are null if no row contributes; missingNames lists the other included rows.
+ */
+export type DiaryNutritionCoverageV1 = {
+    subtotal: Nutrition | null;
+    low: Nutrition | null;
+    high: Nutrition | null;
+    coveredCount: number;
+    missingNames: Array<string>;
+};
+
 export type DiaryItemInputV1 = ({
     name: string;
     foodId?: null;
@@ -439,6 +600,7 @@ export type DiaryItemInputV1 = ({
     foodVersion: number;
     name?: null;
     manualPerUnit?: null;
+    preparation?: null;
 }) & {
     /**
      * Omit for a new item. Reuse an existing ID only in its owning draft.
@@ -447,9 +609,14 @@ export type DiaryItemInputV1 = ({
     included: boolean;
     portion: DiaryPortionV1;
     name?: string | null;
+    /**
+     * Optional observed preparation of an unlinked food. A catalog food uses the preparation in its own snapshot.
+     */
+    preparation?: string | null;
     foodId?: string | null;
     foodVersion?: number | null;
     manualPerUnit?: DiaryManualNutritionInputV1 | null;
+    estimateBasis?: PhotoEstimateBasisV1;
     groupId?: string | null;
     groupRole?: 'whole' | 'component' | null;
 };
@@ -501,6 +668,7 @@ export type DiaryItemOriginsV1 = {
 export type DiaryItemV1 = {
     id: string;
     name: string;
+    preparation?: string;
     included: boolean;
     portion: DiaryPortionV1;
     weightMg: number | null;
@@ -509,6 +677,8 @@ export type DiaryItemV1 = {
     food: FoodV1 | null;
     manualPerUnit: DiaryNutritionFieldsV1 | null;
     nutrition: DiaryNutritionFieldsV1;
+    estimateBasis?: PhotoEstimateBasisV1;
+    nutritionEstimate?: DiaryNutritionRangeV1;
     origins: DiaryItemOriginsV1;
 };
 
@@ -524,6 +694,7 @@ export type DiaryDocumentV1 = {
     assumptions: Array<DiaryNoteV1>;
     questions: Array<DiaryNoteV1>;
     totals: DiaryNutritionFieldsV1;
+    nutritionCoverage?: DiaryNutritionCoverageV1;
     metadata?: MealMetadataV1;
 };
 
@@ -649,6 +820,21 @@ export type SameOrigin = string;
  * Current antiforgery request token from GET /api/v1/auth/session.
  */
 export type CsrfToken = string;
+
+/**
+ * Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.
+ */
+export type InferenceProvider = 'github-copilot';
+
+/**
+ * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+ */
+export type InferenceModel = string;
+
+/**
+ * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
+ */
+export type InferenceReasoningEffort = CopilotReasoningEffortV1;
 
 export type DraftId = string;
 
@@ -910,6 +1096,187 @@ export type DeleteAccountResponses = {
 };
 
 export type DeleteAccountResponse = DeleteAccountResponses[keyof DeleteAccountResponses];
+
+export type DisconnectCopilotData = {
+    body?: never;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/account/copilot';
+};
+
+export type DisconnectCopilotErrors = {
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type DisconnectCopilotError = DisconnectCopilotErrors[keyof DisconnectCopilotErrors];
+
+export type DisconnectCopilotResponses = {
+    /**
+     * Succeeded
+     */
+    204: void;
+};
+
+export type DisconnectCopilotResponse = DisconnectCopilotResponses[keyof DisconnectCopilotResponses];
+
+export type GetCopilotConnectionData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/account/copilot';
+};
+
+export type GetCopilotConnectionErrors = {
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type GetCopilotConnectionError = GetCopilotConnectionErrors[keyof GetCopilotConnectionErrors];
+
+export type GetCopilotConnectionResponses = {
+    /**
+     * Account-owned authorization state, with a human code only for its originating session
+     */
+    200: CopilotStatusV1;
+};
+
+export type GetCopilotConnectionResponse = GetCopilotConnectionResponses[keyof GetCopilotConnectionResponses];
+
+export type StartCopilotConnectionData = {
+    body?: never;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/account/copilot/connect';
+};
+
+export type StartCopilotConnectionErrors = {
+    /**
+     * Typed request failure
+     */
+    429: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type StartCopilotConnectionError = StartCopilotConnectionErrors[keyof StartCopilotConnectionErrors];
+
+export type StartCopilotConnectionResponses = {
+    /**
+     * Account-owned authorization state, with a human code only for its originating session
+     */
+    200: CopilotStatusV1;
+};
+
+export type StartCopilotConnectionResponse = StartCopilotConnectionResponses[keyof StartCopilotConnectionResponses];
+
+export type PollCopilotConnectionData = {
+    body?: never;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/account/copilot/poll';
+};
+
+export type PollCopilotConnectionErrors = {
+    /**
+     * Typed request failure
+     */
+    429: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type PollCopilotConnectionError = PollCopilotConnectionErrors[keyof PollCopilotConnectionErrors];
+
+export type PollCopilotConnectionResponses = {
+    /**
+     * Account-owned authorization state, with a human code only for its originating session
+     */
+    200: CopilotStatusV1;
+};
+
+export type PollCopilotConnectionResponse = PollCopilotConnectionResponses[keyof PollCopilotConnectionResponses];
+
+export type CancelCopilotChallengeData = {
+    body?: never;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/account/copilot/challenge';
+};
+
+export type CancelCopilotChallengeErrors = {
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type CancelCopilotChallengeError = CancelCopilotChallengeErrors[keyof CancelCopilotChallengeErrors];
+
+export type CancelCopilotChallengeResponses = {
+    /**
+     * Succeeded
+     */
+    204: void;
+};
+
+export type CancelCopilotChallengeResponse = CancelCopilotChallengeResponses[keyof CancelCopilotChallengeResponses];
 
 export type SearchFoodsData = {
     body?: never;
@@ -1219,8 +1586,71 @@ export type UpdateDiaryDraftResponses = {
 
 export type UpdateDiaryDraftResponse = UpdateDiaryDraftResponses[keyof UpdateDiaryDraftResponses];
 
+export type GetCopilotModelsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/account/copilot/models';
+};
+
+export type GetCopilotModelsErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * GitHub Copilot must be connected or reconnected; code is copilot_not_connected.
+     */
+    409: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    429: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    504: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type GetCopilotModelsError = GetCopilotModelsErrors[keyof GetCopilotModelsErrors];
+
+export type GetCopilotModelsResponses = {
+    /**
+     * Eligible model catalog for the current owner
+     */
+    200: CopilotModelCatalogV1;
+};
+
+export type GetCopilotModelsResponse = GetCopilotModelsResponses[keyof GetCopilotModelsResponses];
+
 export type GetInferenceAvailabilityData = {
     body?: never;
+    headers?: {
+        /**
+         * Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.
+         */
+        'X-NomNomCam-Inference-Provider'?: 'github-copilot';
+        /**
+         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         */
+        'X-NomNomCam-Inference-Model'?: string;
+        /**
+         * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
+         */
+        'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
+    };
     path?: never;
     query?: never;
     url: '/api/v1/inference/availability';
@@ -1230,7 +1660,19 @@ export type GetInferenceAvailabilityErrors = {
     /**
      * Typed request failure
      */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
     401: ApiProblemV1;
+    /**
+     * GitHub Copilot must be connected or reconnected; code is copilot_not_connected.
+     */
+    409: ApiProblemV1;
+    /**
+     * The selected model or modality cannot be used: copilot_model_unavailable, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
+     */
+    422: ApiProblemV1;
     /**
      * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
      */
@@ -1239,6 +1681,10 @@ export type GetInferenceAvailabilityErrors = {
      * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
      */
     503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    504: ApiProblemV1;
     /**
      * Typed request failure
      */
@@ -1272,6 +1718,18 @@ export type ReadMenuPhotoData = {
          * Current antiforgery request token from GET /api/v1/auth/session.
          */
         'X-CSRF-Token': string;
+        /**
+         * Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.
+         */
+        'X-NomNomCam-Inference-Provider'?: 'github-copilot';
+        /**
+         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         */
+        'X-NomNomCam-Inference-Model'?: string;
+        /**
+         * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
+         */
+        'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
     };
     path?: never;
     query?: never;
@@ -1296,6 +1754,10 @@ export type ReadMenuPhotoErrors = {
      */
     408: ApiProblemV1;
     /**
+     * GitHub Copilot must be connected or reconnected; code is copilot_not_connected.
+     */
+    409: ApiProblemV1;
+    /**
      * Typed request failure
      */
     413: ApiProblemV1;
@@ -1304,7 +1766,7 @@ export type ReadMenuPhotoErrors = {
      */
     415: ApiProblemV1;
     /**
-     * Typed request failure
+     * The selected model or modality cannot be used: copilot_model_unavailable, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
      */
     422: ApiProblemV1;
     /**
@@ -1356,6 +1818,18 @@ export type ReadRecipePhotoData = {
          * Current antiforgery request token from GET /api/v1/auth/session.
          */
         'X-CSRF-Token': string;
+        /**
+         * Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.
+         */
+        'X-NomNomCam-Inference-Provider'?: 'github-copilot';
+        /**
+         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         */
+        'X-NomNomCam-Inference-Model'?: string;
+        /**
+         * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
+         */
+        'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
     };
     path?: never;
     query?: never;
@@ -1380,6 +1854,10 @@ export type ReadRecipePhotoErrors = {
      */
     408: ApiProblemV1;
     /**
+     * GitHub Copilot must be connected or reconnected; code is copilot_not_connected.
+     */
+    409: ApiProblemV1;
+    /**
      * Typed request failure
      */
     413: ApiProblemV1;
@@ -1388,7 +1866,7 @@ export type ReadRecipePhotoErrors = {
      */
     415: ApiProblemV1;
     /**
-     * Typed request failure
+     * The selected model or modality cannot be used: copilot_model_unavailable, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
      */
     422: ApiProblemV1;
     /**
@@ -1437,6 +1915,18 @@ export type ReadRecipeTextData = {
          * Current antiforgery request token from GET /api/v1/auth/session.
          */
         'X-CSRF-Token': string;
+        /**
+         * Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.
+         */
+        'X-NomNomCam-Inference-Provider'?: 'github-copilot';
+        /**
+         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         */
+        'X-NomNomCam-Inference-Model'?: string;
+        /**
+         * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
+         */
+        'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
     };
     path?: never;
     query?: never;
@@ -1461,6 +1951,10 @@ export type ReadRecipeTextErrors = {
      */
     408: ApiProblemV1;
     /**
+     * GitHub Copilot must be connected or reconnected; code is copilot_not_connected.
+     */
+    409: ApiProblemV1;
+    /**
      * Typed request failure
      */
     413: ApiProblemV1;
@@ -1468,6 +1962,10 @@ export type ReadRecipeTextErrors = {
      * Typed request failure
      */
     415: ApiProblemV1;
+    /**
+     * The selected model or modality cannot be used: copilot_model_unavailable, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
+     */
+    422: ApiProblemV1;
     /**
      * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
      */
@@ -1597,6 +2095,18 @@ export type AnalyzeDiaryDraftPhotoData = {
          * Current antiforgery request token from GET /api/v1/auth/session.
          */
         'X-CSRF-Token': string;
+        /**
+         * Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.
+         */
+        'X-NomNomCam-Inference-Provider'?: 'github-copilot';
+        /**
+         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         */
+        'X-NomNomCam-Inference-Model'?: string;
+        /**
+         * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
+         */
+        'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
     };
     path: {
         draftId: string;
@@ -1627,9 +2137,9 @@ export type AnalyzeDiaryDraftPhotoErrors = {
      */
     408: ApiProblemV1;
     /**
-     * draft_revision_conflict, meal_version_conflict, or idempotency_conflict
+     * Draft revision or signed proposal is stale, or GitHub Copilot must be connected or reconnected (copilot_not_connected).
      */
-    409: unknown;
+    409: ApiProblemV1;
     /**
      * Typed request failure
      */
@@ -1639,7 +2149,7 @@ export type AnalyzeDiaryDraftPhotoErrors = {
      */
     415: ApiProblemV1;
     /**
-     * Typed request failure
+     * The selected model or modality cannot be used: copilot_model_unavailable, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
      */
     422: ApiProblemV1;
     /**
@@ -1675,6 +2185,191 @@ export type AnalyzeDiaryDraftPhotoResponses = {
 
 export type AnalyzeDiaryDraftPhotoResponse = AnalyzeDiaryDraftPhotoResponses[keyof AnalyzeDiaryDraftPhotoResponses];
 
+export type ReviewDraftComparisonData = {
+    body: {
+        /**
+         * Current draft revision (one text field).
+         */
+        baseRevision: number;
+        /**
+         * Same photo used for both proposals; still JPEG, PNG or WebP of at most 10 MiB and 24 megapixels.
+         */
+        image: Blob | File;
+        candidateA: PhotoComparisonSourceV1;
+        candidateB: PhotoComparisonSourceV1;
+    };
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+        /**
+         * Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.
+         */
+        'X-NomNomCam-Inference-Provider'?: 'github-copilot';
+        /**
+         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         */
+        'X-NomNomCam-Inference-Model'?: string;
+        /**
+         * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
+         */
+        'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
+    };
+    path: {
+        draftId: string;
+    };
+    query?: never;
+    url: '/api/v1/drafts/{draftId}/review-comparison';
+};
+
+export type ReviewDraftComparisonErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * not_found: unavailable or not owned by the current account
+     */
+    404: unknown;
+    /**
+     * Typed request failure
+     */
+    408: ApiProblemV1;
+    /**
+     * Draft revision or signed proposal is stale, or GitHub Copilot must be connected or reconnected (copilot_not_connected).
+     */
+    409: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    413: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    415: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    422: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    429: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    502: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    504: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type ReviewDraftComparisonError = ReviewDraftComparisonErrors[keyof ReviewDraftComparisonErrors];
+
+export type ReviewDraftComparisonResponses = {
+    /**
+     * Reviewer suggestion—not applied. The user can ignore it or choose either original proposal.
+     */
+    200: ComparisonReviewV1;
+};
+
+export type ReviewDraftComparisonResponse = ReviewDraftComparisonResponses[keyof ReviewDraftComparisonResponses];
+
+export type ReviewDraftNutritionData = {
+    body: DraftNutritionReviewInputV1;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path: {
+        draftId: string;
+    };
+    query?: never;
+    url: '/api/v1/drafts/{draftId}/nutrition-review';
+};
+
+export type ReviewDraftNutritionErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * not_found: unavailable or not owned by the current account
+     */
+    404: unknown;
+    /**
+     * Typed request failure
+     */
+    408: ApiProblemV1;
+    /**
+     * Draft revision or signed proposal is stale, or GitHub Copilot must be connected or reconnected (copilot_not_connected).
+     */
+    409: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    413: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    415: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    422: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type ReviewDraftNutritionError = ReviewDraftNutritionErrors[keyof ReviewDraftNutritionErrors];
+
+export type ReviewDraftNutritionResponses = {
+    /**
+     * Server-calculated preview, coverage, generic references and any newly signed substitution
+     */
+    200: DraftNutritionReviewV1;
+};
+
+export type ReviewDraftNutritionResponse = ReviewDraftNutritionResponses[keyof ReviewDraftNutritionResponses];
+
 export type ProposeDiaryDraftEditData = {
     body: DraftChatInputV1;
     headers: {
@@ -1686,6 +2381,18 @@ export type ProposeDiaryDraftEditData = {
          * Current antiforgery request token from GET /api/v1/auth/session.
          */
         'X-CSRF-Token': string;
+        /**
+         * Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.
+         */
+        'X-NomNomCam-Inference-Provider'?: 'github-copilot';
+        /**
+         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         */
+        'X-NomNomCam-Inference-Model'?: string;
+        /**
+         * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
+         */
+        'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
     };
     path: {
         draftId: string;
@@ -1716,9 +2423,9 @@ export type ProposeDiaryDraftEditErrors = {
      */
     408: ApiProblemV1;
     /**
-     * draft_revision_conflict, meal_version_conflict, or idempotency_conflict
+     * Draft revision or signed proposal is stale, or GitHub Copilot must be connected or reconnected (copilot_not_connected).
      */
-    409: unknown;
+    409: ApiProblemV1;
     /**
      * Typed request failure
      */
@@ -1728,7 +2435,7 @@ export type ProposeDiaryDraftEditErrors = {
      */
     415: ApiProblemV1;
     /**
-     * Typed request failure
+     * The source proposal proof is invalid, or the requested GitHub Copilot model or effort is unavailable.
      */
     422: ApiProblemV1;
     /**

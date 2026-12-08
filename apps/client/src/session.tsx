@@ -3,7 +3,8 @@ import type {
   AccountPreferencesV1, AuthChallengeV1, AuthSessionV1, AuthVerificationV1,
   CodeRequestV1, CodeVerificationV1, CsrfToken,
 } from "./generated/types.gen";
-import { ApiError, webApi, type ApiOptions, type ApiPath } from "./web-api";
+import { ApiError, privateChangeChannel, webApi, type ApiOptions, type ApiPath } from "./web-api";
+import { connectionEvent } from "./inference-selection";
 
 type Session =
   | { kind: "idle" | "loading" | "offline" }
@@ -33,6 +34,7 @@ export function SessionProvider({ connect, children }: { connect: boolean; child
   const csrf = useRef<CsrfToken | undefined>(undefined);
   const scope = useRef(new AbortController());
   const bootstrap = useRef<Promise<Session> | null>(null);
+  const changes = useRef<BroadcastChannel | null>(null);
 
   const publish = useCallback((next: Session) => {
     current.current = next;
@@ -80,6 +82,23 @@ export function SessionProvider({ connect, children }: { connect: boolean; child
     if (connect && (current.current.kind === "idle" || current.current.kind === "offline")) void refresh();
   }, [connect, refresh]);
 
+  useEffect(() => {
+    if (!privateChangeChannel || typeof window === "undefined" || typeof BroadcastChannel === "undefined") return;
+    let channel: BroadcastChannel;
+    try { channel = new BroadcastChannel(privateChangeChannel); } catch { return; }
+    changes.current = channel;
+    let receiving = false;
+    const relay = () => { if (!receiving) channel.postMessage("connection"); };
+    channel.onmessage = ({ data }) => {
+      if (data === "identity" && current.current.kind === "signedIn") void refresh();
+      if (data !== "connection") return;
+      receiving = true;
+      try { window.dispatchEvent(new Event(connectionEvent)); } finally { receiving = false; }
+    };
+    window.addEventListener(connectionEvent, relay);
+    return () => { window.removeEventListener(connectionEvent, relay); changes.current = null; channel.close(); };
+  }, [refresh]);
+
   const identityRequest = useCallback(async <T,>(path: ApiPath, options: ApiOptions): Promise<T> => {
     try {
       return await webApi<T>(path, options, csrf.current);
@@ -101,6 +120,7 @@ export function SessionProvider({ connect, children }: { connect: boolean; child
 
   const verifyCode = async (body: CodeVerificationV1) => {
     await identityRequest<AuthVerificationV1>("/api/v1/auth/verify", { method: "POST", body });
+    changes.current?.postMessage("identity");
     if ((await refresh()).kind !== "signedIn") throw new ApiError(0, "session_not_confirmed");
   };
 
@@ -116,6 +136,7 @@ export function SessionProvider({ connect, children }: { connect: boolean; child
       await privateRequest<void>("/api/v1/auth/sign-out", { method: "POST" });
     }
     // Discard the old cookie identity's UI and abort outstanding reads before rebootstrap.
+    changes.current?.postMessage("identity");
     purge();
     publish({ kind: "loading" });
     setNotice(reason);

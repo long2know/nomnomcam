@@ -22,6 +22,129 @@ test("build base normalizes a path and rejects non-path inputs", () => {
   }
 });
 
+test("the mounted Account shows the private GitHub approval, cancel, connect, and disconnect states", {
+  timeout: 60_000,
+}, async (t) => {
+  const target = process.env.W0_URL ? new URL(process.env.W0_URL) : undefined;
+  const baseUrl = resolveBaseUrl(target?.pathname ?? process.env.BASE_URL);
+  const prefix = baseUrl === "/" ? "" : baseUrl;
+  if (target) {
+    assert.ok(["http:", "https:"].includes(target.protocol) && !target.search && !target.hash);
+    if (process.env.BASE_URL !== undefined)
+      assert.equal(baseUrl, resolveBaseUrl(process.env.BASE_URL), "W0_URL must match BASE_URL");
+  } else {
+    assert.deepEqual(JSON.parse(await readFile(join(dist, "build-base.json"), "utf8")), { baseUrl });
+  }
+  const origin = target?.origin ?? await serveExport(t, prefix);
+  const browser = await launchTestBrowser(t, process.env.W0_BROWSER ?? process.env.CHROMIUM_PATH);
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const csrf = "web-test-csrf-token";
+  const humanCode = "TEST-CODE";
+  const path = "/account/copilot";
+  let state = { status: "disabled", canDisconnect: false };
+  let starts = 0;
+  let polls = 0;
+  let cancels = 0;
+  let disconnects = 0;
+  const unexpected = [];
+  const outside = [];
+  page.on("request", (request) => {
+    if (!request.url().startsWith(`${origin}/`)) outside.push(request.url());
+  });
+  await page.addInitScript(() => {
+    window.testCopilotChanges = 0;
+    window.addEventListener("nomnomcam:copilot-connection-changed", () => window.testCopilotChanges++);
+  });
+  await page.route(`${origin}${prefix}/api/v1/**`, async (route) => {
+    const request = route.request();
+    const endpoint = new URL(request.url()).pathname.slice(`${prefix}/api/v1`.length);
+    const method = request.method();
+    if (method !== "GET") {
+      assert.equal(request.headers()["x-csrf-token"], csrf);
+      assert.equal(request.headers().origin, origin);
+      assert.equal(request.postData(), null);
+    }
+    assert.equal(request.headers().authorization, undefined);
+    if (endpoint === "/auth/session") {
+      return route.fulfill({ json: { authenticated: true, available: true, csrfToken: csrf, timeZone: "Etc/UTC" } });
+    }
+    if (endpoint === path && method === "GET") return route.fulfill({ json: state });
+    if (endpoint === `${path}/connect` && method === "POST") {
+      starts++;
+      state = {
+        status: "pending", canDisconnect: true, challenge: {
+          verificationUri: "https://github.com/login/device", userCode: humanCode,
+          pollAfterSeconds: starts === 1 ? 60 : 1, expiresInSeconds: 120,
+        },
+      };
+      return route.fulfill({ json: state });
+    }
+    if (endpoint === `${path}/poll` && method === "POST") {
+      polls++;
+      state = { status: "connected", canDisconnect: true };
+      return route.fulfill({ json: state });
+    }
+    if (method === "DELETE" && (endpoint === path || endpoint === `${path}/challenge`)) {
+      if (endpoint === path) disconnects++; else cancels++;
+      state = { status: "not_connected", canDisconnect: false };
+      return route.fulfill({ status: 204 });
+    }
+    unexpected.push(`${method} ${endpoint}`);
+    return route.fulfill({ status: 404 });
+  });
+
+  await page.goto(`${origin}${prefix}/account`);
+  const connect = page.getByRole("button", { name: "Connect GitHub Copilot", exact: true });
+  await page.getByText("GitHub Copilot isn’t enabled for this notebook.", { exact: false }).waitFor();
+  assert.equal(await connect.count(), 0);
+
+  state = { status: "disabled", canDisconnect: false, reason: "configuration_missing" };
+  await page.reload();
+  await page.getByRole("alert").getByText(/NomNomCam__Copilot__ClientId.*public Client ID/).waitFor();
+  assert.equal(await page.getByText("GitHub Copilot isn’t enabled for this notebook.", { exact: false }).count(), 0);
+  assert.equal(await connect.count(), 0);
+  assert.equal(starts, 0);
+
+  state = { status: "not_connected", canDisconnect: false };
+  await page.reload();
+  await page.getByText(/local Ollama model.*no automatic cloud fallback/).waitFor();
+  await page.getByText(/only the inputs listed for that action.*Copilot credits/).waitFor();
+  await connect.click();
+  await page.getByText(humanCode, { exact: true }).waitFor();
+  const link = page.getByRole("link", { name: "Open github.com/login/device" });
+  assert.equal(await link.getAttribute("href"), "https://github.com/login/device");
+  assert.equal(await link.getAttribute("target"), "_blank");
+  assert.match(await link.getAttribute("rel"), /noreferrer/);
+  await page.reload();
+  await page.getByText(humanCode, { exact: true }).waitFor();
+  assert.equal(starts, 1, "reloading the originating session must not issue another device code");
+  await page.getByRole("button", { name: "Cancel GitHub approval" }).click();
+  await connect.waitFor();
+  assert.equal(await page.getByText(humanCode, { exact: true }).count(), 0);
+  assert.equal(cancels, 1);
+  assert.equal(polls, 0);
+
+  await connect.click();
+  await page.getByText("GitHub authorization is connected.").waitFor();
+  assert.equal(await page.evaluate(() => window.testCopilotChanges), 1);
+  assert.equal(await page.getByText(humanCode, { exact: true }).count(), 0);
+  assert.equal(polls, 1);
+  await page.getByRole("button", { name: "Disconnect GitHub Copilot" }).click();
+  await connect.waitFor();
+  assert.equal(disconnects, 1);
+  assert.equal(await page.evaluate(() => window.testCopilotChanges), 2);
+  assert.match(await page.getByRole("link", { name: "GitHub’s revocation instructions" }).getAttribute("href"),
+    /^https:\/\/docs\.github\.com\/.*\/reviewing-and-revoking-authorization-of-github-apps$/);
+
+  state = { status: "reconnect_required", canDisconnect: true, reason: "connection_expired" };
+  await page.evaluate(() => window.dispatchEvent(new Event("nomnomcam:copilot-connection-changed")));
+  await page.getByText("Your GitHub authorization expired. Connect again to continue.").waitFor();
+  await page.getByRole("button", { name: "Reconnect GitHub Copilot" }).waitFor();
+  assert.ok(!(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, location.href]))).includes(humanCode));
+  assert.deepEqual(unexpected, []);
+  assert.deepEqual(outside, []);
+});
+
 test("the exported guest notebook is responsive, keyboard-accessible, and read-only", { timeout: 60_000 }, async (t) => {
   const target = process.env.W0_URL ? new URL(process.env.W0_URL) : undefined;
   const baseUrl = resolveBaseUrl(target?.pathname ?? process.env.BASE_URL);

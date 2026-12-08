@@ -10,6 +10,7 @@ const photoFormat = await json("../../contracts/schemas/photo-proposal.v1.schema
 const editFormat = await json("../../contracts/schemas/edit-proposal.v1.schema.json");
 const menuFormat = await json("../../contracts/schemas/menu-extraction.v1.schema.json");
 const recipeFormat = await json("../../contracts/schemas/recipe-extraction.v1.schema.json");
+const reviewerFormat = await json("../../contracts/schemas/comparison-review.v1.schema.json");
 const controlDir = process.env.W5_FIXTURE_CONTROL;
 assert.ok(controlDir, "W5 fixture requires a disposable control directory");
 await access(controlDir, constants.R_OK | constants.W_OK | constants.X_OK);
@@ -44,8 +45,18 @@ const measuredRice = {
   assumptions: [],
   questions: [],
 };
+const grams = (name, preparation, quantity, low, high) => ({
+  ...component(name, preparation, "g"), portion: { quantity, unit: "g" }, nutritionEstimate: { low, high },
+});
+const supper = {
+  groups: [{ label: "Dinner plate", components: [
+    grams("Chicken breast with mushrooms and asparagus", "grilled", 150, [160, 3, 22, 5], [240, 9, 38, 11]),
+    grams("Mashed potatoes", "ready-to-eat", 120, [80, 14, 1, 1], [110, 19, 2, 3]),
+    grams("Sauce", "unknown", 30, [25, 1, 0, 2], [65, 4, 1, 5]),
+  ] }], assumptions: ["The chicken weight includes the vegetables."], questions: ["What kind of sauce was served?"],
+};
 
-const server = createServer(async (req, res) => {
+export const server = createServer(async (req, res) => {
   const respond = (status, body) => res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
   const scope = new AbortController();
   res.once("close", () => scope.abort());
@@ -67,6 +78,18 @@ const server = createServer(async (req, res) => {
     const { images, content } = input.messages[1];
     const complete = (output) => respond(200, { model: profile.model, done: true, done_reason: "stop",
       message: { role: "assistant", content: JSON.stringify(output) } });
+    if (images && input.format?.title === reviewerFormat.title) {
+      assert.deepEqual(input.format, reviewerFormat);
+      assert.equal(images.length, 1);
+      const jpeg = Buffer.from(images[0], "base64");
+      assert.ok(jpeg[0] === 255 && jpeg[1] === 216 && jpeg.length > 200);
+      const { candidates, allowedReasons } = JSON.parse(content);
+      assert.ok(candidates.A.length && candidates.B.length && allowedReasons.length, "compare the two different signed photo projections");
+      for (const row of [...candidates.A, ...candidates.B])
+        assert.deepEqual(Object.keys(row).sort(), ["included", "name", "portion"]);
+      return complete({ recommendation: "uncertain", reason: "The photo does not clearly distinguish these options.",
+        checks: ["Confirm the amounts using your own measurements."] });
+    }
     if (images && input.format?.title === menuFormat.title) {
       assert.deepEqual(input.format, menuFormat);
       assert.ok(input.messages[0].content.endsWith(JSON.stringify(menuFormat)));
@@ -97,10 +120,15 @@ const server = createServer(async (req, res) => {
       assert.equal(images.length, 1);
       const jpeg = Buffer.from(images[0], "base64");
       assert.ok(jpeg[0] === 255 && jpeg[1] === 216 && jpeg.length > 200, "W4 must sanitize the browser PNG to JPEG");
-      output = mode === "meal-chat" ? measuredRice : tray;
+      output = mode === "meal-chat" ? measuredRice : mode === "photo-macros" ? supper
+        : mode === "unresolved-photo" ? { ...supper, groups: [{ label: "Sauce dish", components: [supper.groups[0].components[2]] }] } : tray;
     } else {
       assert.deepEqual(input.format, editFormat);
       const edit = JSON.parse(content);
+      if (mode === "photo-macros") {
+        assert.ok(edit.intent === "exclude" && edit.itemId && edit.target.name === "Sauce");
+        return complete({ operations: [{ kind: "exclude", itemId: edit.itemId }] });
+      }
       assert.ok(edit.intent === "setPortion" && edit.itemId && /rice/i.test(edit.target.name));
       if (mode === "meal-chat") {
         assert.deepEqual(edit.target.portion, { quantity: edit.approvedPortion.quantity === 120 ? 160 : 120, unit: "g" });

@@ -4,8 +4,9 @@ import { createThemedStyles } from "./appearance";
 import { space } from "./tokens";
 import { Action, ActionGroup, Body, Card, Heading } from "./ui";
 
-export function ConfirmationDialog({ open, title, description, confirmLabel, onCancel, onConfirm }: {
+export function ConfirmationDialog({ open, title, description, confirmLabel, confirmVariant = "danger", onCancel, onConfirm }: {
   open: boolean; title: string; description: string; confirmLabel: string; onCancel: () => void; onConfirm: () => void;
+  confirmVariant?: "danger" | "primary";
 }) {
   const styles = useStyles();
   const id = useId();
@@ -20,7 +21,7 @@ export function ConfirmationDialog({ open, title, description, confirmLabel, onC
             <View nativeID={`${id}-description`}><Body>{description}</Body></View>
             <ActionGroup>
               <Action variant="secondary" onPress={onCancel}>Cancel</Action>
-              <Action variant="danger" onPress={onConfirm}>{confirmLabel}</Action>
+              <Action variant={confirmVariant} onPress={onConfirm}>{confirmLabel}</Action>
             </ActionGroup>
           </Card>
         </View>

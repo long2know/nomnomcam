@@ -1,4 +1,4 @@
-# Photo and portion review (local beta)
+# Photo and portion review
 
 1. In signed-in **Add Meal**, choose **Meal photo**. **Take photo** asks the browser to use the phone’s rear
    camera; a browser without capture support may open its picker instead.
@@ -12,13 +12,18 @@
 2. Select a still JPEG, PNG or WebP (up to 10 MB and 24 megapixels). Export
    HEIC as JPEG first. Choosing, pasting, changing, or clearing a photo doesn’t
    upload it. **Analyze photo** sends the selected photo to the notebook’s
-   server to process with its local Ollama model. There is no cloud fallback,
+   server to process with its local Ollama model by default. There is no automatic cloud fallback,
    and analysis does not keep the image. On a new meal, Analyze creates an
    empty, unlogged draft first if analysis is available.
    You can also choose [**Find similar saved meals**](photo-matching.md)
    before Analyze to compare against your own kept photos without using Ollama.
-3. Check the itemized estimates, ranges, and projected draft total. Background
-   foods and alternative wholes are separate from foods counted on the plate.
+3. Check calories, carbs, protein and fat **in the first photo review**.
+   The amount is approximate: a catalog row names its publisher, while an
+   **AI estimate** shows rough values and a range for that portion. When an
+   included food is unresolved, the **subtotal** covers only the named number
+   of foods with all four values; it is not the whole meal. Identify the
+   missing food and portion in Chat, enter nutrition by hand, or exclude it.
+   Background foods and alternative wholes don’t count.
    Open **Chat** to see working totals and ask questions like
    “What did the photo find?” or “What about macros?” **Enter** or **Send**
    sends your message; **Shift+Enter** adds a new line in the browser. Nutrition
@@ -38,7 +43,8 @@
    draft by hand, the original estimates are a read-only reference.
    If the model is busy or times out, your message stays in the composer.
    Send again when ready; Chat never retries the correction on its own.
-5. The app calculates nutrition for catalog foods. For unknown foods, choose
+5. Applying a photo saves the reviewed values and their sources; it does not
+   turn an AI estimate into measured intake. For unknown foods, choose
    a catalog match, enter nutrition by hand, or exclude the item. **Log meal**
    (or **Save correction** for an existing meal) is a separate choice. Neither
    the photo nor chat suggestions are intake until you explicitly log.
@@ -70,10 +76,58 @@ logging the draft, or signing out clears the whole workspace. If the draft
 changed elsewhere, **Reload saved draft** updates it without removing the
 conversation or the read-only photo review.
 
-Photo and chat are an opt-in local beta. **Check local model** tells you
+**Check local model** tells you
 whether Ollama is ready, not enabled in Compose, or unavailable. The notebook
 operator can follow the [W4 local setup guide](inference-w4.md). **Manual
 entry** and the guest sample do not require a model.
+
+## Optional GitHub-hosted models and comparisons
+
+**Local · Ollama** is the default even when GitHub Copilot is connected in Account.
+Open **Photo model** or **Chat model**, then choose **GitHub Copilot** to check
+the current account’s connection and available models. Opening the editor or
+opening model settings does not fetch models. Only eligible models and their
+reported reasoning levels (including Max only if listed) are offered; **Model
+default** sends no effort override. Changing a model never runs it.
+
+- **Photo:** Analyze normally uses one local call. With a hosted choice, read
+  the data and credit notice and choose **Send once to GitHub** to send one
+  sanitized image. **Cancel** sends nothing. Keeping a photo with a logged
+  meal remains a separate, local choice.
+- **Compare:** Under a fresh first review, **Compare with another model** keeps
+  estimate A. Pick a different model and choose **Get a second opinion** for
+  estimate B on the *same* image and draft revision. A timeout, cancellation
+  after sending, quota or temporary failure can offer **Retry estimate B** once.
+  Wait for any cooldown, then explicitly retry the same model and reasoning
+  effort. A hosted retry needs fresh consent and may cost additional credits.
+  It never reruns A or automatically chooses B. Compare foods by
+  name, portions, counted/excluded foods, unknown nutrition, assumptions and
+  projected totals. Agreement isn’t proof of accuracy.
+- **Optional reviewer:** After two valid candidates, **Ask a reviewer about
+  differences** and **Request one advisory** are separate from comparing
+  them yourself. The notebook checks both signed sources and sends one sanitized
+  image and bounded structured candidate estimates. A hosted reviewer needs
+  its own confirmation and may use additional credits. Its lean or uncertainty
+  never chooses, edits, applies or logs a candidate. **Retry advisory** can be
+  used once after a temporary failure while both signed sources are current.
+  There is no automatic retry. You can still choose yourself if retries run out.
+- **Working review:** Select A or B to review/apply it, or use **Use A in chat**
+  or **Use B in chat**. Chat has its own model selection. An informational
+  breakdown is a **Notebook calculation** with no model request. A hosted
+  correction requires fresh confirmation for the new note and relevant
+  structured food fields—not an image, previous turns or saved history. Apply
+  saves only the current signed preview; Log is still separate.
+- **Menu and recipe:** Only explicit menu/recipe *reading* can use a hosted
+  model. It receives the selected sanitized image or the recipe text in the
+  field. Exact menu search, ingredient lookup, portion calculation, barcode
+  decoding, restaurant catalog, history and private saved-photo matching do
+  not use these model choices.
+
+Selections, comparisons and consent are not browser preferences. Clearing or
+replacing a photo removes its candidates; edits, expiry and changed revisions
+prevent stale Apply. Disconnecting invalidates hosted proof use in the editor.
+Leaving, reloading or signing out clears the workspace. Nothing retries or
+switches providers automatically on an error, and manual entry stays available.
 
 ## Candidate acceptance
 
@@ -134,6 +188,14 @@ shows all four nutrients from a known rice estimate, and works when the model
 is unavailable. It also checks that successive corrections use the exact
 pending server preview and never save or log intermediate steps.
 
+The initial-macros case uses authored synthetic pixels and a fake vision
+reply for mixed chicken, mashed potatoes and unidentified sauce. Both browsers
+must show the rough ranges, the USDA potato values rather than the model’s
+guess, and a two-of-three subtotal before Apply. It checks the original and
+saved reviews, then excludes the sauce in Chat and logs only by a separate
+explicit action. It also checks that a sauce-only review offers a next step
+instead of four unknowns.
+
 For plate or chat review, both browsers must abort their pending fetch on a
 manual edit, even after browser garbage collection, and discard a valid late
 proposal without changing the saved draft or diary. A browser fetch abort
@@ -143,3 +205,9 @@ provider and release the account's inference slot.
 
 The harness checks HTTP, schema, privacy and diary behavior. It does not
 measure estimate quality or qualify the beta for promotion.
+
+`npm --prefix apps/client run test:models` uses the same mounted synthetic W5
+stack, once per browser. The browser intercepts only synthetic account/model
+contracts and hosted requests on loopback; candidate signing, correction
+validation and Apply run through the diary API. No real GitHub account or
+image is needed, and passing is not evidence of any particular entitlement.

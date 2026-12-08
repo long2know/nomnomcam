@@ -39,6 +39,13 @@ server {
             # Allow the app to return its own error at the end of the 120s inference budget.
             proxy_read_timeout 130s;
         }
+
+        location ~ "^/nomnomcam/api/v1/drafts/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/review-comparison/?$" {
+            proxy_pass http://127.0.0.1:8920;
+            # Only this route also accepts two 256 KiB signed candidate fields.
+            client_max_body_size 10760k;
+            proxy_read_timeout 130s;
+        }
     }
 
     location / {

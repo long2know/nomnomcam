@@ -9,6 +9,8 @@ services:
         REVISION: ${NOMNOMCAM_REVISION:-unknown}
     environment:
       BASE_URL: ${BASE_URL:-/nomnomcam}
+      NomNomCam__Copilot__Enabled: "${NomNomCam__Copilot__Enabled-${NOMNOMCAM_COPILOT_ENABLED:-false}}"
+      NomNomCam__Copilot__ClientId: "${NomNomCam__Copilot__ClientId-${NOMNOMCAM_COPILOT_CLIENT_ID:-}}"
     ports:
       - "127.0.0.1:${NOMNOMCAM_PORT:-8920}:8080"
     volumes:

@@ -69,6 +69,38 @@ namespace NomNomCam.Api.Identity.Migrations
                     b.ToTable("auth_sessions", (string)null);
                 });
 
+            modelBuilder.Entity("NomNomCam.Api.Identity.CopilotConnection", b =>
+                {
+                    b.Property<string>("AccountId").HasColumnType("TEXT").HasColumnName("account_id");
+                    b.Property<long>("AccessExpiresAt").HasColumnType("INTEGER").HasColumnName("access_expires_at");
+                    b.Property<string>("ClientId").IsRequired().HasColumnType("TEXT").HasColumnName("client_id");
+                    b.Property<string>("ProtectedAccess").HasColumnType("TEXT").HasColumnName("protected_access");
+                    b.Property<string>("ProtectedRefresh").HasColumnType("TEXT").HasColumnName("protected_refresh");
+                    b.Property<string>("ReconnectReason").HasColumnType("TEXT").HasColumnName("reconnect_reason");
+                    b.Property<long>("RefreshAfter").HasColumnType("INTEGER").HasColumnName("refresh_after");
+                    b.Property<long>("RefreshExpiresAt").HasColumnType("INTEGER").HasColumnName("refresh_expires_at");
+                    b.Property<string>("Revision").IsRequired().HasColumnType("TEXT").HasColumnName("revision");
+                    b.HasKey("AccountId");
+                    b.ToTable("copilot_connections", (string)null);
+                });
+
+            modelBuilder.Entity("NomNomCam.Api.Identity.CopilotDeviceAuthorization", b =>
+                {
+                    b.Property<string>("AccountId").HasColumnType("TEXT").HasColumnName("account_id");
+                    b.Property<string>("ClientId").IsRequired().HasColumnType("TEXT").HasColumnName("client_id");
+                    b.Property<long>("ExpiresAt").HasColumnType("INTEGER").HasColumnName("expires_at");
+                    b.Property<int>("Interval").HasColumnType("INTEGER").HasColumnName("interval_seconds");
+                    b.Property<long>("PollAfter").HasColumnType("INTEGER").HasColumnName("poll_after");
+                    b.Property<string>("ProtectedDeviceCode").HasColumnType("TEXT").HasColumnName("protected_device_code");
+                    b.Property<string>("ProtectedUserCode").HasColumnType("TEXT").HasColumnName("protected_user_code");
+                    b.Property<string>("Revision").IsRequired().HasColumnType("TEXT").HasColumnName("revision");
+                    b.Property<string>("SessionId").IsRequired().HasColumnType("TEXT").HasColumnName("session_id");
+                    b.HasKey("AccountId");
+                    b.HasIndex("ExpiresAt");
+                    b.HasIndex("SessionId");
+                    b.ToTable("copilot_device_authorizations", (string)null);
+                });
+
             modelBuilder.Entity("NomNomCam.Api.Identity.DeletionTombstone", b =>
                 {
                     b.Property<string>("AccountId")
@@ -167,6 +199,30 @@ namespace NomNomCam.Api.Identity.Migrations
                         .IsRequired();
 
                     b.Navigation("Account");
+                });
+
+            modelBuilder.Entity("NomNomCam.Api.Identity.CopilotConnection", b =>
+                {
+                    b.HasOne("NomNomCam.Api.Identity.Account", null)
+                        .WithOne()
+                        .HasForeignKey("NomNomCam.Api.Identity.CopilotConnection", "AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NomNomCam.Api.Identity.CopilotDeviceAuthorization", b =>
+                {
+                    b.HasOne("NomNomCam.Api.Identity.Account", null)
+                        .WithOne()
+                        .HasForeignKey("NomNomCam.Api.Identity.CopilotDeviceAuthorization", "AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("NomNomCam.Api.Identity.BrowserSession", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("NomNomCam.Api.Identity.EmailChallenge", b =>

@@ -12,6 +12,8 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
     internal DbSet<BrowserSession> Sessions => Set<BrowserSession>();
     internal DbSet<EmailChallenge> Challenges => Set<EmailChallenge>();
     internal DbSet<DeletionTombstone> Deletions => Set<DeletionTombstone>();
+    internal DbSet<CopilotConnection> CopilotConnections => Set<CopilotConnection>();
+    internal DbSet<CopilotDeviceAuthorization> CopilotDeviceAuthorizations => Set<CopilotDeviceAuthorization>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -64,6 +66,41 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
             entity.HasOne<Account>().WithMany().HasForeignKey(row => row.AccountId).OnDelete(DeleteBehavior.SetNull);
             entity.HasOne<BrowserSession>().WithMany().HasForeignKey(row => row.SessionId).OnDelete(DeleteBehavior.SetNull);
         });
+        model.Entity<CopilotConnection>(entity =>
+        {
+            entity.ToTable("copilot_connections");
+            entity.HasKey(row => row.AccountId);
+            entity.Property(row => row.AccountId).HasColumnName("account_id").ValueGeneratedNever();
+            entity.Property(row => row.ClientId).HasColumnName("client_id");
+            entity.Property(row => row.Revision).HasColumnName("revision");
+            entity.Property(row => row.ProtectedAccess).HasColumnName("protected_access");
+            entity.Property(row => row.ProtectedRefresh).HasColumnName("protected_refresh");
+            entity.Property(row => row.AccessExpiresAt).HasColumnName("access_expires_at");
+            entity.Property(row => row.RefreshExpiresAt).HasColumnName("refresh_expires_at");
+            entity.Property(row => row.RefreshAfter).HasColumnName("refresh_after");
+            entity.Property(row => row.ReconnectReason).HasColumnName("reconnect_reason");
+            entity.HasOne<Account>().WithOne().HasForeignKey<CopilotConnection>(row => row.AccountId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<CopilotDeviceAuthorization>(entity =>
+        {
+            entity.ToTable("copilot_device_authorizations");
+            entity.HasKey(row => row.AccountId);
+            entity.Property(row => row.AccountId).HasColumnName("account_id").ValueGeneratedNever();
+            entity.Property(row => row.SessionId).HasColumnName("session_id");
+            entity.Property(row => row.ClientId).HasColumnName("client_id");
+            entity.Property(row => row.Revision).HasColumnName("revision");
+            entity.Property(row => row.ProtectedDeviceCode).HasColumnName("protected_device_code");
+            entity.Property(row => row.ProtectedUserCode).HasColumnName("protected_user_code");
+            entity.Property(row => row.ExpiresAt).HasColumnName("expires_at");
+            entity.Property(row => row.PollAfter).HasColumnName("poll_after");
+            entity.Property(row => row.Interval).HasColumnName("interval_seconds");
+            entity.HasIndex(row => row.ExpiresAt);
+            entity.HasOne<Account>().WithOne().HasForeignKey<CopilotDeviceAuthorization>(row => row.AccountId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne<BrowserSession>().WithMany().HasForeignKey(row => row.SessionId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
     }
 }
 
@@ -105,4 +142,30 @@ internal enum ChallengePurpose
 {
     SignIn = 1,
     DeleteAccount = 2
+}
+
+internal sealed class CopilotConnection
+{
+    public required string AccountId { get; init; }
+    public required string ClientId { get; init; }
+    public required string Revision { get; init; }
+    public string? ProtectedAccess { get; init; }
+    public string? ProtectedRefresh { get; init; }
+    public long AccessExpiresAt { get; init; }
+    public long RefreshExpiresAt { get; init; }
+    public long RefreshAfter { get; init; }
+    public string? ReconnectReason { get; init; }
+}
+
+internal sealed class CopilotDeviceAuthorization
+{
+    public required string AccountId { get; init; }
+    public required string SessionId { get; init; }
+    public required string ClientId { get; init; }
+    public required string Revision { get; init; }
+    public string? ProtectedDeviceCode { get; init; }
+    public string? ProtectedUserCode { get; init; }
+    public long ExpiresAt { get; init; }
+    public long PollAfter { get; init; }
+    public int Interval { get; init; }
 }

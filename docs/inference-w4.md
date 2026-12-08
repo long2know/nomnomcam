@@ -1,10 +1,69 @@
-# Optional local photo and edit proposals (W4)
+# Optional photo and edit proposals
 
 The private diary works without AI, including readiness, manual editing and
 confirmation. The [1B browser beta](photo-edit-w5.md) uses these authenticated
-local API routes. This is not an accuracy claim. Ollama must be an
-operator-controlled local service; no fallback,
-automatic download, cloud account, conversation history or tool invocation.
+API routes. This is not an accuracy claim. Ollama must be an
+operator-controlled local service. No route automatically downloads a model,
+switches providers or keeps a conversation history.
+
+## Optional GitHub Copilot
+
+The operator must enable `NomNomCam__Copilot__Enabled=true` and set
+`NomNomCam__Copilot__ClientId` to the operator's GitHub app ID. Each notebook
+owner must connect their own GitHub Copilot in **Account**. This option is
+independent of local inference: keep `NomNomCam__AI__CloudAllowed=false`;
+that setting prevents Ollama's external model paths.
+
+The signed-in `GET /api/v1/account/copilot/models` returns a `models` array
+of up to 100 eligible conversation models. Each model has `id`, `name`,
+`supportsVision`, `supportsCompletion`, and `reasoningEfforts`.
+Selection uses the case-sensitive `id`; input support and reasoning efforts
+come from the official SDK for this account, not hardcoded model names.
+Requirements, entitlement and catalog entries can change. Before opening
+a session, NomNomCam uses the SDK to resolve managed policy without running
+a policy helper. It declines policies requiring capabilities beyond
+read-only inference, such as managed hooks, plugins or MCP servers.
+The session enforces supported managed model rules. If policy cannot be
+verified or conflicts with the selected model or effort, NomNomCam fails
+without sending the prompt or choosing another model.
+
+Send these headers on the individual action to use GitHub Copilot:
+
+| Header | Value |
+|---|---|
+| `X-NomNomCam-Inference-Provider` | `github-copilot` |
+| `X-NomNomCam-Inference-Model` | One exact `id` from the account catalog |
+| `X-NomNomCam-Reasoning-Effort` | Optional: one reported value from `low`, `medium`, `high`, `xhigh`, or `max` |
+
+Omit **all** three headers to use the configured local routes. Selection is
+supported on availability, draft analyze, comparison review and chat, menu photo, recipe photo
+and recipe text. Use a JPEG-capable model for any photo; a text-only model
+can handle chat or pasted recipe text. The same selection headers on
+availability qualify the selected model and effort and distinguish text from
+photo support. Photo and chat can choose independently. A second opinion is
+a second explicit analyze request that counts toward the same quota; neither
+proposal replaces or applies the other.
+
+Each explicit cloud request sends only what that action needs: the
+re-encoded JPEG, pasted recipe, or current correction text and the scoped
+row details. It does not send the full diary, existing notes or an earlier
+transcript. Photos and text go to GitHub Copilot under the connected owner's
+account and are subject to the provider's handling and usage policies. The
+SDK runs in-process, with no tools or persisted session history. NomNomCam
+validates one JSON reply against the same versioned schema and review guards
+as Ollama. A selected provider or model failure never falls back, retries
+an invalid proposal, or changes the draft. The SDK's transport remains
+bounded by the request deadline.
+
+| Status | Example problem codes |
+|---|---|
+| `400` | `invalid_inference_selection` for missing, repeated or malformed selections |
+| `409` | `copilot_not_connected` (connect or reconnect), or existing draft revision conflict |
+| `422` | `copilot_model_unavailable`, `copilot_vision_required`, `copilot_reasoning_effort_unsupported`, `copilot_image_limit` |
+| `429` | `ai_quota` |
+| `502` | `ai_invalid_output` |
+| `503` | `copilot_unavailable` or `ai_busy` |
+| `504` | `ai_timeout` |
 
 ## Editor contract
 
@@ -12,7 +71,8 @@ In **Add Meal → Menu photo or text**, choose a photo of one
 readable printed dish, check the preview, and explicitly select **Read menu
 photo** to send it. The authenticated `POST /api/v1/inference/menu-photo`
 accepts just an `image` part with the same photo limits as plate analysis and
-uses the same private vision profile and photo quota. It returns reviewed
+uses the configured local vision profile or the explicitly selected Copilot
+vision model, with the same photo quota. It returns reviewed
 menu text (`menu-extraction.v1`) and up to six matching catalog references;
 `item: null` asks the client to suggest a tighter crop. Matches are not the
 restaurant's recipe, nutrition or portion. No draft or diary write happens.
@@ -24,14 +84,16 @@ either kind of result, select the reference, set the amount you ate, and
 choose **Use menu reference in draft**.
 
 All paths below are under `/api/v1` on the configured mount. Start with the
-current **saved** draft and its `revision`. The two read-only POSTs still
+current **saved** draft and its `revision`. All three read-only draft POSTs
 require the session, same `Origin` and `X-CSRF-Token`.
 
 | Route | Request |
 |---|---|
 | `GET /inference/availability` | `{ analyzePhoto, proposeEdit }`, each `{ available, code, guidance }`. Poll on demand, not with every diary load. |
 | `POST /drafts/{draftId}/analyze` | `multipart/form-data`: exactly one `baseRevision` decimal integer field and one file part named `image`. Let the browser set the boundary. Still JPEG/PNG/WebP only, 10 MiB and 24 megapixels maximum. |
+| `POST /drafts/{draftId}/review-comparison` | Same `baseRevision` and `image`, plus `candidateA` and `candidateB` as signed proposal JSON text fields. [Review contract and limits](#comparing-two-photo-proposals). |
 | `POST /drafts/{draftId}/chat` | JSON `{ baseRevision, message, context?, sourceProposal? }`. Message ≤600 characters; body ≤8 KiB without a source proposal and ≤256 KiB with one. See below. |
+| `POST /drafts/{draftId}/nutrition-review` | JSON `{ baseRevision, sourceProposal?, choices? }`, ≤256 KiB. Private, read-only calculation using the bundled food references; no model, photo, outside service or conversation history. |
 
 Omit `context` (or `context.intent`) for Auto. The server recognizes narrow,
 single-row requests such as `Set rice to half a cup`, `I only ate 120 g of
@@ -49,9 +111,9 @@ row ID with `setPortion`, `replaceFood`, `include`, `exclude`, or
 can bind a single unambiguous name. Adding a food still requires explicit
 intent. A replacement keeps the row's portion, inclusion and group and uses
 only preparation stated in the message.
-Nutrition updates only for a compatible match in the local catalog; an
-unmatched correction stays unknown. Replace a food with pinned manual
-nutrition in the manual editor.
+Replacing a food drops its old photo nutrition and uses a compatible catalog
+match if available. A rough estimate is not a manual pin. Replace a food with
+pinned manual nutrition in the manual editor.
 
 `It was two serving spoons of rice, not a cup.` asks `need_portion` for the
 rice row. The trailing contrast does not supply a unit. Show `itemId`, the
@@ -73,7 +135,7 @@ cooked for the rice:
 }
 ```
 
-To correct an unapplied photo or chat preview, send its exact `{ document,
+To correct an unapplied photo, chat or nutrition preview, send its exact `{ document,
 proposalToken }` as `sourceProposal`. For a selected row, use the ID from
 that response's `preview`, not its authored `document`. The server verifies
 the signed document, account, draft, base revision, and expiry before
@@ -85,7 +147,7 @@ working proposal intact. Setting a portion never changes inclusion or another
 row. An `include` that would double-count a whole dish asks for clarification
 rather than excluding another row.
 
-Both POSTs return `{ schemaVersion, baseRevision, decision, proposal, preview,
+Analyze and chat return `{ schemaVersion, baseRevision, decision, proposal, preview,
 document, proposalToken, question }`. The version is `photo-proposal.v1` or
 `edit-proposal.v1`. On `clarification`, only `question` is non-null among the
 result fields. On `proposal`:
@@ -96,17 +158,46 @@ result fields. On `proposal`:
   contribute to totals. In `preview`, appended IDs appear in group/component
   order. Chat and exact apply retain those IDs; items not yet in the saved
   draft have a null or omitted `id` in `document`.
-- Use `preview` for authoritative nutrition and origins, not model estimates of
-  calories. The local catalog is used only for compatible known foods/units;
-  unknown nutrition stays `null`. Plain cooked white rice can match the
+- Use `preview` for nutrition and origins, not the raw model output. In the **same**
+  Analyze generation, the selected local or hosted model can supply `nutritionEstimate`
+  with `low` and `high` arrays: `[kcal, carbohydrate g, protein g, fat g]` for
+  the entire proposed portion. One mixed row refers to the whole mixture, not
+  its main ingredient alone. Old proposals can omit the field. Malformed bounds
+  discard only that estimate. The response's optional `nutritionEstimateIssues`
+  identifies affected preview rows by `itemId` and `status` (`"invalid"` or
+  `"unavailable"`); the model cannot write these notices. In both cases an independently
+  compatible catalog match still wins. The server rejects model meal totals.
+- Compatible sources win over model numbers. Plain cooked mashed potatoes use
+  the generic USDA SR Legacy **Potatoes, mashed, ready-to-eat** (FDC 169768):
+  120 g gives 127.2 kcal, 15.96 g carbohydrate, 2.364 g protein and 6.012 g fat.
+  It is a representative food, **not** evidence of butter, oil, milk, a brand or
+  a restaurant recipe. The listed cup weighs 229 g; do not infer other densities.
+  Dry flakes, fried or named restaurant dishes are not this generic match.
+  Plain cooked white rice can match the
   bundled cooked rice entry even with a note about the white-rice variety.
   Brown, fried, raw, or mixed rice and rice with added fats are not treated
   as plain white rice. If a matched plate food has a cooked-cup serving but
   no plain-cup serving, a photo estimate in cups can use the cooked cup
   without changing the amount or estimated range. Show `estimated` name,
-  portion, inclusion or grouping separately from manual choices. Unmatched
-  included rows require nutrition or exclusion before confirm. Free-text
+  portion, inclusion or grouping separately from manual choices. Free-text
   assumptions and questions are for review and aren't copied into storage.
+- Without a compatible reference, the server uses the midpoint of valid bounds
+  in `items[].nutrition` and reports `estimated` (not pinned) for each affected
+  nutrient. `items[].nutritionEstimate.low/high` are in the same milli-units
+  as `nutrition`. A manual nutrient, including zero, takes precedence over that
+  estimated field. Ordinary edits can resize the same saved food and preparation
+  from its original basis in the same unit, or among US volume measures (one
+  cup = 16 tbsp = 48 tsp). No gram/volume or count conversion is invented.
+  Changing identity or selecting an incompatible unit discards the old basis.
+  Only exact signed proposals can introduce a basis; unsigned inputs cannot.
+- `nutritionCoverage` returns `subtotal`, `low`, `high`, `coveredCount` and
+  `missingNames`. It includes only **complete, included** rows. Exact fields
+  contribute their point value at the shown quantity to both bounds (not a
+  second estimate from the optional portion-size range); no contributing rows means
+  null, not zero. Bounds are a rough envelope, not a statistical confidence
+  interval or measured portion. `totals` still propagates missing nutrients.
+  Fill in or exclude incomplete included rows before explicitly logging. A
+  confirmed snapshot retains estimated origins and ranges.
 - To accept the proposal **as shown**, PATCH the existing W2 draft with
   `{ expectedRevision: baseRevision, document, proposalToken }`. The token
   binds that exact document to the account, draft and revision, is valid for
@@ -124,6 +215,32 @@ receive `413 request_too_large`. Handle `408 ai_input_timeout`, `429 ai_quota`,
 `503 ai_busy`/configuration/offline states, `502 ai_invalid_output` and
 `504 ai_timeout` by keeping the manual editor intact. Use plain text for all
 answers and candidate names.
+
+### Reviewing sourced nutrition without inference
+
+The nutrition review returns `preview`, per-row `resolutions`, `knownSubtotal` and `unresolvedCount`.
+`knownSubtotal` adds each available nutrient of **included** rows; a field with no data stays null.
+If none is known the subtotal itself is null. A positive unresolved count means the subtotal is
+**not** the whole meal total. Excluded foods never count. Label values, including an entered zero,
+are not replaced, and confirmation still requires complete nutrition for every included food.
+
+The server offers references from the [bundled SR ingredients](recipe-intake.md#bundled-usda-data)
+and [prepared foods](fndds-catalog.md), not a brand, restaurant or inferred recipe. A candidate
+contains the source, version, per-100 g values and documented serving weights in `food`.
+`standardPortion` and `standardNutrition` illustrate one serving (or 100 g), **not** the amount eaten.
+For example, ranch proposes generic regular dressing, with fat-free and reduced-fat alternatives.
+Regular ranch is 430 kcal, 5.9 g carbohydrate, 1.32 g protein and 44.5 g fat per 100 g.
+Its listed tablespoon weighs 15 g: **2 tbsp = 129 kcal**, 1.77 g carbohydrate, 0.396 g protein
+and 13.35 g fat. An unidentified white sauce is not automatically ranch, and one unmeasured
+“portion” is not a tablespoon. Ask for the actual listed servings or measured grams.
+
+With no `choices`, a strong reference with a compatible amount can be proposed for each included
+unknown. To refine a review, send only the desired rows as
+`choices: [{itemId, foodId, foodVersion, portion?: {quantity, unit}}]`, using the item ID in the
+current preview and that candidate’s units. Choices do not change unrelated rows. A change returns
+a new signed `document` and `proposalToken`; pass that exact pair as `sourceProposal` on the next
+review or chat, regardless of provider. A null pair means the basis did not change: keep the current
+one. Nothing is written until an explicit PATCH; logging remains separate.
 
 ## Operator setup
 
@@ -194,6 +311,7 @@ rejected by Ollama with `429` or `503` can retry once with the same model,
 private endpoint, and request deadline. The adapter waits 100 ms when
 `Retry-After` is absent, honors valid hints up to two seconds, and does not
 retry memory allocation failures, timeouts, resets, or invalid results.
+The optional [comparison reviewer](#comparing-two-photo-proposals) is never retried.
 Photos are decoded only after size/header checks, oriented and rendered to a
 fresh JPEG (longest edge ≤1600), and never stored. The app records operational
 codes and timings, not photo data, text, OTPs, raw models' responses or endpoint
@@ -213,6 +331,32 @@ the app calculates nutrition from known foods or user-entered values.
 The response still has to pass the same envelope, schema, and semantic
 checks; the app neither extracts JSON from prose or reasoning nor retries
 automatically.
+
+### Comparing two photo proposals
+
+`POST /api/v1/drafts/{draftId}/review-comparison` is a separate, optional user action, not part of Analyze, Chat, Apply or Log.
+Send the same private session, Origin and CSRF header as Analyze. Use multipart fields `baseRevision`, `image` (the same file),
+`candidateA` and `candidateB`. Each candidate is a **text** field containing UTF-8 `JSON.stringify({document, proposalToken})`
+from a different unmodified Analyze reply; do not send a preview, filename for the JSON field, model identity, chats or other fields.
+The cap is 10 MiB for the image, 256 KiB per JSON field, and 8 KiB for framing. Other routes keep their original limits.
+
+The default reviewer is the local Analyze photo profile. Only after the user explicitly agrees to send the photo
+and differing estimates to GitHub for **this review** should the client include the [provider and model headers](#optional-github-copilot).
+The selected model must be JPEG-capable and authorized for this account; a previous Analyze consent, selecting a
+model in settings, or connecting an account is not review consent. A failure never sends the photo to a different model.
+
+The server verifies both 15-minute proofs against the same account, draft, revision, document and sanitized image.
+Only newly issued photo proofs have a comparison basis; old proofs and signed chat edits still work for their original
+PATCH/chat purpose. The basis is inside encrypted proof evidence, scoped to this draft and revision, never stored or logged.
+One photo quota slot covers the review, under the Analyze deadline. At most one generation receives the sanitized JPEG and
+the differing **new** rows (name, included, estimated portion), labelled A and B. Matching rows, saved diary foods, IDs,
+titles, dates, locations, nutrition, original tokens and prior conversations are not sent. If the options agree on these
+fields, the server returns `uncertain` without sending the photo to a model.
+
+An eligible model can recommend `a`, `b` or `uncertain`; `reason` and `checks` are bounded, predefined plain phrases.
+The server rejects unsupported claims or a stated difference absent from the authenticated rows. A suggestion does
+not prove nutrition, amounts or accuracy. **Reviewer suggestion—not applied**: ignore it or choose either original estimate.
+Review never regenerates the estimates, selects one, changes the draft, logs a meal, keeps a photo or stores a comparison.
 
 ### Troubleshoot an unusable suggestion
 

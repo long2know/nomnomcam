@@ -20,7 +20,7 @@ using static NomNomCam.Api.Tests.DiaryIdentityApiTests;
 
 namespace NomNomCam.Api.Tests;
 
-public sealed class InferenceApiTests
+public sealed partial class InferenceApiTests
 {
     private const string Prefix = "NomNomCam:AI:";
     private const string Alice = "w4-alice@example.test";
@@ -1037,6 +1037,8 @@ public sealed class InferenceApiTests
             var attempt = Interlocked.Increment(ref calls);
             // After demonstrating the rejection, this provider fixture follows the guidance in the prompt rather than format.
             var content = attempt > 1 && HasSchema(system) && HasGuidance(system, user) &&
+                system.Contains("nutritionEstimate for the entire proposed portion", StringComparison.Ordinal) &&
+                !system.Contains("Do not give calorie or macro", StringComparison.OrdinalIgnoreCase) &&
                 system.Contains("A group label is not evidence for ingredients.", StringComparison.Ordinal) &&
                 user.Contains("Estimate only visible food and drink", StringComparison.Ordinal) ? goodOutput : invalidOutput;
             return Results.Json(new { model, done = true, done_reason = "stop", message = new { role = "assistant", content } });
@@ -1543,7 +1545,7 @@ public sealed class InferenceApiTests
         }
     }
 
-    private sealed class FakeProvider : ILocalInference
+    private sealed class FakeProvider : IComparisonInference
     {
         private int qualifications, generations;
         internal int Qualifications => Volatile.Read(ref qualifications);
@@ -1555,6 +1557,8 @@ public sealed class InferenceApiTests
             Task.FromResult(PortionOperation(scope.ItemId!, scope.Portion!));
         internal Func<ReadOnlyMemory<byte>, PhotoContext, CancellationToken, Task<string>> Photo = (_, _, _) =>
             Task.FromResult(Example("photo-proposal.v1"));
+        internal Func<ReadOnlyMemory<byte>, ComparisonCandidates, CancellationToken, Task<string>> Review = (_, _, _) =>
+            Task.FromResult(JsonSerializer.Serialize(new ComparisonReviewV1("uncertain", ComparisonReview.Unclear, []), ProposalContracts.StrictJson));
 
         public Task Qualify(OllamaProfile profile, InferenceCapability capability, CancellationToken cancellation)
         {
@@ -1578,5 +1582,12 @@ public sealed class InferenceApiTests
 
         public Task<string> ReadMenuPhoto(OllamaProfile profile, ReadOnlyMemory<byte> image, CancellationToken cancellation) =>
             throw new NotSupportedException();
+
+        public Task<string> ReviewComparison(OllamaProfile profile, ReadOnlyMemory<byte> image, ComparisonCandidates candidates,
+            CancellationToken cancellation)
+        {
+            Interlocked.Increment(ref generations);
+            return Review(image, candidates, cancellation);
+        }
     }
 }

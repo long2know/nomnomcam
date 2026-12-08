@@ -133,7 +133,7 @@ public sealed partial class DiaryIdentityApiTests
         Assert.Equal("wal", await ScalarAsync(database, "PRAGMA journal_mode"));
         Assert.Equal(1L, await ScalarAsync(database, "PRAGMA foreign_keys"));
         Assert.Equal(PhotoEmbeddingsMigration, await ScalarAsync(database, "SELECT max(MigrationId) FROM __diary_migrations"));
-        Assert.Equal("20261206063000_AccountDeletionTombstones",
+        Assert.Equal("20261208062000_CopilotConnections",
             await ScalarAsync(database, "SELECT max(MigrationId) FROM __identity_migrations"));
         string[] tables = ["diary_drafts", "diary_meals", "diary_confirmations", "diary_confirmation_receipts", "diary_meal_photos"];
         foreach (var table in tables)
@@ -282,7 +282,7 @@ public sealed partial class DiaryIdentityApiTests
         await using (var restored = new SqliteConnection(connectionString))
         {
             await restored.OpenAsync();
-            Assert.Equal("20261206063000_AccountDeletionTombstones",
+            Assert.Equal("20261208062000_CopilotConnections",
                 await ScalarAsync(restored, "SELECT max(MigrationId) FROM __identity_migrations"));
             Assert.Equal(PhotoEmbeddingsMigration, await ScalarAsync(restored, "SELECT max(MigrationId) FROM __diary_migrations"));
             Assert.Equal(0L, await ScalarAsync(restored, "SELECT count(*) FROM auth_challenges WHERE email_digest = $id", aliceDigest));

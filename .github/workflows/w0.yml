@@ -65,7 +65,7 @@ jobs:
             test "$(awk '/^CapEff:/ {print $2}' /proc/1/status)" = 0000000000000000
             test "$(awk '/^NoNewPrivs:/ {print $2}' /proc/1/status)" = 1
             test -z "$(dotnet --list-sdks)"
-            for executable in node npm ollama; do
+            for executable in node npm ollama gh copilot; do
               if command -v "$executable"; then
                 echo "$executable must not be installed in the runtime image." >&2
                 exit 1
@@ -73,6 +73,7 @@ jobs:
             done
             dotnet --list-runtimes | grep -E '^Microsoft\.AspNetCore\.App 10\.0\.15 '
           SH
+          bash tools/w6/copilot-runtime-probe.sh "$(docker inspect --format '{{.Image}}' "$container")"
       - name: Reject a mismatched runtime mount
         run: |
           if output="$(timeout 10s docker run --rm --network none -e BASE_URL=/incorrect nomnomcam:w0 2>&1)"; then

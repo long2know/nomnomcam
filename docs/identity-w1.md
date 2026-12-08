@@ -152,7 +152,8 @@ docker compose --env-file .env.example -f compose.yaml -f compose.mailpit.yaml -
 ## Offline restore privacy
 
 Account deletion atomically clears matching challenge material, deletes the
-account (cascading to sessions and private diary rows), and records only its
+account (cascading to sessions, [GitHub authorization](github-copilot-connection.md)
+and private diary rows), and records only its
 opaque UUID and deletion time. `__identity_migrations` owns the tombstone
 table; no diary migrations are run by the privacy tool. Tombstones expire at
 32 days (the 30-day backup lifetime plus two days); cleanup runs at startup

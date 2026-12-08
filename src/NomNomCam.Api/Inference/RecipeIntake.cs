@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using NomNomCam.Api.Diary;
 using NomNomCam.Core.Diary;
@@ -37,7 +36,8 @@ internal static partial class InferenceEndpoints
                 ReadOnlyMemory<byte> photo;
                 using (var upload = await ReadInput(http, limits.Upload, deadline, disconnected, PhotoUpload.ReadSingleImage))
                     photo = upload.Sanitize(deadline);
-                return ((provider, profile, ct) => provider.ReadRecipePhoto(profile, photo, ct), null);
+                return ((provider, profile, ct) => provider.ReadRecipePhoto(profile, photo, ct),
+                    prompts => prompts.ReadRecipePhoto(photo), null);
             });
 
     private static Task<IResult> ReadRecipeText(HttpContext http, InferenceRuntime runtime, InferenceAdmission admission,
@@ -46,46 +46,52 @@ internal static partial class InferenceEndpoints
             async (deadline, disconnected) =>
             {
                 var input = await ReadInput(http, TimeSpan.FromSeconds(8), deadline, disconnected,
-                    (request, ct) => ReadRecipeJson<RecipeTextInputV1>(request, 16 * 1024, ct));
+                    (request, ct) => ReadPrivateJson<RecipeTextInputV1>(request, 16 * 1024, ct));
                 if (string.IsNullOrWhiteSpace(input.Text) || input.Text.Length > MaxRecipeText ||
                     input.Text.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')))
                     throw new DiaryFailure(400, "invalid_request", "Send one recipe as plain text of at most 3,000 characters.");
                 var text = input.Text.Trim();
-                return ((provider, profile, ct) => provider.ReadRecipeText(profile, text, ct), text);
+                return ((provider, profile, ct) => provider.ReadRecipeText(profile, text, ct),
+                    prompts => prompts.ReadRecipeText(text), text);
             });
 
     private static Task<IResult> ForRecipe(HttpContext http, InferenceRoute route, InferenceRuntime runtime,
         InferenceAdmission admission, ProposalContracts contracts, TimeSpan limit,
         Func<CancellationToken, CancellationToken,
-            Task<(Func<IRecipeInference, OllamaProfile, CancellationToken, Task<string>> Generate, string? Text)>> readInput) =>
+            Task<(Func<IRecipeInference, OllamaProfile, CancellationToken, Task<string>> Generate,
+                Func<InferencePrompts, InferencePrompt> Prompt, string? Text)>> readInput) =>
         DiaryEndpoints.Handle(http, async (owner, disconnected) =>
         {
             RejectQuery(http);
+            var selection = InferenceSelection.Read(http.Request.Headers);
             using var deadline = Deadline(disconnected, limit);
             try
             {
-                runtime.RequireConfigured(route);
+                runtime.RequireConfigured(route, selection);
                 using var lease = await admission.Enter(owner, route, deadline.Token);
-                var (generate, text) = await readInput(deadline.Token, disconnected);
-                return await runtime.Run(route, http.TraceIdentifier,
+                var (generate, prompt, text) = await readInput(deadline.Token, disconnected);
+                await using var hosted = await runtime.Open(route, selection, http.RequestServices, owner, deadline.Token);
+                return await runtime.Run(route, http.TraceIdentifier, selection, hosted,
                     (provider, profile, ct) => provider is IRecipeInference recipe
                         ? generate(recipe, profile, ct) : throw new InferenceFailure(InferenceReason.Unavailable),
+                    prompt,
                     (output, ct) => Task.FromResult(Results.Ok(ValidateRecipeExtraction(contracts.Version(route),
                         contracts.Read<RecipeExtractionV1>(route, output), text, ct))),
                     deadline.Token, disconnected);
             }
             catch (InferenceFailure error) when (error.Reason == InferenceReason.InvalidOutput)
             {
-                throw new DiaryFailure(502, "ai_invalid_output",
-                    "The local model did not return usable recipe facts. Try one clear ingredient list or enter the ingredients yourself.");
+                throw new DiaryFailure(502, "ai_invalid_output", selection is null ?
+                    "The local model did not return usable recipe facts. Try one clear ingredient list or enter the ingredients yourself." :
+                    "The selected GitHub Copilot model did not return usable recipe facts. Try one clear ingredient list or enter the ingredients yourself.");
             }
             catch (InferenceFailure error)
             {
-                throw Problem(http, error.Reason);
+                throw Problem(http, error.Reason, hosted: selection is not null);
             }
             catch (OperationCanceledException) when (!disconnected.IsCancellationRequested)
             {
-                throw Problem(http, InferenceReason.Timeout);
+                throw Problem(http, InferenceReason.Timeout, hosted: selection is not null);
             }
         });
 
@@ -93,7 +99,7 @@ internal static partial class InferenceEndpoints
     {
         RejectQuery(http);
         var input = await ReadInput(http, TimeSpan.FromSeconds(8), disconnected, disconnected,
-            (request, ct) => ReadRecipeJson<RecipeIngredientSearchInputV1>(request, 1024, ct));
+            (request, ct) => ReadPrivateJson<RecipeIngredientSearchInputV1>(request, 1024, ct));
         var term = input.Query;
         if (term.Length > 120 || string.IsNullOrWhiteSpace(term) || term.Any(char.IsControl))
             throw new DiaryFailure(400, "invalid_request", "Enter an ingredient name of at most 120 characters.");
@@ -105,37 +111,9 @@ internal static partial class InferenceEndpoints
     {
         RejectQuery(http);
         var input = await ReadInput(http, TimeSpan.FromSeconds(8), disconnected, disconnected,
-            (request, ct) => ReadRecipeJson<RecipeReviewInputV1>(request, 32 * 1024, ct));
+            (request, ct) => ReadPrivateJson<RecipeReviewInputV1>(request, 32 * 1024, ct));
         return Results.Ok(RecipePortions.Review(input, disconnected));
     });
-
-    private static async Task<T> ReadRecipeJson<T>(HttpRequest request, int maxBytes, CancellationToken cancellation) where T : class
-    {
-        if (!request.HasJsonContentType())
-            throw new DiaryFailure(415, "unsupported_media_type", "Send the recipe request as JSON.");
-        if (request.ContentLength > maxBytes)
-            throw TooLarge();
-        PhotoUpload.BoundBody(request, maxBytes);
-        try
-        {
-            using var bytes = new MemoryStream();
-            if (!await BoundedRead.Copy(request.Body, bytes, maxBytes, cancellation))
-                throw TooLarge();
-            return JsonSerializer.Deserialize<T>(bytes.GetBuffer().AsSpan(0, (int)bytes.Length), ProposalContracts.StrictJson)
-                ?? throw Invalid();
-        }
-        catch (JsonException)
-        {
-            throw Invalid();
-        }
-        catch (BadHttpRequestException error) when (error.StatusCode == 413)
-        {
-            throw TooLarge();
-        }
-
-        static DiaryFailure Invalid() => new(400, "invalid_request", "Send a valid recipe request.");
-        static DiaryFailure TooLarge() => new(413, "request_too_large", "The recipe request exceeds the size limit.");
-    }
 
     private static RecipeIntakeV1 ValidateRecipeExtraction(string version, RecipeExtractionV1 recipe, string? text,
         CancellationToken cancellation)

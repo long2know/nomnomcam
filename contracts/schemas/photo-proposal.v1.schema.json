@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "PhotoProposalV1",
-  "description": "Untrusted estimates from one plate photo. No diary IDs, dates, nutrition values, links, or write commands.",
+  "description": "Untrusted estimates for visible foods. No meal totals, identifiers or commands.",
   "type": "object",
   "additionalProperties": false,
   "required": ["groups", "assumptions", "questions"],
@@ -34,6 +34,11 @@
       "items": { "type": "string", "minLength": 1, "maxLength": 160 }
     },
     "quantity": { "type": "number", "minimum": 0.001, "maximum": 10000, "multipleOf": 0.001 },
+    "nutrients": {
+      "description": "For this portion: [energy kcal, carbohydrate g, protein g, fat g].",
+      "type": "array", "minItems": 4, "maxItems": 4,
+      "items": { "type": "number", "minimum": 0, "maximum": 10000, "multipleOf": 0.001 }
+    },
     "component": {
       "type": "object",
       "additionalProperties": false,
@@ -43,6 +48,10 @@
         "preparation": { "type": "string", "minLength": 1, "maxLength": 80 },
         "placement": { "enum": ["plate", "background"] },
         "role": { "enum": ["whole", "component"] },
+        "nutritionEstimate": {
+          "type": ["object", "null"], "additionalProperties": false, "required": ["low", "high"],
+          "properties": { "low": { "$ref": "#/$defs/nutrients" }, "high": { "$ref": "#/$defs/nutrients" } }
+        },
         "portion": {
           "type": "object",
           "additionalProperties": false,

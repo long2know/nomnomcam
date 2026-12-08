@@ -30,7 +30,9 @@ link to similar confirmed dishes. **Use again** opens a new, editable draft for
 today without a photo or model request; check the portions before logging.
 
 Signed-in users can optionally [review a photo or an edit suggestion](../../docs/photo-edit-w5.md)
-in the same editor. The guest routes remain local, and Apply to draft never logs
+in the same editor. Local Ollama is the default. Signed-in editors can explicitly
+compare two photo models and use a separate Chat model; each GitHub-hosted call
+requires confirmation. The guest routes remain local, and Apply to draft never logs
 or changes a confirmed meal.
 
 The shared header shows the build version on guest and signed-in pages. The
