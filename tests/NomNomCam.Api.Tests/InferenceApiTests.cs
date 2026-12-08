@@ -856,9 +856,14 @@ public sealed partial class InferenceApiTests
         await SignInAsync(browser, site.Mail, Alice);
         var status = await JsonAsync(browser.SendAsync(HttpMethod.Get, "/inference/availability"));
         Assert.Equal("ai_vision_required", Text(status.GetProperty("analyzePhoto"), "code"));
+        Assert.False(status.GetProperty("analyzePhoto").TryGetProperty("localModel", out _));
+        Assert.Equal("local-model:small", Text(status.GetProperty("proposeEdit"), "localModel"));
         Assert.True(status.GetProperty("proposeEdit").GetProperty("available").GetBoolean());
         var draft = await CreateDraftAsync(browser, Lunch);
         var path = PathFor(draft);
+        await ProblemAsync(Photo(browser, path, Encode(20, 20, SKEncodedImageFormat.Jpeg), change: r =>
+            r.Headers.Add("X-NomNomCam-Expected-Local-Model", "previous-model:small")),
+            HttpStatusCode.PreconditionFailed, "local_model_changed");
         await ProblemAsync(Photo(browser, path, Encode(20, 20, SKEncodedImageFormat.Jpeg)),
             HttpStatusCode.ServiceUnavailable, "ai_vision_required");
         Assert.Equal(0, fake.Generations);

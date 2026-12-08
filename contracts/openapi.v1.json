@@ -687,6 +687,7 @@
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/DraftId" },
+          { "$ref": "#/components/parameters/ExpectedLocalModel" },
           { "$ref": "#/components/parameters/SameOrigin" },
           { "$ref": "#/components/parameters/CsrfToken" },
           { "$ref": "#/components/parameters/InferenceProvider" },
@@ -723,6 +724,7 @@
           "404": { "$ref": "#/components/responses/DiaryNotFound" },
           "408": { "$ref": "#/components/responses/ApiProblem" },
           "409": { "$ref": "#/components/responses/InferenceDraftConflict" },
+          "412": { "$ref": "#/components/responses/ApiProblem", "description": "The expected local photo model no longer matches (local_model_changed). No generation." },
           "413": { "$ref": "#/components/responses/ApiProblem" },
           "415": { "$ref": "#/components/responses/ApiProblem" },
           "422": { "$ref": "#/components/responses/CopilotModelSelection" },
@@ -742,6 +744,7 @@
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/DraftId" },
+          { "$ref": "#/components/parameters/ExpectedLocalModel" },
           { "$ref": "#/components/parameters/SameOrigin" },
           { "$ref": "#/components/parameters/CsrfToken" },
           { "$ref": "#/components/parameters/InferenceProvider" },
@@ -784,6 +787,7 @@
           "404": { "$ref": "#/components/responses/DiaryNotFound" },
           "408": { "$ref": "#/components/responses/ApiProblem" },
           "409": { "$ref": "#/components/responses/InferenceDraftConflict" },
+          "412": { "$ref": "#/components/responses/ApiProblem", "description": "The expected local photo model no longer matches (local_model_changed). No generation." },
           "413": { "$ref": "#/components/responses/ApiProblem" },
           "415": { "$ref": "#/components/responses/ApiProblem" },
           "422": { "$ref": "#/components/responses/ApiProblem", "description": "Unusable image or model selection, duplicate proposal, or invalid, expired or wrong-photo proof." },
@@ -1250,6 +1254,11 @@
         "description": "Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.",
         "schema": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
       },
+      "ExpectedLocalModel": {
+        "in": "header", "name": "X-NomNomCam-Expected-Local-Model",
+        "description": "Optional precondition, not a model selector: require the exact qualified local tag from analyzePhoto availability. Never combine with hosted selection.",
+        "schema": { "type": "string", "minLength": 1, "maxLength": 120 }
+      },
       "InferenceReasoningEffort": {
         "in": "header", "name": "X-NomNomCam-Reasoning-Effort",
         "description": "Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.",
@@ -1405,6 +1414,7 @@
         "type": "object", "additionalProperties": false, "required": ["available", "code", "guidance"],
         "properties": {
           "available": { "type": "boolean" },
+          "localModel": { "type": "string", "minLength": 1, "maxLength": 120, "description": "Qualified local model tag, only for a ready Ollama route. Not an endpoint or profile selector." },
           "code": {
             "enum": ["ready", "ai_disabled", "ai_not_configured", "ai_misconfigured", "ai_cloud_disallowed",
               "ai_model_not_installed", "ai_model_digest_mismatch", "ai_model_not_local", "ai_vision_required",

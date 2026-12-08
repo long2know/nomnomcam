@@ -89,10 +89,16 @@ require the session, same `Origin` and `X-CSRF-Token`.
 
 | Route | Request |
 |---|---|
-| `GET /inference/availability` | `{ analyzePhoto, proposeEdit }`, each `{ available, code, guidance }`. Poll on demand, not with every diary load. |
+| `GET /inference/availability` | `{ analyzePhoto, proposeEdit }`, each `{ available, code, guidance, localModel? }`. Only a ready local route includes its qualified model tag. Check on demand, not with every diary load. |
 | `POST /drafts/{draftId}/analyze` | `multipart/form-data`: exactly one `baseRevision` decimal integer field and one file part named `image`. Let the browser set the boundary. Still JPEG/PNG/WebP only, 10 MiB and 24 megapixels maximum. |
 | `POST /drafts/{draftId}/review-comparison` | Same `baseRevision` and `image`, plus `candidateA` and `candidateB` as signed proposal JSON text fields. [Review contract and limits](#comparing-two-photo-proposals). |
 | `POST /drafts/{draftId}/chat` | JSON `{ baseRevision, message, context?, sourceProposal? }`. Message ≤600 characters; body ≤8 KiB without a source proposal and ≤256 KiB with one. See below. |
+
+For local Analyze or comparison review, `X-NomNomCam-Expected-Local-Model`
+can require the exact tag shown in the one-run plan. This **precondition**
+cannot route a request or select another profile. A mismatch returns `412
+local_model_changed` before any generation. Never combine it with hosted
+selection headers.
 
 Omit `context` (or `context.intent`) for Auto. The server recognizes narrow,
 single-row requests such as `Set rice to half a cup`, `I only ate 120 g of
@@ -234,7 +240,8 @@ alone. To require a particular installed revision, set it to the full
 `sha256:<64 hex digits>`. A malformed configured pin returns `ai_misconfigured`;
 a missing, invalid or different installed digest with a pin returns
 `ai_model_digest_mismatch`. Missing tags, remote models and missing capabilities
-have their own status codes. The client does not receive configuration
+have their own status codes. Apart from a qualified tag, the client does not
+receive profile names, endpoints, digest pins or other configuration
 details. Review tag or pin changes before restarting; an unqualified route
 stays unavailable.
 

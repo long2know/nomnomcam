@@ -117,6 +117,31 @@ default** sends no effort override. Changing a model never runs it.
   decoding, restaurant catalog, history and private saved-photo matching do
   not use these model choices.
 
+### Plan one analysis workflow
+
+**Analyze photo** still performs only the one selected analysis. To plan the
+calls together instead, open **Analysis workflow** beside it. Start with A
+(local by default); optionally include a different eligible vision model for
+B, and optionally one advisory on A and B. B sees the same photo, not A's
+answer. The advisory uses the original photo and differing food estimates
+from the two signed results. Current results in this tab are reused.
+
+Choose **Review one-run plan** to see the ordered models, reasoning, inputs
+and maximum new generations. Allow each GitHub step separately, then choose
+**Run these … steps** once. Nothing is sent just by choosing models or
+declining the plan. Approvals do not carry over. A new meal needs one empty,
+unlogged draft; the workflow never applies an estimate or logs a meal.
+Insufficient access, a changed model, a clarification, an expired proof or
+a failure stops the sequence rather than switching models. **Cancel workflow**
+stops unstarted steps; a request already sent may have used credits. Earlier
+valid results remain available. A failed B or advisory is not retried by a
+workflow; close it to check the ordinary comparison's manual retry option.
+
+**Use A in chat** or **Use B in chat** opens that working review. Your Chat
+model choice is independent, and your typed message stays yours. Opening
+Chat sends nothing. A hosted correction still needs fresh consent for that
+note and the relevant structured foods, never the photo or prior transcript.
+
 Selections, comparisons and consent are not browser preferences. Clearing or
 replacing a photo removes its candidates; edits, expiry and changed revisions
 prevent stale Apply. Disconnecting invalidates hosted proof use in the editor.
@@ -197,3 +222,7 @@ stack, once per browser. The browser intercepts only synthetic account/model
 contracts and hosted requests on loopback; candidate signing, correction
 validation and Apply run through the diary API. No real GitHub account or
 image is needed, and passing is not evidence of any particular entitlement.
+Workflow cases check exact A → B → advisory inputs, reused signed results,
+late cancellation, stale consent after photo replacement, stopping on lost
+model access, and a separate Chat send. Each browser gets its own disposable
+diary so these extra synthetic sign-ins respect the standard limits.

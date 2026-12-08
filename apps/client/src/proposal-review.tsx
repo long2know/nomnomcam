@@ -14,7 +14,7 @@ type ReviewActions = {
   onApply: () => void;
   onDismiss: () => void;
 };
-type Props = { actions?: ReviewActions } & (
+type Props = { actions?: ReviewActions; focusOnReply?: boolean } & (
   | { answer: PhotoAnswer; state: PhotoAnswer["state"]; onChat: () => void; chatDisabled: boolean }
   | { answer: ChatAnswer; draft: DiaryDraftV1 }
 );
@@ -31,8 +31,8 @@ export function ProposalReview(props: Props) {
   const wide = useWindowDimensions().width >= 820;
   const region = useRef<ComponentRef<typeof View>>(null);
   const titleId = useId();
-  const { answer: { reply }, actions } = props;
-  useEffect(() => focusInView(region.current, "start"), [reply]);
+  const { answer: { reply }, actions, focusOnReply = true } = props;
+  useEffect(() => { if (focusOnReply) focusInView(region.current, "start"); }, [reply, focusOnReply]);
   if (!isProposal(reply)) return null;
   const photo = "state" in props ? props : undefined;
   const edit = "draft" in props ? props : undefined;

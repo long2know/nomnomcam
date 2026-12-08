@@ -1,12 +1,14 @@
-import type { CopilotReasoningEffortV1, GetInferenceAvailabilityData } from "./generated/types.gen";
+import type { AnalyzeDiaryDraftPhotoData, CopilotReasoningEffortV1, GetInferenceAvailabilityData } from "./generated/types.gen";
 
 const efforts = ["low", "medium", "high", "xhigh", "max"] as const;
 export type ReasoningEffort = CopilotReasoningEffortV1;
 export const validEffort = (value: unknown): value is ReasoningEffort => efforts.some((e) => e === value);
 export const validModelId = (value: unknown): value is string => typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}$/.test(value);
 export type HostedSelection = { provider: "github-copilot"; model: string; reasoningEffort?: ReasoningEffort };
-export type InferenceSelection = { provider: "ollama" } | HostedSelection;
+export type InferenceSelection = { provider: "ollama"; model?: string } | HostedSelection;
 export const localModel: InferenceSelection = { provider: "ollama" };
+export const validLocalTag = (tag: unknown): tag is string => typeof tag === "string" && tag.length <= 120 &&
+  /^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)?:[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(tag);
 
 export function selectionLabel(selection: InferenceSelection) {
   return selection.provider === "ollama" ? "Local · Ollama" :
@@ -35,7 +37,13 @@ export function comparisonRetryAt(failure: { status: number; code: string; retry
 }
 
 export function inferenceHeaders(path: string, method: string, selection?: InferenceSelection) {
-  if (!selection || selection.provider === "ollama") return;
+  if (!selection) return;
+  if (selection.provider === "ollama") {
+    if (selection.model === undefined) return;
+    if (!validLocalTag(selection.model) || method !== "POST" || !/^\/api\/v1\/drafts\/[a-zA-Z0-9-]+\/(?:analyze|review-comparison)$/.test(path))
+      throw new Error("invalid_inference_selection");
+    return { "X-NomNomCam-Expected-Local-Model": selection.model } satisfies Pick<AnalyzeDiaryDraftPhotoData["headers"], "X-NomNomCam-Expected-Local-Model">;
+  }
   const allowed = method === "GET" && path === "/api/v1/inference/availability" || method === "POST" && (
     /^\/api\/v1\/drafts\/[a-zA-Z0-9-]+\/(?:analyze|chat|review-comparison)$/.test(path) ||
     ["/api/v1/inference/menu-photo", "/api/v1/inference/recipe-photo", "/api/v1/inference/recipe-text"].includes(path));

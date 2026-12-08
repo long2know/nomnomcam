@@ -101,7 +101,7 @@ internal static partial class InferenceEndpoints
             try
             {
                 return await runtime.Run(route, http.TraceIdentifier,
-                    (_, _, _) => Task.FromResult(InferenceStatus.For(InferenceReason.Ready)),
+                    (_, profile, _) => Task.FromResult(InferenceStatus.For(InferenceReason.Ready) with { LocalModel = profile.Model }),
                     timeout.Token, disconnected);
             }
             catch (InferenceFailure error)
@@ -177,7 +177,9 @@ internal static partial class InferenceEndpoints
             {
                 var draft = await store.GetDraftAsync(owner, DiaryEndpoints.ResourceId(draftId), deadline.Token);
                 selection = InferenceSelection.Read(http.Request.Headers);
-                runtime.RequireConfigured(route, selection);
+                var headers = http.Request.Headers;
+                runtime.RequireConfigured(route, selection, headers.TryGetValue("X-NomNomCam-Expected-Local-Model", out var tag)
+                    ? tag.ToString() : null);
                 using var lease = await admission.Enter(owner, route, deadline.Token);
                 var result = await action(owner, draft, selection, deadline.Token, disconnected);
                 deadline.Token.ThrowIfCancellationRequested();
