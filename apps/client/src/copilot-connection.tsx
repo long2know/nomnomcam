@@ -17,6 +17,7 @@ const reasons: Record<NonNullable<CopilotStatusV1["reason"]>, string> = {
   authorization_invalid: "GitHub authorization could not be verified. Connect again to continue.",
   authorization_unavailable: "GitHub is temporarily unavailable. This approval will retry before its code expires.",
   configuration_changed: "This notebook’s GitHub App has changed. Connect again to continue.",
+  configuration_missing: "GitHub Copilot is enabled but not configured. Ask the notebook operator to set NomNomCam__Copilot__ClientId to the GitHub App’s public Client ID (not its App ID) and restart.",
   connection_expired: "Your GitHub authorization expired. Connect again to continue.",
   denied: "GitHub approval was declined. You can connect again to get a new code.",
   expired: "The GitHub code expired. Connect again to get a new code.",
@@ -116,7 +117,9 @@ export function CopilotConnectionSettings({ disabled }: { disabled: boolean }) {
     <Card>
       <Heading level={2}>GitHub Copilot</Heading>
       <Body>Connecting does not send diary data. GitHub authorization stays on this notebook’s server. If you choose and approve a Copilot request, GitHub processes only the inputs listed for that action. The request may use Copilot credits or count toward your plan’s usage limits.</Body>
-      {status?.status === "disabled" && <Message>GitHub Copilot isn’t enabled for this notebook. Your usual email sign-in and local options are unchanged.</Message>}
+      {status?.status === "disabled" && status.reason !== "configuration_missing" && (
+        <Message>GitHub Copilot isn’t enabled for this notebook. Your usual email sign-in and local options are unchanged.</Message>
+      )}
       {status?.status === "connected" && <Message>GitHub authorization is connected.</Message>}
       {status?.status === "reconnect_required" && <Message>Reconnect GitHub Copilot to use it again.</Message>}
       {status?.status === "not_connected" && !status.reason && <Message>GitHub Copilot is not connected.</Message>}

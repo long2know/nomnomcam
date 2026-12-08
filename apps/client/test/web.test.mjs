@@ -98,6 +98,13 @@ test("the mounted Account shows the private GitHub approval, cancel, connect, an
   await page.getByText("GitHub Copilot isn’t enabled for this notebook.", { exact: false }).waitFor();
   assert.equal(await connect.count(), 0);
 
+  state = { status: "disabled", canDisconnect: false, reason: "configuration_missing" };
+  await page.reload();
+  await page.getByRole("alert").getByText(/NomNomCam__Copilot__ClientId.*public Client ID/).waitFor();
+  assert.equal(await page.getByText("GitHub Copilot isn’t enabled for this notebook.", { exact: false }).count(), 0);
+  assert.equal(await connect.count(), 0);
+  assert.equal(starts, 0);
+
   state = { status: "not_connected", canDisconnect: false };
   await page.reload();
   await page.getByText(/local Ollama model.*no automatic cloud fallback/).waitFor();

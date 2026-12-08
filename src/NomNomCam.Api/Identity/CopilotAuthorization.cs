@@ -321,7 +321,7 @@ internal sealed class CopilotAuthorization(
     private CopilotStatusV1 ConnectionState(CopilotConnection? connection, string? clientId, long now)
     {
         if (clientId is null)
-            return new("disabled", connection is not null);
+            return new("disabled", connection is not null, settings.Enabled ? "configuration_missing" : null);
         if (connection is null)
             return new("not_connected", false);
         if (connection.ClientId != clientId)
@@ -400,11 +400,20 @@ internal sealed class CopilotAuthorization(
     private static DiaryFailure NotConnected() => new(409, "copilot_not_connected");
 }
 
-internal sealed class CopilotSettings(IConfiguration config)
+internal sealed class CopilotSettings
 {
-    internal string? ClientId { get; } = bool.TryParse(config["NomNomCam:Copilot:Enabled"], out var enabled) && enabled &&
-        config["NomNomCam:Copilot:ClientId"] is { Length: > 0 and <= 128 } id && id.All(char.IsAsciiLetterOrDigit)
-        ? id : null;
+    public CopilotSettings(IConfiguration config)
+    {
+        Enabled = bool.TryParse(config["NomNomCam:Copilot:Enabled"], out var enabled) && enabled;
+        if (Enabled && config["NomNomCam:Copilot:ClientId"] is { Length: > 0 and <= 128 } id &&
+            id.Any(char.IsAsciiLetter) && id.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '-' or '_'))
+        {
+            ClientId = id;
+        }
+    }
+
+    internal bool Enabled { get; }
+    internal string? ClientId { get; }
 }
 
 internal sealed record CopilotStatusV1(string Status, bool CanDisconnect,

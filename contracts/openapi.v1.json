@@ -1580,7 +1580,8 @@
           "canDisconnect": { "type": "boolean" },
           "reason": {
             "type": "string",
-            "enum": ["approval_in_another_session", "authorization_invalid", "authorization_unavailable", "configuration_changed", "connection_expired", "denied", "expired", "sso_required"]
+            "description": "Configuration missing means the operator explicitly enabled the connector but the GitHub App Client ID is missing or invalid.",
+            "enum": ["approval_in_another_session", "authorization_invalid", "authorization_unavailable", "configuration_changed", "configuration_missing", "connection_expired", "denied", "expired", "sso_required"]
           },
           "challenge": { "$ref": "#/components/schemas/CopilotChallengeV1" }
         }

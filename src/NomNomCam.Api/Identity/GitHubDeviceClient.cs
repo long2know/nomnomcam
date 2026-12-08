@@ -156,9 +156,20 @@ internal sealed class GitHubDeviceClient(IHttpClientFactory factory, TimeProvide
         return json.EnumerateObject().All(property => names.Add(property.Name));
     }
 
-    private static bool IsToken(string value, string prefix) =>
-        value.Length is >= 12 and <= 256 && value.StartsWith(prefix, StringComparison.Ordinal) &&
-        value[prefix.Length..].All(char.IsAsciiLetterOrDigit);
+    private static bool IsToken(string value, string prefix)
+    {
+        if (!value.StartsWith(prefix, StringComparison.Ordinal))
+            return false;
+
+        // Check RFC 6750 bearer syntax without interpreting or normalizing the opaque token.
+        var suffix = value.AsSpan(prefix.Length).TrimEnd('=');
+        foreach (var character in suffix)
+        {
+            if (!char.IsAsciiLetterOrDigit(character) && character is not ('-' or '.' or '_' or '~' or '+' or '/'))
+                return false;
+        }
+        return !suffix.IsEmpty;
+    }
 
     private static string? Text(JsonElement json, string name) =>
         json.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;

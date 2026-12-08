@@ -17,17 +17,20 @@ Copilot credits or count toward plan usage limits. The [local Ollama profile](in
    **Active** webhook checkbox for this connector. Leave the callback and setup
    URLs blank and **Request user authorization (OAuth) during installation**
    unchecked: NomNomCam uses headless device approval, not a web callback.
-   No repository or organization permissions or app installation are needed for
-   these authorization endpoints. Do not grant unrelated permissions.
+   No additional repository or organization permissions or app installation
+   are needed for device authorization or
+   [checking the authenticated user](https://docs.github.com/en/rest/users/users#get-the-authenticated-user).
 2. Copy the public **Client ID** from the app registration (not the numeric
    **App ID**). To enable the feature in the same NomNomCam app container, set
    `NomNomCam__Copilot__Enabled=true` and `NomNomCam__Copilot__ClientId` to
    that ID. The source and production Compose files also accept
    `NOMNOMCAM_COPILOT_ENABLED` and `NOMNOMCAM_COPILOT_CLIENT_ID` in the
    operator's environment file; see [the default-off example](../.env.example).
-   Recreate the app container after changing the settings. Neither overriding
-   the GitHub endpoints nor supplying a GitHub App secret, private key, PAT,
-   Copilot CLI login, or DevBox credentials is supported.
+   Recreate the app container after changing the settings. If explicitly enabled
+   without a valid Client ID, **Account** reports the setup problem without
+   contacting GitHub. Local-only deployments can leave these settings unset.
+   Neither overriding the GitHub endpoints nor supplying a GitHub App secret,
+   private key, PAT, Copilot CLI login, or DevBox credentials is supported.
 3. Sign into NomNomCam using email, then choose **Connect GitHub Copilot**
    in **Account**. Enter the displayed one-time code only at
    [github.com/login/device](https://github.com/login/device), review the app
@@ -45,9 +48,15 @@ authorization request follows redirects. The connector requests GitHub's
 documented `offline_access` for expiring tokens; this is not a permission
 grant. It uses [device flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app#using-the-device-flow-to-generate-a-user-access-token)
 and [secretless device-flow refresh](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens#refreshing-a-user-access-token-with-a-refresh-token).
-Authorization is not proof of an eligible Copilot plan, GitHub organization
-policy approval, or a supported hosted model. A failed hosted request does not
-silently switch providers.
+
+The [Copilot SDK's per-user OAuth guide](https://docs.github.com/en/copilot/how-tos/copilot-sdk/setup/github-oauth)
+supports GitHub App **user access tokens** (`ghu_`) and requires an active
+Copilot subscription for each user. It does not specify an additional GitHub
+App permission for this authorization path. The read-only **Copilot Requests** organization
+permission documented for [server-to-server authentication](https://docs.github.com/en/copilot/how-tos/copilot-sdk/auth/server-to-server-tokens)
+applies to installation access tokens, which this connector does not use.
+Connecting does not grant Copilot entitlement, override organization policy,
+or guarantee model access. A failed hosted request does not silently switch providers.
 
 ## Disconnect and recovery
 

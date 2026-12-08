@@ -33,10 +33,12 @@ public sealed class CopilotAuthorizationApiTests
     private const string Address = "copilot-fixture@example.test";
 
     [Theory]
-    [InlineData("false", ClientId)]
-    [InlineData("true", "")]
-    [InlineData("true", "https://example.test/")]
-    public async Task DisabledOrMisconfiguredConnectionDoesNotContactGitHub(string enabled, string clientId)
+    [InlineData("", "", null)]
+    [InlineData("false", "https://example.test/", null)]
+    [InlineData("true", "", "configuration_missing")]
+    [InlineData("true", "https://example.test/", "configuration_missing")]
+    [InlineData("true", "12345", "configuration_missing")]
+    public async Task DisabledOrMisconfiguredConnectionDoesNotContactGitHub(string enabled, string clientId, string? reason)
     {
         using var site = new IdentityTestSite();
         var upstream = new FakeGitHub();
@@ -49,7 +51,13 @@ public sealed class CopilotAuthorizationApiTests
 
         var status = await Status(browser, HttpMethod.Get, Path, "disabled");
         Assert.False(status.GetProperty("canDisconnect").GetBoolean());
-        Assert.Equal(2, status.EnumerateObject().Count());
+        if (reason is null)
+            Assert.False(status.TryGetProperty("reason", out _));
+        else
+            Assert.Equal(reason, status.GetProperty("reason").GetString());
+        Assert.Equal(reason is null ? 2 : 3, status.EnumerateObject().Count());
+        if (clientId.Length > 0)
+            Assert.DoesNotContain(clientId, status.GetRawText());
         foreach (var route in new[] { "/connect", "/poll" })
             await IdentityApiTests.AssertProblem(HttpStatusCode.ServiceUnavailable, "copilot_unavailable",
                 await browser.SendAsync(HttpMethod.Post, Path + route));
@@ -207,6 +215,79 @@ public sealed class CopilotAuthorizationApiTests
         Assert.Equal(0L, Scalar(db, "SELECT count(*) FROM copilot_connections"));
         if (response != "local")
             Assert.Equal(0L, Scalar(db, "SELECT count(*) FROM copilot_device_authorizations"));
+    }
+
+    [Fact]
+    public async Task OpaqueBearerTokensRoundTripThroughLinkAndRefreshWithADottedClientId()
+    {
+        const string clientId = "Iv1.syntheticApp";
+        var access = "ghu_Synthetic-._~+/" + new string('A', 700) + "==";
+        var refresh = "ghr_Synthetic-._~+/" + new string('R', 900) + "=";
+        var rotated = "ghu_Rotated./+_~-=";
+        var rotatedRefresh = "ghr_Rotated./+_~-=";
+        using var site = new IdentityTestSite();
+        var upstream = new FakeGitHub(clientId);
+        var probe = new CredentialsProbe();
+        var app = Start(site, upstream, probe, clientId: clientId);
+        using var browser = IdentityTestSite.Browser(app);
+        await IdentityApiTests.SignInAsync(browser, site.Mail, Address);
+        await Link(site, browser, upstream, Tokens(access, refresh, accessSeconds: 30));
+        upstream.Verify(access, HttpStatusCode.OK);
+        Assert.Equal((200, null, access), await probe.RequireAsync(browser));
+
+        site.Clock.Advance(TimeSpan.FromSeconds(30));
+        upstream.Refresh(refresh, () => Tokens(rotated, rotatedRefresh));
+        upstream.Verify(rotated, HttpStatusCode.OK);
+        Assert.Equal((200, null, rotated), await probe.RequireAsync(browser));
+        var state = await Status(browser, HttpMethod.Get, Path, "connected");
+        Assert.Equal(2, state.EnumerateObject().Count());
+        Assert.Equal(5, upstream.Calls);
+        using var database = IdentityTestSite.OpenDatabase(app);
+        var wal = ReadRawSQLite(site, "nomnomcam.db-wal");
+        foreach (var token in new[] { access, refresh, rotated, rotatedRefresh })
+            Assert.DoesNotContain(token, wal);
+    }
+
+    [Theory]
+    [InlineData("gho_SyntheticWrongPrefix", Refresh)]
+    [InlineData("ghu_Synthetic WithSpace", Refresh)]
+    [InlineData(Access, "ghr_Synthetic\r\nControl")]
+    [InlineData("ghu_Synthetic=MisplacedPadding", Refresh)]
+    public async Task MalformedBearerTokensAreRejectedRatherThanStored(string access, string refresh)
+    {
+        using var site = new IdentityTestSite();
+        var upstream = new FakeGitHub();
+        var app = Start(site, upstream);
+        using var browser = IdentityTestSite.Browser(app);
+        await IdentityApiTests.SignInAsync(browser, site.Mail, Address);
+        upstream.Start(DeviceResponse());
+        await Status(browser, HttpMethod.Post, Path + "/connect", "pending");
+        site.Clock.Advance(TimeSpan.FromSeconds(5));
+        upstream.Poll(Tokens(access, refresh));
+        var state = await Status(browser, HttpMethod.Post, Path + "/poll", "not_connected");
+        Assert.Equal("authorization_invalid", state.GetProperty("reason").GetString());
+        using var database = IdentityTestSite.OpenDatabase(app);
+        Assert.Equal(0L, Scalar(database, "SELECT count(*) FROM copilot_connections"));
+        Assert.Equal(2, upstream.Calls);
+    }
+
+    [Fact]
+    public async Task CombinedOversizedBearerReplyDoesNotCreateAConnection()
+    {
+        using var site = new IdentityTestSite();
+        var upstream = new FakeGitHub();
+        var app = Start(site, upstream);
+        using var browser = IdentityTestSite.Browser(app);
+        await IdentityApiTests.SignInAsync(browser, site.Mail, Address);
+        upstream.Start(DeviceResponse());
+        await Status(browser, HttpMethod.Post, Path + "/connect", "pending");
+        site.Clock.Advance(TimeSpan.FromSeconds(5));
+        upstream.Poll(Tokens("ghu_" + new string('A', 9 * 1024), "ghr_" + new string('R', 9 * 1024)));
+        var state = await Status(browser, HttpMethod.Post, Path + "/poll", "pending");
+        Assert.Equal("authorization_unavailable", state.GetProperty("reason").GetString());
+        using var database = IdentityTestSite.OpenDatabase(app);
+        Assert.Equal(0L, Scalar(database, "SELECT count(*) FROM copilot_connections"));
+        Assert.Equal(2, upstream.Calls);
     }
 
     [Fact]
@@ -460,7 +541,7 @@ public sealed class CopilotAuthorizationApiTests
         Assert.Null(response.Headers.Location);
         Assert.False(response.Headers.Contains("Set-Cookie"));
         var body = await response.Content.ReadAsStringAsync();
-        foreach (var sensitive in new[] { Device, Access, Refresh, NextAccess, NextRefresh, PrivateBody,
+        foreach (var sensitive in new[] { Device, "ghu_", "ghr_", PrivateBody,
                      "device_code", "access_token", "refresh_token", "auth-fixture", Address })
             Assert.DoesNotContain(sensitive, body);
         var parsed = JsonSerializer.Deserialize<JsonElement>(body);
@@ -544,7 +625,7 @@ public sealed class CopilotAuthorizationApiTests
     private static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.OK) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 
-    private sealed class FakeGitHub
+    private sealed class FakeGitHub(string clientId = ClientId)
     {
         private readonly ConcurrentQueue<Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>> replies = new();
         private int calls;
@@ -594,7 +675,7 @@ public sealed class CopilotAuthorizationApiTests
                 Assert.Equal("application/x-www-form-urlencoded", request.Content?.Headers.ContentType?.MediaType);
                 var form = QueryHelpers.ParseQuery("?" + await request.Content!.ReadAsStringAsync(ct));
                 Assert.Equal(expected.Length + 1, form.Count);
-                Assert.Equal(ClientId, form["client_id"].ToString());
+                Assert.Equal(clientId, form["client_id"].ToString());
                 foreach (var (name, value) in expected)
                     Assert.Equal(value, form[name].ToString());
                 if (held is null)

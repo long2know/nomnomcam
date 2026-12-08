@@ -204,7 +204,10 @@ export type AccountPreferencesV1 = {
 export type CopilotStatusV1 = {
     status: 'disabled' | 'not_connected' | 'pending' | 'connected' | 'reconnect_required';
     canDisconnect: boolean;
-    reason?: 'approval_in_another_session' | 'authorization_invalid' | 'authorization_unavailable' | 'configuration_changed' | 'connection_expired' | 'denied' | 'expired' | 'sso_required';
+    /**
+     * Configuration missing means the operator explicitly enabled the connector but the GitHub App Client ID is missing or invalid.
+     */
+    reason?: 'approval_in_another_session' | 'authorization_invalid' | 'authorization_unavailable' | 'configuration_changed' | 'configuration_missing' | 'connection_expired' | 'denied' | 'expired' | 'sso_required';
     challenge?: CopilotChallengeV1;
 };
 
