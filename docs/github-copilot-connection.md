@@ -143,7 +143,7 @@ of these errors authorize an automatic retry with another payer.
    contacting GitHub. Local-only deployments can leave these settings unset.
    This **personal device flow** does not accept a secret file, PAT, Copilot CLI
    login, DevBox credential or custom endpoint.
-3. Sign into NomNomCam using email, then choose **Connect GitHub Copilot**
+3. Sign into NomNomCam using email, then choose **Connect my GitHub account**
    in **Account**. Enter the displayed one-time code only at
    [github.com/login/device](https://github.com/login/device), review the app
    shown by GitHub, and approve. Return to the same signed-in browser
@@ -182,8 +182,9 @@ NomNomCam account and GitHub Client ID. Keep the data and keyring private, ensur
 backups are encrypted, and preserve the keyring across ordinary upgrades.
 Expired or invalid authorization, GitHub SSO requirements, loss of the keyring
 or a changed Client ID can require a new connection.
+Choose **Reconnect my GitHub account** to authorize it again.
 
-**Disconnect GitHub Copilot** removes the notebook's local credentials and
+**Disconnect My Copilot** removes this account's locally stored credentials and
 pending approval. It cannot revoke access on GitHub, undo an already-sent
 request, erase data held by GitHub, or erase prior backups. To revoke the app
 upstream, use [GitHub’s Authorized GitHub Apps settings](https://docs.github.com/en/apps/using-github-apps/reviewing-and-revoking-authorization-of-github-apps).
