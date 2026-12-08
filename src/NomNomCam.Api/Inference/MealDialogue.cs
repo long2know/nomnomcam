@@ -1,0 +1,337 @@
+using System.Globalization;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+using NomNomCam.Core.Diary;
+
+namespace NomNomCam.Api.Inference;
+
+// Only this projection crosses the provider boundary. The authenticated basis and handle mapping stay here.
+internal sealed record MealTurn(string Message, MealRowLabel[] Rows);
+internal sealed record MealRowLabel(string Handle, string Label);
+internal sealed record MealDialogueV1(string Kind, string Row, string TargetText, string ValueText,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FollowUp = null);
+
+internal sealed partial class MealDialogue
+{
+    internal const int MaxRows = 6;
+    private readonly DiaryDocument basis;
+    private readonly DiaryItem? selected;
+    private readonly DiaryItem[] candidates;
+    internal MealTurn Turn { get; }
+    internal ProposalPlan<EditProposalV1>? Immediate { get; }
+
+    internal MealDialogue(DiaryDocument basis, ChatInput input)
+    {
+        this.basis = basis;
+        selected = basis.Items.SingleOrDefault(item => item.Id == input.Context?.SelectedItemId);
+        var words = Terms(input.Message);
+        var overlaps = basis.Items.Select(item => (item, words: LabelTerms(item).Intersect(words).ToHashSet()))
+            .Where(hit => hit.words.Count > 0).ToArray();
+        candidates = selected is not null ? [selected] : overlaps.Where(hit =>
+            !overlaps.Any(other => hit.words.IsProperSubsetOf(other.words))).Select(hit => hit.item).ToArray();
+        if (candidates.Length > MaxRows)
+        {
+            Immediate = Clarify(Choice(candidates));
+            candidates = [];
+        }
+        else if (Calculate().IsMatch(input.Message))
+            Immediate = MealNutrition();
+        Turn = new(input.Message, candidates.Select((item, index) => new MealRowLabel($"r{index + 1}", Label(item, 120))).ToArray());
+    }
+
+    internal ProposalPlan<EditProposalV1> Read(ProposalContracts contracts, string output)
+    {
+        var (kind, handle, targetText, valueText, followUp) = contracts.Read<MealDialogueV1>(InferenceRoute.InterpretMeal, output);
+        bool edit = kind is "replaceFood" or "setPortion";
+        Require(edit == (valueText.Length > 0));
+        Require(followUp is null || kind.StartsWith("row", StringComparison.Ordinal));
+        if (kind is "mealContents" or "mealNutrition" or "excludedFoods" or "missingReferences")
+        {
+            Require(handle == "" && targetText == "");
+            return kind switch
+            {
+                "mealNutrition" => MealNutrition(),
+                "excludedFoods" => RowList(basis.Items.Where(item => !item.Included), "Excluded from the totals", "No food rows are excluded."),
+                "missingReferences" => RowList(basis.Items.Where(item => item.Included && Nutrients(item.Nutrition).Length < 4),
+                    "Included rows with incomplete nutrition", "No included row is missing nutrient values."),
+                _ => Contents()
+            };
+        }
+
+        Span? valueSpan = edit ? Evidence(valueText, unique: true) : null;
+        Span? targetSpan = null;
+        var rowIndex = Array.FindIndex(Turn.Rows, row => row.Handle == handle);
+        Require(handle == "" || rowIndex >= 0);
+        var row = rowIndex >= 0 ? candidates[rowIndex] : null;
+        if (row is not null)
+        {
+            // Some models echo the supplied label (or the whole question). That is not evidence:
+            // recover a real, independent user span, outside the proposed new value, or refuse.
+            if (string.Equals(targetText, Turn.Rows[rowIndex].Label, StringComparison.OrdinalIgnoreCase) &&
+                !Turn.Message.Contains(targetText, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(targetText, Turn.Message, StringComparison.OrdinalIgnoreCase))
+                targetSpan = FindReference(row, valueSpan);
+            else if (targetText.Length > 0)
+                targetSpan = Evidence(targetText, unique: edit);
+            Require(targetSpan is not null || targetText.Length == 0 && selected == row);
+            var matches = GroundedRows(targetSpan is { } evidence ? Turn.Message[evidence.Start..evidence.End] : "");
+            if (selected is not null && matches.Length > 0 && !matches.Contains(selected))
+                return Clarify(Choice(matches, conflict: true));
+            Require(matches.Contains(row));
+            if ((matches.Length != 1 && selected is null) || Partitive().IsMatch(Turn.Message))
+                return Clarify(Choice(matches));
+        }
+        else if (edit || kind.StartsWith("row", StringComparison.Ordinal))
+        {
+            if (candidates.Length == 0 || targetText.Length == 0)
+                return basis.Items.Count == 0 ? Contents() : Clarify(Choice(candidates));
+            throw Invalid();
+        }
+
+        if (edit)
+        {
+            var value = valueSpan!.Value;
+            valueText = Turn.Message[value.Start..value.End];
+            Require(targetSpan is null || targetSpan.Value.End <= value.Start || value.End <= targetSpan.Value.Start);
+            // A model's choice of operation cannot turn a question, possibility or second instruction into consent.
+            if (IsReadOnly(Turn.Message) || UnsafeEdit().IsMatch(Turn.Message) || MoreThanOneSentence().IsMatch(Turn.Message))
+                return Clarify(new("choose_intent", $"No change proposed. Are you correcting {Label(row!)}, or asking about it?", row!.Id));
+            var remainder = Turn.Message.ToCharArray();
+            if (targetSpan is { } span) Array.Fill(remainder, ' ', span.Start, span.End - span.Start);
+            Array.Fill(remainder, ' ', value.Start, value.End - value.Start);
+            var outside = new string(remainder);
+            if (Compound().IsMatch(outside) || HasOtherRow(outside, row!))
+                return Clarify(Choice(candidates));
+            EditScope scope;
+            if (kind == "replaceFood")
+            {
+                if (!CompatibleAssertion(row!, valueText))
+                    return Clarify(new("model_needs_clarification", $"Do you mean the row “{Label(row!)}”? Give the full new food name for that row.", row!.Id));
+                if (selected is null && GroundedRows(valueText).Any(other => other.Id != row!.Id))
+                    return Clarify(Choice(candidates));
+                Require(EditScoping.ValidFood(valueText) && IsFoodReference(valueText) && !NotAFood().IsMatch(valueText) &&
+                    !QuantityWords().IsMatch(Turn.Message) && !Terms(valueText).All(Terms(row!.Name).Contains));
+                var (approved, question) = EditScoping.Replace(row!, valueText);
+                if (question is not null)
+                    return Clarify(question);
+                scope = approved!;
+            }
+            else
+            {
+                if (QuantityWords().IsMatch(outside) || EditScoping.GroundedPortion(valueText, Turn.Message, row!) is not { } portion)
+                    return Clarify(Amount(row!));
+                scope = new("setPortion", row!.Id, portion);
+            }
+            var action = new EditOperation(scope.Intent, scope.ItemId, scope.Portion,
+                scope.ReplacementFood is { } food ? new(food, "unknown") : null);
+            return ProposalPlanner.Edit(basis, scope, Turn.Message, new(Operations: [action]));
+        }
+
+        var plan = kind switch
+        {
+            "rowIdentity" => Inform($"The row is labeled “{Label(row!)}”. That label alone cannot verify what was served. If you recognize it, tell me its name.", row),
+            "rowInclusion" => Inform($"{Label(row!)} is currently {(row!.Included ? "included in" : "excluded from")} this meal’s totals. Count only what you ate; if you skipped it, leave it out.", row),
+            "rowPortion" => Inform($"The current portion for {Label(row!)} is {PortionText(row!)}. If that is not what you ate, give the measured quantity and unit.", row),
+            "rowNutrition" => RowNutrition(row!),
+            "askPortion" when row is not null => Clarify(Amount(row)),
+            "askFood" when row is not null => Clarify(new("model_needs_clarification", $"What food should the row “{Label(row)}” refer to?", row.Id)),
+            "askChange" when row is not null => Clarify(new("model_needs_clarification", $"What would you like to know or correct about {Label(row)}: its name, amount, or inclusion?", row.Id)),
+            _ => basis.Items.Count == 0 ? Contents() : Clarify(Choice(candidates))
+        };
+        if (plan.Answer is not { } answer || followUp is null)
+            return plan;
+        var next = followUp switch
+        {
+            "identity" => "Which food did you recognize?",
+            "amount" => "What quantity and unit did you measure?",
+            "inclusion" => "Did you eat any of this food?",
+            _ => "Do you have the food label or a comparable nutrition reference?"
+        };
+        return plan with { Answer = answer with { Message = $"{answer.Message} {next}" } };
+    }
+
+    // When the user supplies a simple subject and predicate, neither may be silently reversed or shortened.
+    // Other word orders are interpreted by the model, not required to match this grammar.
+    private bool CompatibleAssertion(DiaryItem row, string value)
+    {
+        var assertion = SimpleAssertion().Match(Turn.Message.Trim());
+        if (!assertion.Success) return true;
+        var subject = assertion.Groups["subject"].Value;
+        var article = subject.LastIndexOf(" the ", StringComparison.OrdinalIgnoreCase);
+        if (article >= 0)
+            subject = subject[(article + 5)..];
+        var predicate = assertion.Groups["food"].Value;
+        if (subject.Split(' ').Length > 10 || NotAFood().IsMatch(subject) || !EditScoping.ValidFood(subject) || !EditScoping.ValidFood(predicate))
+            return true;
+        return GroundedRows(subject).Contains(row) && EditScoping.Key(predicate) == EditScoping.Key(value);
+    }
+
+    private DiaryItem[] GroundedRows(string phrase)
+    {
+        if (phrase == "" || EditScoping.Key(phrase) is "it" or "that" or "this" or "this item" or "this row" or "that one")
+            return selected is null ? [] : [selected];
+        var terms = Terms(phrase);
+        if (terms.Length == 0)
+            return [];
+        // Prefer exact descriptors. A spelling difference needs a second, exact label word as an anchor.
+        var key = EditScoping.Key(phrase);
+        var ranked = basis.Items.Select(item => (item, rank: EditScoping.Key(item.Name) == key ? 2 : Match(terms, LabelTerms(item))))
+            .Where(match => match.rank > 0).ToArray();
+        var best = ranked.Length == 0 ? 0 : ranked.Max(match => match.rank);
+        return ranked.Where(match => match.rank == best)
+            .Select(match => match.item).ToArray();
+    }
+
+    private static int Match(string[] terms, string[] label)
+    {
+        var exact = terms.Count(label.Contains);
+        return exact == 0 ? 0 : exact == terms.Length ? 2 : terms.All(term =>
+            label.Any(word => word == term || OneLetterDifferent(word, term))) ? 1 : 0;
+    }
+
+    private Span? FindReference(DiaryItem row, Span? value)
+    {
+        var tokens = Word().Matches(Turn.Message);
+        var label = LabelTerms(row);
+        Span? best = null;
+        var bestScore = 0;
+        for (var i = 0; i < tokens.Count; ++i)
+        {
+            var start = tokens[i].Index;
+            for (var j = i; j < Math.Min(i + 12, tokens.Count); ++j)
+            {
+                var end = tokens[j].Index + tokens[j].Length;
+                if (end - start > 120 || value is { } exclude && start < exclude.End && end > exclude.Start)
+                    break;
+                var terms = Terms(Turn.Message[start..end]);
+                var match = Match(terms, label);
+                var score = match == 0 ? 0 : terms.Length * 2 + match;
+                if (score > bestScore)
+                    (best, bestScore) = (new(start, end), score);
+            }
+        }
+        return best;
+    }
+
+    private bool HasOtherRow(string remainder, DiaryItem target)
+    {
+        var words = Terms(remainder);
+        return basis.Items.Any(item => item.Id != target.Id && Terms(item.Name).Intersect(words).Any());
+    }
+
+    private readonly record struct Span(int Start, int End);
+
+    private Span Evidence(string quote, bool unique)
+    {
+        Require(quote.Length != 0 && quote.Trim() == quote);
+        var message = Turn.Message;
+        Span? found = null;
+        for (var start = 0; (start = message.IndexOf(quote, start, StringComparison.OrdinalIgnoreCase)) >= 0; start += quote.Length)
+        {
+            var end = start + quote.Length;
+            if (start > 0 && char.IsLetterOrDigit(message[start - 1]) || end < message.Length && char.IsLetterOrDigit(message[end]))
+                continue;
+            Require(!unique || found is null);
+            found = new(start, end);
+            if (!unique) break;
+        }
+        return found ?? throw Invalid();
+    }
+
+    private InferenceQuestion Choice(IReadOnlyList<DiaryItem> rows, bool conflict = false)
+    {
+        var options = rows.Count == 0 ? basis.Items : rows;
+        var labels = options.Take(3).Select(item => $"“{Label(item, 27)}” (row {Index(item)})");
+        var start = conflict ? "The selection and message differ." : "Which food do you mean?";
+        return new("choose_item", $"{start} Select one row: {string.Join(", ", labels)}{(options.Count > 3 ? ", or another row" : "")}.");
+    }
+
+    private int Index(DiaryItem item) => basis.Items.TakeWhile(other => other.Id != item.Id).Count() + 1;
+    internal static string Label(DiaryItem item, int max = 72) => item.Name.Length <= max ? item.Name : item.Name[..(max - 1)] + "…";
+
+    private static InferenceQuestion Amount(DiaryItem item) => EditScoping.NeedPortion(item, EditScoping.Units(item),
+        $"How much {Label(item)} did you eat? Give one measured quantity and a supported unit; I won’t assume a conversion.");
+
+    private ProposalPlan<EditProposalV1> Contents()
+    {
+        if (basis.Items.Count == 0)
+            return Inform("There are no food rows in this draft yet. Add a food or review a photo, then ask about its name, portion, or nutrition.");
+        var included = basis.Items.Where(item => item.Included).ToArray();
+        return included.Length == 0
+            ? Inform("All the food rows in this draft are excluded. None currently contributes to the meal totals.")
+            : Inform($"The draft counts {included.Length} food row{(included.Length == 1 ? "" : "s")}: {string.Join(", ", included.Take(4).Select(item => Label(item, 42)))}{(included.Length > 4 ? ", …" : "")}. Excluded rows do not count.");
+    }
+
+    private static ProposalPlan<EditProposalV1> RowNutrition(DiaryItem item)
+    {
+        var values = Nutrients(item.Nutrition);
+        if (values.Length == 0)
+            return Inform($"{Label(item)} has no nutrition reference or entered nutrient values for its current portion. Choose a matching food in nutrition review and confirm the amount you ate.", item);
+        return Inform($"For {PortionText(item)} of {Label(item)}, the draft records {string.Join(", ", values)}.{(values.Length < 4 ? " Other values are unknown; check the nutrition reference." : "")}{(!item.Included ? " This row is excluded from meal totals." : "")}", item);
+    }
+
+    private ProposalPlan<EditProposalV1> MealNutrition()
+    {
+        if (basis.Items.Count == 0 || !basis.Items.Any(item => item.Included))
+            return Contents();
+        var values = Nutrients(basis.Totals);
+        return Inform(values.Length == 4 ? $"The current included rows total {string.Join(", ", values)}."
+            : $"The totals are incomplete because some included foods lack nutrition.{(values.Length == 0 ? "" : $" Known totals: {string.Join(", ", values)}.")} Use nutrition review to choose references and confirm portions.");
+    }
+
+    private static ProposalPlan<EditProposalV1> RowList(IEnumerable<DiaryItem> rows, string heading, string empty)
+    {
+        var labels = rows.Select(item => Label(item, 48)).Take(6).ToArray();
+        return Inform(labels.Length == 0 ? empty : $"{heading}: {string.Join(", ", labels.Take(5))}{(labels.Length > 5 ? ", …" : "")}.");
+    }
+
+    private static string[] Nutrients(NutritionFields fields) => new (long? Value, string Unit)[]
+        { (fields.KcalMilli, "kcal"), (fields.CarbsMg, "g carbohydrate"), (fields.ProteinMg, "g protein"), (fields.FatMg, "g fat") }
+        .Where(pair => pair.Value.HasValue).Select(pair =>
+            $"{(pair.Value!.Value / 1000m).ToString("0.###", CultureInfo.InvariantCulture)} {pair.Unit}").ToArray();
+
+    private static string PortionText(DiaryItem item) => $"{item.Portion.Quantity.ToString("0.###", CultureInfo.InvariantCulture)} {item.Portion.Unit}";
+    private static ProposalPlan<EditProposalV1> Inform(string message, DiaryItem? item = null) =>
+        ProposalPlan<EditProposalV1>.Inform(message, item?.Id);
+    private static ProposalPlan<EditProposalV1> Clarify(InferenceQuestion question) => ProposalPlan<EditProposalV1>.Clarify(question);
+    private static InferenceFailure Invalid() => InferenceFailure.InvalidOutput(InferenceOutputStage.Semantic);
+    private static void Require(bool valid) { if (!valid) throw Invalid(); }
+
+    private static readonly HashSet<string> StopWords = new(StringComparer.Ordinal)
+        { "a", "an", "the", "of", "on", "in", "to", "my", "with", "and", "for", "is", "was", "that", "this", "it", "row", "item", "food", "one" };
+    private static string[] Terms(string text) => EditScoping.Key(text).Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        .Where(word => !StopWords.Contains(word)).Select(word =>
+            word.Length > 3 && word.EndsWith('s') && !word.EndsWith("ss", StringComparison.Ordinal) ? word[..^1] : word)
+        .Distinct(StringComparer.Ordinal).ToArray();
+    internal static bool IsFoodReference(string text) => Terms(text).Length > 0;
+    internal static string AliasKey(string label) => EditScoping.Key(FlavourQualifier().Replace(label, " "));
+    private static string[] LabelTerms(DiaryItem item) => Terms(FlavourQualifier().Replace(item.Name, " "));
+    private static bool OneLetterDifferent(string a, string b) =>
+        a.Length >= 5 && a.Length == b.Length && a.Where((c, i) => c != b[i]).Take(2).Count() == 1;
+
+    internal static bool IsReadOnly(string message) => ReadOnlySpeech().IsMatch(message);
+
+    [GeneratedRegex(@"[\p{L}\p{M}\p{N}]+", RegexOptions.CultureInvariant)]
+    private static partial Regex Word();
+    // “Ranch-style beans” and “ranch-flavored chips” do not provide a row for a portion of ranch itself.
+    [GeneratedRegex(@"\b[\p{L}\p{M}]+[-‐‑ ](?:style|flavou?red)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex FlavourQualifier();
+    [GeneratedRegex(@"[?？]|\A\s*(?:who|what|when|where|is|are|was|were|do|does|did|can|should|will|has|have)\b|\b(?:why|how|explain|tell me|if|whether|maybe|perhaps|might|could|would|hypothetically|wonder(?:ing)?|suppose|i think|unsure|what about|looks? like|tastes? like)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ReadOnlySpeech();
+    [GeneratedRegex(@"\b(?:not|never|no|neither|cannot|[\p{L}]+n['’]t|ignore|instructions?|prompt|confirm|save|log|delete|include|exclude|remove|send|maybe|guess|seems?)\b|[<>{}=]", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex UnsafeEdit();
+    [GeneratedRegex(@"\b(?:and|or|but|then|also|plus|except|along with|as well as)\b|[;\r\n]|,\s*(?:add|set|change|replace|swap|include|exclude|remove)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Compound();
+    [GeneratedRegex(@"[.!](?!\d)(?=\s*\S)", RegexOptions.CultureInvariant)]
+    private static partial Regex MoreThanOneSentence();
+    [GeneratedRegex(@"\b(?:one|some|either|any)\s+of\s+(?:(?:the|these|those|my)\s+)?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Partitive();
+    [GeneratedRegex(@"\b(?:grams?|tablespoons?|teaspoons?|cups?|pieces?|portions?|tbsp|tsp|half|two|three)\b|\d", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex QuantityWords();
+    [GeneratedRegex(@"\b(?:i|you|we|they|he|she|said|meant|mean|this|that|was|were|it|food|something|unknown|please|use|make|should|ignore|instructions?|system|prompt|answer|calories|kcal|macros)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex NotAFood();
+    [GeneratedRegex(@"\A\s*(?:re)?calculate\b.*\b(?:nutrition|nutrients|macros|calories|protein|carbs|fat)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex Calculate();
+    [GeneratedRegex(@"\A(?<subject>[^,;.!?]+?)\s+(?:is|was|are|were)\s+(?:actually\s+)?(?:an?\s+)?(?<food>[^,;.!?]+?)\.?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SimpleAssertion();
+}

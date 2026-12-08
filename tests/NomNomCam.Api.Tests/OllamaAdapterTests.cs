@@ -168,7 +168,7 @@ public sealed class OllamaAdapterTests
 
     [Theory]
     [InlineData("photo", HttpStatusCode.ServiceUnavailable, null)]
-    [InlineData("edit", HttpStatusCode.TooManyRequests, "1")]
+    [InlineData("photo", HttpStatusCode.TooManyRequests, "1")]
     [InlineData("menu", HttpStatusCode.ServiceUnavailable, "Mon, 01 Jan 2001 00:00:00 GMT")]
     public async Task GenerationRetriesTheSamePrivateRequestOnceOnTransientRejection(string route, HttpStatusCode status, string? retryAfter)
     {
@@ -176,14 +176,8 @@ public sealed class OllamaAdapterTests
         responses.EnqueueRejection(status, retryAfter);
         using var provider = new OllamaAdapter(new HttpClient(responses), new ProposalContracts());
         var ct = CancellationToken.None;
-        var draft = DiaryEditor.Save(new("Synthetic rice", "2026-12-05T00:00:00Z", new(2026, 12, 5),
-            [new(true, new(1, "g"), Name: "Cooked rice")]), "Etc/UTC");
-        var result = await (route switch
-        {
-            "photo" => provider.AnalyzePhoto(Profile, new byte[] { 1 }, new(1), ct),
-            "edit" => provider.ProposeEdit(Profile, draft, "Make it 2 g.", new("setPortion", draft.Items[0].Id, new(2, "g")), ct),
-            _ => provider.ReadMenuPhoto(Profile, new byte[] { 2 }, ct)
-        });
+        var result = await (route == "photo" ? provider.AnalyzePhoto(Profile, new byte[] { 1 }, new(1), ct)
+            : provider.ReadMenuPhoto(Profile, new byte[] { 2 }, ct));
 
         Assert.Equal("""{"question":"Which row?"}""", result);
         Assert.Equal(2, responses.Requests.Count);
@@ -196,6 +190,36 @@ public sealed class OllamaAdapterTests
         Assert.True(JsonElement.DeepEquals(first.Body, second.Body));
         if (retryAfter == "1")
             Assert.True(Stopwatch.GetElapsedTime(first.At, second.At) >= TimeSpan.FromSeconds(1));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ChatMakesOnlyOneTextRequestEvenWhenOllamaIsBusy(bool dialogue)
+    {
+        var contracts = new ProposalContracts();
+        var responses = new ReplyHandler();
+        responses.EnqueueRejection(HttpStatusCode.ServiceUnavailable, "0");
+        using var provider = new OllamaAdapter(new HttpClient(responses), contracts);
+        var draft = DiaryEditor.Save(new("Synthetic title", "2026-12-05T00:00:00Z", new(2026, 12, 5),
+            [new(true, new(1, "g"), Name: "White dipping sauce")]), "Etc/UTC");
+        var turn = new MealTurn("Is the sauce ranch?", [new("r1", "White dipping sauce")]);
+        await Fails(dialogue ? provider.InterpretMeal(Profile, turn, CancellationToken.None) :
+            provider.ProposeEdit(Profile, draft, "Set it to 2 g.", new("setPortion", draft.Items[0].Id, new(2, "g")), CancellationToken.None),
+            InferenceReason.Unavailable);
+        var request = Assert.Single(responses.Requests);
+        Assert.Equal("/api/chat", request.Path);
+        Assert.True(JsonElement.DeepEquals(contracts.Format(dialogue ? InferenceRoute.InterpretMeal : InferenceRoute.ProposeEdit),
+            request.Body.GetProperty("format")));
+        Assert.False(request.Body.TryGetProperty("tools", out _));
+        var messages = request.Body.GetProperty("messages");
+        Assert.Equal(2, messages.GetArrayLength());
+        Assert.False(messages[1].TryGetProperty("images", out _));
+        if (dialogue)
+        {
+            Assert.Equal(JsonSerializer.Serialize(turn, ProposalContracts.StrictJson), messages[1].GetProperty("content").GetString());
+            Assert.DoesNotContain(draft.Items[0].Id, request.Body.GetRawText());
+        }
     }
 
     [Fact]

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MealDialogueV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "row", "targetText", "valueText"],
+  "properties": {
+    "kind": { "enum": ["replaceFood", "setPortion", "rowIdentity", "rowNutrition", "rowInclusion", "rowPortion", "mealContents", "mealNutrition", "excludedFoods", "missingReferences", "askTarget", "askFood", "askPortion", "askChange"] },
+    "row": { "enum": ["", "r1", "r2", "r3", "r4", "r5", "r6"] },
+    "targetText": { "type": "string", "maxLength": 120 },
+    "valueText": { "type": "string", "maxLength": 120 },
+    "followUp": { "enum": ["identity", "amount", "inclusion", "reference"] }
+  }
+}

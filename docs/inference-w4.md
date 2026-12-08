@@ -39,9 +39,10 @@ a second explicit analyze request that counts toward the same quota; neither
 proposal replaces or applies the other.
 
 Each explicit cloud request sends only what that action needs: the
-re-encoded JPEG, pasted recipe, or current correction text and the scoped
-row details. It does not send the full diary, existing notes or an earlier
-transcript. Photos and text go to GitHub Copilot under the connected owner's
+re-encoded JPEG, pasted recipe, or current chat message. For chat, disclose
+the scoped target details for precise edits, or up to six candidate food
+labels for natural interpretation, **before that turn**. A chat never sends
+the photo, full diary, notes or an earlier transcript. Photos and text go to GitHub Copilot under the connected owner's
 account and are subject to the provider's handling and usage policies. The
 SDK runs in-process, with no tools or persisted session history. NomNomCam
 validates one JSON reply against the same versioned schema and review guards
@@ -95,8 +96,28 @@ leaves are actually cilantro` or `Replace rice with tofu`. It matches a
 whole row name or a unique known short name, not a model's guess. With
 `context.selectedItemId`, `Replace this item with tofu` targets the selection
 and a reply such as `Actually, make that 100 g` can update the selected row.
-Unclear, conflicting, negated or compound requests get a clarification instead
-of an edit.
+For other meal language, Auto makes **one text generation**, not a classifier
+followed by a second editor. For example, `The white sipping sauce is ranch.`
+and `I meant ranch when I said white dipping sauce` can replace the same
+uniquely grounded row. `Is the white sauce ranch?` asks about its label; it
+does not identify the sauce or change the meal. `Why are the sauce macros
+unknown?` and `Do I count the sauce if I didn’t eat it?` can be answered from
+the current draft or signed working preview.
+
+Both providers use the internal [`meal-dialogue.v1`](../contracts/schemas/meal-dialogue.v1.schema.json)
+contract. The input is `{message,rows:[{handle,label}]}` only. Labels are
+bounded to 120 characters, narrowed by the message or selection; `r1`–`r6`
+are local to that request. Too many candidates require a more specific row;
+they are not silently truncated. Meal-wide questions need no row labels.
+The model selects a fact topic, a follow-up, or one replacement or measured
+portion with quoted evidence. The server binds the handle back to the
+authenticated working rows and checks the user's actual words, units and
+scope before building a preview. An echoed label is not sufficient evidence.
+Questions, alternatives and hypothetical amounts never authorize an edit.
+The model cannot supply answer prose, nutrient values, or save/log actions.
+Answers expand the selected fact from the document; amounts or nutrition
+are not inferred from a name. For calculation or reference choices use
+nutrition review, not another photo analysis.
 
 Explicit controls still accept `{ intent?, selectedItemId?, portion? }`. Use a
 row ID with `setPortion`, `replaceFood`, `include`, `exclude`, or
@@ -143,7 +164,11 @@ rather than excluding another row.
 Both POSTs return `{ schemaVersion, baseRevision, decision, proposal, preview,
 document, proposalToken, question }`. The version is `photo-proposal.v1` or
 `edit-proposal.v1`. On `clarification`, only `question` is non-null among the
-result fields. On `proposal`:
+result fields. Chat can also return `decision:"answer"`: `answer` is
+`{message,itemId}` (`itemId` may be null), and `question`, `proposal`,
+`preview`, `document`, and `proposalToken` are null. Display the answer as
+read-only and retain the working preview; `answer` is absent on older
+variants. On `proposal`:
 
 - Show photo `proposal.groups[].components`, `assumptions`, `questions`,
   estimated ranges and background separately. Photo proposals **append** rows;
@@ -249,7 +274,7 @@ rejected by Ollama with `429` or `503` can retry once with the same model,
 private endpoint, and request deadline. The adapter waits 100 ms when
 `Retry-After` is absent, honors valid hints up to two seconds, and does not
 retry memory allocation failures, timeouts, resets, or invalid results.
-The optional [comparison reviewer](#comparing-two-photo-proposals) is never retried.
+Chat and the optional [comparison reviewer](#comparing-two-photo-proposals) are never retried.
 Photos are decoded only after size/header checks, oriented and rendered to a
 fresh JPEG (longest edge ≤1600), and never stored. The app records operational
 codes and timings, not photo data, text, OTPs, raw models' responses or endpoint
@@ -269,6 +294,14 @@ the app calculates nutrition from known foods or user-entered values.
 The response still has to pass the same envelope, schema, and semantic
 checks; the app neither extracts JSON from prose or reasoning nor retries
 automatically.
+
+To exercise the real text route separately from the mocked SDK and Ollama
+fixtures, explicitly install `qwen3.5:9b-q4_K_M` on private loopback
+(`127.0.0.1:11434`) and run `NOMNOMCAM_TEST_LOOPBACK_DIALOGUE=1 dotnet test
+tests/NomNomCam.Api.Tests --filter FullyQualifiedName~PrivateLoopbackModel`.
+These opt-in authenticated tests use synthetic draft rows, not photos or a
+real account. They check the correction, paraphrase and read-only questions
+above without applying or logging a meal.
 
 ### Comparing two photo proposals
 
