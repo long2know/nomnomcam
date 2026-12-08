@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Microsoft.Data.Sqlite;
 using NomNomCam.Api;
 using NomNomCam.Api.Diary;
+using NomNomCam.Api.FoodResearch;
 using NomNomCam.Api.Identity;
 using NomNomCam.Api.Inference;
 using NomNomCam.Api.Storage;
@@ -43,6 +44,7 @@ builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogL
 builder.Services.AddIdentityFoundation();
 builder.Services.AddDiary(services => services.GetRequiredService<NomNomCamDatabase>().ConnectionString);
 builder.Services.AddLocalInference();
+builder.Services.AddFoodResearch();
 await using var app = builder.Build();
 var web = WebBundle.Load(
     Path.Combine(app.Environment.ContentRootPath, "wwwroot"), app.Configuration["BASE_URL"]);
@@ -90,8 +92,11 @@ app.Use(async (context, next) =>
         if (ApiProblems.IsApi(context.Request.Path))
             context.Response.Headers.CacheControl = "private, no-store";
         else if (context.Response.ContentType?.StartsWith("text/html", StringComparison.Ordinal) == true)
+        {
             // A new image's SPA entry points to its own content-hashed bundle and build stamp.
             context.Response.Headers.CacheControl = "no-store";
+            context.Response.Headers["X-DNS-Prefetch-Control"] = "off";
+        }
         return Task.CompletedTask;
     });
 
@@ -141,6 +146,7 @@ app.MapGet("/api/v1/sample", () => Results.Json(fixture));
 app.MapGet("/api/v1/openapi.json", () => Results.Bytes(openApi, "application/json"));
 app.MapIdentity();
 app.MapDiaryEndpoints().MapLocalInference();
+app.MapFoodResearch();
 
 foreach (var route in new[] { "/", "/history", "/add-meal", "/sample", "/account" })
 {

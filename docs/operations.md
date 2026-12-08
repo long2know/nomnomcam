@@ -1,5 +1,10 @@
 # NomNomCam production operations
 
+The private diary and local food catalog need no Google key. For a separate,
+explicit public-name lookup in an eligible deployment, see [Optional food
+research](food-research.md) for the read-only secret mount, billing, retention
+and usage restrictions. Never include that credential in diary backups.
+
 ## Release and pull
 
 Use the [GHCR](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
