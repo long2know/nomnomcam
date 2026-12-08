@@ -17,23 +17,32 @@
    first if analysis is available.
 3. Check the itemized estimates, ranges, and projected draft total. Background
    foods and alternative wholes are separate from foods counted on the plate.
-   **Apply to draft** saves the exact review as shown, clears the preview, and
-   opens **Chat about this meal**. Dismissing a review neither applies it nor
-   opens chat.
-4. Ask about one food, for example: “It was two serving spoons of rice, not a
-   cup.” If asked for a measurement, edit the quantity and choose a listed
-   unit, e.g. **0.5 cup cooked**. The prefilled amount is the one in your saved
-   draft, not a conversion. If the note is ambiguous, **Choose action or food**
-   lets you identify the row and change explicitly. Review the before/after
-   and projected total, then select **Apply to draft** if they’re right.
-5. Add nutrition or exclude any included row with unknown values. **Log meal**
+   You can open **Chat about this meal** and return to the same preview using
+   **Review original photo**. Apply or dismiss a pending photo review before
+   sending a correction. **Apply to draft** saves the exact review as shown
+   and opens Chat. After applying or editing the draft, you can still see the
+   original estimates as a read-only reference, not as the current draft.
+4. Describe one correction at a time in your own words, for example: “It was
+   two serving spoons of rice, not a cup.” When Chat asks for a measurement
+   for a named row, you can reply “half a cup” or use the quantity and unit
+   controls. The prefilled amount is from your saved draft, not a conversion.
+   If a note is ambiguous, **Choose action or food** lets you identify the row
+   and change explicitly. Review the before/after and projected total, then
+   choose **Apply to draft**. Chat shows the current saved calories and macros
+   after applying, ready for your next correction.
+5. The app calculates nutrition for catalog foods. For unknown foods, choose
+   a catalog match, enter nutrition by hand, or exclude the item. **Log meal**
    (or **Save correction** for an existing meal) is a separate choice. Neither
    the photo nor chat suggestions are intake until you explicitly log.
 
 Chat is for one edit to this draft, not general questions. The server uses
-the current saved draft and the new note, not the photo. The latest exchange
-stays in the open editor; it is not saved or resent as chat history. If the
-draft changed elsewhere, reload it before requesting a fresh review.
+the current saved draft, the new note, and the selected row when needed, not
+the photo or earlier messages. The photo, original review, and recent chat
+messages live only in the open editor tab. Clearing, closing, or replacing
+the photo removes its reference and review. Leaving the editor, reloading
+the browser tab, discarding or logging the draft, or signing out clears the
+whole workspace. If the draft changed elsewhere, **Reload saved draft**
+updates it without removing the conversation or the read-only photo review.
 
 Photo and chat are an opt-in local beta. **Check local model** tells you
 whether Ollama is ready, not enabled in Compose, or unavailable. The notebook

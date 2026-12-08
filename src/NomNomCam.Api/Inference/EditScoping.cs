@@ -38,11 +38,13 @@ internal static partial class EditScoping
         }
         if (intent is null)
             return ResolveAuto(messageText, draft, selected);
+        if (intent == "replaceFood")
+            return Negated().IsMatch(messageText) ? (null, NegatedInstruction(selected))
+                : ResolveReplacement(ReadReplacement(messageText, allowShorthand: true), draft, selected);
         if (intent == "addItem" && selected is not null)
             throw InvalidContext();
 
-        var targetText = intent == "replaceFood" ? Replacement().Split(input.Message, 2)[0] : input.Message;
-        var message = Key(targetText);
+        var message = Key(input.Message);
         var named = draft.Items.Where(item => Mentions(message, item.Name)).ToArray();
         decimal? bareQuantity = intent == "setPortion" && context?.Portion is not null &&
             decimal.TryParse(messageText, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var quantity)
@@ -58,9 +60,6 @@ internal static partial class EditScoping
                 return (null, ChooseItem());
         }
 
-        if (intent == "replaceFood" && target?.ManualPerUnit is { } nutrients &&
-            (nutrients.KcalMilli.HasValue || nutrients.CarbsMg.HasValue || nutrients.ProteinMg.HasValue || nutrients.FatMg.HasValue))
-            return (null, new("manual_nutrition_pinned", "Replace this food manually to review its pinned nutrition.", target.Id));
         if (intent == "include" && target!.Included || intent == "exclude" && !target!.Included)
             return (null, new("no_change", "This row already has the selected inclusion state.", target.Id));
         if (Negated().IsMatch(input.Message))
@@ -95,6 +94,10 @@ internal static partial class EditScoping
             return (null, ChooseIntent(selected));
 
         var text = message.TrimEnd('.').TrimEnd();
+        var replacement = ReadReplacement(text, allowShorthand: false);
+        if (replacement.Success)
+            return ResolveReplacement(replacement, draft, selected);
+
         var portion = PortionCommand().Match(text);
         if (!portion.Success)
         {
@@ -117,6 +120,35 @@ internal static partial class EditScoping
         if (intent == "include" && target.Included || intent == "exclude" && !target.Included)
             return (null, new("no_change", "This row already has the selected inclusion state.", target.Id));
         return (new(intent == "remove" ? "removeItem" : intent, target.Id, null), null);
+    }
+
+    private static Match ReadReplacement(string message, bool allowShorthand)
+    {
+        var text = message.TrimEnd('.').TrimEnd();
+        var correction = ReplacementStatement().Match(text);
+        if (correction.Success)
+            return correction;
+        var command = ReplacementCommand().Match(text);
+        return allowShorthand || command.Groups["command"].Success ? command : Match.Empty;
+    }
+
+    private static (EditScope? Scope, InferenceQuestion? Question) ResolveReplacement(
+        Match replacement, DiaryDocument draft, DiaryItem? selected)
+    {
+        var targetName = replacement.Groups["target"].Value.Trim();
+        var food = replacement.Groups["replacement"].Value.Trim();
+        if (!replacement.Success || !ReplacementName().IsMatch(targetName) || food.Length > 120 ||
+            !ReplacementName().IsMatch(food) || CompoundReplacement().IsMatch(food) ||
+            food.StartsWith("no ", StringComparison.OrdinalIgnoreCase) || Measures().IsMatch(food) || SpoonAmount().IsMatch(food))
+            return (null, new("choose_intent", "State one change, such as “Replace basil with cilantro”. Use the manual editor for multiple changes.", selected?.Id));
+
+        var target = AutoTarget(draft, targetName, selected);
+        if (target is null)
+            return (null, new("choose_item", "Name the exact row, or select it and say “Replace this item with” the new food."));
+        if (target.ManualPerUnit is { } nutrients &&
+            (nutrients.KcalMilli.HasValue || nutrients.CarbsMg.HasValue || nutrients.ProteinMg.HasValue || nutrients.FatMg.HasValue))
+            return (null, new("manual_nutrition_pinned", "Replace this food manually to review its pinned nutrition.", target.Id));
+        return (new("replaceFood", target.Id, null, food), null);
     }
 
     private static (EditScope? Scope, InferenceQuestion? Question) AutoPortion(
@@ -158,15 +190,25 @@ internal static partial class EditScoping
         return matches is [var match] && (selected is null || match.Id == selected.Id) ? match : null;
     }
 
-    internal static bool NamesCandidate(string message, string intent, string candidate)
+    internal static bool NamesCandidate(string message, EditScope scope, CandidateFood candidate)
     {
-        var text = intent == "replaceFood" ? Replacement().Split(message, 2) : [message];
-        var name = Key(candidate);
-        return name.Length > 0 && (intent != "replaceFood" || text.Length == 2) && Contains(Key(text[^1]), name);
+        var name = Key(candidate.Name);
+        if (name.Length == 0)
+            return false;
+        if (scope.Intent != "replaceFood")
+            return Contains(Key(message), name);
+        if (scope.ReplacementFood is null)
+            return false;
+        var stated = Key(scope.ReplacementFood);
+        var preparation = Key(candidate.Preparation);
+        if (stated == name)
+            return preparation == "unknown" || preparation.Length > 0 && Contains(stated, preparation);
+        return preparation is not ("" or "unknown") &&
+            (stated == $"{name} {preparation}" || stated == $"{preparation} {name}");
     }
 
     private static InferenceQuestion ChooseIntent(DiaryItem? item) =>
-        new("choose_intent", "State one change, such as “Set rice to half a cup”, or choose an action.", item?.Id);
+        new("choose_intent", "State one change, such as “Set rice to half a cup” or “Replace basil with cilantro”, or choose an action.", item?.Id);
 
     private static InferenceQuestion ChooseItem() =>
         new("choose_item", "Which food row should this change? Select one row.");
@@ -227,8 +269,6 @@ internal static partial class EditScoping
             "include" => key is "include" or "include it" or "include this item",
             "exclude" => key is "exclude" or "exclude it" or "exclude this item",
             "removeItem" => key is "remove" or "remove it" or "remove this item",
-            "replaceFood" => key.StartsWith("replace this item with ", StringComparison.Ordinal) ||
-                key.StartsWith("replace it with ", StringComparison.Ordinal),
             _ => false
         };
     }
@@ -304,8 +344,20 @@ internal static partial class EditScoping
     [GeneratedRegex(@"\A(?<action>include|exclude|remove)\s+(?<food>.+)\z", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex ActionCommand();
 
-    [GeneratedRegex(@"\s+with\s+", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
-    private static partial Regex Replacement();
+    [GeneratedRegex(@"\A(?:(?<command>replace)[ \t]+)?(?<target>.+?)[ \t]+with[ \t]+(?<replacement>.+)\z",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex ReplacementCommand();
+
+    [GeneratedRegex(@"\A(?<target>.+?)[ \t]+(?:is|are)[ \t]+actually[ \t]+(?<replacement>.+)\z",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex ReplacementStatement();
+
+    [GeneratedRegex(@"\A[\p{L}\p{N}][\p{L}\p{M}\p{N} ,()'’-]*\z", RegexOptions.CultureInvariant)]
+    private static partial Regex ReplacementName();
+
+    [GeneratedRegex(@"\b(?:and|or|then|also|but|plus|instead|as well as|is|are|actually|replace|include|exclude|remove|set|change|add|log|confirm)\b",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex CompoundReplacement();
 
     [GeneratedRegex(@"(?<![\p{L}\d.,/\-])(?<value>[0-9]{1,3}/[0-9]{1,3}|[0-9]{1,5}(?:\.[0-9]{1,3})?|half|one|two|three)(?:\s+an?\s+|\s*)(?<unit>grams?|g|cup_cooked|cups?|tablespoons?|tbsp_cooked|tbsp|teaspoons?|tsp|pieces?|portions?)\b",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]

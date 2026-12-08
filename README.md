@@ -9,12 +9,13 @@ correction, or delete a meal after confirmation. See the
 [browser identity guide](docs/identity-w1.md) and
 [diary API contract](src/NomNomCam.Api/Diary/README.md).
 
-The [photo and chat beta](docs/photo-edit-w5.md) adds **Use photo** and **Ask for
-an edit** to the signed-in editor. Analyze a selected photo or ask about one
+The [photo and chat beta](docs/photo-edit-w5.md) adds **Use a photo** and **Chat
+about this meal** to the signed-in editor. Analyze a selected photo or ask about one
 saved row, review the proposal, and choose whether to apply it to the draft.
 **Log meal** or **Save correction** is separate and explicit. AI is off by
 default; the opt-in provider is local Ollama only, with no cloud fallback.
-Photos and chat transcripts are not stored. Manual entry and core readiness
+The photo, original review, and recent messages stay in the open editor tab;
+photos and chat transcripts are not stored. Manual entry and core readiness
 work without a model. Estimates need review; the
 [holdout evaluation](docs/model-qualification.md) is separate from smoke tests.
 

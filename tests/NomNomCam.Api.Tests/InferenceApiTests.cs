@@ -281,6 +281,140 @@ public sealed class InferenceApiTests
     }
 
     [Fact]
+    public async Task AutoNaturalCorrectionReplacesOnlyTheNamedRowAndLeavesUnknownNutrition()
+    {
+        using var site = new IdentityTestSite();
+        var fake = new FakeProvider();
+        using var app = site.StartWith(Services(fake), Config);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var group = Guid.NewGuid().ToString("D");
+        var draft = await CreateDraftAsync(browser, Lunch with
+        {
+            Items = [.. Lunch.Items, new(false, new(1, "tbsp"), Name: "Thai Basil Leaves", GroupId: group, GroupRole: "component")]
+        });
+        var path = PathFor(draft);
+        var original = draft.GetProperty("document");
+        var herb = Row(original, 3);
+        var input = new ChatInput(1, "The thai basil leaves are actually cilantro.");
+
+        fake.Edit = (scope, _) => Task.FromResult(ReplacementOperation(scope.ItemId!, "Thai Basil Leaves"));
+        await ProblemAsync(Chat(browser, path, input), HttpStatusCode.BadGateway, "ai_invalid_output");
+        fake.Edit = (scope, _) => Task.FromResult(ReplacementOperation(scope.ItemId!, "cilantro"));
+        var result = await JsonAsync(Chat(browser, path, input));
+        Assert.Equal("proposal", Text(result, "decision"));
+        var operation = Assert.Single(result.GetProperty("proposal").GetProperty("operations").EnumerateArray());
+        Assert.Equal("replaceFood", Text(operation, "kind"));
+        Assert.Equal(Text(herb, "id"), Text(operation, "itemId"));
+        var preview = result.GetProperty("preview");
+        var replacement = Row(preview, 3);
+        Assert.Equal("cilantro", Text(replacement, "name"));
+        foreach (var preserved in new[] { "id", "portion", "included", "groupId", "groupRole" })
+            Assert.Equal(herb.GetProperty(preserved).GetRawText(), replacement.GetProperty(preserved).GetRawText());
+        Assert.Equal(JsonValueKind.Null, replacement.GetProperty("food").ValueKind);
+        Assert.Equal(new NutritionFields(), replacement.GetProperty("nutrition").Deserialize<NutritionFields>(ProposalContracts.StrictJson));
+        for (var index = 0; index < 3; index++)
+            Assert.Equal(Row(original, index).GetRawText(), Row(preview, index).GetRawText());
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+        var saved = await Apply(browser, path, result);
+        Assert.Equal(2, saved.GetProperty("revision").GetInt32());
+        Assert.Equal(preview.GetRawText(), saved.GetProperty("document").GetRawText());
+        await AssertNoMeal(browser);
+    }
+
+    [Fact]
+    public async Task AutoReplacementClarifiesConflictingOrCompoundRequestsBeforeInference()
+    {
+        using var site = new IdentityTestSite();
+        var fake = new FakeProvider();
+        using var app = site.StartWith(Services(fake), Config);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var draft = await CreateDraftAsync(browser, Lunch with
+        {
+            Items =
+            [
+                .. Lunch.Items, new(true, new(1, "cup"), Name: "Brown rice"),
+                new(true, new(1, "tbsp"), Name: "Thai basil leaves"),
+                new(true, new(1, "tbsp"), Name: "Thai basil leaves")
+            ]
+        });
+        var path = PathFor(draft);
+        var riceId = Text(Row(draft.GetProperty("document"), 0), "id");
+        foreach (var (message, context, code) in new (string, ChatContext?, string)[]
+        {
+            ("The Thai basil leaves are actually cilantro.", null, "choose_item"),
+            ("Replace rice with tofu.", null, "choose_item"),
+            ("Replace brown rice with tofu.", new(SelectedItemId: riceId), "choose_item"),
+            ("Replace brown rice with tofu?", null, "choose_intent"),
+            ("Do not replace brown rice with tofu.", null, "choose_intent"),
+            ("Brown rice is actually tofu and remove the chutney.", null, "choose_intent"),
+            ("Brown rice is actually tofu or tempeh.", null, "choose_intent"),
+            ("The vegetable curry is actually lentils.", null, "manual_nutrition_pinned")
+        })
+            AssertClarification(await JsonAsync(Chat(browser, path, new ChatInput(1, message, context))), code);
+        Assert.Equal(0, fake.Qualifications);
+        Assert.Equal(0, fake.Generations);
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+        await AssertNoMeal(browser);
+    }
+
+    [Fact]
+    public async Task AppliedAutoReplacementRecalculatesCatalogTotalsAndScopesTheNextSavedRevision()
+    {
+        using var site = new IdentityTestSite();
+        var fake = new FakeProvider
+        {
+            Edit = (scope, _) => Task.FromResult(scope.Intent == "replaceFood"
+                ? ReplacementOperation(scope.ItemId!, "lentils", "cooked without salt")
+                : PortionOperation(scope.ItemId!, scope.Portion!))
+        };
+        using var app = site.StartWith(Services(fake), Config);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var draft = await CreateDraftAsync(browser, Lunch with
+        {
+            Items = [Lunch.Items[0] with { Portion = new(100, "g") }, .. Lunch.Items.Skip(1)]
+        });
+        var path = PathFor(draft);
+        var original = draft.GetProperty("document");
+        var rice = Row(original, 0);
+        Assert.Equal(new NutritionFields(330000, 60200, 9690, 4280), Totals(original));
+
+        await ProblemAsync(Chat(browser, path, new ChatInput(1, "Replace rice with lentils.")),
+            HttpStatusCode.BadGateway, "ai_invalid_output");
+        var result = await JsonAsync(Chat(browser, path, new ChatInput(1, "Replace rice with lentils cooked without salt.")));
+        Assert.Equal("proposal", Text(result, "decision"));
+        var preview = result.GetProperty("preview");
+        var lentils = Row(preview, 0);
+        Assert.Equal(Text(rice, "id"), Text(lentils, "id"));
+        Assert.Equal("fdc-172421", Text(lentils.GetProperty("food"), "foodId"));
+        Assert.True(lentils.GetProperty("included").GetBoolean());
+        Assert.Equal(rice.GetProperty("portion").GetRawText(), lentils.GetProperty("portion").GetRawText());
+        Assert.Equal(new NutritionFields(316000, 52100, 16020, 4380), Totals(preview));
+        for (var index = 1; index < 3; index++)
+            Assert.Equal(Row(original, index).GetRawText(), Row(preview, index).GetRawText());
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+
+        var saved = await Apply(browser, path, result);
+        Assert.Equal(2, saved.GetProperty("revision").GetInt32());
+        Assert.Equal(preview.GetRawText(), saved.GetProperty("document").GetRawText());
+        var followUp = new ChatInput(1, "Set lentils to 50 g.");
+        await ProblemAsync(Chat(browser, path, followUp), HttpStatusCode.Conflict, "draft_revision_conflict");
+        Assert.Equal(2, fake.Generations);
+        var next = await JsonAsync(Chat(browser, path, followUp with { BaseRevision = 2 }));
+        Assert.Equal("proposal", Text(next, "decision"));
+        Assert.Equal(2, next.GetProperty("baseRevision").GetInt32());
+        Assert.Equal(Text(lentils, "id"), Text(Assert.Single(next.GetProperty("proposal").GetProperty("operations").EnumerateArray()), "itemId"));
+        Assert.Equal(new NutritionFields(258000, 42050, 11510, 4190), Totals(next.GetProperty("preview")));
+        Assert.Equal(saved.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+        await AssertNoMeal(browser);
+
+        static NutritionFields? Totals(JsonElement document) =>
+            document.GetProperty("totals").Deserialize<NutritionFields>(ProposalContracts.StrictJson);
+    }
+
+    [Fact]
     public async Task MistargetedAndMalformedProposalsAreNeverReturnedOrSaved()
     {
         using var site = new IdentityTestSite();
@@ -586,11 +720,17 @@ public sealed class InferenceApiTests
                 options.GetProperty("num_predict").GetInt32() != 1400 || !JsonElement.DeepEquals(input.GetProperty("format"), format))
                 return Results.BadRequest();
 
-            var system = input.GetProperty("messages")[0].GetProperty("content").GetString()!;
-            var user = input.GetProperty("messages")[1].GetProperty("content").GetString()!;
+            var messages = input.GetProperty("messages");
+            if (messages.GetArrayLength() != 2 || Text(messages[0], "role") != "system" || Text(messages[1], "role") != "user")
+                return Results.BadRequest();
+
+            var system = Text(messages[0], "content");
+            var user = Text(messages[1], "content");
             var attempt = Interlocked.Increment(ref calls);
             // After demonstrating the rejection, this provider fixture follows the guidance in the prompt rather than format.
-            var content = attempt > 1 && HasSchema(system) && HasGuidance(system, user) ? goodOutput : invalidOutput;
+            var content = attempt > 1 && HasSchema(system) && HasGuidance(system, user) &&
+                system.Contains("A group label is not evidence for ingredients.", StringComparison.Ordinal) &&
+                user.Contains("Estimate only visible food and drink", StringComparison.Ordinal) ? goodOutput : invalidOutput;
             return Results.Json(new { model, done = true, done_reason = "stop", message = new { role = "assistant", content } });
         });
         await endpoint.StartAsync();
@@ -613,9 +753,26 @@ public sealed class InferenceApiTests
         Assert.Equal(1, Volatile.Read(ref calls));
         var result = await JsonAsync(Photo(browser, path, image));
         Assert.Equal("proposal", Text(result, "decision"));
+        var group = Assert.Single(result.GetProperty("proposal").GetProperty("groups").EnumerateArray());
+        Assert.Equal("Plated lunch", Text(group, "label"));
+        var componentsOut = group.GetProperty("components");
+        var portion = componentsOut[0].GetProperty("portion");
+        Assert.Equal("cup_cooked", Text(portion, "unit"));
+        Assert.Equal(1m, portion.GetProperty("quantity").GetDecimal());
+        Assert.Equal(0.5m, portion.GetProperty("range").GetProperty("min").GetDecimal());
+        Assert.Equal(1.5m, portion.GetProperty("range").GetProperty("max").GetDecimal());
+        Assert.Equal("background", Text(componentsOut[2], "placement"));
         var preview = result.GetProperty("preview");
-        Assert.Equal("fdc-168878", Text(Row(preview, 0).GetProperty("food"), "foodId"));
-        Assert.All(preview.GetProperty("items").EnumerateArray(), item => Assert.Equal("component", Text(item, "groupRole")));
+        Assert.Equal(3, preview.GetProperty("items").GetArrayLength());
+        var rice = Row(preview, 0);
+        Assert.Equal("fdc-168878", Text(rice.GetProperty("food"), "foodId"));
+        Assert.True(rice.GetProperty("included").GetBoolean());
+        Assert.All(preview.GetProperty("items").EnumerateArray(), item =>
+        {
+            Assert.Equal("component", Text(item, "groupRole"));
+            Assert.Equal(Text(rice, "groupId"), Text(item, "groupId"));
+        });
+        Assert.Equal(JsonValueKind.Null, Row(preview, 1).GetProperty("nutrition").GetProperty("kcalMilli").ValueKind);
         Assert.False(Row(preview, 2).GetProperty("included").GetBoolean());
         Assert.False(string.IsNullOrEmpty(Text(result, "proposalToken")));
         Assert.Equal(2, Volatile.Read(ref calls));
@@ -664,6 +821,11 @@ public sealed class InferenceApiTests
             """);
         await ProblemAsync(Chat(browser, path, new ChatInput(1, "Replace rice with tofu.", new("replaceFood", rice))),
             HttpStatusCode.BadGateway, "ai_invalid_output");
+        fake.Edit = (scope, _) => Task.FromResult(ReplacementOperation(scope.ItemId!, "tofu"));
+        var valid = await JsonAsync(Chat(browser, path, new ChatInput(1, "Replace it with tofu.", new("replaceFood", rice))));
+        Assert.Equal("proposal", Text(valid, "decision"));
+        Assert.Equal(rice, Text(Row(valid.GetProperty("preview"), 0), "id"));
+        Assert.Equal("tofu", Text(Row(valid.GetProperty("preview"), 0), "name"));
         Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
     }
 
@@ -731,6 +893,70 @@ public sealed class InferenceApiTests
         Assert.Equal("estimated", Text(Row(changed, 1).GetProperty("origins").GetProperty("portion"), "kind"));
         await ProblemAsync(browser.SendAsync(HttpMethod.Post, path + "/confirm", new { expectedRevision = 3 },
             request => request.Headers.Add("Idempotency-Key", "incomplete-photo")), HttpStatusCode.UnprocessableEntity, "invalid_diary");
+        await AssertNoMeal(browser);
+    }
+
+    [Theory]
+    [InlineData("Steamed White Rice", "Plain steamed rice, likely jasmine or long-grain variety", "g", true)]
+    [InlineData("Steamed White Rice", "Plain steamed rice, likely jasmine or long-grain variety", "cup", true)]
+    [InlineData("Plain Cooked White Rice", "Cooked white rice", "g", true)]
+    [InlineData("Steamed White Rice", "Plain steamed rice", "tbsp", false)]
+    [InlineData("Steamed Brown Rice", "Plain steamed rice", "cup", false)]
+    [InlineData("White Rice", "Fried rice", "g", false)]
+    [InlineData("White Rice", "Raw", "g", false)]
+    [InlineData("Steamed White Rice with Chicken", "Plain steamed rice", "g", false)]
+    [InlineData("Steamed White Rice", "Plain steamed rice, likely jasmine or long-grain variety, with butter", "g", false)]
+    [InlineData("Steamed White Rice", "Plain steamed rice, likely jasmine or brown rice", "g", false)]
+    public async Task PhotoCatalogMatchRequiresPlainCookedWhiteRice(string name, string preparation, string unit, bool matched)
+    {
+        using var site = new IdentityTestSite();
+        var estimate = unit == "g" ? new PhotoPortion(180, unit, new(160, 200)) : new(1, unit, new(0.75m, 1.25m));
+        PhotoComponent backgroundCandidate = unit == "cup"
+            ? new("Steamed White Rice", "Plain steamed rice", "background", "component", new(1, "cup"))
+            : new("Unidentified drink", "unknown", "background", "component", new(1, "portion"));
+        var output = new PhotoProposalV1(
+            [new("Plated meal", [new(name, preparation, "plate", "component", estimate), backgroundCandidate])], [], []);
+        var fake = new FakeProvider
+        {
+            Photo = (_, _, _) => Task.FromResult(JsonSerializer.Serialize(output, ProposalContracts.StrictJson))
+        };
+        using var app = site.StartWith(Services(fake), Config);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var draft = await CreateDraftAsync(browser, Lunch with { Items = [] });
+        var path = PathFor(draft);
+
+        var result = await JsonAsync(Photo(browser, path, Encode(24, 24, SKEncodedImageFormat.Jpeg)));
+        Assert.Equal("proposal", Text(result, "decision"));
+        var suggestion = result.GetProperty("proposal").GetProperty("groups")[0].GetProperty("components")[0];
+        Assert.Equal(estimate, suggestion.GetProperty("portion").Deserialize<PhotoPortion>(ProposalContracts.StrictJson));
+        var preview = result.GetProperty("preview");
+        Assert.Equal(2, preview.GetProperty("items").GetArrayLength());
+        var rice = Row(preview, 0);
+        Assert.True(rice.GetProperty("included").GetBoolean());
+        NutritionFields expected = (matched, unit) switch
+        {
+            (false, _) => new(),
+            (true, "cup") => new(205400, 44556, 4250, 442),
+            _ => new(234000, 50760, 4842, 504)
+        };
+        var expectedPortion = new Portion(estimate.Quantity, matched && unit == "cup" ? "cup_cooked" : unit);
+        Assert.Equal(expectedPortion, rice.GetProperty("portion").Deserialize<Portion>(ProposalContracts.StrictJson));
+        Assert.Equal(expectedPortion, Row(result.GetProperty("document"), 0).GetProperty("portion").Deserialize<Portion>(ProposalContracts.StrictJson));
+        if (matched)
+            Assert.Equal("fdc-168878", Text(rice.GetProperty("food"), "foodId"));
+        else
+        {
+            Assert.Equal(JsonValueKind.Null, rice.GetProperty("food").ValueKind);
+            Assert.Equal(name, Text(rice, "name"));
+        }
+        Assert.Equal(expected, rice.GetProperty("nutrition").Deserialize<NutritionFields>(ProposalContracts.StrictJson));
+        var background = Row(preview, 1);
+        Assert.False(background.GetProperty("included").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, background.GetProperty("food").ValueKind);
+        Assert.Equal(expected, preview.GetProperty("totals").Deserialize<NutritionFields>(ProposalContracts.StrictJson));
+        Assert.Equal(1, fake.Generations);
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
         await AssertNoMeal(browser);
     }
 
@@ -900,6 +1126,9 @@ public sealed class InferenceApiTests
 
     private static string PortionOperation(string id, Portion portion) => JsonSerializer.Serialize(
         new { operations = new[] { new { kind = "setPortion", itemId = id, portion } } }, ProposalContracts.StrictJson);
+
+    private static string ReplacementOperation(string id, string name, string preparation = "unknown") => JsonSerializer.Serialize(
+        new { operations = new[] { new { kind = "replaceFood", itemId = id, food = new { name, preparation } } } }, ProposalContracts.StrictJson);
 
     private static async Task<string> AwaitCancellation(TaskCompletionSource stopped, CancellationToken cancellation)
     {

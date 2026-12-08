@@ -20,17 +20,23 @@ read-only POSTs still require the session, same `Origin` and `X-CSRF-Token`.
 
 Omit `context` (or `context.intent`) for Auto. The server recognizes narrow,
 single-row requests such as `Set rice to half a cup`, `It was half a cup of
-rice`, or `Exclude the chutney`. It matches a whole saved row name or a unique
-known short name, not a model's guess. With `context.selectedItemId`, the text
-can also be only a measured amount (such as `half a cup`). Unclear, conflicting,
-negated, or multi-row requests get a clarification instead of an edit.
+rice`, or `Exclude the chutney`. To correct a food, try `The Thai basil leaves
+are actually cilantro` or `Replace rice with tofu`. It matches a whole saved
+row name or a unique known short name, not a model's guess. With
+`context.selectedItemId`, `Replace this item with tofu` targets the selection
+and a measured reply such as `half a cup` can answer a portion question on
+the current draft revision. Unclear, conflicting, negated or compound
+requests get a clarification instead of an edit.
 
 Explicit controls still accept `{ intent?, selectedItemId?, portion? }`. Use a
 saved item ID with `setPortion`, `replaceFood`, `include`, `exclude`, or
 `removeItem`; `addItem` takes no item ID. With an intent but no ID, the server
-can bind a single unambiguous name. Add and replace require explicit intent and
-the new food named in the message, e.g. `Replace rice with tofu`. Replace a
-food with pinned manual nutrition in the manual editor.
+can bind a single unambiguous name. Adding a food still requires explicit
+intent. A replacement keeps the row's portion, inclusion and group and uses
+only preparation stated in the message.
+Nutrition updates only for a compatible match in the local catalog; an
+unmatched correction stays unknown. Replace a food with pinned manual
+nutrition in the manual editor.
 
 `It was two serving spoons of rice, not a cup.` asks `need_portion` for the
 rice row. The trailing contrast does not supply a unit. Show `itemId`, the
@@ -52,9 +58,11 @@ cooked for the rice:
 }
 ```
 
-Send another standalone message/context, not a transcript. Setting a portion
-never changes inclusion or another row. An `include` that would double-count
-a whole dish asks for clarification rather than excluding another row.
+Apply a correction before referring to it in another message. Each request
+uses the current saved revision and a standalone message/context, not a
+transcript. Setting a portion never changes inclusion or another row. An
+`include` that would double-count a whole dish asks for clarification rather
+than excluding another row.
 
 Both POSTs return `{ schemaVersion, baseRevision, decision, proposal, preview,
 document, proposalToken, question }`. The version is `photo-proposal.v1` or
@@ -68,10 +76,15 @@ result fields. On `proposal`:
   order. Exact apply retains those IDs; new items in `document` omit `id`.
 - Use `preview` for authoritative nutrition and origins, not model estimates of
   calories. The local catalog is used only for compatible known foods/units;
-  unknown nutrition stays `null`. Show `estimated` name/portion/inclusion or
-  grouping separately from manual choices. Unmatched included rows require
-  nutrition or exclusion before confirm. Free-text assumptions and questions
-  are for review and aren't copied into storage.
+  unknown nutrition stays `null`. Plain cooked white rice can match the
+  bundled cooked rice entry even with a note about the white-rice variety.
+  Brown, fried, raw, or mixed rice and rice with added fats are not treated
+  as plain white rice. If a matched plate food has a cooked-cup serving but
+  no plain-cup serving, a photo estimate in cups can use the cooked cup
+  without changing the amount or estimated range. Show `estimated` name,
+  portion, inclusion or grouping separately from manual choices. Unmatched
+  included rows require nutrition or exclusion before confirm. Free-text
+  assumptions and questions are for review and aren't copied into storage.
 - To accept the proposal **as shown**, PATCH the existing W2 draft with
   `{ expectedRevision: baseRevision, document, proposalToken }`. The token
   binds that exact document to the account, draft and revision, is valid for
@@ -160,11 +173,17 @@ timings, not photo data, text, OTPs, raw models' responses or endpoint URLs.
 Photo analysis sends the same published JSON Schema in both `format` and the
 system prompt, as [Ollama recommends](https://docs.ollama.com/capabilities/structured-outputs).
 The prompt gives compatible local servers that do not enforce `format` a
-chance to return a usable proposal. It asks for individual food components
-instead of optional whole-group alternatives, and for plain-text
-approximations such as “about.” The response still has to pass the same
-envelope, schema, and semantic checks; the app neither extracts JSON from
-prose or reasoning nor retries automatically.
+chance to return a usable proposal. A tentative dish label groups visible
+foods; it is not evidence for a recipe. Only visible food and drink should
+be proposed as components. Non-food objects are ignored, background food
+is excluded, and uncertain ingredients are described broadly. Possible
+hidden ingredients belong in assumptions or questions, not in rows. The
+prompt asks for rough portions and, when scale cues support them, ranges
+in the same unit. The model does not estimate calories or macros; only
+the app calculates nutrition from known foods or user-entered values.
+The response still has to pass the same envelope, schema, and semantic
+checks; the app neither extracts JSON from prose or reasoning nor retries
+automatically.
 
 ### Troubleshoot an unusable suggestion
 
