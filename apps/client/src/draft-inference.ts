@@ -8,7 +8,7 @@ import type {
 } from "./generated/types.gen";
 import type { PhotoAttachment } from "./photo-picker";
 import { isPhotoReview, photoFailure, photoReviewHint, type PhotoStage } from "./photo-review-problem";
-import { comparisonRetryAt, copilotGuidance, localModel, retryMatches, sameModel, validLocalTag, type ComparisonAttempt, type InferenceSelection } from "./inference-selection";
+import { comparisonRetryAt, copilotGuidance, localModel, matchesProvenance, replyLabel, retryMatches, sameModel, validLocalTag, type ComparisonAttempt, type InferenceSelection } from "./inference-selection";
 import { useModelSettings } from "./model-settings";
 import { formatPortion } from "./nutrition";
 import { useSession } from "./session";
@@ -54,7 +54,7 @@ const emptyReviews: PhotoReviews = { candidates: [], selected: 0, attempts: {} }
 type Notice = { tool: InferenceTool | "all"; text: string; detail?: string; error?: boolean };
 export type ChatMessage = { id: number; time: number } & (
   | { speaker: "you"; text: string }
-  | { speaker: "assistant"; text?: string; selection?: InferenceSelection; question?: InferenceQuestionV1; snapshot?: MealSnapshot; breakdown?: boolean; proposed?: boolean; nutrition?: NutritionDetails }
+  | { speaker: "assistant"; text?: string; modelLabel?: string; question?: InferenceQuestionV1; snapshot?: MealSnapshot; breakdown?: boolean; proposed?: boolean; nutrition?: NutritionDetails }
 );
 type ChatEntry = Omit<Extract<ChatMessage, { speaker: "you" }>, "id" | "time"> | Omit<Extract<ChatMessage, { speaker: "assistant" }>, "id" | "time">;
 const recentMessageLimit = 12;
@@ -201,7 +201,7 @@ export function useDraftInference() {
     return () => clearTimeout(timer);
   }, [chatAnswer, clearConsent]);
 
-  const replacePhoto = (next: PhotoAttachment | null) => {
+  const replacePhoto = (next: PhotoAttachment | null, replacing = false) => {
     invalidatePlan();
     setChainStatus("");
     if (active.current?.tool === "photo" || active.current?.kind === "chat" || active.current?.kind === "nutrition") stop();
@@ -209,7 +209,7 @@ export function useDraftInference() {
     attachment.current = next;
     setPhoto(next);
     setReviews(emptyReviews);
-    if (next) models.clearConsent(); else models.reset();
+    if (next || replacing) models.clearConsent(); else models.reset();
     if (chatAnswer?.fromPhoto) setChatAnswer(undefined);
     setChatQuestion(undefined);
     setLookup(undefined);
@@ -336,8 +336,9 @@ export function useDraftInference() {
       }
     }
   };
-  const validateReply = (draft: DiaryDraftV1, reply: Reply, signal: AbortSignal) => {
+  const validateReply = (draft: DiaryDraftV1, reply: Reply, signal: AbortSignal, selection: InferenceSelection) => {
     signal.throwIfAborted();
+    if (!matchesProvenance(selection, reply.hosted)) throw new ApiError(502, "ai_invalid_output");
     if (reply.baseRevision !== draft.revision) throw new ApiError(409, "draft_revision_conflict");
     if (!isProposal(reply) && !(reply.decision === "clarification" && reply.question) &&
         !(reply.decision === "answer" && reply.answer?.message?.trim())) {
@@ -379,7 +380,7 @@ export function useDraftInference() {
       const reply = await privateRequest<AnalyzeDiaryDraftPhotoResponse>(`/api/v1/drafts/${draft.draftId}/analyze`, {
         ...selected.upload(draft.revision), inference: chosen, signal, validateResponse: value => isPhotoReview(value, draft.document.items.length),
       });
-      validateReply(draft, reply, signal);
+      validateReply(draft, reply, signal, chosen);
       if (first && !currentPhoto(first, draft)) throw new ApiError(422, "invalid_proposal_token");
       const proposal = isProposal(reply);
       if (first && !proposal) {
@@ -427,7 +428,7 @@ export function useDraftInference() {
         { ...upload, signal, inference: selection });
       signal.throwIfAborted();
       if (!activeProposal(a, draft) || !activeProposal(b, draft)) throw new ApiError(422, "invalid_proposal_token");
-      if (!result || !["a", "b", "uncertain"].includes(result.recommendation) || typeof result.reason !== "string" ||
+      if (!result || !matchesProvenance(selection, result.hosted) || !["a", "b", "uncertain"].includes(result.recommendation) || typeof result.reason !== "string" ||
           !result.reason.trim() || result.reason.length > 160 || !Array.isArray(result.checks) || result.checks.length > 3 ||
           !result.checks.every((c) => typeof c === "string" && c.length <= 120)) throw new ApiError(502, "ai_invalid_output");
       setReviews((r) => ({ ...r, advisory: { result, selection } }));
@@ -457,7 +458,7 @@ export function useDraftInference() {
       const control = models.forOperation(slot, slot === "second" ? firstModel : undefined);
       let selection = control.selection;
       if (!selection || !control.ready || slot === "second" && firstModel && sameModel(firstModel, selection))
-        return { problem: slot === "second" ? "Estimate B needs a different eligible vision model. GitHub requires an operator-enabled connection and a model available to this account. Leave B off to use just A."
+        return { problem: slot === "second" ? "Estimate B needs a different eligible vision model. Check models for Notebook Copilot or My Copilot, or leave B off to use just A."
           : `Choose an available vision model for ${stepNames[slot]}.` };
       if (selection.provider === "ollama") {
         const status = availability?.analyzePhoto;
@@ -580,7 +581,8 @@ export function useDraftInference() {
       const reply = await privateRequest<ProposeDiaryDraftEditResponse>(`/api/v1/drafts/${draft.draftId}/chat`, {
         method: "POST", body, signal, inference: selection,
       });
-      validateReply(draft, reply, signal);
+      validateReply(draft, reply, signal, selection);
+      const modelLabel = replyLabel(selection, reply);
       if (source && !activeProposal(source, draft)) throw new ApiError(422, "invalid_proposal_token");
       if (isProposal(reply)) {
         const context = contextFor(draft, validUntil, source);
@@ -588,14 +590,14 @@ export function useDraftInference() {
         setLookup(undefined);
         setChatQuestion(undefined);
         if (context.basis === "photo") settlePhoto("superseded");
-        addChatMessages({ speaker: "assistant", selection, proposed: true, text: editDescription(reply, context.before), snapshot: {
+        addChatMessages({ speaker: "assistant", modelLabel, proposed: true, text: editDescription(reply, context.before), snapshot: {
           source: "chat", title: "Proposed total", description: "Not applied.", document: reply.preview,
         } });
       } else if (reply.decision === "answer" && reply.answer) {
-        addChatMessages({ speaker: "assistant", selection, text: reply.answer.message });
+        addChatMessages({ speaker: "assistant", modelLabel, text: reply.answer.message });
       } else if (reply.question) {
         if (!source || activeProposal(source, draft)) setChatQuestion({ draftId: draft.draftId, reply, selection });
-        addChatMessages({ speaker: "assistant", selection, text: reply.question.message, question: reply.question });
+        addChatMessages({ speaker: "assistant", modelLabel, text: reply.question.message, question: reply.question });
       }
     } catch (error) {
       if (!signal.aborted && source && error instanceof ApiError && error.code === "invalid_proposal_token") {
@@ -683,9 +685,9 @@ const guidance: Readonly<Record<string, string>> = {
   ai_input_timeout: "Sending this request took too long.",
   ai_invalid_output: "The model didn’t return a usable review.",
   local_model_changed: "The local model changed. Check the local model again and review a new plan. No fallback was used.",
-  unsupported_image: "This image couldn’t be read. Use a still JPEG, PNG or WebP; export HEIC as JPEG.",
-  invalid_image: "This photo is damaged or animated. Choose an intact, still image.",
-  request_too_large: "The upload is too large. Try a still image up to 10 MB and 24 megapixels.",
+  unsupported_image: "The server couldn’t read this image format. Export the key photo as JPEG and try again.",
+  invalid_image: "The server couldn’t verify the selected still. Choose an intact copy or export the key photo as JPEG.",
+  request_too_large: "The upload is too large. Try a still image up to 10 MiB and 24 megapixels.",
   invalid_proposal_token: "This review expired or can’t be applied. Request a fresh review, or edit by hand.",
   offline: "Can’t connect. Check your connection and keep editing by hand.",
   request_timeout: "The server didn’t answer in time. Keep editing by hand or try again.",
@@ -697,7 +699,7 @@ export function inferenceGuidance(code: string, fallback = "This suggestion coul
 
 function inferenceError(error: unknown, kind: RequestKind, selection: InferenceSelection, fallback?: string) {
   if (error instanceof ApiError) {
-    if (selection.provider === "github-copilot" && copilotGuidance(error.code)) return copilotGuidance(error.code);
+    if (selection.provider === "github-copilot" && copilotGuidance(error.code, selection.source)) return copilotGuidance(error.code, selection.source);
     if ((kind === "photo" || kind === "second") && error.photoKind) return photoReviewHint(error.photoKind);
     if (kind === "chat" && error.status === 413) return "The note is too long. Send a shorter edit.";
     if (kind === "nutrition" && error.code === "invalid_nutrition_choice")

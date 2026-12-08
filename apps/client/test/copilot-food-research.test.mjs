@@ -39,12 +39,17 @@ test("public reference lookup and tool-free comparison each require their own ex
       if (pathname === "/") return route.fulfill({ contentType: "text/html", body:
         '<!doctype html><html lang="en"><meta charset="utf-8"><body><div id="root"></div><script src="/fixture.js"></script></body></html>' });
       if (pathname === "/fixture.js") return route.fulfill({ contentType: "application/javascript", path: bundle });
-      requests.push({ path: pathname, method: req.method(), body: req.postDataJSON(), csrf: req.headers()["x-csrf-token"] });
+      const source = req.headers()["x-nomnomcam-copilot-source"];
+      const selectors = Object.keys(req.headers()).filter(h => h.startsWith("x-nomnomcam-"));
+      assert.deepEqual(selectors, pathname.startsWith(root) || pathname.endsWith("/models") ? ["x-nomnomcam-copilot-source"] : []);
+      requests.push({ path: pathname, method: req.method(), body: req.postDataJSON(), csrf: req.headers()["x-csrf-token"], source });
       if (pathname === "/api/v1/auth/session") return route.fulfill({ json: { authenticated: true, available: true, timeZone: "UTC", csrfToken: "fixture-csrf" } });
-      if (pathname === root) return route.fulfill({ json: { referenceAvailable: connected, webSearchAvailable: false, reason: connected ? "ready" : "not_connected" } });
+      if (pathname === "/api/v1/account/copilot") return route.fulfill({ json: { status: connected ? "connected" : "not_connected", canDisconnect: connected,
+        notebook: { available: true, billing: "organization" } } });
+      if (pathname === root) return route.fulfill({ json: { referenceAvailable: true, webSearchAvailable: false, reason: "ready" } });
       if (pathname === `${root}/references`) return route.fulfill({ json: {
-        references: [forged ? { ...row, sourceUrl: "https://unrelated.test/not-a-citation" } : row], reviewTicket: "fixture-proof" } });
-      if (pathname === "/api/v1/account/copilot/models") return route.fulfill({ json: {
+        references: [forged ? { ...row, sourceUrl: "https://unrelated.test/not-a-citation" } : row], reviewTicket: `fixture-${source}-proof` } });
+      if (pathname === "/api/v1/account/copilot/models") return route.fulfill({ json: { source,
         models: [{ id: "fixture-text", name: "Synthetic", supportsCompletion: true, supportsVision: false, reasoningEfforts: [] }] } });
       if (pathname === `${root}/compare`) return route.fulfill({ json: { matches: [725] } });
     }
@@ -55,13 +60,14 @@ test("public reference lookup and tool-free comparison each require their own ex
   const button = name => page.getByRole("button", { name, exact: true });
   const query = page.getByRole("textbox", { name: "Public food name, filling or brand" });
   const posts = () => requests.filter(r => r.method === "POST");
+  await button("Notebook Copilot").click();
   await query.waitFor();
   assert.equal(await query.inputValue(), "");
   await query.fill("Bean taco");
   await button("Review USDA lookup").click();
   await page.getByText(/Public query: “Bean taco”/).waitFor();
   await button("Cancel").click();
-  assert.deepEqual(requests.map(r => r.path), ["/api/v1/auth/session", root]);
+  assert.deepEqual(requests.map(r => r.path), ["/api/v1/auth/session", "/api/v1/account/copilot", root]);
   await button("Review USDA lookup").click();
   await button("Send name to USDA").click();
   const link = page.getByRole("link", { name: "USDA record · FDC 725 (JSON)" });
@@ -69,18 +75,33 @@ test("public reference lookup and tool-free comparison each require their own ex
   assert.equal(await link.getAttribute("href"), row.sourceUrl);
   assert.equal(await link.getAttribute("rel"), "noopener noreferrer");
   await page.getByText("Label serving: 40 g · 120 kcal · 0 g fat per serving").waitFor();
-  assert.deepEqual(posts(), [{ path: `${root}/references`, method: "POST", csrf: "fixture-csrf", body: { publicQuery: "Bean taco", confirmed: true } }]);
-  await button("List my GitHub models (no food sent)").click();
+  assert.deepEqual(posts(), [{ path: `${root}/references`, method: "POST", csrf: "fixture-csrf", source: "notebook", body: { publicQuery: "Bean taco", confirmed: true } }]);
+  await button("List Notebook Copilot models (no food sent)").click();
   await page.getByRole("combobox").selectOption("fixture-text");
   await button("Review Copilot comparison").click();
-  await page.getByText(/GitHub Copilot \(fixture-text\) will receive “Bean taco”[\s\S]*725 · Bean taco · Branded product · Synthetic label[\s\S]*Copilot credits/).waitFor();
+  await page.getByText(/Notebook Copilot · organization plan · fixture-text will receive “Bean taco”[\s\S]*725 · Bean taco · Branded product · Synthetic label[\s\S]*Copilot credits/).waitFor();
   await button("Cancel").click();
   assert.equal(posts().length, 1);
   await button("Review Copilot comparison").click();
   await button("Send comparison to Copilot").click();
   await page.getByText(/Possible matches, in Copilot’s order: FDC 725 · Bean taco/).waitFor();
-  assert.deepEqual(posts()[1], { path: `${root}/compare`, method: "POST", csrf: "fixture-csrf",
-    body: { reviewTicket: "fixture-proof", model: "fixture-text", confirmed: true } });
+  assert.deepEqual(posts()[1], { path: `${root}/compare`, method: "POST", csrf: "fixture-csrf", source: "notebook",
+    body: { reviewTicket: "fixture-notebook-proof", model: "fixture-text", confirmed: true } });
+  const personal = await button("My Copilot").elementHandle();
+  await button("Review Copilot comparison").click();
+  await page.getByRole("dialog").waitFor();
+  // A queued source change must invalidate the old ticket even with its approval dialog already mounted.
+  await personal.evaluate(e => e.click());
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  await query.waitFor();
+  assert.equal(await query.inputValue(), "");
+  assert.equal(await link.count(), 0, "source change must discard the confirmed USDA ticket and rows");
+  assert.equal(await button("Review Copilot comparison").count(), 0);
+  assert.equal(posts().length, 2);
+  await query.fill("Bean taco");
+  await button("Review USDA lookup").click();
+  await button("Send name to USDA").click();
+  await link.waitFor();
   await query.fill("Cheese taco");
   assert.equal(await link.count(), 0);
   assert.equal(await button("Review Copilot comparison").count(), 0);
@@ -91,9 +112,11 @@ test("public reference lookup and tool-free comparison each require their own ex
   assert.equal(await page.getByRole("link").count(), 0);
   connected = false;
   await page.evaluate(() => window.dispatchEvent(new Event("nomnomcam:copilot-connection-changed")));
-  await page.getByText(/Connect GitHub Copilot in Account/).waitFor();
+  await page.getByText(/Open Account to connect or reconnect your own GitHub account/).waitFor();
   assert.equal(await query.count(), 0);
-  assert.equal(posts().length, 3);
+  assert.equal(posts().length, 4);
+  assert.deepEqual(requests.filter(r => r.path.endsWith("/models")).map(r => r.source), ["notebook"]);
+  assert.deepEqual(posts().slice(2).map(p => [p.source, p.body.publicQuery]), [["personal", "Bean taco"], ["personal", "Cheese taco"]]);
   assert.deepEqual(unexpected, []);
   assert.deepEqual(errors, []);
 });

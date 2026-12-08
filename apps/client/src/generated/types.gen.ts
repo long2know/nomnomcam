@@ -68,12 +68,31 @@ export type PublicFoodReferenceV1 = {
 export type FoodResearchReferencesV1 = {
     references: Array<PublicFoodReferenceV1>;
     /**
-     * Expiring opaque proof, bound to this owner and session; contains the already reviewed public query and candidate IDs/names/types/brand fields only.
+     * Expiring opaque proof bound to this owner, session and selected Copilot source; contains only reviewed public query and candidate fields. Review references again if the source changes.
      */
     reviewTicket: string | null;
 };
 
 export type CopilotReasoningEffortV1 = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+export type CopilotSourceV1 = 'personal' | 'notebook';
+
+/**
+ * Local configuration and current account authorization only, not a credential, model or entitlement probe. Unavailable does not distinguish unlisted accounts from disabled/malformed setup.
+ */
+export type NotebookCopilotV1 = {
+    available: boolean;
+    billing: 'operator_personal' | 'organization' | null;
+};
+
+/**
+ * Present only when a hosted generation actually contributed. Not a credential or permission to replay.
+ */
+export type CopilotProvenanceV1 = {
+    source: CopilotSourceV1;
+    model: string;
+    reasoningEffort?: CopilotReasoningEffortV1;
+};
 
 export type CopilotModelV1 = {
     id: string;
@@ -90,6 +109,7 @@ export type CopilotModelV1 = {
 };
 
 export type CopilotModelCatalogV1 = {
+    source?: CopilotSourceV1;
     models: Array<CopilotModelV1>;
 };
 
@@ -219,6 +239,7 @@ export type PhotoComparisonSourceV1 = {
  * Reviewer suggestion, not a selection or an accuracy claim. Plain, bounded phrases only.
  */
 export type ComparisonReviewV1 = {
+    hosted?: CopilotProvenanceV1;
     recommendation: 'a' | 'b' | 'uncertain';
     reason: 'The food lists differ. The suggested list may better match what is visible.' | 'The options disagree on what to count. The suggested option may better match the serving.' | 'The portions differ. The suggested amounts look more plausible, but they are not measurements.' | 'The photo does not clearly distinguish these options.' | 'Both options describe the same foods, portions and inclusion choices.';
     checks: Array<'Check the food names against what you recognize.' | 'Check what is on the plate and what is in the background.' | 'Confirm the amounts using your own measurements.'>;
@@ -226,6 +247,7 @@ export type ComparisonReviewV1 = {
 
 export type PhotoDraftProposalV1 = {
     schemaVersion: 'photo-proposal.v1';
+    hosted?: CopilotProvenanceV1;
     /**
      * Per-preview-row notice when the optional photo bounds were unusable. Catalog matches remain authoritative.
      */
@@ -244,6 +266,7 @@ export type PhotoDraftProposalV1 = {
 
 export type EditDraftProposalV1 = {
     schemaVersion: 'edit-proposal.v1';
+    hosted?: CopilotProvenanceV1;
     baseRevision: number;
     decision: 'proposal' | 'clarification' | 'answer';
     proposal: EditProposalV1 | null;
@@ -379,6 +402,14 @@ export type AccountPreferencesV1 = {
 };
 
 export type CopilotStatusV1 = {
+    /**
+     * GET only: your own non-secret verified NomNomCam account ID, for operator setup; never an input or proof of authorization.
+     */
+    accountId?: string;
+    /**
+     * GET only. Other status fields and all connect/disconnect actions refer exclusively to My Copilot.
+     */
+    notebook?: NotebookCopilotV1;
     status: 'disabled' | 'not_connected' | 'pending' | 'connected' | 'reconnect_required';
     canDisconnect: boolean;
     /**
@@ -935,7 +966,7 @@ export type CsrfToken = string;
 export type InferenceProvider = 'github-copilot';
 
 /**
- * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+ * Required with github-copilot: exact case-sensitive ID from the selected source's live catalog. Otherwise omit.
  */
 export type InferenceModel = string;
 
@@ -948,6 +979,11 @@ export type ExpectedLocalModel = string;
  * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
  */
 export type InferenceReasoningEffort = CopilotReasoningEffortV1;
+
+/**
+ * One exact billing source. Absent on a Copilot request means personal (My Copilot), never notebook. On general inference routes only valid alongside provider github-copilot and its exact model. On Copilot catalog and USDA/Copilot routes this is the only selection header; USDA compare still takes model in its confirmed body. Do not mix with local selection. Retry only with the same source, model and reasoning effort.
+ */
+export type CopilotSource = CopilotSourceV1;
 
 export type DraftId = string;
 
@@ -1469,13 +1505,17 @@ export type SuggestFoodAliasesData = {
          */
         'X-NomNomCam-Inference-Provider'?: 'github-copilot';
         /**
-         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         * Required with github-copilot: exact case-sensitive ID from the selected source's live catalog. Otherwise omit.
          */
         'X-NomNomCam-Inference-Model'?: string;
         /**
          * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
          */
         'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
+        /**
+         * One exact billing source. Absent on a Copilot request means personal (My Copilot), never notebook. On general inference routes only valid alongside provider github-copilot and its exact model. On Copilot catalog and USDA/Copilot routes this is the only selection header; USDA compare still takes model in its confirmed body. Do not mix with local selection. Retry only with the same source, model and reasoning effort.
+         */
+        'X-NomNomCam-Copilot-Source'?: CopilotSourceV1;
     };
     path?: never;
     query?: never;
@@ -1860,6 +1900,12 @@ export type UpdateDiaryDraftResponse = UpdateDiaryDraftResponses[keyof UpdateDia
 
 export type GetCopilotFoodResearchData = {
     body?: never;
+    headers?: {
+        /**
+         * One exact billing source. Absent on a Copilot request means personal (My Copilot), never notebook. On general inference routes only valid alongside provider github-copilot and its exact model. On Copilot catalog and USDA/Copilot routes this is the only selection header; USDA compare still takes model in its confirmed body. Do not mix with local selection. Retry only with the same source, model and reasoning effort.
+         */
+        'X-NomNomCam-Copilot-Source'?: CopilotSourceV1;
+    };
     path?: never;
     query?: never;
     url: '/api/v1/food-research/copilot';
@@ -1900,6 +1946,10 @@ export type FindPublicFoodReferencesData = {
          * Current antiforgery request token from GET /api/v1/auth/session.
          */
         'X-CSRF-Token': string;
+        /**
+         * One exact billing source. Absent on a Copilot request means personal (My Copilot), never notebook. On general inference routes only valid alongside provider github-copilot and its exact model. On Copilot catalog and USDA/Copilot routes this is the only selection header; USDA compare still takes model in its confirmed body. Do not mix with local selection. Retry only with the same source, model and reasoning effort.
+         */
+        'X-NomNomCam-Copilot-Source'?: CopilotSourceV1;
     };
     path?: never;
     query?: never;
@@ -1947,6 +1997,10 @@ export type ComparePublicFoodReferencesData = {
          * Current antiforgery request token from GET /api/v1/auth/session.
          */
         'X-CSRF-Token': string;
+        /**
+         * One exact billing source. Absent on a Copilot request means personal (My Copilot), never notebook. On general inference routes only valid alongside provider github-copilot and its exact model. On Copilot catalog and USDA/Copilot routes this is the only selection header; USDA compare still takes model in its confirmed body. Do not mix with local selection. Retry only with the same source, model and reasoning effort.
+         */
+        'X-NomNomCam-Copilot-Source'?: CopilotSourceV1;
     };
     path?: never;
     query?: never;
@@ -1987,6 +2041,12 @@ export type ComparePublicFoodReferencesResponse = ComparePublicFoodReferencesRes
 
 export type GetCopilotModelsData = {
     body?: never;
+    headers?: {
+        /**
+         * One exact billing source. Absent on a Copilot request means personal (My Copilot), never notebook. On general inference routes only valid alongside provider github-copilot and its exact model. On Copilot catalog and USDA/Copilot routes this is the only selection header; USDA compare still takes model in its confirmed body. Do not mix with local selection. Retry only with the same source, model and reasoning effort.
+         */
+        'X-NomNomCam-Copilot-Source'?: CopilotSourceV1;
+    };
     path?: never;
     query?: never;
     url: '/api/v1/account/copilot/models';
@@ -2042,13 +2102,17 @@ export type GetInferenceAvailabilityData = {
          */
         'X-NomNomCam-Inference-Provider'?: 'github-copilot';
         /**
-         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         * Required with github-copilot: exact case-sensitive ID from the selected source's live catalog. Otherwise omit.
          */
         'X-NomNomCam-Inference-Model'?: string;
         /**
          * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
          */
         'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
+        /**
+         * One exact billing source. Absent on a Copilot request means personal (My Copilot), never notebook. On general inference routes only valid alongside provider github-copilot and its exact model. On Copilot catalog and USDA/Copilot routes this is the only selection header; USDA compare still takes model in its confirmed body. Do not mix with local selection. Retry only with the same source, model and reasoning effort.
+         */
+        'X-NomNomCam-Copilot-Source'?: CopilotSourceV1;
     };
     path?: never;
     query?: never;
@@ -2122,13 +2186,17 @@ export type ReadMenuPhotoData = {
          */
         'X-NomNomCam-Inference-Provider'?: 'github-copilot';
         /**
-         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         * Required with github-copilot: exact case-sensitive ID from the selected source's live catalog. Otherwise omit.
          */
         'X-NomNomCam-Inference-Model'?: string;
         /**
          * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
          */
         'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
+        /**
+         * One exact billing source. Absent on a Copilot request means personal (My Copilot), never notebook. On general inference routes only valid alongside provider github-copilot and its exact model. On Copilot catalog and USDA/Copilot routes this is the only selection header; USDA compare still takes model in its confirmed body. Do not mix with local selection. Retry only with the same source, model and reasoning effort.
+         */
+        'X-NomNomCam-Copilot-Source'?: CopilotSourceV1;
     };
     path?: never;
     query?: never;
@@ -2222,13 +2290,17 @@ export type ReadRecipePhotoData = {
          */
         'X-NomNomCam-Inference-Provider'?: 'github-copilot';
         /**
-         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         * Required with github-copilot: exact case-sensitive ID from the selected source's live catalog. Otherwise omit.
          */
         'X-NomNomCam-Inference-Model'?: string;
         /**
          * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
          */
         'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
+        /**
+         * One exact billing source. Absent on a Copilot request means personal (My Copilot), never notebook. On general inference routes only valid alongside provider github-copilot and its exact model. On Copilot catalog and USDA/Copilot routes this is the only selection header; USDA compare still takes model in its confirmed body. Do not mix with local selection. Retry only with the same source, model and reasoning effort.
+         */
+        'X-NomNomCam-Copilot-Source'?: CopilotSourceV1;
     };
     path?: never;
     query?: never;
@@ -2319,13 +2391,17 @@ export type ReadRecipeTextData = {
          */
         'X-NomNomCam-Inference-Provider'?: 'github-copilot';
         /**
-         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         * Required with github-copilot: exact case-sensitive ID from the selected source's live catalog. Otherwise omit.
          */
         'X-NomNomCam-Inference-Model'?: string;
         /**
          * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
          */
         'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
+        /**
+         * One exact billing source. Absent on a Copilot request means personal (My Copilot), never notebook. On general inference routes only valid alongside provider github-copilot and its exact model. On Copilot catalog and USDA/Copilot routes this is the only selection header; USDA compare still takes model in its confirmed body. Do not mix with local selection. Retry only with the same source, model and reasoning effort.
+         */
+        'X-NomNomCam-Copilot-Source'?: CopilotSourceV1;
     };
     path?: never;
     query?: never;
@@ -2503,13 +2579,17 @@ export type AnalyzeDiaryDraftPhotoData = {
          */
         'X-NomNomCam-Inference-Provider'?: 'github-copilot';
         /**
-         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         * Required with github-copilot: exact case-sensitive ID from the selected source's live catalog. Otherwise omit.
          */
         'X-NomNomCam-Inference-Model'?: string;
         /**
          * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
          */
         'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
+        /**
+         * One exact billing source. Absent on a Copilot request means personal (My Copilot), never notebook. On general inference routes only valid alongside provider github-copilot and its exact model. On Copilot catalog and USDA/Copilot routes this is the only selection header; USDA compare still takes model in its confirmed body. Do not mix with local selection. Retry only with the same source, model and reasoning effort.
+         */
+        'X-NomNomCam-Copilot-Source'?: CopilotSourceV1;
     };
     path: {
         draftId: string;
@@ -2627,13 +2707,17 @@ export type ReviewDraftComparisonData = {
          */
         'X-NomNomCam-Inference-Provider'?: 'github-copilot';
         /**
-         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         * Required with github-copilot: exact case-sensitive ID from the selected source's live catalog. Otherwise omit.
          */
         'X-NomNomCam-Inference-Model'?: string;
         /**
          * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
          */
         'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
+        /**
+         * One exact billing source. Absent on a Copilot request means personal (My Copilot), never notebook. On general inference routes only valid alongside provider github-copilot and its exact model. On Copilot catalog and USDA/Copilot routes this is the only selection header; USDA compare still takes model in its confirmed body. Do not mix with local selection. Retry only with the same source, model and reasoning effort.
+         */
+        'X-NomNomCam-Copilot-Source'?: CopilotSourceV1;
     };
     path: {
         draftId: string;
@@ -2805,13 +2889,17 @@ export type ProposeDiaryDraftEditData = {
          */
         'X-NomNomCam-Inference-Provider'?: 'github-copilot';
         /**
-         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         * Required with github-copilot: exact case-sensitive ID from the selected source's live catalog. Otherwise omit.
          */
         'X-NomNomCam-Inference-Model'?: string;
         /**
          * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
          */
         'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
+        /**
+         * One exact billing source. Absent on a Copilot request means personal (My Copilot), never notebook. On general inference routes only valid alongside provider github-copilot and its exact model. On Copilot catalog and USDA/Copilot routes this is the only selection header; USDA compare still takes model in its confirmed body. Do not mix with local selection. Retry only with the same source, model and reasoning effort.
+         */
+        'X-NomNomCam-Copilot-Source'?: CopilotSourceV1;
     };
     path: {
         draftId: string;

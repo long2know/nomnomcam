@@ -7,7 +7,7 @@ import { DraftNutritionSummary, DraftRowNutrition } from "./draft-nutrition";
 import type { DiaryItemV1, PhotoComponentV1 } from "./generated/types.gen";
 import { formatPortion } from "./nutrition";
 import { radius, space } from "./tokens";
-import { selectionLabel } from "./inference-selection";
+import { replyLabel } from "./inference-selection";
 import { Action, ActionGroup, Body, Caption, focusInView, Heading, Kicker } from "./ui";
 
 export type ReviewActions = {
@@ -35,7 +35,7 @@ export function ProposalReview(props: Props) {
     <View ref={region} role="region" aria-labelledby={titleId} tabIndex={-1} testID="proposal-review" style={[styles.review, wide && styles.roomy]}>
       <View style={styles.copy}>
         <Kicker tone="review">Photo review · {status}</Kicker>
-        <Caption>{selectionLabel(props.answer.selection)}{!readOnly ? " · Not logged" : ""}</Caption>
+        <Caption>{replyLabel(props.answer.selection, reply)}{!readOnly ? " · Not logged" : ""}</Caption>
         <Heading level={2} id={titleId}>Check what’s on the plate</Heading>
         {readOnly && <Body>These are the original photo estimates, not your current draft. This review can no longer be applied.</Body>}
       </View>
@@ -141,7 +141,7 @@ export function ChatProposal({ answer, actions, expanded }: { answer: ChatAnswer
       <Heading level={3} id={titleId}>{answer.kind === "edit" ? "Review one change" : "Review nutrition"}</Heading>
       <Action variant="nav" label="Change details" selected={details} onPress={() => setDetails(!details)}>Details</Action>
     </View>
-    {answer.selection && <Caption>{selectionLabel(answer.selection)}</Caption>}
+    {answer.selection && <Caption>{replyLabel(answer.selection, answer.reply)}</Caption>}
     {details && answer.kind === "edit" && answer.reply.proposal &&
       <EditReview before={answer.before.items} after={preview.items} operation={answer.reply.proposal.operations[0]} />}
     {details && answer.kind === "nutrition" && nutritionChanges(answer).map((row) =>

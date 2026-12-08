@@ -7,7 +7,6 @@ import { DraftNutritionSummary, DraftRowNutrition, readoutText } from "./draft-n
 import type { ChatMessage, NutritionChoice, NutritionDetails } from "./draft-inference";
 import { decimalValue, Field } from "./fields";
 import type { DiaryItemV1, DraftNutritionCandidateV1 } from "./generated/types.gen";
-import { selectionLabel } from "./inference-selection";
 import { formatPortion } from "./nutrition";
 import { radius, space } from "./tokens";
 import { Action, Body, Caption, Message } from "./ui";
@@ -57,8 +56,8 @@ export function MealChatMessage({ entry, canChoose, disabled, onUse, children }:
   const assistant = entry.speaker === "assistant" ? entry : undefined;
   const { snapshot, question, nutrition } = assistant ?? {};
   const author = assistant ? "Assistant" : "You";
-  const meta = assistant?.selection ? selectionLabel(assistant.selection) : nutrition ? "Private food lookup · No model call" :
-    assistant?.breakdown ? "Notebook calculation · No model call" : "";
+  const meta = assistant?.modelLabel ?? (nutrition ? "Private food lookup · No model call" :
+    assistant?.breakdown ? "Notebook calculation · No model call" : "");
   const facts = useMemo(() => snapshot && mealBreakdown(snapshot, !!assistant?.breakdown, nutrition?.knownSubtotal),
     [snapshot, assistant?.breakdown, nutrition?.knownSubtotal]);
   const [selection, setSelection] = useState<Record<string, string>>({});

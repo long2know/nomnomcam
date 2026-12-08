@@ -44,7 +44,7 @@ internal static partial class InferenceEndpoints
             if (string.IsNullOrWhiteSpace(input.Query) || input.Query.Length > 120 || input.Query.Any(char.IsControl))
                 throw new DiaryFailure(400, "invalid_request", "Provide a food name up to 120 characters.");
             var query = input.Query.Trim();
-            runtime.RequireConfigured(route, selection);
+            runtime.RequireConfigured(route, selection, owner);
             using var lease = await admission.Enter(owner, route, deadline.Token);
             await using var hosted = await runtime.Open(route, selection, http.RequestServices, owner, deadline.Token);
             return await runtime.Run(route, http.TraceIdentifier, selection, hosted,

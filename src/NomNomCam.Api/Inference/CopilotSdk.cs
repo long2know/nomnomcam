@@ -23,7 +23,7 @@ internal sealed class CopilotSdk : ICopilotSdk
             throw CopilotInference.Unavailable();
     }
 
-    public async Task<ICopilotSdkClient> Open(string clientId, string accessToken, CancellationToken cancellation)
+    public async Task<ICopilotSdkClient> Open(string? clientId, string accessToken, CancellationToken cancellation)
     {
         RequireIsolationPaths();
         CopilotClient? client = null;
@@ -159,6 +159,13 @@ internal sealed class CopilotSdk : ICopilotSdk
         return new(new(model.Id, name, jpeg > 0, true, efforts ?? []), jpeg);
     }
 
+    internal static async Task<IReadOnlyList<CopilotModel>> ReadCatalog(string token,
+        Func<ModelsListRequest, CancellationToken, Task<ModelList>> list, CancellationToken ct)
+    {
+        var catalog = await list(new() { GitHubToken = token, IncludeUtilityModels = false }, ct);
+        return catalog.Models.Select(ToModel).OfType<CopilotModel>().ToArray();
+    }
+
     internal static async Task RequireExactModel(InferenceSelection selection,
         Func<CancellationToken, Task<CurrentModel>> getCurrent,
         Func<IList<string>, CancellationToken, Task<ModelSetAllowedModelsResult>> setAllowedModels,
@@ -238,9 +245,7 @@ internal sealed class CopilotSdk : ICopilotSdk
         {
             try
             {
-                var result = await client.Rpc.Models.ListAsync(
-                    new ModelsListRequest { GitHubToken = accessToken, IncludeUtilityModels = false }, cancellation);
-                return result.Models.Select(ToModel).OfType<CopilotModel>().ToArray();
+                return await ReadCatalog(accessToken, client.Rpc.Models.ListAsync, cancellation);
             }
             catch (Exception error)
             {
@@ -248,7 +253,8 @@ internal sealed class CopilotSdk : ICopilotSdk
             }
         }
 
-        public async Task<string> Complete(InferenceSelection selection, InferencePrompt prompt, CancellationToken cancellation)
+        public async Task<string> Complete(InferenceSelection selection, InferencePrompt prompt, Func<CancellationToken, Task> beforeSend,
+            CancellationToken cancellation)
         {
             CopilotSession? session = null;
             Exception? failure = null;
@@ -280,6 +286,7 @@ internal sealed class CopilotSdk : ICopilotSdk
                             else Interlocked.Exchange(ref toolAttempt, 1);
                         }
                 });
+                await beforeSend(cancellation);
                 var reply = await session.SendAndWaitAsync(Message(prompt), TimeSpan.FromSeconds(120), cancellation);
                 if (Volatile.Read(ref failure) is { } problem)
                     throw problem;

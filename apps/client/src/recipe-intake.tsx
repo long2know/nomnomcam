@@ -139,7 +139,7 @@ function RecipeReader({ disabled, onUse }: Pick<Props, "disabled" | "onUse">) {
       if (!controller.signal.aborted) apply(reply);
     } catch (problem) {
       if (!controller.signal.aborted) setError(options.inference?.provider === "github-copilot" && problem instanceof ApiError
-        ? copilotGuidance(problem.code) ?? "GitHub could not read this recipe. Your input is still here; you can also enter ingredients."
+        ? copilotGuidance(problem.code, options.inference.source) ?? "GitHub could not read this recipe. Your input is still here; you can also enter ingredients."
         : recipeError(problem, kind));
     } finally {
       if (active.current === controller) {
@@ -219,7 +219,7 @@ function RecipeReader({ disabled, onUse }: Pick<Props, "disabled" | "onUse">) {
       {mode !== "manual" && <ModelSettings key={mode} control={control} disabled={locked} />}
       <ActionGroup>
         {mode !== "manual" && <Action disabled={locked || !control.ready || (mode === "photo" ? !photo : !text.trim())}
-          onPress={() => control.request(read)}>Read recipe</Action>}
+          onPress={() => control.request(read, mode === "text" ? `Recipe text: “${text}”.` : undefined)}>Read recipe</Action>}
         <Action variant="secondary" disabled={disabled} onPress={() => { models.reset(); clear(); }}>Clear recipe</Action>
       </ActionGroup>
       {busy && <Message>{busy === "reading" ? source?.provider === "github-copilot" ? "Reading recipe facts with GitHub Copilot…" : "Reading recipe facts locally…" : "Calculating the reviewed portion…"}</Message>}

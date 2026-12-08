@@ -1,11 +1,14 @@
 import Constants from "expo-constants";
 import { getBrowserOrigin } from "./browser-origin";
 import type { ApiProblemV1, CsrfToken } from "./generated/types.gen";
-import { connectionEvent, inferenceHeaders, type InferenceSelection } from "./inference-selection";
+import { inferenceHeaders, notifyConnectionChange, type Connection, type CopilotSource, type InferenceSelection } from "./inference-selection";
 import { notebookRequestId, photoReviewKind, type FailureSource, type PhotoProblemKind } from "./photo-review-problem";
 
 export type ApiPath = `/api/v1/${string}`;
-export type ApiOptions = { signal?: AbortSignal; inference?: InferenceSelection; validateResponse?: (value: unknown) => boolean } & (
+type SelectionOptions = { inference?: InferenceSelection; copilotSource?: never; copilotConnection?: never } |
+  { method?: "GET"; inference?: never; copilotSource: CopilotSource; copilotConnection?: never } |
+  { method: "POST"; inference?: never; copilotSource?: never; copilotConnection: Connection };
+export type ApiOptions = { signal?: AbortSignal; validateResponse?: (value: unknown) => boolean } & SelectionOptions & (
   | { method?: "GET"; response?: "jpeg"; body?: never; multipart?: never; idempotencyKey?: never }
   | { method: "POST" | "PATCH" | "DELETE"; response?: never; body?: unknown; multipart?: never; idempotencyKey?: string }
   | { method: "POST" | "PUT"; response?: never; body?: never; multipart: FormData; idempotencyKey?: string }
@@ -33,7 +36,7 @@ export async function webApi<T>(path: ApiPath, options: ApiOptions = {}, csrf?: 
   const { method = "GET", signal, body, multipart, idempotencyKey } = options;
   const headers = new Headers({ Accept: options.response === "jpeg" ? "image/jpeg, application/problem+json" : "application/json, application/problem+json" });
   try {
-    for (const [key, value] of Object.entries(inferenceHeaders(path, method, options.inference) ?? {})) headers.set(key, value);
+    for (const [key, value] of Object.entries(inferenceHeaders(path, method, options.inference, options.copilotSource ?? options.copilotConnection?.source) ?? {})) headers.set(key, value);
   } catch {
     throw new ApiError(400, "invalid_inference_selection");
   }
@@ -59,8 +62,11 @@ export async function webApi<T>(path: ApiPath, options: ApiOptions = {}, csrf?: 
       const problem: Partial<ApiProblemV1> | null = type === "application/problem+json" || type === "application/json"
         ? await response.json().catch(() => null) : null;
       requestSignal.throwIfAborted();
-      if (problem?.code === "copilot_not_connected" && typeof window !== "undefined") window.dispatchEvent(new Event(connectionEvent));
       const code = typeof problem?.code === "string" && problem.code.length <= 64 && /^[a-z][a-z0-9_]*$/.test(problem.code) ? problem.code : undefined;
+      const payer = options.inference?.provider === "github-copilot" ? options.inference.source : options.copilotConnection?.source;
+      if (method !== "GET" && (payer === "personal" && response.status === 409 && code === "copilot_not_connected" ||
+          payer === "notebook" && response.status === 403 && code === "copilot_notebook_unavailable"))
+        notifyConnectionChange(payer);
       throw new ApiError(response.status, code ?? "request_failed", retryDeadline(response.headers.get("Retry-After")),
         photoReviewKind(response.status, code, problem?.type), code ? "api" : "http", notebookRequestId(problem?.requestId));
     }
@@ -69,7 +75,11 @@ export async function webApi<T>(path: ApiPath, options: ApiOptions = {}, csrf?: 
       notebookRequestId(response.headers.get("X-Request-ID")));
     if (response.status === 204 && !options.validateResponse) return undefined as T;
     if (type !== "application/json") throw invalid();
-    const result = await response.json().catch(error => { if (error instanceof SyntaxError) throw invalid(); throw error; });
+    const result = await response.json().catch(error => {
+      // WebKit reports JSON parse failures as a DOMException named SyntaxError.
+      if (error?.name === "SyntaxError") throw invalid();
+      throw error;
+    });
     requestSignal.throwIfAborted();
     if (options.validateResponse && !options.validateResponse(result)) throw invalid();
     return result;

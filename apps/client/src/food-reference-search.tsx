@@ -76,7 +76,7 @@ export function useFoodReferenceSearch(allowBlank: boolean) {
         hits: aliasHits(pages, original, input, matches, allowBlank ? 20 : 30) });
     } catch (problem) {
       if (!signal.aborted) setNotice(selection.provider === "github-copilot" && problem instanceof ApiError ?
-        copilotGuidance(problem.code) ?? "Couldn’t complete the alternate lookup. Your previous results are unchanged." :
+        copilotGuidance(problem.code, selection.source) ?? "Couldn’t complete the alternate lookup. Your previous results are unchanged." :
         "Couldn’t complete the alternate lookup. Your previous results are unchanged.");
     }
   };
@@ -109,7 +109,7 @@ export function useFoodReferenceSearch(allowBlank: boolean) {
       if (!selection || active.current) return;
       const controller = active.current = new AbortController();
       void expand(automatic, selection, submitted, input, value.matches, controller).finally(() => finish(controller));
-    });
+    }, `Public query: “${input}”.`);
   };
   return { query, submitted, read: { value, error, loading: stage === "catalog" }, edit, search, method, changeMethod, control, lastModel, limit: allowBlank ? 20 : 30,
     publicQuery, editPublic, assistedBy, armed, setArmed, stage, expansion, notice, requestExpansion,
@@ -128,8 +128,7 @@ export function FoodReferenceMethod({ lookup, disabled, research = false }: { lo
       {lookup.method === "auto" ? " Auto shows close local matches first. If none fit, you can approve one model turn and up to three local searches." :
         " Catalog only never uses a model."} No Gemini key is needed.</Caption>}
     {lookup.method === "auto" && <>
-      <ModelSettings control={lookup.control} disabled={disabled || !!lookup.stage}
-        publicQuery={lookup.control.hosted ? lookup.publicQuery.trim() : undefined} />
+      <ModelSettings control={lookup.control} disabled={disabled || !!lookup.stage} />
       {!lookup.control.hosted && <Action variant="secondary" selected={lookup.armed} disabled={disabled || !!lookup.stage}
         onPress={() => lookup.setArmed(!lookup.armed)}>If needed, try other names with Ollama on my next search</Action>}
     </>}

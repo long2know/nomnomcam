@@ -127,7 +127,7 @@ internal sealed class InferenceRuntime(InferenceProfiles profiles, ILocalInferen
 {
     private readonly ConcurrentDictionary<string, Breaker> breakers = new(StringComparer.Ordinal);
 
-    internal void RequireConfigured(InferenceRoute route, InferenceSelection? selection = null, string? expectedLocalModel = null)
+    internal void RequireConfigured(InferenceRoute route, InferenceSelection? selection, string owner, string? expectedLocalModel = null)
     {
         if (expectedLocalModel is not null && (selection is not null ||
             route is not (InferenceRoute.AnalyzePhoto or InferenceRoute.ReviewComparison) ||
@@ -135,9 +135,14 @@ internal sealed class InferenceRuntime(InferenceProfiles profiles, ILocalInferen
             throw new DiaryFailure(412, "local_model_changed", "Check the local model and review a new plan. Nothing was generated.");
         if (selection is not null)
         {
-            copilot.RequireConfigured();
+            copilot.RequireConfigured(selection.Source, owner);
             return;
         }
+        RequireLocal(route);
+    }
+
+    private void RequireLocal(InferenceRoute route)
+    {
         var state = profiles[route].Reason;
         if (state != InferenceReason.Ready)
             throw new InferenceFailure(state);
@@ -156,7 +161,7 @@ internal sealed class InferenceRuntime(InferenceProfiles profiles, ILocalInferen
             return null;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         timeout.CancelAfter(CopilotInference.CatalogTimeout);
-        var client = await copilot.Open(services, owner, timeout.Token);
+        var client = await copilot.Open(services, owner, selection.Source, timeout.Token);
         try
         {
             client.Model(selection, CopilotInference.NeedsVision(route));
@@ -180,7 +185,7 @@ internal sealed class InferenceRuntime(InferenceProfiles profiles, ILocalInferen
     private Task<T> CallLocal<T>(InferenceRoute route, Func<ILocalInference, OllamaProfile, CancellationToken, Task<T>> action,
         CancellationToken cancellation, CancellationToken disconnected)
     {
-        RequireConfigured(route);
+        RequireLocal(route);
         var (profile, capability, _) = profiles[route];
         return CallProvider(profile!, capability, action, cancellation, disconnected);
     }

@@ -20,7 +20,7 @@ const supportCodes = new Set([
   "ai_disabled", "ai_not_configured", "ai_misconfigured", "ai_cloud_disallowed", "ai_model_not_installed",
   "ai_model_digest_mismatch", "ai_model_not_local", "ai_vision_required", "ai_completion_required", "ai_unavailable",
   "ai_busy", "ai_quota", "ai_timeout", "ai_input_timeout", "ai_invalid_output", "local_model_changed",
-  "copilot_disabled", "copilot_not_connected", "copilot_model_unavailable", "copilot_reasoning_effort_unsupported",
+  "copilot_disabled", "copilot_not_connected", "copilot_notebook_unavailable", "copilot_model_unavailable", "copilot_reasoning_effort_unsupported",
   "copilot_vision_required", "copilot_image_limit", "copilot_unavailable", "copilot_authentication_failed", "copilot_selection_conflict",
   "copilot_access_denied", "copilot_policy_unverified", "copilot_quota", "copilot_rate_limited",
   "invalid_inference_selection", "invalid_proposal_token", "invalid_response", "request_failed", "request_timeout",

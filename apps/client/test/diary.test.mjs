@@ -78,7 +78,7 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
   await assistant.getByLabel("Meal photo file").setInputFiles({
     name: "wrong-format.txt", mimeType: "text/plain", buffer: Buffer.from("Not a photo"),
   });
-  const photoError = assistant.getByRole("alert").getByText(/Choose JPEG, PNG or WebP/);
+  const photoError = assistant.getByRole("alert").getByText(/Choose JPEG, PNG, WebP or GIF/);
   await photoError.waitFor();
   await assertReadable(photoError, "dark");
   assert.equal(await field("Food name").inputValue(), "");

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Net.Http.Headers;
 using NomNomCam.Api.Diary;
 
@@ -12,29 +13,44 @@ internal static class CopilotEndpoints
     {
         services.AddHttpContextAccessor();
         services.AddSingleton<CopilotSettings>();
+        services.AddSingleton<NotebookCopilotSettings>();
+        services.AddSingleton<INotebookSecretFiles, NotebookSecretFiles>();
+        services.AddSingleton<NotebookCopilotCredentials>();
         services.AddSingleton<GitHubDeviceClient>();
         services.AddSingleton<CopilotRequestLimits>();
         services.AddScoped<CopilotAuthorization>();
         services.AddScoped<ICopilotCredentials>(provider => provider.GetRequiredService<CopilotAuthorization>());
-        services.AddHttpClient(GitHubDeviceClient.Name, client =>
+        foreach (var name in new[] { GitHubDeviceClient.Name, NotebookCopilotCredentials.ClientName })
         {
-            client.Timeout = TimeSpan.FromSeconds(GitHubDeviceClient.TimeoutSeconds);
-            client.MaxResponseContentBufferSize = 16 * 1024;
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("NomNomCam");
-        }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
-        {
-            AllowAutoRedirect = false,
-            UseCookies = false,
-            UseProxy = false,
-            ActivityHeadersPropagator = null
-        }).RemoveAllLoggers();
+            services.AddHttpClient(name, client =>
+            {
+                client.Timeout = TimeSpan.FromSeconds(GitHubDeviceClient.TimeoutSeconds);
+                client.MaxResponseContentBufferSize = 16 * 1024;
+                client.DefaultRequestHeaders.UserAgent.ParseAdd("NomNomCam");
+            }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false,
+                UseCookies = false,
+                UseProxy = false,
+                ActivityHeadersPropagator = null
+            }).RemoveAllLoggers();
+        }
     }
 
     internal static void MapCopilot(this RouteGroupBuilder account)
     {
         var routes = account.MapGroup("/copilot");
-        routes.MapGet("", (HttpContext context, CopilotAuthorization connector) =>
-            Status(context, connector.StatusAsync));
+        routes.AddEndpointFilter((invocation, next) =>
+        {
+            var context = invocation.HttpContext;
+            if (context.Request.QueryString.HasValue || context.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true ||
+                context.Request.Headers.ContainsKey(Inference.InferenceSelection.SourceHeader))
+                return ValueTask.FromResult<object?>(ApiProblems.Create(context, 400, "invalid_request"));
+            return next(invocation);
+        });
+        routes.MapGet("", (HttpContext context, CopilotAuthorization connector, NotebookCopilotSettings notebook) =>
+            Status(context, async (owner, session, ct) =>
+                (await connector.StatusAsync(owner, session, ct)) with { AccountId = owner, Notebook = notebook.Describe(owner) }));
         routes.MapPost("/connect", (HttpContext context, CopilotAuthorization connector, CopilotSettings settings,
             IdentityCookies cookies, IdentitySecrets secrets, CopilotRequestLimits limits) =>
             settings.ClientId is not null &&

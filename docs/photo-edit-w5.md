@@ -9,9 +9,10 @@
    Only copied image data works, not image links. In guest mode, **Sign in
    for meal photos** takes you through email sign-in and back to the photo
    editor. Signing in never selects or uploads a photo.
-2. Select a still JPEG, PNG or WebP (up to 10 MB and 24 megapixels). Export
-   HEIC as JPEG first. Choosing, pasting, changing, or clearing a photo doesn’t
-   upload it. **Analyze photo** sends the selected photo to the notebook’s
+2. Select a photo (up to 10 MiB and 24 megapixels). The web picker can also
+   [prepare one still from a phone photo or animation](#which-still-is-selected).
+   Choosing, pasting, changing, or clearing a photo doesn’t upload it.
+   **Analyze photo** sends the displayed still to the notebook’s
    server to process with its local Ollama model by default. There is no automatic cloud fallback,
    and analysis does not keep the image. On a new meal, Analyze creates an
    empty, unlogged draft first if analysis is available.
@@ -69,6 +70,46 @@
    previews it until you explicitly save it. History shows thumbnails only
    for confirmed meals with a saved photo in your private diary.
 
+### Which still is selected?
+
+Take, Upload and Paste use the same local selection for meal, menu and recipe
+photos. Ordinary JPEG, PNG and WebP files are unchanged on upload. For these
+additional formats, the browser prepares **one** still before showing the preview:
+
+- **JPEG Motion Photo:** use the primary shutter JPEG, not a decoded video
+  frame or a guess from its timestamp. The picker recognizes Google's
+  [Camera/Container XMP layout](https://developer.android.com/media/platform/motion-photo-format)
+  and legacy Google Camera `MicroVideoOffset` with a bounded MP4/MOV container.
+  One Pixel layout also carries three named camera diagnostic records before
+  the indexed movie. Only the recognized bounded layout is discarded, not
+  arbitrary bytes after JPEG end-of-image. The picker checks the video
+  container and track boundaries; it never decodes video or audio.
+  An explicitly listed Ultra HDR gain-map JPEG is auxiliary, not a second
+  exposure; the preview uses the normal display image without HDR enhancement.
+- **Animated PNG:** use the complete PNG default image, including a separate
+  poster when the animation starts on a different frame.
+- **Animated WebP and GIF:** there is no designated key photo. Within the first
+  six frames (at most 48 MP of frame decoding), prefer the visible composite
+  nearest the middle of that prefix. Color/gray content wins over empty,
+  nearly white or black frames; ties favor the earlier frame. The first six
+  are not a search for the “best” moment. Blending, transparency and disposal
+  are applied before freezing the image. Files with over 256 frames or an
+  unsupported layout need an exported still. The 256-frame cap also applies
+  to APNG.
+- **iPhone Live Photo:** choose its still image, **not the separate MOV**.
+  A still HEIC/HEIF with a recognized HEVC image layout works only when the
+  browser has the native image decoder. Otherwise select the key photo in
+  Photos and export/share it as JPEG. Videos, HEIF sequences, undocumented
+  vendor trailers and arbitrary concatenated JPEGs are not converted.
+
+The prepared image is oriented, limited to a 1,600-pixel long edge, and
+contains no original metadata, clip or audio. The preview, matching, model
+comparisons and optional retention all use this same still. The server still
+revalidates every upload, strips metadata, and produces its own sanitized JPEG;
+transparency is flattened on white there. If a different moment is important,
+export that frame yourself and review the replacement preview. Barcode capture
+remains a separate on-device decoder; it does not upload photos.
+
 Each turn has a speaker, local time, and **Copy** for its displayed plain
 text, including source labels, AI estimate ranges, and foods not counted
 in the subtotal. The meal-figures button above a partial or estimated
@@ -100,8 +141,10 @@ entry** and the guest sample do not require a model.
 ## Optional GitHub-hosted models and comparisons
 
 **Local · Ollama** is the default even when GitHub Copilot is connected in Account.
-Open **Photo model** or **Chat model**, then choose **GitHub Copilot** to check
-the current account’s connection and available models. Opening the editor or
+Open **Photo model** or **Chat model**, then choose **My Copilot** (your plan)
+or **Notebook Copilot** (the notebook owner’s individual seat or the paying
+organization) to check that connection’s available models. [Account setup](github-copilot-connection.md)
+explains the difference. Opening the editor or
 opening model settings does not fetch models. Only eligible models and their
 reported reasoning levels (including Max only if listed) are offered; **Model
 default** sends no effort override. Changing a model never runs it.
@@ -114,7 +157,7 @@ default** sends no effort override. Changing a model never runs it.
   estimate A. Pick a different model and choose **Get a second opinion** for
   estimate B on the *same* image and draft revision. A timeout, cancellation
   after sending, quota or temporary failure can offer **Retry estimate B** once.
-  Wait for any cooldown, then explicitly retry the same model and reasoning
+  Wait for any cooldown, then explicitly retry the same source, model and reasoning
   effort. A hosted retry needs fresh consent and may cost additional credits.
   It never reruns A or automatically chooses B. Compare foods by
   name, portions, counted/excluded foods, unknown nutrition, assumptions and
@@ -150,7 +193,7 @@ B, and optionally one advisory on A and B. B sees the same photo, not A's
 answer. The advisory uses the original photo and differing food estimates
 from the two signed results. Current results in this tab are reused.
 
-Choose **Review one-run plan** to see the ordered models, reasoning, inputs
+Choose **Review one-run plan** to see each step’s source, payer, model, reasoning, inputs
 and maximum new generations. Allow each GitHub step separately, then choose
 **Run these … steps** once. Nothing is sent just by choosing models or
 declining the plan. Approvals do not carry over. A new meal needs one empty,
@@ -166,7 +209,11 @@ model choice is independent, and your typed message stays yours. Opening
 Chat sends nothing. A hosted correction still needs fresh consent for that
 note and the relevant structured foods, never the photo or prior transcript.
 
-Selections, comparisons and consent are not browser preferences. Clearing or
+The active provider, comparisons and consent are never saved. For each task and
+payer, this tab can remember only your explicitly chosen model ID and reasoning
+effort, scoped to your verified account on this notebook. Reload starts local;
+choosing a Copilot source checks its latest catalog before restoring a choice.
+If the model, capability or effort is no longer available, choose again. Clearing or
 replacing a photo removes its candidates; edits, expiry and changed revisions
 prevent stale Apply. Disconnecting invalidates hosted proof use in the editor.
 Leaving, reloading or signing out clears the workspace. Nothing retries or
@@ -210,13 +257,25 @@ local, ignored synthetic screenshots; CI does not collect them.
 
 The browser gate checks the camera hint, normal picker, and paste behavior,
 including the narrow-screen fallback. It doesn't operate a physical phone
-camera or the phone's clipboard menu. On the real signed-in Add Meal route,
+camera or the phone's clipboard menu. A synthetic shutter JPEG with a real
+green H.264 clip, transparent GIF/WebP deltas and an APNG poster check the
+displayed pixels, not just HTTP success. The test compares the preview bytes
+to matching, signed Analyze and explicit Log uploads, then checks the saved
+JPEG pixels. It also exercises cancellation and HEIC key-photo guidance on
+platforms without a decoder. On the real signed-in Add Meal route,
 synthetic cases verify menu photo review, ranked typed lookup, label-backed piece counts and optional model rephrasing, on-device
 barcode decoding against the bundled USDA catalog, and recipe photo/text
 review and portion calculation. A restaurant case checks a published half
 serving without invented grams and that the optional description survives
 saving and appears in History only after explicit logging. None of the
 intakes logs a meal automatically.
+
+For phone-format compatibility, the public AndroidX Media
+`pixel-motion-photo-2-hevc-tracks.jpg` and `ultraHDR.jpg` were checked locally
+in Linux Chromium and WebKit. Each preview had the oriented primary JPEG’s
+expected 1,600-pixel long edge; the 32×32 thumbnail mean absolute RGB error
+after resizing and re-encoding was below 4/255. Neither file was uploaded. These file checks do
+not qualify a physical phone, every vendor trailer, or an iPhone HEIC decoder.
 
 The kept-photo cases check that a manual meal can retain a photo without
 calling the model, default photo analysis and logging do not retain it, and

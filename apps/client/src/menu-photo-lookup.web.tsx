@@ -41,11 +41,11 @@ export function MenuPhotoLookup({ disabled, selected, onSelect, onUseName }: Men
   }, []);
   useEffect(() => release, [release]);
 
-  const reset = (next: PhotoAttachment | null, message?: string) => {
+  const reset = (next: PhotoAttachment | null, message?: string, replacing = false) => {
     release();
     attachment.current = next;
     setPhoto(next);
-    if (next) models.clearConsent(); else models.reset();
+    if (next || replacing) models.clearConsent(); else models.reset();
     setResult(undefined);
     setError(message);
     setReading(false);
@@ -65,7 +65,7 @@ export function MenuPhotoLookup({ disabled, selected, onSelect, onUseName }: Men
       if (!controller.signal.aborted) setResult(reply);
     } catch (error) {
       if (!controller.signal.aborted) setError(selection.provider === "github-copilot" && error instanceof ApiError
-        ? copilotGuidance(error.code) ?? "GitHub could not read this menu. Your image is still here; you can also search by name." : menuError(error));
+        ? copilotGuidance(error.code, selection.source) ?? "GitHub could not read this menu. Your image is still here; you can also search by name." : menuError(error));
     } finally {
       if (active.current === controller) {
         active.current = null;
@@ -82,7 +82,8 @@ export function MenuPhotoLookup({ disabled, selected, onSelect, onUseName }: Men
         {" "}The app doesn’t save the photo or extracted text. Clear or close this lookup to remove the preview and results.
       </Caption>
       <PhotoPicker purpose="menu" hasPhoto={!!photo} disabled={disabled || reading}
-        onClear={() => reset(null)} onChoose={(next, message) => message ? setError(message) : reset(next)} />
+        onClear={() => reset(null)} onReplacing={() => reset(null, undefined, true)}
+        onChoose={(next, message) => message ? setError(message) : reset(next)} />
       <ModelSettings control={control} disabled={disabled || reading} />
       {photo && (
         <>
