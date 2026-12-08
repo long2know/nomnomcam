@@ -88,7 +88,7 @@ public sealed class PhotoEncoderTests(ITestOutputHelper output)
         var request = new DefaultHttpContext().Request;
         request.ContentType = multipart.Headers.ContentType!.ToString();
         request.Body = await multipart.ReadAsStreamAsync();
-        using var upload = await PhotoUpload.ReadImage(request, default);
+        using var upload = await PhotoUpload.ReadSingleImage(request, default);
         return upload.Sanitize(default, MealPhotoRow.MaxJpegBytes);
     }
 }

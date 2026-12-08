@@ -70,7 +70,7 @@ export function MealSummaries({ meals, range, groupByDate = false, showMealPhoto
             {entries.map((meal) => (
               <MealRow key={meal.mealId} title={meal.title}
                 detail={`${formatEntryTime(meal.eatenAtUtc, meal.entryTimeZone)} · ${meal.entryTimeZone}`}
-                nutrition={meal.totals} href={mealHref(meal.mealId, range)}
+                description={meal.description} nutrition={meal.totals} href={mealHref(meal.mealId, range)}
                 action={showMealPhotos && meal.hasPhoto ? <MealPhotoThumbnail mealId={meal.mealId} title={meal.title} /> : undefined} />
             ))}
           </View>

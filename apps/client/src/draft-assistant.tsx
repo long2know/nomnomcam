@@ -9,7 +9,7 @@ import { decimalValue, Field } from "./fields";
 import type { DiaryDraftV1, DraftChatContextV1, InferenceQuestionV1 } from "./generated/types.gen";
 import { formatNutrition, formatPortion, nutrients, portionUnitLabel, type DisplayNutrition } from "./nutrition";
 import { PhotoMatches } from "./photo-matches";
-import { PhotoPicker, PhotoPreview, supportsPhoto, type PhotoAttachment } from "./photo-picker";
+import { PhotoPicker, PhotoPreview, type PhotoAttachment } from "./photo-picker";
 import { ProposalReview } from "./proposal-review";
 import { createThemedStyles, usePalette } from "./appearance";
 import { radius, space } from "./tokens";
@@ -24,7 +24,8 @@ type Props = {
   dirty: boolean;
   locked: boolean;
   blocked?: "draft" | "meal";
-  manualFirst: boolean;
+  tool: InferenceTool | null;
+  onToolChange: (tool: InferenceTool) => void;
   preparePhotoDraft?: (signal: AbortSignal) => Promise<DiaryDraftV1>;
   onApplied: (draft: DiaryDraftV1) => void;
   onManual: () => void;
@@ -37,19 +38,22 @@ const progress = {
   apply: "Applying to the draft, not logging…",
 };
 
-export function DraftAssistant({ inference, draft, range, answers, reviewing, dirty, locked, blocked, manualFirst, preparePhotoDraft, onApplied, onManual }: Props) {
+export function DraftAssistant({ inference, draft, range, answers, reviewing, dirty, locked, blocked, tool, onToolChange, preparePhotoDraft, onApplied, onManual }: Props) {
   const styles = useStyles();
   const color = usePalette();
   const wide = useWindowDimensions().width >= 820;
-  const [tool, setTool] = useState<InferenceTool | null>(() => supportsPhoto && !draft?.correction && !manualFirst ? "photo" : null);
   const [photoError, setPhotoError] = useState<string>();
   const { photo, photoAnswer } = inference;
   const toolIntro = useRef<ComponentRef<typeof View>>(null);
   const toolTitle = useId();
   const composer = useRef<ComponentRef<typeof TextInput>>(null);
   const focusChat = useRef<"intro" | "composer" | null>(null);
+  const previousTool = useRef<InferenceTool | null>(null);
 
   useEffect(() => {
+    if (tool !== "chat") focusChat.current = null;
+    else if (previousTool.current !== "chat") focusChat.current ??= "intro";
+    previousTool.current = tool;
     if (tool === "chat" && !locked && !inference.working && focusChat.current) {
       const target = focusChat.current;
       focusChat.current = null;
@@ -65,7 +69,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
   const chooseTool = (next: InferenceTool, focus = false) => {
     if (tool === next || switchingDisabled) return;
     focusChat.current = next === "chat" ? focus ? "composer" : "intro" : null;
-    setTool(next);
+    onToolChange(next);
   };
   const status = tool === "photo" ? inference.availability?.analyzePhoto : inference.availability?.proposeEdit;
   const disabled = switchingDisabled || !!blocked;
@@ -78,9 +82,8 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
     setAttachment(null);
     if (reviewing === "chat") {
       focusChat.current = "composer";
-      setTool("chat");
+      onToolChange("chat");
     } else {
-      setTool(null);
       onManual();
     }
   };
@@ -89,31 +92,22 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
     onApply: () => void inference.apply(reviewing, draft, (updated) => {
       onApplied(updated);
       focusChat.current = "composer";
-      setTool("chat");
+      onToolChange("chat");
     }),
     onDismiss: () => { focusChat.current = reviewing === "chat" ? "composer" : null; inference.dismiss(reviewing); },
   } : undefined;
   const previewError = () => setPhotoError("This browser couldn’t preview the photo. Try a different still image.");
 
   return (
-    <View testID="draft-tools" style={styles.workspace}>
-      <View style={[styles.masthead, wide && styles.mastheadWide]}>
-        <View ref={toolIntro} tabIndex={-1} aria-labelledby={toolTitle} style={styles.intro}>
-          <Kicker>Optional · Local Ollama beta</Kicker>
-          <Heading level={2} id={toolTitle}>{tool === "chat" ? "Chat about this meal" : tool === "photo" ? "Add from a photo" : "Meal assistant"}</Heading>
-          <Caption>{tool === "chat" ? "Ask about the foods and nutrition shown here, or describe one correction at a time."
-            : "Review suggested foods before applying them to your draft."}</Caption>
-        </View>
-        <ActionGroup>
-          {supportsPhoto && tool !== "photo" && !photo && <Action variant="secondary"
-            disabled={switchingDisabled} onPress={() => chooseTool("photo")}>Use a photo</Action>}
-          <Action variant="secondary" selected={tool === "chat"}
-            disabled={switchingDisabled} onPress={() => chooseTool("chat")}>Chat about this meal</Action>
-          <Action variant="secondary" disabled={locked} onPress={onManual}>Manual entry</Action>
-        </ActionGroup>
-      </View>
+    <View testID="draft-tools" style={tool ? styles.workspace : styles.hidden}>
       {tool && (
-        <View style={styles.bench}>
+        <View ref={toolIntro} tabIndex={-1} aria-labelledby={toolTitle} style={[styles.intro, wide && styles.introWide]}>
+          <Kicker>Optional · Local Ollama beta</Kicker>
+          <Heading level={2} id={toolTitle}>{tool === "chat" ? "Chat about this meal" : "Add from a photo"}</Heading>
+          {tool === "chat" && <Caption>Ask about the foods and nutrition shown here, or describe one correction at a time.</Caption>}
+        </View>
+      )}
+      <View style={styles.bench}>
           {tool === "photo" && (
             <View style={[styles.photoLayout, wide && !!photo && styles.photoLayoutWide]}>
               <View style={[styles.stack, wide && !!photo && styles.left]}>
@@ -147,27 +141,25 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
               )}
             </View>
           )}
-          {(tool === "chat" || photo) && (
-            <View style={tool === "chat" ? styles.stack : styles.hidden}>
-              {tool === "chat" && photo && (
-                <View style={[styles.stack, wide && styles.split]}>
-                  <View style={[styles.photoMat, styles.thumbnail]}>
-                    <PhotoPreview key={photo.previewUrl} photo={photo} compact onError={previewError} />
-                  </View>
-                  <View style={[styles.copy, wide && styles.left]}>
-                    <Caption>Photo reference · Only in this tab. The image is not sent with chat.</Caption>
-                    <Action variant="secondary" disabled={switchingDisabled} onPress={() => chooseTool("photo")}>
-                      {photoAnswer ? "Review original photo" : "View selected photo"}
-                    </Action>
-                    {photoError && <Message error>{photoError}</Message>}
-                  </View>
-                </View>
-              )}
-              <ChatEditor key={`${draft?.draftId}:${draft?.revision}:${dirty}:${blocked}`} draft={draft} answers={answers}
-                visible={tool === "chat"} modelUnavailable={status?.available === false} fieldsLocked={locked}
-                dirty={dirty} blocked={blocked} wide={wide} inference={inference} composer={composer} />
+          {tool === "chat" && photo && (
+            <View style={[styles.stack, wide && styles.split]}>
+              <View style={[styles.photoMat, styles.thumbnail]}>
+                <PhotoPreview key={photo.previewUrl} photo={photo} compact onError={previewError} />
+              </View>
+              <View style={[styles.copy, wide && styles.left]}>
+                <Caption>Photo reference · Only in this tab. The image is not sent with chat.</Caption>
+                <Action variant="secondary" disabled={switchingDisabled} onPress={() => chooseTool("photo")}>
+                  {photoAnswer ? "Review original photo" : "View selected photo"}
+                </Action>
+                {photoError && <Message error>{photoError}</Message>}
+              </View>
             </View>
           )}
+          <ChatEditor key={`${draft?.draftId}:${draft?.revision}:${dirty}:${blocked}`} draft={draft} answers={answers}
+            visible={tool === "chat"} modelUnavailable={status?.available === false} fieldsLocked={locked}
+            dirty={dirty} blocked={blocked} wide={wide} inference={inference} composer={composer} />
+          {tool && (
+            <View style={styles.stack}>
           {tool === "photo" && photoQuestion && (
             <View style={styles.copy}>
               {photoState === "stale" && <Caption>Original photo response · Read-only</Caption>}
@@ -197,8 +189,9 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
               onChat={() => chooseTool("chat", true)} chatDisabled={switchingDisabled} />}
           {tool === "chat" && answers.chat && draft && reviewActions &&
             <ProposalReview answer={answers.chat} draft={draft} actions={reviewActions} />}
-        </View>
-      )}
+            </View>
+          )}
+      </View>
     </View>
   );
 }
@@ -498,9 +491,8 @@ function MeasuredPortion({ question, disabled, submitDisabled, wide, onSubmit }:
 
 const useStyles = createThemedStyles((color) => StyleSheet.create({
   workspace: { borderWidth: 1, borderColor: color.subtleStroke, borderRadius: radius.large, backgroundColor: color.neutralBackground1 },
-  masthead: { gap: space.m, padding: space.l },
-  mastheadWide: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: space.xl, gap: space.xl },
-  intro: { minWidth: 0, flexShrink: 1, maxWidth: 530, gap: space.xs },
+  intro: { minWidth: 0, flexShrink: 1, gap: space.xs, padding: space.l },
+  introWide: { padding: space.xl },
   bench: { gap: space.l, padding: space.l, borderTopWidth: 1, borderColor: color.subtleStroke,
     borderBottomLeftRadius: radius.large, borderBottomRightRadius: radius.large },
   copy: { gap: space.xs, minWidth: 0 },

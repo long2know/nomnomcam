@@ -12,6 +12,9 @@ public sealed class DiaryDbContext(DbContextOptions<DiaryDbContext> options) : D
     internal DbSet<ConfirmationRow> Confirmations => Set<ConfirmationRow>();
     internal DbSet<ReceiptRow> Receipts => Set<ReceiptRow>();
 
+    [DbFunction("json_extract", IsBuiltIn = true)]
+    internal static string? JsonText(string json, string path) => throw new NotSupportedException();
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.Entity<DiaryAccount>(account =>

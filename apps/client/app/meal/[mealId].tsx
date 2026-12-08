@@ -63,6 +63,14 @@ function MealContent({ mealId, range }: { mealId: string; range: HistoryRange })
     <Page title={document.title} eyebrow="Confirmed meal"
       description={`${formatStoredDiaryDate(document.diaryDate)} · ${formatEntryTime(document.eatenAtUtc, document.entryTimeZone)} · ${document.entryTimeZone}`}>
       <Action href={history} variant="secondary">Back to history</Action>
+      {document.metadata && (
+        <LedgerSection>
+          <Heading level={2}>Meal details</Heading>
+          {document.metadata.dishName && <Body>Dish: {document.metadata.dishName}</Body>}
+          {document.metadata.restaurantName && <Body>Restaurant: {document.metadata.restaurantName}</Body>}
+          {document.metadata.description && <Body>{document.metadata.description}</Body>}
+        </LedgerSection>
+      )}
       <LedgerSection>
         <Heading level={2}>Have this again?</Heading>
         <Body>Start a new unlogged draft for today, without copying the photo. Check ingredients and adjust portions before logging.</Body>

@@ -407,6 +407,48 @@ public sealed class InferenceApiTests
     }
 
     [Fact]
+    public async Task SignedRestaurantPortionEditRetainsTheSavedMetadataAndReference()
+    {
+        using var site = new IdentityTestSite();
+        var fake = new FakeProvider();
+        using var app = site.StartWith(Services(fake), Config);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var food = Assert.Single(RestaurantCatalog.Search("In-N-Out", "Cheeseburger Protein Style").Foods);
+        var draft = await CreateDraftAsync(browser, Lunch with
+        {
+            Items = [new(true, new(1, RestaurantCatalog.ServingUnit), FoodId: food.FoodId, FoodVersion: food.Version)],
+            Metadata = new("Cheeseburger", "In-N-Out", "Private notebook description.")
+        });
+        var original = draft.GetProperty("document");
+        var metadata = original.GetProperty("metadata").GetRawText();
+        var row = Row(original, 0);
+        var path = PathFor(draft);
+        var proposal = await JsonAsync(Chat(browser, path, new ChatInput(1, "0.5",
+            new("setPortion", Text(row, "id"), new(0.5m, RestaurantCatalog.ServingUnit)))));
+        Assert.Equal("proposal", Text(proposal, "decision"));
+        Assert.Equal(1, fake.Generations);
+        Assert.Null(fake.LastEditMetadata);
+        var preview = proposal.GetProperty("preview");
+        Assert.Equal(metadata, preview.GetProperty("metadata").GetRawText());
+        Assert.Equal(metadata, proposal.GetProperty("document").GetProperty("metadata").GetRawText());
+        Assert.Equal(row.GetProperty("food").GetRawText(), Row(preview, 0).GetProperty("food").GetRawText());
+        Assert.Equal(140000, Row(preview, 0).GetProperty("nutrition").GetProperty("kcalMilli").GetInt64());
+
+        var editable = proposal.GetProperty("document").Deserialize<DiaryDocumentInput>(ProposalContracts.StrictJson)!;
+        await ProblemAsync(browser.SendAsync(HttpMethod.Patch, path, new
+        {
+            expectedRevision = 1,
+            document = editable with { Metadata = editable.Metadata! with { Description = "Changed" } },
+            proposalToken = Text(proposal, "proposalToken")
+        }), HttpStatusCode.UnprocessableEntity, "invalid_proposal_token");
+        var saved = await Apply(browser, path, proposal);
+        Assert.Equal(preview.GetRawText(), saved.GetProperty("document").GetRawText());
+        Assert.Equal(saved.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+        await AssertNoMeal(browser);
+    }
+
+    [Fact]
     public async Task AutoServingSpoonContrastAsksThenMeasuredRepliesProposeOnlyRice()
     {
         using var site = new IdentityTestSite();
@@ -1507,6 +1549,7 @@ public sealed class InferenceApiTests
         internal int Qualifications => Volatile.Read(ref qualifications);
         internal int Generations => Volatile.Read(ref generations);
         internal DiaryDocument? LastEditDraft;
+        internal MealMetadata? LastEditMetadata { get; private set; }
         internal Func<InferenceCapability, CancellationToken, Task> Qualification = (_, _) => Task.CompletedTask;
         internal Func<EditScope, CancellationToken, Task<string>> Edit = (scope, _) =>
             Task.FromResult(PortionOperation(scope.ItemId!, scope.Portion!));
@@ -1527,6 +1570,7 @@ public sealed class InferenceApiTests
 
         public Task<string> ProposeEdit(OllamaProfile profile, DiaryDocument draft, string message, EditScope context, CancellationToken cancellation)
         {
+            LastEditMetadata = draft.Metadata;
             Interlocked.Increment(ref generations);
             LastEditDraft = draft;
             return Edit(context, cancellation);

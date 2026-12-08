@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using NomNomCam.Api.Diary;
 using NomNomCam.Api.Identity;
 using NomNomCam.Api.Inference;
+using NomNomCam.Core.Diary;
 using SkiaSharp;
 using Xunit;
 using static NomNomCam.Api.Tests.IdentityApiTests;
@@ -28,7 +29,8 @@ public sealed partial class DiaryIdentityApiTests
         using var app = site.Start(("NomNomCam:AI:Enabled", "false"));
         using var alice = IdentityTestSite.Browser(app);
         await SignInAsync(alice, site.Mail, Alice);
-        var id = Text(await CreateDraftAsync(alice, Lunch), "draftId");
+        var metadata = new MealMetadata("House beans", "Synthetic café", "Lemon and herbs");
+        var id = Text(await CreateDraftAsync(alice, Lunch with { Metadata = metadata }), "draftId");
         var photo = FixturePhotoWithMetadata();
         await using var db = IdentityTestSite.OpenDatabase(app);
         Assert.Equal(0L, await ScalarAsync(db, "SELECT count(*) FROM diary_meal_photos"));
@@ -79,6 +81,7 @@ public sealed partial class DiaryIdentityApiTests
         var keptSummary = Assert.Single(secondPage.GetProperty("meals").EnumerateArray());
         Assert.Equal(mealId, Text(keptSummary, "mealId"));
         Assert.True(keptSummary.GetProperty("hasPhoto").GetBoolean());
+        Assert.Equal(metadata.Description, Text(keptSummary, "description"));
         Assert.True((await JsonAsync(nextDevice.SendAsync(HttpMethod.Get, $"/meals/{mealId}")))
             .GetProperty("hasPhoto").GetBoolean());
         var day = await JsonAsync(nextDevice.SendAsync(HttpMethod.Get, "/diary"));
@@ -89,8 +92,10 @@ public sealed partial class DiaryIdentityApiTests
             HttpStatusCode.NotFound, "not_found");
         using var repeat = await nextDevice.SendAsync(HttpMethod.Post, $"/meals/{mealId}/repeat-draft", new { expectedVersion = 1 });
         Assert.Equal(HttpStatusCode.Created, repeat.StatusCode);
-        var copyDraft = Text(await repeat.Content.ReadFromJsonAsync<JsonElement>(), "draftId");
-        var copiedMealId = Text(await ConfirmAsync(nextDevice, copyDraft, "use-again"), "mealId");
+        var copyDraft = await repeat.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(metadata, copyDraft.GetProperty("document").GetProperty("metadata")
+            .Deserialize<MealMetadata>(new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        var copiedMealId = Text(await ConfirmAsync(nextDevice, Text(copyDraft, "draftId"), "use-again"), "mealId");
         Assert.False((await JsonAsync(nextDevice.SendAsync(HttpMethod.Get, $"/meals/{copiedMealId}")))
             .GetProperty("hasPhoto").GetBoolean());
         await ProblemAsync(nextDevice.SendAsync(HttpMethod.Get, PhotoPath(copiedMealId)), HttpStatusCode.NotFound, "not_found");

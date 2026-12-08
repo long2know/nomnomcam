@@ -73,15 +73,31 @@ curl --silent --show-error --fail --max-time 5 --retry 8 --retry-connrefused "$W
 printf 'Testing candidate %s with isolated W5 fixtures.\n' "$W6_CANDIDATE_ID"
 
 for browser in chromium webkit; do
-  for spec in inference kept-photo menu-photo; do
-    NOMNOMCAM_TEST_BROWSER="$browser" node --test --test-reporter=tap "apps/client/test/$spec.test.mjs" | tee "$work/$browser-$spec.tap"
+  for spec in inference kept-photo menu-photo meal-intake; do
+    log="$work/$browser-$spec.tap"
+    NOMNOMCAM_TEST_BROWSER="$browser" node --test --test-reporter=tap "apps/client/test/$spec.test.mjs" | tee "$log"
     case "$spec" in
-      inference) expected=2 ;;
-      kept-photo) expected=3 ;;
-      menu-photo) expected=1 ;;
+      inference) scenarios=(
+        'photo and one-row edit review stay unlogged until one explicit confirmation'
+        'meal chat answers from and revises an unapplied photo without writing'
+      );;
+      kept-photo) scenarios=(
+        'kept photos need explicit consent and remain private across sessions and changes'
+        'a rejected photo can be dropped explicitly, and attaching later needs its own save'
+        'private photo matching is explicit, falls back safely, and reuses the current owned meal'
+      );;
+      menu-photo) scenarios=('Add Meal menu photo and exact typed fallback review an unlogged reference');;
+      meal-intake) scenarios=(
+        'Add Meal barcode decodes local pixels and adds one USDA label serving only on Use'
+        'Add Meal recipe reads photo and pasted text and reviews half of one of four portions'
+        'Add Meal restaurant uses published fractional serving nutrition and preserves notebook details'
+      );;
     esac
-    grep -qx "# pass $expected" "$work/$browser-$spec.tap" && grep -qx '# skipped 0' "$work/$browser-$spec.tap" ||
+    grep -qx "# pass ${#scenarios[@]}" "$log" && grep -qx '# skipped 0' "$log" ||
       die "W5 $spec live acceptance did not execute on $browser."
+    for scenario in "${scenarios[@]}"; do
+      grep -Exq "ok [0-9]+ - $scenario" "$log" || die "W5 case '$scenario' did not pass on $browser."
+    done
   done
   printf 'W5 live acceptance passed on %s.\n' "$browser"
 done

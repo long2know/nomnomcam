@@ -22,10 +22,7 @@ internal sealed class PhotoUpload(int? baseRevision, string mediaType, MemoryStr
     internal static Task<PhotoUpload> Read(HttpRequest request, CancellationToken cancellation) =>
         Read(request, requiresRevision: true, cancellation);
 
-    internal static Task<PhotoUpload> ReadMenuImage(HttpRequest request, CancellationToken cancellation) =>
-        ReadImage(request, cancellation);
-
-    internal static Task<PhotoUpload> ReadImage(HttpRequest request, CancellationToken cancellation) =>
+    internal static Task<PhotoUpload> ReadSingleImage(HttpRequest request, CancellationToken cancellation) =>
         Read(request, requiresRevision: false, cancellation);
 
     private static async Task<PhotoUpload> Read(HttpRequest request, bool requiresRevision, CancellationToken cancellation)

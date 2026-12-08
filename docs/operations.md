@@ -167,8 +167,9 @@ mount. Use recent Docker (28+ for loopback publish isolation).
 - The example applies a `10248k` body limit (10 MiB image plus 8 KiB multipart
   framing) and a `130s` upstream read timeout only to plate analysis and
   optional-photo confirmation (`/nomnomcam/api/v1/drafts/<id>/analyze` and
-  `/nomnomcam/api/v1/drafts/<id>/confirm`), menu lookup
-  (`/nomnomcam/api/v1/inference/menu-photo`), private photo matching
+  `/nomnomcam/api/v1/drafts/<id>/confirm`), menu and recipe photo reading
+  (`/nomnomcam/api/v1/inference/menu-photo` and
+  `/nomnomcam/api/v1/inference/recipe-photo`), private photo matching
   (`/nomnomcam/api/v1/meals/photo-matches`), and
   the owner-only meal photo route (`/nomnomcam/api/v1/meals/<id>/photo`).
   The app still enforces JSON and image body limits, the 120-second inference

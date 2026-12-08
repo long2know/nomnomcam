@@ -94,6 +94,12 @@ History, Account and guest sample SPA routes, plus `/meal/<guid>` for private
 meal details. Serve the API under the same base path. No Expo server or SSR runs
 in production.
 
+Expo's `web.favicon` exports `favicon.ico` at the build's base path and links it
+in the initial HTML. The icon uses the notebook plate stamp; the checked-in
+`assets/nomnomcam-favicon.png` is a transparent 48×48 rasterization of
+`assets/nomnomcam-favicon.svg` at 1× from the pinned Playwright Chromium.
+Expo creates the 16, 32, and 48 px ICO entries from that PNG.
+
 The Docker export inlines its `VERSION` and `REVISION` build arguments (the
 same values as the OCI labels) via `EXPO_PUBLIC_BUILD_VERSION` and
 `EXPO_PUBLIC_BUILD_REVISION`. Regular local exports and image builds without a

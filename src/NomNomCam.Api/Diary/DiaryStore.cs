@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using NomNomCam.Core;
 using NomNomCam.Core.Diary;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace NomNomCam.Api.Diary;
 
@@ -12,7 +13,8 @@ internal sealed record Draft(string DraftId, int Revision, DateTimeOffset Expire
 internal sealed record ConfirmationResult(string MealId, int Version);
 internal sealed record Meal(string MealId, int Version, DateTimeOffset ConfirmedAtUtc, DiaryDocument Document, bool HasPhoto);
 internal sealed record MealSummary(string MealId, int Version, string Title, DateTimeOffset EatenAtUtc,
-    string EntryTimeZone, DateOnly DiaryDate, Nutrition Totals, bool HasPhoto);
+    string EntryTimeZone, DateOnly DiaryDate, Nutrition Totals, bool HasPhoto,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description);
 internal sealed record HistoryPage(IReadOnlyList<MealSummary> Meals, string? NextCursor);
 internal sealed record DiaryDay(DateOnly DiaryDate, string TimeZone, long MealCount, Nutrition Totals,
     IReadOnlyList<MealSummary> Meals, string? NextCursor);
@@ -348,7 +350,8 @@ internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
             .Select(meal => new MealSummary(meal.Id, meal.Version, meal.Title,
                 FromTicks(meal.EatenAtUtcTicks), meal.EntryTimeZone, meal.DiaryDate,
                 new Nutrition(meal.KcalMilli, meal.CarbsMg, meal.ProteinMg, meal.FatMg),
-                db.MealPhotos.Any(photo => photo.OwnerId == meal.OwnerId && photo.MealId == meal.Id))).ToListAsync(ct);
+                db.MealPhotos.Any(photo => photo.OwnerId == meal.OwnerId && photo.MealId == meal.Id),
+                DiaryDbContext.JsonText(meal.DocumentJson, "$.metadata.description"))).ToListAsync(ct);
         string? cursor = null;
         if (meals.Count > limit)
         {

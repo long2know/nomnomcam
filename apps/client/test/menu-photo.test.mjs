@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { assertAppearance, assertReadable, assertVisibleFocus } from "./browser-helpers.mjs";
 import { apiResponse, connectToLocalServices } from "./e2e-helpers.mjs";
 
-test("menu photo reads only by request and fills one unlogged row with a chosen reference", { timeout: 55_000 }, async (t) => {
+test("Add Meal menu photo and exact typed fallback review an unlogged reference", { timeout: 65_000 }, async (t) => {
   const control = process.env.W5_FIXTURE_CONTROL;
   assert.ok(control, "Set W5_FIXTURE_CONTROL to the isolated Ollama fixture");
   const mode = (value) => writeFile(join(control, "mode"), value);
@@ -17,7 +17,7 @@ test("menu photo reads only by request and fills one unlogged row with a chosen 
   });
   assert.equal(prefix, "/nomnomcam");
   const base = `${app.origin}${prefix}`;
-  const context = await browser.newContext({ viewport: { width: 360, height: 780 }, colorScheme: "light", locale: "en-US", timezoneId: "UTC" });
+  const context = await browser.newContext({ viewport: { width: 320, height: 780 }, colorScheme: "light", locale: "en-US", timezoneId: "UTC" });
   const page = await context.newPage();
   page.setDefaultTimeout(9_000);
   const main = page.getByRole("main");
@@ -40,7 +40,7 @@ test("menu photo reads only by request and fills one unlogged row with a chosen 
   const mealPreview = main.getByRole("img", { name: "Selected meal photo" });
 
   await page.goto(`${base}/add-meal?diary=1`);
-  assert.equal(await button("Menu photo lookup").count(), 0, "guest does not have a private photo picker");
+  assert.equal(await button("Menu photo or text").count(), 0, "guest does not have a private menu intake");
   await main.getByRole("link", { name: "Sign in for meal photos" }).click();
   await main.getByRole("heading", { name: "Sign in with email" }).waitFor();
   const address = `${randomUUID()}@example.test`;
@@ -56,17 +56,25 @@ test("menu photo reads only by request and fills one unlogged row with a chosen 
   await mealPreview.waitFor();
   const plateUrl = await mealPreview.getAttribute("src");
   await button("Food lookup", row).press("Enter");
-  await field("Catalog food name", row).fill("a typed query to preserve");
-  const menu = button("Menu photo lookup", row);
+  const manualQuery = field("Catalog food name", row);
+  await manualQuery.fill("cooked rice");
+  await button("Search foods", row).click();
+  await button("Rice, white, long-grain, regular, enriched, cooked", row).click();
+  await field("Quantity", row).fill("30");
+  await manualQuery.fill("a typed query to preserve");
+  const menu = button("Menu photo or text");
+  const menuBounds = await menu.boundingBox();
+  assert.ok(menuBounds && menuBounds.y + menuBounds.height <= 780);
   await menu.focus();
   await assertVisibleFocus(menu);
   await menu.press("Enter");
-  const group = row.getByRole("group", { name: "Read one printed menu item" });
+  const group = main.getByRole("group", { name: "Read one printed menu item" });
   const consent = group.getByText(/Only Read menu photo sends it to your private NomNomCam server/);
   await consent.waitFor();
   await assertReadable(consent, "light");
   assert.equal(await field("Menu photo camera", group).getAttribute("capture"), "environment");
   assert.equal(await field("Menu photo file", group).getAttribute("capture"), null);
+  assert.equal(await field("Meal photo file").count(), 0, "only the active picker is mounted");
   assert.equal(choosers, 0, "opening the lookup does not open a photo chooser");
   assert.deepEqual(posts(), [], "opening it neither uploads nor creates a draft");
   const chooser = page.waitForEvent("filechooser");
@@ -75,8 +83,8 @@ test("menu photo reads only by request and fills one unlogged row with a chosen 
   await menuPreview.waitFor();
   const attached = await menuPreview.getAttribute("src");
   assert.match(attached, /^blob:/);
-  assert.equal(await mealPreview.getAttribute("src"), plateUrl);
-  assert.equal(await field("Catalog food name", row).inputValue(), "a typed query to preserve");
+  assert.equal(await mealPreview.count(), 0);
+  assert.equal(await manualQuery.inputValue(), "a typed query to preserve");
   assert.deepEqual(posts(), [], "selecting and reviewing the preview does not upload");
 
   const lookup = response(menuPath, "POST", 200);
@@ -96,19 +104,22 @@ test("menu photo reads only by request and fills one unlogged row with a chosen 
   await group.getByText(`${reference.source.publisher} · FoodData Central FNDDS 2021–2023 · fdc-2708806 · Version 1`,
     { exact: true }).waitFor();
   assert.equal(await menuPreview.getAttribute("src"), attached);
-  assert.equal(await field("Quantity", row).count(), 0, "reading does not select a match or estimate its amount");
+  const quantity = field("Menu amount eaten");
+  assert.equal(await quantity.count(), 0, "reading does not select a match or estimate its amount");
 
   await page.emulateMedia({ colorScheme: "dark" });
   await assertAppearance(page, "System", "dark");
   await assertReadable(consent, "dark");
-  const choose = button(`Use ${reference.name}`, group);
+  const choose = button(`Select ${reference.name}`, group);
   await choose.press("Enter");
   assert.equal(await choose.getAttribute("aria-pressed"), "true");
-  const quantity = field("Quantity", row);
   assert.equal(await quantity.inputValue(), "", "a chosen reference starts without an inferred amount");
+  const use = button("Use menu reference in draft");
+  assert.equal(await use.isDisabled(), true);
+  await main.getByText("Catalog nutrition per 100 g", { exact: true }).waitFor();
   await quantity.fill("125");
   assert.deepEqual(posts(), [{ method: "POST", path: menuPath }], "neither selecting a reference nor editing its amount writes the diary");
-  assert.equal(await mealPreview.getAttribute("src"), plateUrl);
+  assert.equal(await main.getByTestId("draft-item-2").count(), 0, "no row added before explicit Use");
   await button("Clear menu photo", group).click();
   await menuPreview.waitFor({ state: "detached" });
   assert.equal(await group.getByText(item.description, { exact: true }).count(), 0);
@@ -122,26 +133,46 @@ test("menu photo reads only by request and fills one unlogged row with a chosen 
   await button("Read menu photo", group).click();
   assert.deepEqual((await (await lookupAgain).json()).foods, []);
   await group.getByText(/No similar catalog foods match/).waitFor();
-  await button("Edit name in Food lookup", group).press("Enter");
-  const query = field("Catalog food name", row);
+  await button("Edit name for menu search", group).press("Enter");
+  const typed = main.getByRole("group", { name: "Type or paste a dish name" });
+  const query = field("Menu dish name", typed);
   assert.equal(await query.inputValue(), "Moonlight special XJ04");
   assert.equal(await query.evaluate((element) => document.activeElement === element), true);
   assert.equal(await canReadBlob(page, unmatched), false, "handoff also releases the preview");
   await query.fill("lentils");
-  await button("Search foods", row).click();
-  await row.getByRole("button", { name: /^Lentils, mature seeds/ }).first().waitFor();
-  assert.equal(await quantity.inputValue(), "125", "ordinary search does not overwrite the selected reference");
-  assert.equal(await mealPreview.getAttribute("src"), plateUrl);
+  const similar = response("/foods?query=lentils&limit=30", "GET", 200);
+  await button("Search menu names", typed).click();
+  assert.ok((await (await similar).json()).foods.length > 0, "the real catalog finds similar food names");
+  await typed.getByText(/No exact catalog name matches/).waitFor();
+  assert.equal(await typed.getByRole("button", { name: /^Select / }).count(), 0, "typed search never suggests nutrition for a nonexact result");
+  await query.fill(reference.name);
+  await button("Search menu names", typed).click();
+  await button(`Select ${reference.name}`, typed).press("Enter");
+  assert.equal(await quantity.inputValue(), "125", "selecting the same exact reference does not overwrite its amount");
+  assert.equal(await manualQuery.inputValue(), "a typed query to preserve");
+  assert.equal(await field("Quantity", row).inputValue(), "30", "menu work does not change the manual lookup item");
   assert.deepEqual(mealReads(), [], "menu lookup never uses the plate/chat routes");
 
   assert.deepEqual(posts(), Array(2).fill({ method: "POST", path: menuPath }));
+  await use.press("Enter");
+  const added = main.getByTestId("draft-item-2");
+  await added.waitFor();
+  assert.equal(await field("Quantity", added).inputValue(), "125");
+  assert.deepEqual(posts(), Array(2).fill({ method: "POST", path: menuPath }), "Use only changes the local draft");
+  await button("Chat about this meal").click();
+  assert.equal(await mealPreview.getAttribute("src"), plateUrl, "Chat can still reference the original plate image");
+  await button("View selected photo").click();
+  assert.equal(await mealPreview.getAttribute("src"), plateUrl);
   const saving = response("/drafts", "POST", 201);
   await button("Save unlogged draft").click();
   const save = await saving;
   const savedDocument = save.request().postDataJSON();
-  assert.equal(savedDocument.items[0].foodId, reference.foodId);
-  assert.equal(savedDocument.items[0].foodVersion, reference.version);
-  assert.deepEqual(savedDocument.items[0].portion, { quantity: 125, unit: "g" });
+  const [existing, draftItem] = savedDocument.items;
+  assert.equal(existing.foodId, "fdc-168878");
+  assert.deepEqual(existing.portion, { quantity: 30, unit: "g" });
+  assert.equal(draftItem.foodId, reference.foodId);
+  assert.equal(draftItem.foodVersion, reference.version);
+  assert.deepEqual(draftItem.portion, { quantity: 125, unit: "g" });
   const { draftId } = await save.json();
   await main.getByText("Draft saved. No meal has been logged by this draft.", { exact: true }).waitFor();
   const history = await context.request.get(`${base}/api/v1/meals`);
@@ -150,7 +181,7 @@ test("menu photo reads only by request and fills one unlogged row with a chosen 
   assert.deepEqual(posts().map(({ path }) => path), [menuPath, menuPath, "/drafts"]);
   await page.goto(`${base}/add-meal?diary=1&draft=${draftId}`);
   await field("Meal name").waitFor();
-  assert.equal(await quantity.inputValue(), "125");
+  assert.equal(await field("Quantity", added).inputValue(), "125");
   assert.equal(await menuPreview.count(), 0);
   assert.deepEqual(await page.evaluate(async () => [
     localStorage.length, sessionStorage.length, (await indexedDB.databases()).length, (await caches.keys()).length,

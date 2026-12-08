@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Data.Sqlite;
@@ -27,6 +28,8 @@ public static class DiaryEndpoints
     {
         var diary = app.MapGroup("/api/v1").RequireAuthorization();
         diary.MapGet("/foods", (Delegate)Search);
+        diary.MapGet("/foods/barcode", (Delegate)Barcode);
+        diary.MapPost("/restaurants/lookup", (Delegate)LookupRestaurant);
         diary.MapPost("/drafts", CreateDraft);
         diary.MapGet("/drafts/{draftId}", GetDraft);
         diary.MapPatch("/drafts/{draftId}", UpdateDraft);
@@ -57,6 +60,45 @@ public static class DiaryEndpoints
 
         return Task.FromResult(Results.Ok(new { foods = FoodCatalog.Search(query, Limit(http, 30)) }));
     });
+
+    private static Task<IResult> Barcode(HttpContext http) => Handle(http, (_, _) =>
+    {
+        OnlyQuery(http, "code");
+        if (!Gtin.TryNormalize(Query(http, "code"), out var gtin))
+            throw new DiaryFailure(400, "invalid_barcode", "Supply a GTIN-8, UPC-A, EAN-13, or GTIN-14 with a valid check digit.");
+
+        return Task.FromResult(Results.Ok(new { gtin, match = BrandedFoodCatalog.FindByGtin(gtin) }));
+    });
+
+    private static Task<IResult> LookupRestaurant(HttpContext http) => Handle(http, async (_, ct) =>
+    {
+        OnlyQuery(http);
+        var input = await ReadBody<RestaurantLookupInput>(http, ct, maxBodyBytes: 4096);
+        var restaurant = input.Restaurant;
+        var dish = input.Dish;
+        if (input.Query is { Length: > 0 and <= 246 } query && restaurant is null && dish is null &&
+            !query.Any(char.IsControl) &&
+            Regex.Split(query.Trim(), @"\s+from\s+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+                is [var dishPart, var restaurantPart])
+        {
+            restaurant = restaurantPart;
+            dish = dishPart;
+        }
+        else if (input.Query is not null)
+        {
+            throw InvalidRestaurantLookup();
+        }
+        if (!ValidRestaurantText(restaurant) || !ValidRestaurantText(dish))
+            throw InvalidRestaurantLookup();
+
+        return Results.Ok(RestaurantCatalog.Search(restaurant!, dish!));
+    });
+
+    private static bool ValidRestaurantText(string? value) =>
+        value is { Length: > 0 and <= 120 } && !value.Any(char.IsControl) && value.Any(char.IsLetterOrDigit);
+
+    private static DiaryFailure InvalidRestaurantLookup() => new(400, "invalid_request",
+        "Enter a restaurant and dish (up to 120 characters each), or write “dish from restaurant”.");
 
     private static Task<IResult> CreateDraft(HttpContext http, DiaryStore store) => Handle(http, async (owner, ct) =>
     {
@@ -180,7 +222,7 @@ public static class DiaryEndpoints
         try
         {
             using var upload = await (withRevision
-                ? PhotoUpload.Read(request, deadline.Token) : PhotoUpload.ReadImage(request, deadline.Token));
+                ? PhotoUpload.Read(request, deadline.Token) : PhotoUpload.ReadSingleImage(request, deadline.Token));
             return (withRevision ? upload.BaseRevision : 0, upload.Sanitize(deadline.Token, MealPhotoRow.MaxJpegBytes));
         }
         catch (BadHttpRequestException error) when (error.StatusCode == 408)
@@ -324,22 +366,22 @@ public static class DiaryEndpoints
     private static int Positive(int value, string name) =>
         value > 0 ? value : throw new DiaryFailure(400, "invalid_request", $"{name} must be a positive integer.");
 
-    private static async Task<T> ReadBody<T>(HttpContext http, CancellationToken ct) where T : class
+    private static async Task<T> ReadBody<T>(HttpContext http, CancellationToken ct, int maxBodyBytes = MaxBodyBytes) where T : class
     {
         if (!http.Request.HasJsonContentType())
         {
             throw new DiaryFailure(415, "unsupported_media_type");
         }
 
-        if (http.Request.ContentLength > MaxBodyBytes)
+        if (http.Request.ContentLength > maxBodyBytes)
         {
             throw new DiaryFailure(413, "request_too_large");
         }
 
         var size = http.Features.Get<IHttpMaxRequestBodySizeFeature>();
-        if (size is { IsReadOnly: false } && (size.MaxRequestBodySize is null || size.MaxRequestBodySize > MaxBodyBytes))
+        if (size is { IsReadOnly: false } && (size.MaxRequestBodySize is null || size.MaxRequestBodySize > maxBodyBytes))
         {
-            size.MaxRequestBodySize = MaxBodyBytes;
+            size.MaxRequestBodySize = maxBodyBytes;
         }
 
         try
@@ -357,6 +399,7 @@ public static class DiaryEndpoints
         }
     }
 
+    private sealed record RestaurantLookupInput(string? Restaurant = null, string? Dish = null, string? Query = null);
     private sealed record UpdateDraftInput(int ExpectedRevision, DiaryDocumentInput Document, string? ProposalToken = null);
     private sealed record ConfirmDraftInput(int ExpectedRevision);
     private sealed record CorrectionInput(int ExpectedVersion);

@@ -15,6 +15,7 @@
     <EmbeddedResource Include="../../contracts/schemas/photo-proposal.v1.schema.json" LogicalName="photo-proposal.v1" />
     <EmbeddedResource Include="../../contracts/schemas/edit-proposal.v1.schema.json" LogicalName="edit-proposal.v1" />
     <EmbeddedResource Include="../../contracts/schemas/menu-extraction.v1.schema.json" LogicalName="menu-extraction.v1" />
+    <EmbeddedResource Include="../../contracts/schemas/recipe-extraction.v1.schema.json" LogicalName="recipe-extraction.v1" />
     <Content Include="Models/dinov2-small-int8.onnx;Models/DINOv2-LICENSE.txt;Models/DINOv2-NOTICE.txt"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(PkgMicrosoft_ML_OnnxRuntime)/LICENSE" Link="Models/ONNXRuntime-LICENSE.txt"

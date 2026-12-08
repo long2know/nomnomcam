@@ -10,10 +10,10 @@ const formats: Readonly<Record<string, "jpg" | "png" | "webp">> = {
   "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
 };
 type Format = (typeof formats)[string];
+type Purpose = NonNullable<PhotoPickerProps["purpose"]>;
 const formatHint = "Choose JPEG, PNG or WebP. For HEIC, export a JPEG and try again.";
-const pasteHint = "Tap and hold to paste here, or press Ctrl+V or Command+V. You can also use Upload photo.";
 
-export function PhotoPicker({ hasPhoto, disabled, children, onClear, onChoose }: PhotoPickerProps) {
+export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, onClear, onChoose }: PhotoPickerProps) {
   const color = usePalette();
   const camera = useRef<HTMLInputElement>(null);
   const upload = useRef<HTMLInputElement>(null);
@@ -23,6 +23,9 @@ export function PhotoPicker({ hasPhoto, disabled, children, onClear, onChoose }:
   const [reading, setReading] = useState(false);
   const [pasteNotice, setPasteNotice] = useState<string>();
   const [pasteFocused, setPasteFocused] = useState(false);
+  const photo = purpose === "meal" ? "photo" : `${purpose} photo`;
+  const photoLabel = `${purpose[0].toUpperCase()}${purpose.slice(1)} photo`;
+  const stillCamera = purpose !== "barcode";
 
   useEffect(() => () => { attempt.current++; }, []);
   useEffect(() => {
@@ -46,8 +49,8 @@ export function PhotoPicker({ hasPhoto, disabled, children, onClear, onChoose }:
     event.currentTarget.value = "";
     if (disabled || !file) return;
     clearPaste();
-    const result = validate(file);
-    if (result.format) onChoose(attachment(file, result.format));
+    const result = validate(file, purpose);
+    if (result.format) onChoose(attachment(file, result.format, purpose));
     else onChoose(null, result.error);
   };
 
@@ -61,7 +64,7 @@ export function PhotoPicker({ hasPhoto, disabled, children, onClear, onChoose }:
         setPasteNotice("There’s no supported photo in the clipboard. Copy a JPEG, PNG or WebP image first.");
         return;
       }
-      const result = validate(file);
+      const result = validate(file, purpose);
       if (!result.format) {
         setPasteNotice(result.error);
         return;
@@ -73,7 +76,7 @@ export function PhotoPicker({ hasPhoto, disabled, children, onClear, onChoose }:
         return;
       }
       setPasteNotice(undefined);
-      onChoose(attachment(file, result.format));
+      onChoose(attachment(file, result.format, purpose));
     } catch {
       if (readingAttempt === attempt.current) setPasteNotice("Clipboard access isn’t available from this button.");
     } finally {
@@ -118,28 +121,33 @@ export function PhotoPicker({ hasPhoto, disabled, children, onClear, onChoose }:
     };
     document.addEventListener("paste", paste);
     return () => document.removeEventListener("paste", paste);
-  }, [disabled, readPhoto]);
+  }, [disabled, purpose, readPhoto]);
 
   return (
     <>
       <ActionGroup>
-        <input ref={camera} type="file" accept="image/*" capture="environment"
-          aria-label="Meal photo camera" hidden disabled={disabled} onChange={choose} />
+        {stillCamera && <input ref={camera} type="file" accept="image/*" capture="environment"
+          aria-label={`${photoLabel} camera`} hidden disabled={disabled} onChange={choose} />}
         <input ref={upload} type="file" accept="image/jpeg,image/png,image/webp,.jpeg,.jpg,.png,.webp"
-          aria-label="Meal photo file" hidden disabled={disabled} onChange={choose} />
-        <Action variant={hasPhoto ? "secondary" : "primary"} disabled={disabled} onPress={() => camera.current?.click()}>Take photo</Action>
-        <Action variant="secondary" disabled={disabled} onPress={() => upload.current?.click()}>Upload photo</Action>
-        <Action variant="secondary" disabled={disabled || reading} onPress={pasteFromButton}>Paste photo</Action>
+          aria-label={`${photoLabel} file`} hidden disabled={disabled} onChange={choose} />
+        {!stillCamera && children}
+        {stillCamera && <Action variant={hasPhoto ? "secondary" : "primary"} disabled={disabled} onPress={() => camera.current?.click()}>
+          {`Take ${photo}`}
+        </Action>}
+        <Action variant="secondary" disabled={disabled} onPress={() => upload.current?.click()}>
+          {`Upload ${photo}`}
+        </Action>
+        <Action variant="secondary" disabled={disabled || reading} onPress={pasteFromButton}>{`Paste ${photo}`}</Action>
         {hasPhoto && <Action variant="secondary" disabled={disabled}
-          onPress={() => { clearPaste(); onClear(); }}>Clear photo</Action>}
-        {children}
+          onPress={() => { clearPaste(); onClear(); }}>{purpose === "menu" ? "Clear menu photo" : "Clear photo"}</Action>}
+        {stillCamera && children}
       </ActionGroup>
       {reading && <Message>Reading a photo from the clipboard…</Message>}
       {pasteNotice && (
         <>
           <Message>{pasteNotice}</Message>
-          <div id={pasteHintId}><Caption>{pasteHint}</Caption></div>
-          <div ref={pasteArea} role="textbox" aria-label="Paste meal photo here" aria-describedby={pasteHintId}
+          <div id={pasteHintId}><Caption>{`Tap and hold to paste here, or press Ctrl+V or Command+V. You can also use Upload ${photo}.`}</Caption></div>
+          <div ref={pasteArea} role="textbox" aria-label={`Paste ${purpose} photo here`} aria-describedby={pasteHintId}
             tabIndex={disabled ? -1 : 0} contentEditable={!disabled} aria-disabled={disabled} spellCheck={false}
             onFocus={() => setPasteFocused(true)} onBlur={() => setPasteFocused(false)}
             onDrop={(event) => event.preventDefault()}
@@ -161,10 +169,13 @@ function formatOf(file: File): Format | undefined {
   if (extension === "png" || extension === "webp") return extension;
 }
 
-function validate(file: File): { format: Format; error?: never } | { format?: never; error: string } {
+function validate(file: File, purpose: Purpose): { format: Format; error?: never } | { format?: never; error: string } {
   const format = formatOf(file);
+  if (purpose === "barcode" && (!format || !file.size || file.size > 12 * 1024 * 1024)) {
+    return { error: "Choose a non-empty JPEG, PNG or WebP under 12 MiB." };
+  }
   if (!format) return { error: formatHint };
-  if (file.size > 10 * 1024 * 1024) return { error: "This photo is larger than 10 MB. Choose a smaller copy." };
+  if (purpose !== "barcode" && file.size > 10 * 1024 * 1024) return { error: "This photo is larger than 10 MB. Choose a smaller copy." };
   if (!file.size) return { error: "This file is empty. Choose another photo." };
   return { format };
 }
@@ -176,28 +187,31 @@ function matchesHeader(bytes: Uint8Array, format: Format) {
   return matches([0x52, 0x49, 0x46, 0x46]) && matches([0x57, 0x45, 0x42, 0x50], 8);
 }
 
-function attachment(file: File, format: Format): PhotoAttachment {
-  const previewUrl = URL.createObjectURL(file);
+function attachment(file: File, format: Format, purpose: Purpose): PhotoAttachment {
+  const type = format === "jpg" ? "image/jpeg" : `image/${format}`;
+  const source = file.type === type ? file : file.slice(0, file.size, type);
+  const previewUrl = URL.createObjectURL(source);
   const form = (image: PutDiaryMealPhotoData["body"]["image"], revision?: number) => {
     const multipart = new FormData();
     if (revision !== undefined) multipart.append("baseRevision", String(revision));
-    const type = format === "jpg" ? "image/jpeg" : `image/${format}`;
-    multipart.append("image", image.type ? image : image.slice(0, image.size, type), `meal-photo.${format}`);
+    multipart.append("image", image, `${purpose}-photo.${format}`);
     return multipart;
   };
   return {
     previewUrl,
     upload(baseRevision) {
-      const { image, baseRevision: revision }: DiaryDraftPhotoConfirmationV1 = { image: file, baseRevision };
+      const { image, baseRevision: revision }: DiaryDraftPhotoConfirmationV1 = { image: source, baseRevision };
       return { method: "POST", multipart: form(image, revision) };
     },
-    imageUpload: (method) => ({ method, multipart: form(file) }),
+    imageUpload: (method) => ({ method, multipart: form(source) }),
     release: () => URL.revokeObjectURL(previewUrl),
   };
 }
 
-export function PhotoPreview({ photo, compact, onError }: { photo: PhotoAttachment; compact: boolean; onError: () => void }) {
-  return <img alt="Selected meal photo" src={photo.previewUrl} onError={onError}
+export function PhotoPreview({ photo, compact, purpose = "meal", onError }: {
+  photo: PhotoAttachment; compact: boolean; purpose?: Purpose; onError: () => void;
+}) {
+  return <img alt={`Selected ${purpose} photo`} src={photo.previewUrl} onError={onError}
     style={{ display: "block", width: "100%", height: compact ? 144 : 218, objectFit: "contain" }} />;
 }
 
@@ -215,7 +229,7 @@ export function KeepPhotoChoice({ checked, disabled, onChange }: { checked: bool
         <span>Keep photo with logged meal</span>
       </label>
       <div id={descriptionId}>
-        <Caption>Off by default. Check this and choose Log meal to keep a sanitized copy on your private server.</Caption>
+        <Caption>Off by default. Check this and choose Log meal to keep a sanitized copy of the selected meal photo on your private server.</Caption>
       </div>
     </div>
   );

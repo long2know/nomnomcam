@@ -1,6 +1,6 @@
 # Photo and portion review (local beta)
 
-1. Open **Add Meal**. **Take photo** asks the browser to use the phone’s rear
+1. In signed-in **Add Meal**, choose **Meal photo**. **Take photo** asks the browser to use the phone’s rear
    camera; a browser without capture support may open its picker instead.
    **Upload photo** always uses the ordinary file picker. To paste a copied
    image, press **Ctrl+V** or **Command+V** outside a text field, or select
@@ -19,7 +19,7 @@
    before Analyze to compare against your own kept photos without using Ollama.
 3. Check the itemized estimates, ranges, and projected draft total. Background
    foods and alternative wholes are separate from foods counted on the plate.
-   Open **Chat about this meal** to see working totals and ask questions like
+   Open **Chat** to see working totals and ask questions like
    “What did the photo find?” or “What about macros?” **Enter** or **Send**
    sends your message; **Shift+Enter** adds a new line in the browser. Nutrition
    answers use the displayed preview or saved draft, even when Ollama is
@@ -113,9 +113,13 @@ local, ignored synthetic screenshots; CI does not collect them.
 
 The browser gate checks the camera hint, normal picker, and paste behavior,
 including the narrow-screen fallback. It doesn't operate a physical phone
-camera or the phone's clipboard menu. A separate synthetic menu case verifies
-explicit upload, review of extracted text and catalog references, and a
-manually chosen amount without logging.
+camera or the phone's clipboard menu. On the real signed-in Add Meal route,
+synthetic cases verify menu photo review and exact typed lookup, on-device
+barcode decoding against the bundled USDA catalog, and recipe photo/text
+review and portion calculation. A restaurant case checks a published half
+serving without invented grams and that the optional description survives
+saving and appears in History only after explicit logging. None of the
+intakes logs a meal automatically.
 
 The kept-photo cases check that a manual meal can retain a photo without
 calling the model, default photo analysis and logging do not retain it, and

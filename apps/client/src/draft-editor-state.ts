@@ -1,7 +1,7 @@
 import { diaryDateAndTime, resolveDiaryTime, type EatenAtFields } from "./date-time";
 import { decimalValue } from "./fields";
 import type {
-  DiaryDocumentInputV1, DiaryDocumentV1, DiaryItemInputV1, DiaryItemV1, DiaryManualNutritionInputV1, FoodV1,
+  DiaryDocumentInputV1, DiaryDocumentV1, DiaryItemInputV1, DiaryItemV1, DiaryManualNutritionInputV1, FoodV1, MealMetadataV1,
 } from "./generated/types.gen";
 import type { ManualItemFields } from "./meal-editor";
 
@@ -21,6 +21,7 @@ export type DraftFields = {
   eatenAt: EatenAtFields;
   occurrence: "first" | "last" | null;
   items: ItemFields[];
+  metadata?: MealMetadataV1 | null;
   original?: Pick<DiaryDocumentV1, "eatenAtUtc" | "assumptions" | "questions">;
 };
 
@@ -41,8 +42,13 @@ export function blankDiaryDraft(timeZone: string): DraftFields {
 
 export function hasOnlyBlankItems(fields: DraftFields) {
   const [item] = fields.items;
-  return !item || (fields.items.length === 1 && item.included && item.mode === "manual" && !item.id && !item.catalog.food &&
-    (Object.keys(emptyManual) as (keyof typeof emptyManual)[]).every((key) => item.manual[key] === emptyManual[key]));
+  return !item || (fields.items.length === 1 && isUntouchedItem(item));
+}
+
+export function isUntouchedItem(item: ItemFields) {
+  return item.included && item.mode === "manual" && !item.id && !item.catalog.food &&
+    item.catalog.quantity === "1" && item.catalog.unit === "" &&
+    (Object.keys(emptyManual) as (keyof typeof emptyManual)[]).every((key) => item.manual[key] === emptyManual[key]);
 }
 
 export function editDiaryDraft(document: DiaryDocumentV1): DraftFields {
@@ -55,6 +61,7 @@ export function editDiaryDraft(document: DiaryDocumentV1): DraftFields {
   return {
     title: document.title, eatenAt, occurrence,
     items: document.items.map(readItem),
+    metadata: document.metadata,
     original: { eatenAtUtc: document.eatenAtUtc, assumptions: document.assumptions, questions: document.questions },
   };
 }
@@ -95,14 +102,15 @@ export function diaryDocumentInput(fields: DraftFields, timeZone: string, confir
     items: fields.items.map((item, index) => writeItem(item, index + 1, confirming)),
     assumptions: fields.original?.assumptions,
     questions: fields.original?.questions,
+    metadata: fields.metadata,
   };
 }
 
 function writeItem(item: ItemFields, number: number, confirming: boolean): DiaryItemInputV1 {
   const choice = item.mode === "manual" ? item.manual : item.catalog;
-  const quantity = decimalValue(choice.quantity);
+  const quantity = portionQuantity(choice.quantity);
   const unit = choice.unit.trim();
-  if (quantity === undefined || quantity <= 0 || quantity > 10_000 || !hasScale(quantity)) {
+  if (quantity === undefined) {
     throw new DraftInputError(`Item ${number} needs a positive quantity up to 10,000 with no more than three decimal places.`);
   }
   if (!unit) throw new DraftInputError(`Choose a unit for item ${number}.`);
@@ -141,4 +149,9 @@ function scaled(text: string, item: number): number | null {
 
 function hasScale(value: number) {
   return Math.abs(value * 1000 - Math.round(value * 1000)) < 0.000001;
+}
+
+export function portionQuantity(text: string) {
+  const value = decimalValue(text);
+  return value !== undefined && value > 0 && value <= 10_000 && hasScale(value) ? value : undefined;
 }

@@ -46,6 +46,15 @@ test("kept photos need explicit consent and remain private across sessions and c
   assert.equal(writes.length, writesBefore, "selecting, clearing, and checking alone never uploads");
   assert.deepEqual(await listMeals(context, api), [], "there is no persisted photo or meal before Log");
   await keep.check();
+  await button("Recipe").click();
+  assert.equal(await field("Meal photo file").count(), 0, "recipe mode owns the only active picker");
+  await field("Recipe photo file").setInputFiles(replacement);
+  const recipeUrl = await assertImage(main.getByRole("img", { name: "Selected recipe photo" }), replacement);
+  assert.ok(await keep.isChecked(), "the recipe photo doesn’t change consent for the separate meal attachment");
+  await button("Meal photo").click();
+  assert.equal(await selected.getAttribute("src"), selectedUrl, "the meal attachment survives a scan-mode switch");
+  await assertReleased(page, recipeUrl);
+  assert.equal(writes.length, writesBefore, "switching scan modes and choosing a recipe photo does not upload");
 
   const confirms = `${api}/drafts/*/confirm`;
   const first = page.waitForResponse((response) =>
@@ -405,7 +414,7 @@ async function openManual(page, base, title) {
     "Meal name": title, "Food name": "Synthetic item", "Calories (kcal)": "90",
     "Carbs (g)": "10", "Protein (g)": "6", "Fat (g)": "3",
   })) await field(label).fill(value);
-  await page.getByRole("button", { name: "Use a photo", exact: true }).click();
+  await page.getByRole("button", { name: "Meal photo", exact: true }).click();
 }
 
 async function listMeals(context, api) {
