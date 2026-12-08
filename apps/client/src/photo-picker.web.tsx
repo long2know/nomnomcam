@@ -208,11 +208,11 @@ function attachment(file: File, format: Format, purpose: Purpose): PhotoAttachme
   };
 }
 
-export function PhotoPreview({ photo, compact, purpose = "meal", onError }: {
-  photo: PhotoAttachment; compact: boolean; purpose?: Purpose; onError: () => void;
+export function PhotoPreview({ photo, compact, thumbnail, purpose = "meal", onError }: {
+  photo: PhotoAttachment; compact: boolean; thumbnail?: boolean; purpose?: Purpose; onError: () => void;
 }) {
   return <img alt={`Selected ${purpose} photo`} src={photo.previewUrl} onError={onError}
-    style={{ display: "block", width: "100%", height: compact ? 144 : 218, objectFit: "contain" }} />;
+    style={{ display: "block", width: "100%", height: thumbnail ? 44 : compact ? 144 : 218, objectFit: "contain" }} />;
 }
 
 export function KeepPhotoChoice({ checked, disabled, onChange }: { checked: boolean; disabled: boolean; onChange: (checked: boolean) => void }) {

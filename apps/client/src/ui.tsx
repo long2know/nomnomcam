@@ -62,7 +62,7 @@ export function Action({ children, label, href, onPress, variant = "primary", cu
 
 export const accountHref = "/account" as const;
 
-export function focusInView(target: { focus: () => void } | null, block: "nearest" | "start" = "nearest") {
+export function focusInView(target: { focus: () => void } | null, block: "nearest" | "start" | "center" = "nearest") {
   if (!target) return;
   target.focus();
   if ("scrollIntoView" in target && typeof target.scrollIntoView === "function") {
@@ -89,7 +89,7 @@ export function SiteFrame({ children, badge, diary = false }: { children: ReactN
   }, [path]);
 
   return (
-    <ScrollView ref={scroll} style={styles.viewport}>
+    <ScrollView ref={scroll} style={styles.viewport} keyboardShouldPersistTaps="handled">
       <View role="banner" style={styles.banner}>
         <View style={[styles.bannerInner, compact && styles.compact, compact && styles.compactBanner]}>
           <View style={styles.identity}>

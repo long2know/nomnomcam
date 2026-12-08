@@ -835,8 +835,8 @@
     "/api/v1/drafts/{draftId}/chat": {
       "post": {
         "operationId": "proposeDiaryDraftEdit",
-        "summary": "Propose one scoped row edit or ask for clarification",
-        "description": "Read-only, no transcript or photo. Uses the local model by default or an explicitly selected GitHub Copilot text model. Optionally correct an unexpired server proposal for this account, draft and baseRevision; otherwise use the saved draft. Without an explicit intent, only clearly scoped single-row requests are eligible. Review the preview and explicitly PATCH at baseRevision to accept. The original draft remains unchanged.",
+        "summary": "Answer a meal question, propose one grounded row edit, or clarify",
+        "description": "Read-only, no transcript or photo. Uses the local model by default or an explicitly selected GitHub Copilot text model. Natural interpretation uses the current message and at most six candidate row labels with per-request handles. Optionally use an unexpired server proposal for this account, draft and baseRevision; otherwise use the saved draft. Answers can provide a model-written qualitative explanation or describe recorded draft facts. Only the server supplies nutrient and portion values; a label does not verify a food identity. Review an edit preview and explicitly PATCH at baseRevision to accept. The original draft remains unchanged.",
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/DraftId" },
@@ -1624,12 +1624,21 @@
         "properties": {
           "schemaVersion": { "const": "edit-proposal.v1" },
           "baseRevision": { "type": "integer", "minimum": 1 },
-          "decision": { "enum": ["proposal", "clarification"] },
+          "decision": { "enum": ["proposal", "clarification", "answer"] },
           "proposal": { "oneOf": [{ "$ref": "#/components/schemas/EditProposalV1" }, { "type": "null" }] },
           "preview": { "oneOf": [{ "$ref": "#/components/schemas/DiaryDocumentV1" }, { "type": "null" }] },
           "document": { "oneOf": [{ "$ref": "#/components/schemas/DiaryDocumentInputV1" }, { "type": "null" }] },
           "proposalToken": { "type": ["string", "null"], "maxLength": 8192 },
-          "question": { "oneOf": [{ "$ref": "#/components/schemas/InferenceQuestionV1" }, { "type": "null" }] }
+          "question": { "oneOf": [{ "$ref": "#/components/schemas/InferenceQuestionV1" }, { "type": "null" }] },
+          "answer": { "$ref": "#/components/schemas/MealAnswerV1" }
+        }
+      },
+      "MealAnswerV1": {
+        "description": "Present only on decision=answer. Plain, read-only qualitative explanation or recorded facts; any portion or nutrient values come from the saved or signed working document. No edit, proof or logging action.",
+        "type": "object", "additionalProperties": false, "required": ["message", "itemId"],
+        "properties": {
+          "message": { "type": "string", "maxLength": 600 },
+          "itemId": { "type": ["string", "null"] }
         }
       },
       "PhotoProposalV1": {

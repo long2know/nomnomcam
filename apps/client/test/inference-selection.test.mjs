@@ -13,6 +13,7 @@ test("selection is explicit and cannot decorate private reads, writes or lookali
   for (const [path, method] of [
     ["/api/v1/inference/availability", "POST"], ["/api/v1/inference/menu-photo", "GET"],
     ["/api/v1/drafts/d-1/confirm", "POST"], ["/api/v1/drafts/d-1", "PATCH"], ["/api/v1/foods/barcode", "GET"],
+    ["/api/v1/drafts/d-1/nutrition-review", "POST"],
     ["/api/v1/meals/photo-matches", "POST"], ["/api/v1/meals/search", "GET"], ["/api/v1/recipes/review", "POST"],
     ["/api/v1/drafts/../chat", "POST"], ["/api/v1/drafts/%2e%2e/chat", "POST"], ["/api/v1/account/copilot/models", "GET"],
   ]) assert.throws(() => inferenceHeaders(path, method, hosted), /invalid_inference_selection/, path);

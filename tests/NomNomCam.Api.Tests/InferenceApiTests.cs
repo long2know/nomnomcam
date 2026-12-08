@@ -1555,6 +1555,8 @@ public sealed partial class InferenceApiTests
         internal Func<InferenceCapability, CancellationToken, Task> Qualification = (_, _) => Task.CompletedTask;
         internal Func<EditScope, CancellationToken, Task<string>> Edit = (scope, _) =>
             Task.FromResult(PortionOperation(scope.ItemId!, scope.Portion!));
+        internal Func<MealTurn, CancellationToken, Task<string>> Interpret = (_, _) =>
+            throw new InvalidOperationException("The request unexpectedly reached language interpretation.");
         internal Func<ReadOnlyMemory<byte>, PhotoContext, CancellationToken, Task<string>> Photo = (_, _, _) =>
             Task.FromResult(Example("photo-proposal.v1"));
         internal Func<ReadOnlyMemory<byte>, ComparisonCandidates, CancellationToken, Task<string>> Review = (_, _, _) =>
@@ -1578,6 +1580,12 @@ public sealed partial class InferenceApiTests
             Interlocked.Increment(ref generations);
             LastEditDraft = draft;
             return Edit(context, cancellation);
+        }
+
+        public Task<string> InterpretMeal(OllamaProfile profile, MealTurn turn, CancellationToken cancellation)
+        {
+            Interlocked.Increment(ref generations);
+            return Interpret(turn, cancellation);
         }
 
         public Task<string> ReadMenuPhoto(OllamaProfile profile, ReadOnlyMemory<byte> image, CancellationToken cancellation) =>

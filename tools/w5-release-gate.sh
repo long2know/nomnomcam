@@ -83,6 +83,7 @@ for browser in chromium webkit; do
       inference) scenarios=(
         'photo and one-row edit review stay unlogged until one explicit confirmation'
         'meal chat answers from and revises an unapplied photo without writing'
+        'meal conversation copies turns and reviews sourced ranch calories without writing'
         'initial photo macros distinguish estimated and catalog nutrition from an unresolved sauce'
       );;
       kept-photo) scenarios=(

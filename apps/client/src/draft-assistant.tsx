@@ -1,19 +1,20 @@
-import { useEffect, useEffectEvent, useId, useRef, useState, type ComponentRef, type RefObject } from "react";
-import { ActivityIndicator, Platform, ScrollView, StyleSheet, View, useWindowDimensions, type TextInput } from "react-native";
+import { Fragment, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from "react";
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions, type TextInput } from "react-native";
+import { incomplete } from "./chat-breakdown";
+import { MealChatMessage } from "./chat-message";
 import { ChoiceField } from "./choice-field";
-import { DraftNutritionSummary, DraftRowNutrition } from "./draft-nutrition";
 import type { HistoryRange } from "./diary-routes";
-import { isMealBreakdownRequest, mealSnapshot, type MealSnapshot } from "./draft-chat";
-import { inferenceGuidance, isProposal, type answersForDraft, type ChatRequest, type DraftInference, type InferenceTool } from "./draft-inference";
+import { isMealBreakdownRequest, isNutritionLookupRequest, mealSnapshot } from "./draft-chat";
+import { inferenceGuidance, isProposal, nutritionChanges, type answersForDraft, type ChatRequest, type DraftInference, type InferenceTool, type NutritionChoice } from "./draft-inference";
 import { decimalValue, Field } from "./fields";
 import type { DiaryDraftV1, DraftChatContextV1, InferenceQuestionV1 } from "./generated/types.gen";
-import { formatNutrition, formatPortion, hasAiNutrition, nutrients, portionUnitLabel, type DisplayNutrition } from "./nutrition";
+import { formatNutrition, formatPortion, portionUnitLabel } from "./nutrition";
 import { PhotoMatches } from "./photo-matches";
 import { PhotoComparison } from "./photo-comparison";
 import { ModelSettings } from "./model-settings";
 import { selectionLabel } from "./inference-selection";
 import { PhotoPicker, PhotoPreview, type PhotoAttachment } from "./photo-picker";
-import { ProposalReview } from "./proposal-review";
+import { ChatProposal, ProposalReview, type ReviewActions } from "./proposal-review";
 import { createThemedStyles, usePalette } from "./appearance";
 import { radius, space } from "./tokens";
 import { Action, ActionGroup, Body, Caption, focusInView, Heading, Kicker, Message } from "./ui";
@@ -39,7 +40,8 @@ const progress = {
   photo: "Looking at your photo. This can take up to two minutes.",
   second: "Getting one second opinion. Your first review stays here.",
   reviewer: "Asking for an advisory. Your working review won’t change.",
-  chat: "Checking the requested edit…",
+  chat: "Checking your meal…",
+  nutrition: "Checking private food references…",
   apply: "Applying to the draft, not logging…",
 };
 
@@ -50,10 +52,24 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
   const [photoError, setPhotoError] = useState<string>();
   const { photo, photoAnswer } = inference;
   const toolIntro = useRef<ComponentRef<typeof View>>(null);
+  const workspace = useRef<ComponentRef<typeof View>>(null);
   const toolTitle = useId();
   const composer = useRef<ComponentRef<typeof TextInput>>(null);
   const focusChat = useRef<"intro" | "composer" | null>(null);
   const previousTool = useRef<InferenceTool | null>(null);
+
+  useEffect(() => {
+    if (Platform.OS !== "web" || tool !== "chat" || !(workspace.current instanceof HTMLElement)) return;
+    const panel = workspace.current;
+    // Keep an active composer while pressing a chat button. WebKit can restore its pre-focus
+    // scroll position on mousedown blur, moving the button away before the actual click.
+    const keepCursor = (event: MouseEvent) => {
+      if (event.button === 0 && document.activeElement === composer.current && event.target instanceof Element &&
+          event.target.closest("button,[role=button]")) event.preventDefault();
+    };
+    panel.addEventListener("mousedown", keepCursor);
+    return () => panel.removeEventListener("mousedown", keepCursor);
+  }, [tool]);
 
   useEffect(() => {
     if (tool !== "chat") focusChat.current = null;
@@ -62,7 +78,8 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
     if (tool === "chat" && !locked && !inference.working && focusChat.current) {
       const target = focusChat.current;
       focusChat.current = null;
-      if (reviewing !== "chat") focusInView(target === "composer" ? composer.current ?? toolIntro.current : toolIntro.current);
+      if (target === "composer" && composer.current) focusInView(composer.current, "center");
+      else focusInView(toolIntro.current);
     }
   }, [tool, locked, reviewing, inference.working, inference.notice]);
 
@@ -104,17 +121,31 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
     onDismiss: () => { focusChat.current = reviewing === "chat" ? "composer" : null; inference.dismiss(reviewing); },
   } : undefined;
   const previewError = () => setPhotoError("This browser couldn’t preview the photo. Try a different still image.");
+  const activity = inference.working && (
+    <View style={styles.progress} role="status" aria-live="polite">
+      <ActivityIndicator size="small" color={color.brandForeground} accessibilityElementsHidden aria-hidden />
+      <View style={styles.flex}><Caption>{progress[inference.working]}</Caption></View>
+      {inference.working !== "apply" && inference.working !== "availability" &&
+        <Action variant="nav" onPress={() => {
+          focusChat.current = tool === "chat" ? "composer" : null;
+          inference.cancel();
+        }}>Cancel request</Action>}
+    </View>);
 
   return (
-    <View testID="draft-tools" style={tool ? styles.workspace : styles.hidden}>
+    <View ref={workspace} testID="draft-tools" style={tool ? styles.workspace : styles.hidden}>
       {tool && (
         <View ref={toolIntro} tabIndex={-1} aria-labelledby={toolTitle} style={[styles.intro, wide && styles.introWide]}>
-          <Kicker>Optional · {control.selection ? selectionLabel(control.selection) : "Configure GitHub Copilot"}</Kicker>
-          <Heading level={2} id={toolTitle}>{tool === "chat" ? "Chat about this meal" : "Add from a photo"}</Heading>
-          {tool === "chat" && <Caption>Ask about the foods and nutrition shown here, or describe one correction at a time.</Caption>}
+          {tool === "photo" && <Kicker>{`Optional · ${control.selection ? selectionLabel(control.selection) : "Configure GitHub Copilot"}`}</Kicker>}
+          <View style={styles.header}>
+            <Heading level={2} id={toolTitle}>{tool === "chat" ? "Meal chat" : "Add from a photo"}</Heading>
+            {tool === "chat" && inference.conversation.length > 0 &&
+              <Action variant="nav" disabled={switchingDisabled} onPress={() => { focusChat.current = "composer"; inference.newChat(); }}>New chat</Action>}
+          </View>
+          {tool === "chat" && <Caption>Private to this tab · Not logged</Caption>}
         </View>
       )}
-      <View style={styles.bench}>
+      <View style={tool === "chat" ? styles.chatBench : styles.bench}>
           {tool === "photo" && (
             <View style={[styles.photoLayout, wide && !!photo && styles.photoLayoutWide]}>
               <View style={[styles.stack, wide && !!photo && styles.left]}>
@@ -152,22 +183,22 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
             </View>
           )}
           {tool === "chat" && photo && (
-            <View style={[styles.stack, wide && styles.split]}>
+            <View style={styles.attachment}>
               <View style={[styles.photoMat, styles.thumbnail]}>
-                <PhotoPreview key={photo.previewUrl} photo={photo} compact onError={previewError} />
+                <PhotoPreview key={photo.previewUrl} photo={photo} compact thumbnail onError={previewError} />
               </View>
-              <View style={[styles.copy, wide && styles.left]}>
-                <Caption>Photo reference · Only in this tab. The image is not sent with chat.</Caption>
-                <Action variant="secondary" disabled={switchingDisabled} onPress={() => chooseTool("photo")}>
+              <View style={styles.attachmentText}>
+                <Action variant="nav" disabled={switchingDisabled} onPress={() => chooseTool("photo")}>
                   {photoAnswer ? "Review original photo" : "View selected photo"}
                 </Action>
+                <Caption>Not sent with chat</Caption>
                 {photoError && <Message error>{photoError}</Message>}
               </View>
             </View>
           )}
-          <ChatEditor key={`${draft?.draftId}:${draft?.revision}:${dirty}:${blocked}`} draft={draft} answers={answers}
+          <ChatEditor key={`${draft?.draftId}:${draft?.revision}:${dirty}:${blocked}:${inference.thread}`} draft={draft} answers={answers}
             visible={tool === "chat"} modelUnavailable={status?.available === false || !control.ready} fieldsLocked={locked}
-            dirty={dirty} blocked={blocked} wide={wide} inference={inference} composer={composer} />
+            dirty={dirty} blocked={blocked} wide={wide} inference={inference} composer={composer} reviewActions={reviewActions} activity={activity} />
           {tool && (
             <View style={styles.stack}>
           {tool === "photo" && photoQuestion && (
@@ -177,19 +208,9 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
               <Question question={photoQuestion} />
             </View>
           )}
-          {inference.working && (
-            <View style={styles.progress} role="status" aria-live="polite">
-              <ActivityIndicator size="small" color={color.brandForeground} accessibilityElementsHidden aria-hidden />
-              <View style={styles.flex}><Caption>{progress[inference.working]}</Caption></View>
-              {(inference.working === "photo" || inference.working === "second" || inference.working === "reviewer" || inference.working === "chat") &&
-                <Action variant="secondary" onPress={() => {
-                  focusChat.current = tool === "chat" ? "composer" : null;
-                  inference.cancel();
-                }}>Cancel request</Action>}
-            </View>
-          )}
+          {tool === "photo" && activity}
           {status && !status.available && <Message>{inferenceGuidance(status.code)} Manual entry is below.</Message>}
-          {status?.available && !inference.working && !notice?.error && <Message>Local Ollama is ready.</Message>}
+          {tool === "photo" && status?.available && !inference.working && !notice?.error && <Message>Local Ollama is ready.</Message>}
           {tool === "photo" && notice && <Message error={notice.error}>{notice.text}</Message>}
           {!control.hosted && !inference.working && (!status?.available || notice?.error) &&
             <Action variant="nav" disabled={locked} onPress={() => void inference.check(tool)}>
@@ -200,8 +221,6 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
               onChat={() => chooseTool("chat", true)} chatDisabled={switchingDisabled} />}
           {tool === "photo" && draft && photo && <PhotoComparison key={photo.previewUrl} draft={draft} inference={inference}
             disabled={locked} blocked={dirty || !!blocked} onChat={() => chooseTool("chat", true)} />}
-          {tool === "chat" && answers.chat && draft && reviewActions &&
-            <ProposalReview answer={answers.chat} draft={draft} actions={reviewActions} />}
             </View>
           )}
       </View>
@@ -220,10 +239,10 @@ const choices: { value: Intent | "auto"; label: string }[] = [
   { value: "addItem", label: "Add food" }, { value: "removeItem", label: "Remove food" },
 ];
 
-function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, dirty, blocked, wide, inference, composer }: {
+function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, dirty, blocked, wide, inference, composer, reviewActions, activity }: {
   draft?: DiaryDraftV1; answers: Props["answers"]; visible: boolean; modelUnavailable: boolean; fieldsLocked: boolean;
   dirty: boolean; blocked: Props["blocked"]; wide: boolean;
-  inference: DraftInference; composer: RefObject<ComponentRef<typeof TextInput> | null>;
+  inference: DraftInference; composer: RefObject<ComponentRef<typeof TextInput> | null>; reviewActions?: ReviewActions; activity: ReactNode;
 }) {
   const styles = useStyles();
   const [advanced, setAdvanced] = useState(false);
@@ -237,6 +256,9 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
     inference.setComposerText(text);
   };
   const log = useRef<ComponentRef<typeof ScrollView>>(null);
+  const atBottom = useRef(true);
+  const lastOffset = useRef(0);
+  const { width, height } = useWindowDimensions();
   const { question } = answers;
   const basis = answers.chat ?? answers.photo;
   const [submittedBasis, setSubmittedBasis] = useState<{ basis: typeof basis }>();
@@ -251,17 +273,14 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
   const correctionBlock = blocked === "draft" ? "Reload the saved draft before asking for a correction."
     : blocked === "meal" ? "Open the current meal before asking for a correction."
       : dirty ? "Save your manual edits to an unlogged draft before asking for a correction."
-        : !draft || (!basis && !rows.length) ? originalOnly
-          ? "The original photo is read-only. Analyze the photo again or add and save a food before asking for a correction."
-          : "Analyze a photo or add and save a food before asking for a correction."
-          : submittedBasis && submittedBasis.basis !== basis ? "The preview changed. Edit your message for the new preview before sending it again."
+        : submittedBasis && submittedBasis.basis !== basis ? "The preview changed. Edit your message for the new preview before sending it again."
             : undefined;
   const selected = rows.find((row) => row.id === selectedId);
   const portionQuestion = question?.code === "need_portion" && !!question.units?.length ? question : undefined;
   const target = rows.find((row) => row.id === portionQuestion?.itemId);
   const measure = !!portionQuestion && (target || portionQuestion.itemId === null && intent === "addItem");
   const controlsLocked = fieldsLocked || !!inference.working;
-  const correctionsDisabled = controlsLocked || !!correctionBlock || modelUnavailable;
+  const correctionsDisabled = controlsLocked || !!correctionBlock || !!draft && modelUnavailable;
   const notice = inference.notice?.tool === "chat" || inference.notice?.tool === "all" ? inference.notice : undefined;
   const send = (request: ChatRequest, display = request.message) => {
     if (!visible || !draft || correctionsDisabled || submitting.current || !request.message) return;
@@ -269,7 +288,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
       const sentText = unsent.current;
       submitting.current = true;
       setSubmittedBasis({ basis });
-      focusInView(composer.current);
+      composer.current?.focus();
       void inference.chat(draft, request, display, basis).then((answered) => {
         if (answered && unsent.current === sentText) {
           updateMessage("");
@@ -278,19 +297,38 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
       }).finally(() => { submitting.current = false; });
     });
   };
+  const lookup = inference.lookup;
+  const activeLookup = !dirty && !blocked && draft && lookup && lookup.draftId === draft.draftId &&
+    lookup.revision === draft.revision && lookup.basis === basis ? lookup : undefined;
+  const calculate = (text: string, fromComposer: boolean, choice?: NutritionChoice) => {
+    if (!visible || controlsLocked || submitting.current || choice && !activeLookup) return;
+    if (!draft || dirty || blocked || current.source === "original-photo" || !choice && !current.document?.items.some(incomplete)) {
+      if (inference.answerMeal(text, current) && fromComposer) { updateMessage(""); setSubmittedBasis(undefined); }
+      return;
+    }
+    const sent = unsent.current;
+    submitting.current = true;
+    if (fromComposer) setSubmittedBasis({ basis });
+    void inference.nutritionReview(draft, text, current, basis, choice).then((answered) => {
+      if (answered && fromComposer && unsent.current === sent) { updateMessage(""); setSubmittedBasis(undefined); }
+    }).finally(() => { submitting.current = false; });
+  };
   const request = () => {
     const text = unsent.current.trim();
     if (!visible || controlsLocked || submitting.current || !text) return;
-    if (isMealBreakdownRequest(text)) {
+    if (isNutritionLookupRequest(text)) { calculate(text, true); return; }
+    if (isMealBreakdownRequest(text) || !draft) {
       if (inference.answerMeal(text, snapshot())) {
         updateMessage("");
         setSubmittedBasis(undefined);
-        focusInView(composer.current);
+        composer.current?.focus();
       }
       return;
     }
-    const previousOperation = answers.chat?.reply.proposal?.operations[0];
-    const prevTarget = previousOperation?.kind === "setPortion" ? previousOperation.itemId : undefined;
+    const previousOperation = answers.chat?.kind === "edit" ? answers.chat.reply.proposal?.operations[0] : undefined;
+    const changed = answers.chat?.kind === "nutrition" ? nutritionChanges(answers.chat) : [];
+    const prevTarget = previousOperation?.kind === "setPortion" || previousOperation?.kind === "replaceFood" ?
+      previousOperation.itemId : changed.length === 1 ? changed[0].id : undefined;
     const followUpTarget = portionReply.test(text.replace(portionReference, "")) ? target?.id ?? prevTarget : undefined;
     const selectedItemId = intent === "addItem" ? undefined : selected?.id ?? followUpTarget;
     send({ message: text, ...(intent || selectedItemId ? { context: { intent, selectedItemId } } : {}) });
@@ -335,61 +373,94 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
       input.removeEventListener("beforeinput", beforeInput);
     };
   }, [composer, visible]);
+  useEffect(() => {
+    if (Platform.OS !== "web" || !visible) return;
+    const input = composer.current;
+    if (!(input instanceof HTMLTextAreaElement)) return;
+    input.style.height = "auto";
+    input.style.height = `${Math.min(140, input.scrollHeight + 4)}px`;
+  }, [composer, visible, message, width]);
+  const lastMessageId = inference.conversation.at(-1)?.id;
+  useLayoutEffect(() => {
+    if (visible && atBottom.current) log.current?.scrollToEnd({ animated: false });
+  }, [visible, lastMessageId]);
 
   if (!visible) return null;
-
+  const { conversation } = inference;
+  const reviewEntry = answers.chat && conversation.findLast((entry) => entry.speaker === "assistant" && entry.proposed &&
+    entry.snapshot?.document === answers.chat?.reply.preview);
+  const review = answers.chat && reviewActions ? <ChatProposal answer={answers.chat} actions={reviewActions} expanded={!reviewEntry} /> : null;
+  const missing = current.document?.items.filter(incomplete).length ?? 0;
+  const model = inference.models.forOperation("chat");
+  const measuredControls = portionQuestion && measure && (
+    <View style={styles.copy}>
+      <Caption>{target ? `Portion question for ${target.name} · ${formatPortion(target.portion.quantity, target.portion.unit)} in ${basis ? "the preview" : "the saved draft"}. Reply with a measured amount or use these controls.`
+        : "Name the food to add in the message field before reviewing this amount."}</Caption>
+      <MeasuredPortion key={`${portionQuestion.itemId}:${portionQuestion.suggestedPortion?.unit}`} question={portionQuestion}
+        disabled={correctionsDisabled} submitDisabled={!target && !message.trim()} wide={wide}
+        onSubmit={(quantity, unit) => send({
+          message: target ? String(quantity) : message.trim(),
+          context: { intent: target ? "setPortion" : "addItem", ...(target ? { selectedItemId: target.id } : {}), portion: { quantity, unit } },
+        }, target ? formatPortion(quantity, unit) : `${message.trim()} · ${formatPortion(quantity, unit)}`)} />
+    </View>);
   return (
-    <View style={styles.stack}>
-      <Caption>Food and nutrition questions use the displayed totals without a model call. Corrections use your working preview or saved draft and your new message, not the photo. Recent messages stay in this tab and aren’t sent as history.</Caption>
-      {basis && <Caption>{`Using ${answers.chat ? "Chat preview" : inference.reviews.selected ? "estimate B" : "estimate A"} · ${selectionLabel(basis.selection)} · Not applied`}</Caption>}
-      <Caption>Keep refining the preview or choose Apply to draft when ready. It doesn’t log a meal.</Caption>
-      {inference.conversation.length > 0 && (
-        <ScrollView ref={log} role="log" aria-label="Recent meal conversation" tabIndex={0}
-          style={styles.chatLog} contentContainerStyle={styles.stack}
-          onContentSizeChange={() => log.current?.scrollToEnd({ animated: false })}>
-          {inference.conversation.map((entry) => (
-            <View key={entry.id} style={styles.exchange} testID={`meal-chat-${entry.speaker}`}>
-              <Kicker>{entry.speaker === "you" ? "You" : "Assistant"}</Kicker>
-              {entry.speaker === "assistant" && (entry.selection ? <Caption>{selectionLabel(entry.selection)}</Caption> :
-                entry.breakdown && <Caption>Notebook calculation · No model call</Caption>)}
-              {entry.speaker === "assistant" && entry.question && entry.question === question
-                ? <Question question={entry.question} /> : entry.text && <Body>{entry.text}</Body>}
-              {entry.speaker === "assistant" && entry.snapshot &&
-                <ChatNutrition snapshot={entry.snapshot} breakdown={entry.breakdown} />}
-            </View>
-          ))}
+    <View style={styles.stack} testID="meal-chat-workspace">
+      {current.document && <View style={styles.context} testID="chat-draft-totals">
+        <Text role="heading" aria-level={3} style={styles.contextTitle}>{current.title}</Text>
+        <Caption>{missing ? `${missing} ${missing === 1 ? "food needs" : "foods need"} a reference or portion` :
+          current.document.items.length ? formatNutrition(current.document.totals.kcalMilli, "kcal") : "No foods in this preview"}</Caption>
+      </View>}
+      {answers.photo && !answers.chat &&
+        <Caption>{`Using ${inference.reviews.selected ? "estimate B" : "estimate A"} · ${selectionLabel(answers.photo.selection)} · Not applied`}</Caption>}
+      <View style={styles.conversationPanel}>
+        <ScrollView ref={log} role="log" aria-label="Recent meal conversation" tabIndex={0} keyboardShouldPersistTaps="handled"
+          style={[styles.chatLog, { maxHeight: Math.max(140, Math.min(460, height * (wide ? 0.5 : 0.42))) }]} contentContainerStyle={styles.thread}
+          scrollEventThrottle={16}
+          onScroll={({ nativeEvent: e }) => {
+            const y = e.contentOffset.y;
+            if (e.contentSize.height - y - e.layoutMeasurement.height <= 24) atBottom.current = true;
+            // A late scroll event can see a newly appended reply's height. Only moving up
+            // leaves follow mode; content growing below the viewport is not a reader gesture.
+            else if (y < lastOffset.current) atBottom.current = false;
+            lastOffset.current = y;
+          }}
+          onContentSizeChange={() => { if (atBottom.current) log.current?.scrollToEnd({ animated: false }); }}>
+          {!conversation.length && <View style={styles.welcome}>
+            <Heading level={3}>{current.document?.items.length ? "What would you like to check?" : "Start with what’s on your plate"}</Heading>
+            <Caption>{current.document?.items.length ? "Try “How many calories?” or tell me which food looks wrong." :
+              "Analyze a photo or save a food to give the notebook something to work with."}</Caption>
+          </View>}
+          {conversation.map((entry) => <Fragment key={entry.id}>
+            <MealChatMessage entry={entry} canChoose={!!activeLookup && entry.speaker === "assistant" && entry.nutrition === activeLookup.details}
+              disabled={controlsLocked} onUse={(choice, text) => calculate(text, false, choice)}>
+              {entry.speaker === "assistant" && entry.question === portionQuestion && measuredControls}
+            </MealChatMessage>
+            {entry.id === reviewEntry?.id && review}
+          </Fragment>)}
+          {review && !reviewEntry && review}
+          {measure && !conversation.some((entry) => entry.speaker === "assistant" && entry.question === portionQuestion) && measuredControls}
         </ScrollView>
-      )}
-      {notice && <Message error={notice.error}>{notice.text}</Message>}
-      {notice?.error && submittedBasis && !correctionBlock && message.trim() &&
-        <Caption>Your message is still here. Send again when you’re ready.</Caption>}
-      {portionQuestion && measure && (
-        <View style={styles.exchange}>
-          <Caption>{target ? `Portion question for ${target.name} · ${formatPortion(target.portion.quantity, target.portion.unit)} in ${basis ? "the preview" : "the saved draft"}. Reply with a measured amount or use these controls.`
-            : "Name the food to add in the message field before reviewing this amount."}</Caption>
-          <MeasuredPortion question={portionQuestion} disabled={correctionsDisabled} submitDisabled={!target && !message.trim()} wide={wide}
-            onSubmit={(quantity, unit) => send({
-              message: target ? String(quantity) : message.trim(),
-              context: {
-                intent: target ? "setPortion" : "addItem",
-                ...(target ? { selectedItemId: target.id } : {}),
-                portion: { quantity, unit },
-              },
-            }, target ? formatPortion(quantity, unit) : `${message.trim()} · ${formatPortion(quantity, unit)}`)} />
+        <View style={styles.composer} testID="meal-chat-composer">
+          {activity}
+          {notice && <Message error={notice.error}>{notice.text}</Message>}
+          {notice?.error && submittedBasis && !correctionBlock && message.trim() &&
+            <Caption>Your message is still here. Send again when you’re ready.</Caption>}
+          <Field label="Meal message" inputRef={composer} maxLength={600} editable={!fieldsLocked} multiline numberOfLines={1} autoGrow
+            placeholder="Ask about this meal…" enterKeyHint="send" submitBehavior={Platform.OS === "web" ? undefined : "submit"}
+            onSubmitEditing={Platform.OS === "web" ? undefined : request}
+            value={message} onChangeText={(text) => { setSubmittedBasis(undefined); updateMessage(text); }} />
+          <View style={styles.toolbar}>
+            <Action variant="secondary" disabled={controlsLocked} onPress={() => calculate("Calculate nutrition", false)}>Calculate nutrition</Action>
+            <Action onPress={request} disabled={controlsLocked || !message.trim() ||
+              correctionsDisabled && !isMealBreakdownRequest(message)}>Send</Action>
+          </View>
+          {Platform.OS === "web" && <Caption>Enter to send · Shift+Enter for a new line</Caption>}
+          {originalOnly && !rows.length && <Caption>The original photo is read-only. Analyze the photo again or add and save a food for a new estimate.</Caption>}
+          {correctionBlock && <Caption>{correctionBlock}</Caption>}
         </View>
-      )}
-      <ModelSettings control={inference.models.forOperation("chat")} disabled={controlsLocked} />
-      <Field label="Meal message" inputRef={composer} maxLength={600} editable={!controlsLocked} multiline
-        enterKeyHint="send" submitBehavior={Platform.OS === "web" ? undefined : "submit"}
-        onSubmitEditing={Platform.OS === "web" ? undefined : request}
-        hint={Platform.OS === "web" ? "Enter to send; Shift+Enter for a new line. Try “What about macros?” or describe a correction."
-          : "Ask about the meal’s nutrition or describe a correction."}
-        value={message} onChangeText={(text) => { setSubmittedBasis(undefined); updateMessage(text); }} />
-      {correctionBlock && <Caption>{correctionBlock}</Caption>}
+      </View>
       <ActionGroup>
-        <Action onPress={request} disabled={controlsLocked || !message.trim() ||
-          correctionsDisabled && !isMealBreakdownRequest(message)}>Send</Action>
-        <Action variant="secondary" selected={advanced} disabled={correctionsDisabled}
+        <Action variant="nav" selected={advanced} disabled={controlsLocked}
           onPress={() => {
             if (advanced) {
               if (intent || selected) inference.clearChatQuestion();
@@ -425,46 +496,8 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
           )}
         </View>
       )}
-      <View style={styles.copy}>
-        {current.document?.items.length
-          ? <DraftNutritionSummary title={current.title} document={current.document} testID="chat-draft-totals"
-              readOnly={current.source === "original-photo"} announce />
-          : current.document && <Body>No foods in the working preview.</Body>}
-        <Caption>{current.description}</Caption>
-      </View>
-    </View>
-  );
-}
-
-const nutritionLine = (nutrition: DisplayNutrition) => nutrients.map(({ key, label, unit }) =>
-  `${label}: ${formatNutrition(nutrition[key], unit)}`).join(" · ");
-
-function ChatNutrition({ snapshot, breakdown }: { snapshot: MealSnapshot; breakdown?: boolean }) {
-  const styles = useStyles();
-  const { document, title, description } = snapshot;
-  if (!document) return <Body>{description}</Body>;
-  const included = document.items.filter((row) => row.included);
-  const excluded = document.items.filter((row) => !row.included);
-  const partial = included.some((row) => Object.values(row.nutrition).some((value) => value === null));
-  return (
-    <View style={styles.copy} testID="meal-chat-nutrition">
-      <Body>{title}</Body>
-      <Caption>{description}</Caption>
-      {breakdown && included.map((row) => (
-        <View key={row.id} style={styles.copy} testID="meal-chat-included-food">
-          <Body>{row.name} · {formatPortion(row.portion.quantity, row.portion.unit)}{row.origins.portion.kind === "estimated" ? " estimated" : ""}</Body>
-          {hasAiNutrition(row) || Object.values(row.nutrition).some((value) => value === null)
-            ? <DraftRowNutrition row={row} /> : <Caption>{nutritionLine(row.nutrition)}</Caption>}
-        </View>
-      ))}
-      {breakdown && excluded.length > 0 && <>
-        <Kicker>Excluded from totals</Kicker>
-        {excluded.map((row) => <Caption key={row.id}>{row.name} · {formatPortion(row.portion.quantity, row.portion.unit)}</Caption>)}
-      </>}
-      {!document.items.length ? <Body>No foods in this preview.</Body>
-        : partial || !included.length || included.some(hasAiNutrition)
-          ? <DraftNutritionSummary title="Meal total" document={document} readOnly={snapshot.source === "original-photo"} />
-          : <Body>Total · {nutritionLine(document.totals)}</Body>}
+      <ModelSettings control={model} disabled={controlsLocked} />
+      <Caption>Chat uses the current meal and your new message, not the photo or transcript. Calculate nutrition never contacts a model.</Caption>
     </View>
   );
 }
@@ -516,6 +549,10 @@ const useStyles = createThemedStyles((color) => StyleSheet.create({
   introWide: { padding: space.xl },
   bench: { gap: space.l, padding: space.l, borderTopWidth: 1, borderColor: color.subtleStroke,
     borderBottomLeftRadius: radius.large, borderBottomRightRadius: radius.large },
+  chatBench: { gap: space.m, paddingHorizontal: space.m, paddingBottom: space.m },
+  header: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space.s },
+  attachment: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.s },
+  attachmentText: { flex: 1, minWidth: 125, gap: 2, alignItems: "flex-start" },
   copy: { gap: space.xs, minWidth: 0 },
   stack: { gap: space.m, minWidth: 0 },
   hidden: { display: "none" },
@@ -528,11 +565,18 @@ const useStyles = createThemedStyles((color) => StyleSheet.create({
     justifyContent: "center", minWidth: 0, backgroundColor: color.paper, padding: space.s,
     borderRadius: radius.medium, borderWidth: 1, borderColor: color.subtleStroke,
   },
-  thumbnail: { width: "100%", maxWidth: 240 },
+  thumbnail: { width: 64, padding: 2 },
   progress: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", padding: space.m, gap: space.s,
     backgroundColor: color.paper, borderRadius: radius.medium },
   flex: { flexGrow: 1, flexShrink: 1, minWidth: 110 },
-  chatLog: { maxHeight: 240, flexGrow: 0 },
-  exchange: { padding: space.m, gap: space.s, borderRadius: radius.medium, backgroundColor: color.paper },
+  context: { flexDirection: "row", flexWrap: "wrap", gap: space.s, alignItems: "baseline" },
+  contextTitle: { fontWeight: "600", fontSize: 14, color: color.neutralForeground1 },
+  conversationPanel: { minWidth: 0, backgroundColor: color.paper, borderColor: color.subtleStroke, borderWidth: 1, borderRadius: radius.large },
+  chatLog: { minHeight: 88, flexGrow: 0 },
+  thread: { gap: space.l, padding: space.m },
+  welcome: { gap: space.s, paddingVertical: space.m },
+  composer: { gap: space.s, padding: space.m, backgroundColor: color.neutralBackground1, borderTopColor: color.subtleStroke,
+    borderTopWidth: 1, borderBottomLeftRadius: radius.large, borderBottomRightRadius: radius.large },
+  toolbar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: space.s },
   question: { gap: space.xs },
 }));
