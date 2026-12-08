@@ -172,7 +172,7 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   assert.ok(!watch.some(({ path }) => path.endsWith("/inference/availability")), "no inference probes on diary load");
 
   await field("Meal name").fill("Lunch tray");
-  await main.getByText(/Only Analyze sends the photo/).waitFor();
+  await main.getByText(/Analyze sends the photo to the local model without keeping it/).waitFor();
   const choose = async (button, input, selected, keyboard = false) => {
     const chooser = page.waitForEvent("filechooser");
     if (keyboard) {
@@ -640,6 +640,7 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
     "neither review nor conversation is saved to browser storage");
   await dayUnchanged();
   const confirm = response(`${draftPath}/confirm`, "POST", 200);
+  assert.ok(!(await field("Keep photo with logged meal").isChecked()), "analyzed photos are not kept by default");
   await button("Log meal").click();
   const receipt = await confirm;
   await assertSameOrigin(receipt, origin);
@@ -649,6 +650,10 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   const finalDay = await read(diary);
   assert.equal(finalDay.mealCount, 1);
   assert.deepEqual(finalDay.totals, finalProposal.preview.totals);
+  const { mealId } = await receipt.json();
+  assert.notEqual((await read(`/meals/${mealId}`)).hasPhoto, true);
+  assert.equal((await context.request.get(`${apiBase}/meals/${mealId}/photo`)).status(), 404,
+    "analyzing and reviewing the original photo do not retain it with a default Log");
   assert.equal(confirms().length, 1);
   assert.ok(await photoReleased(page, selectedUrl), "confirming the meal releases the original photo URL");
   assert.equal(await review.count() + await preview.count() + await conversation.count(), 0);

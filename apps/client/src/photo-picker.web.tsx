@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
 import { usePalette } from "./appearance";
-import type { AnalyzeDiaryDraftPhotoData } from "./generated/types.gen";
+import type { DiaryDraftPhotoConfirmationV1, PutDiaryMealPhotoData } from "./generated/types.gen";
 import type { PhotoAttachment, PhotoPickerProps } from "./photo-picker";
 import { radius, space, webFocus } from "./tokens";
 import { Action, ActionGroup, Caption, focusInView, Message } from "./ui";
@@ -44,7 +44,7 @@ export function PhotoPicker({ hasPhoto, disabled, children, onClear, onChoose }:
   const choose = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = "";
-    if (!file) return;
+    if (disabled || !file) return;
     clearPaste();
     const result = validate(file);
     if (result.format) onChoose(attachment(file, result.format));
@@ -178,15 +178,20 @@ function matchesHeader(bytes: Uint8Array, format: Format) {
 
 function attachment(file: File, format: Format): PhotoAttachment {
   const previewUrl = URL.createObjectURL(file);
+  const form = (image: PutDiaryMealPhotoData["body"]["image"], revision?: number) => {
+    const multipart = new FormData();
+    if (revision !== undefined) multipart.append("baseRevision", String(revision));
+    const type = format === "jpg" ? "image/jpeg" : `image/${format}`;
+    multipart.append("image", image.type ? image : image.slice(0, image.size, type), `meal-photo.${format}`);
+    return multipart;
+  };
   return {
     previewUrl,
     upload(baseRevision) {
-      const { image, baseRevision: revision }: AnalyzeDiaryDraftPhotoData["body"] = { image: file, baseRevision };
-      const multipart = new FormData();
-      multipart.append("baseRevision", String(revision));
-      multipart.append("image", image, `meal-photo.${format}`);
-      return { method: "POST", multipart };
+      const { image, baseRevision: revision }: DiaryDraftPhotoConfirmationV1 = { image: file, baseRevision };
+      return { method: "POST", multipart: form(image, revision) };
     },
+    mealUpload: () => ({ method: "PUT", multipart: form(file) }),
     release: () => URL.revokeObjectURL(previewUrl),
   };
 }
@@ -194,4 +199,24 @@ function attachment(file: File, format: Format): PhotoAttachment {
 export function PhotoPreview({ photo, compact, onError }: { photo: PhotoAttachment; compact: boolean; onError: () => void }) {
   return <img alt="Selected meal photo" src={photo.previewUrl} onError={onError}
     style={{ display: "block", width: "100%", height: compact ? 144 : 218, objectFit: "contain" }} />;
+}
+
+export function KeepPhotoChoice({ checked, disabled, onChange }: { checked: boolean; disabled: boolean; onChange: (checked: boolean) => void }) {
+  const descriptionId = useId();
+  const color = usePalette();
+  const [focused, setFocused] = useState(false);
+  return (
+    <div>
+      <label style={{ display: "flex", alignItems: "center", gap: space.s, minHeight: 44,
+        color: color.neutralForeground1, cursor: disabled ? "default" : "pointer" }}>
+        <input type="checkbox" checked={checked} disabled={disabled} aria-describedby={descriptionId}
+          onChange={(event) => onChange(event.currentTarget.checked)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+          style={{ margin: 0, width: 20, height: 20, flexShrink: 0, ...(focused && webFocus(color)) }} />
+        <span>Keep photo with logged meal</span>
+      </label>
+      <div id={descriptionId}>
+        <Caption>Off by default. Check this and choose Log meal to keep a sanitized copy on your private server.</Caption>
+      </div>
+    </div>
+  );
 }

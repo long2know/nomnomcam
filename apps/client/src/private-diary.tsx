@@ -5,6 +5,7 @@ import { DiaryNotice, MealRow } from "./diary";
 import { diaryError } from "./diary-requests";
 import { type HistoryRange, mealHref } from "./diary-routes";
 import type { DiaryMealSummaryV1 } from "./generated/types.gen";
+import { MealPhotoThumbnail } from "./meal-photo";
 import { useSession } from "./session";
 import { space } from "./tokens";
 import { Action, ActionGroup, Body, Caption, Heading, LedgerSection, Message, Page, accountHref } from "./ui";
@@ -35,8 +36,8 @@ export function DiaryReadNotice({ loading, error, retry }: { loading: boolean; e
   return <DiaryNotice kind="unavailable" detail={diaryError(error)} action={<Action onPress={retry}>Try again</Action>} />;
 }
 
-export function MealSummaries({ meals, range, groupByDate = false, children }: {
-  meals: readonly DiaryMealSummaryV1[]; range?: HistoryRange; groupByDate?: boolean; children?: ReactNode;
+export function MealSummaries({ meals, range, groupByDate = false, showMealPhotos = false, children }: {
+  meals: readonly DiaryMealSummaryV1[]; range?: HistoryRange; groupByDate?: boolean; showMealPhotos?: boolean; children?: ReactNode;
 }) {
   const groups = new Map<string, DiaryMealSummaryV1[]>();
   for (const meal of meals) {
@@ -56,7 +57,8 @@ export function MealSummaries({ meals, range, groupByDate = false, children }: {
             {entries.map((meal) => (
               <MealRow key={meal.mealId} title={meal.title}
                 detail={`${formatEntryTime(meal.eatenAtUtc, meal.entryTimeZone)} · ${meal.entryTimeZone}`}
-                nutrition={meal.totals} href={mealHref(meal.mealId, range)} />
+                nutrition={meal.totals} href={mealHref(meal.mealId, range)}
+                action={showMealPhotos && meal.hasPhoto ? <MealPhotoThumbnail mealId={meal.mealId} title={meal.title} /> : undefined} />
             ))}
           </View>
         </LedgerSection>

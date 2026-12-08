@@ -76,7 +76,7 @@ function HistoryEntries({ first, range }: { first: ListDiaryMealsResponse; range
 
   if (!page.meals.length) return <DiaryNotice kind="empty" detail="No confirmed meals match these dates." />;
   return (
-    <MealSummaries meals={page.meals} range={range} groupByDate>
+    <MealSummaries meals={page.meals} range={range} groupByDate showMealPhotos>
       {failure ? <Message error>{diaryError(failure)}</Message> : null}
       {page.nextCursor && <Action variant="secondary" onPress={loadMore} disabled={pending}>{pending ? "Loading…" : "Load more"}</Action>}
     </MealSummaries>

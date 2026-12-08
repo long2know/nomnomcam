@@ -16,13 +16,25 @@ import type {
 } from "./generated/types.gen";
 import { EatenAtEditor, ManualItemEditor } from "./meal-editor";
 import { MenuPhotoLookup } from "./menu-photo-lookup";
+import { rejectedPhotoUpload } from "./meal-photo-requests";
 import { formatPortion, portionUnitLabel } from "./nutrition";
+import { KeepPhotoChoice } from "./photo-picker";
 import { useSession } from "./session";
 import { space } from "./tokens";
 import { Action, ActionGroup, Body, Caption, focusInView, Heading, LedgerSection, Message, NotebookGrid, Page } from "./ui";
 import { ApiError } from "./web-api";
 
-type ConfirmIntent = { draftId: string; revision: number; key: string };
+type ConfirmTarget = { draftId: string; revision: number; key: string; multipart?: FormData };
+type ConfirmIntent = { target: ConfirmTarget } & (
+  { outcome: "sending" | "uncertain" } | { outcome: "photoRejected"; reason: string }
+);
+
+function rejectedConfirmation(error: unknown) {
+  return error instanceof ApiError && error.status >= 400 && error.status < 500 && [
+    "invalid_request", "invalid_idempotency_key", "invalid_diary", "not_found",
+    "draft_revision_conflict", "meal_version_conflict", "idempotency_conflict",
+  ].includes(error.code);
+}
 
 export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = false }: {
   startingDraft?: DiaryDraftV1; timeZone: string; range: HistoryRange; manualFirst?: boolean;
@@ -32,10 +44,13 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   const { pending, failure, run } = useDiaryAction();
   const inference = useDraftInference();
   const mealName = useRef<ComponentRef<typeof TextInput>>(null);
+  const writeScope = useRef(new AbortController());
+  const confirmRequest = useRef<AbortController | null>(null);
   const [draft, setDraft] = useState(startingDraft);
   const [fields, setFields] = useState(() => startingDraft ? editDiaryDraft(startingDraft.document) : blankDiaryDraft(timeZone));
   const [dirty, setDirty] = useState(false);
   const [intent, setIntent] = useState<ConfirmIntent>();
+  const [keptAttachment, setKeptAttachment] = useState<string>();
   const [dialog, setDialog] = useState<"discard" | "reload" | null>(null);
   const [assistantVersion, resetAssistant] = useState(0);
   const [startManually] = useState(manualFirst);
@@ -43,12 +58,19 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   const clearWorkspace = useCallback(() => {
     resetWorkspace();
     resetAssistant((value) => value + 1);
+    setKeptAttachment(undefined);
   }, [resetWorkspace]);
   useEffect(() => {
-    // A browser can keep the editor alive when navigating away from the document.
-    if (typeof document === "undefined") return;
-    window.addEventListener("pagehide", clearWorkspace);
-    return () => window.removeEventListener("pagehide", clearWorkspace);
+    const stopWrites = () => {
+      writeScope.current.abort();
+      writeScope.current = new AbortController();
+    };
+    const leavePage = () => { stopWrites(); clearWorkspace(); };
+    if (typeof document !== "undefined") window.addEventListener("pagehide", leavePage);
+    return () => {
+      if (typeof document !== "undefined") window.removeEventListener("pagehide", leavePage);
+      stopWrites();
+    };
   }, [clearWorkspace]);
   const zone = draft?.document.entryTimeZone ?? timeZone;
   const correction = draft?.correction;
@@ -59,7 +81,10 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   const reviewing = answers.chat ? "chat" : answers.photo ? "photo" : undefined;
   const suggesting = inference.working === "photo" || inference.working === "chat" || inference.working === "apply";
   const clock = resolveDiaryTime(fields.eatenAt, zone);
-  const status = intent ? "Confirmation pending" : "Draft — not logged";
+  const photoRejected = intent?.outcome === "photoRejected";
+  const status = intent && !photoRejected ? "Confirmation pending" : "Draft — not logged";
+  const selectedPhoto = correction ? null : inference.photo;
+  const keepPhoto = !!selectedPhoto && keptAttachment === selectedPhoto.previewUrl;
 
   const change = (next: DraftFields) => {
     inference.invalidateDraft();
@@ -80,52 +105,76 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
     setFields(editDiaryDraft(updated.document));
     setDirty(false);
   };
-  const save = async (confirming: boolean) => {
+  const save = async (confirming: boolean, signal: AbortSignal) => {
     const body = diaryDocumentInput(fields, zone, confirming);
     if (draft && !dirty) return draft;
     let updated: DiaryDraftV1;
     if (draft) {
       const update: DiaryDraftUpdateV1 = { expectedRevision: draft.revision, document: body };
-      updated = await privateRequest<UpdateDiaryDraftResponse>(`/api/v1/drafts/${draft.draftId}`, { method: "PATCH", body: update });
+      updated = await privateRequest<UpdateDiaryDraftResponse>(`/api/v1/drafts/${draft.draftId}`, { method: "PATCH", body: update, signal });
     } else {
-      updated = await privateRequest<CreateDiaryDraftResponse>("/api/v1/drafts", { method: "POST", body });
+      updated = await privateRequest<CreateDiaryDraftResponse>("/api/v1/drafts", { method: "POST", body, signal });
     }
     accept(updated);
     return updated;
   };
-  const confirm = async (target: ConfirmIntent) => {
+  const confirm = async (target: ConfirmTarget, wasUncertain = false) => {
+    setIntent({ target, outcome: "sending" });
+    const controller = new AbortController();
+    confirmRequest.current = controller;
+    const signal = AbortSignal.any([controller.signal, writeScope.current.signal]);
+    const { multipart, key: idempotencyKey } = target;
     const body: DiaryDraftRevisionV1 = { expectedRevision: target.revision };
-    setIntent(target);
-    clearWorkspace();
     try {
       const receipt = await privateRequest<MealConfirmationV1>(`/api/v1/drafts/${target.draftId}/confirm`, {
-        method: "POST", body, idempotencyKey: target.key,
+        method: "POST", ...(multipart ? { multipart } : { body }), idempotencyKey, signal,
       });
+      clearWorkspace();
       router.replace(mealHref(receipt.mealId, range));
     } catch (error) {
-      if (error instanceof ApiError && error.status >= 400 && error.status < 500) setIntent(undefined);
+      // A retry can fail before reaching an earlier receipt. Never change its payload after an ambiguous attempt.
+      const reason = !wasUncertain && multipart ? rejectedPhotoUpload(error) : undefined;
+      if (reason) setIntent({ target, outcome: "photoRejected", reason });
+      else if (!wasUncertain && rejectedConfirmation(error)) setIntent(undefined);
+      else setIntent({ target, outcome: "uncertain" });
       throw error;
+    } finally {
+      confirmRequest.current = null;
     }
   };
   const submit = (confirming: boolean) => void run(async () => {
-    if (inference.working === "apply" || confirming && (reviewing || suggesting)) return;
-    inference.invalidateDraft();
     if (intent) {
-      if (confirming) await confirm(intent);
+      if (confirming) await confirm(intent.target, intent.outcome === "uncertain");
       return;
     }
-    const saved = await save(confirming);
+    if (inference.working === "apply" || confirming && (reviewing || suggesting)) return;
+    const chosen = keepPhoto ? selectedPhoto : null;
+    inference.invalidateDraft();
+    const signal = writeScope.current.signal;
+    const saved = await save(confirming, signal);
+    signal.throwIfAborted();
     if (confirming) {
       if (!saved.document.items.filter((item) => item.included)
         .every((item) => Object.values(item.nutrition).every((value) => value !== null))) {
         throw new DraftInputError("An included item still has unknown nutrition. Fill it in before logging.");
       }
-      await confirm({ draftId: saved.draftId, revision: saved.revision, key: crypto.randomUUID() });
+      await confirm({
+        draftId: saved.draftId, revision: saved.revision, key: crypto.randomUUID(),
+        multipart: chosen?.upload(saved.revision).multipart,
+      });
     } else if (!draft && !inference.photo) {
       // Changing routes remounts the editor; don't do that for an active photo workspace or an existing draft.
       router.replace(diaryHref("/add-meal", { ...range, draft: saved.draftId }));
     }
   });
+  const logWithoutPhoto = () => {
+    if (intent?.outcome !== "photoRejected") return;
+    const { draftId, revision } = intent.target;
+    void run(async () => {
+      setKeptAttachment(undefined);
+      await confirm({ draftId, revision, key: crypto.randomUUID() });
+    });
+  };
   const confirmDialog = () => {
     setDialog(null);
     if (dialog === "reload") inference.invalidateDraft();
@@ -154,7 +203,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   );
   return (
     <Page title={correction ? "Edit meal" : "Add Meal"} eyebrow={status}
-      description={intent ? "Waiting for acknowledgement from the diary." :
+      description={intent && !photoRejected ? "Waiting for acknowledgement from the diary." :
         correction ? "The confirmed meal won’t change until you save the correction." : "Only Log meal adds this draft to your diary."}>
       {!startManually && assistant}
       <NotebookGrid summary={(
@@ -204,17 +253,24 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
       <LedgerSection>
         <Heading level={2}>{status}</Heading>
         {draft && !dirty && !intent && <Message>Draft saved. No meal has been logged by this draft.</Message>}
-        {intent && !pending && <Message>The result couldn’t be confirmed. Retry the same confirmation before making more changes.</Message>}
+        {selectedPhoto && <KeepPhotoChoice checked={keepPhoto} disabled={locked}
+          onChange={(checked) => setKeptAttachment(checked ? selectedPhoto.previewUrl : undefined)} />}
+        {intent?.outcome === "uncertain" && <Message>{intent.target.multipart
+          ? "The meal and photo may already be saved. Retry with the same photo to check the original confirmation."
+          : "The result couldn’t be confirmed. Retry the same confirmation before making more changes."}</Message>}
         {pending && <Message>Waiting for the server…</Message>}
         {reviewing && !suggesting && <Caption>{`Apply or dismiss the ${reviewing} review before logging.`}</Caption>}
-        {failure ? <Message error>{failure instanceof DraftInputError ? failure.message : diaryError(failure)}</Message> : null}
+        {intent?.outcome === "photoRejected" ? <Message error>{`${intent.reason} The meal wasn’t logged.`}</Message> :
+          failure ? <Message error>{failure instanceof DraftInputError ? failure.message : diaryError(failure)}</Message> : null}
         {inference.needsReload && <Message error>Reload this draft before saving or applying another change.</Message>}
         {staleDraft && <Action variant="secondary" onPress={() => setDialog("reload")} disabled={locked}>Reload saved draft</Action>}
         {staleMeal && correction && <Action variant="secondary" href={mealHref(correction.mealId, range)}>View current meal</Action>}
         <ActionGroup>
-          <Action onPress={() => submit(true)} disabled={pending || !!reviewing || suggesting || staleDraft || staleMeal}>
+          <Action onPress={() => submit(true)} disabled={pending || !intent && (!!reviewing || suggesting || staleDraft || staleMeal)}>
             {intent && !pending ? "Retry confirmation" : correction ? "Save correction" : "Log meal"}
           </Action>
+          {intent?.outcome === "sending" && <Action variant="secondary" onPress={() => confirmRequest.current?.abort()}>Stop waiting</Action>}
+          {photoRejected && <Action variant="secondary" onPress={logWithoutPhoto}>Log without photo</Action>}
           <Action variant="secondary" onPress={() => submit(false)}
             disabled={locked || staleDraft || staleMeal || (!!draft && !dirty)}>Save unlogged draft</Action>
           <Action variant="secondary" onPress={() => setDialog("discard")} disabled={locked || staleDraft}>Discard draft</Action>

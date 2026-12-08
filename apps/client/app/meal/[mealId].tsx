@@ -6,6 +6,7 @@ import { MealRow, NutritionSummary } from "../../src/diary";
 import { diaryError, queryPath, useDiaryAction, useDiaryRead } from "../../src/diary-requests";
 import { diaryHref, historyRange, isResourceId, type HistoryRange } from "../../src/diary-routes";
 import type { DiaryMealVersionV1, GetDiaryMealResponse, OpenMealEditDraftResponse } from "../../src/generated/types.gen";
+import { MealPhotoSection } from "../../src/meal-photo";
 import { DiaryReadNotice, formatEntryTime, PrivateDiary } from "../../src/private-diary";
 import { formatPortion } from "../../src/nutrition";
 import { useSession } from "../../src/session";
@@ -78,6 +79,7 @@ function MealContent({ mealId, range }: { mealId: string; range: HistoryRange })
           </LedgerSection>
         )}
       />
+      <MealPhotoSection mealId={mealId} hasPhoto={!!meal.hasPhoto} disabled={pending || confirm} />
       <ConfirmationDialog open={confirm} title="Delete this meal?" description="This removes the confirmed meal from your diary. You can’t undo it."
         confirmLabel="Delete meal" onCancel={() => setConfirm(false)} onConfirm={remove} />
     </Page>

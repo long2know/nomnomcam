@@ -105,7 +105,8 @@ function AccountSettings({ timeZone, canSendCode, wantsPhoto }: { timeZone: stri
           </Card>
           <Card>
             <Heading level={2}>Photo and edit privacy</Heading>
-            <Body>Suggestions are optional. Your photo and its review stay in this editor tab while you work. Only Analyze sends the photo to the server, which uses the notebook’s local model and doesn’t store the image. There is no cloud fallback.</Body>
+            <Body>Suggestions are optional. Analyze sends the photo to the notebook’s local model without keeping it. There is no cloud fallback.</Body>
+            <Body>Photos aren’t kept by default. If you choose Keep photo with logged meal and then Log meal, or save a photo on a confirmed meal, your private server keeps a sanitized copy. You can remove it from meal detail.</Body>
             <Body>Chat shows recent messages only in the open editor. Each request uses your saved draft and new note, not the photo or earlier messages. Only the changes you apply or enter by hand are saved in the draft. Your diary changes only when you log the meal or save a correction.</Body>
           </Card>
           <Card>

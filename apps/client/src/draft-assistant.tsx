@@ -120,7 +120,7 @@ export function DraftAssistant({ inference, draft, answers, reviewing, dirty, lo
                 </PhotoPicker>
                 <View style={styles.copy}>
                   {photo && <View role="status"><Heading level={3}>{reviewing === "photo" ? "Photo ready to review" : photoAnswer ? "Original photo" : "Photo selected"}</Heading></View>}
-                  <Caption>The photo and its review stay in this tab while you edit. Only Analyze sends the photo to the notebook’s local model. The server doesn’t store the photo.</Caption>
+                  <Caption>The photo and its review stay in this tab while you edit. Analyze sends the photo to the local model without keeping it. Chat doesn’t send the image.</Caption>
                   {!photo && <Caption>Take photo opens a picker if capture isn’t available. Paste with Ctrl+V or Command+V outside a text field. JPEG, PNG or WebP up to 10 MB and 24 MP.</Caption>}
                 </View>
                 {photoError && <Message error>{photoError}</Message>}

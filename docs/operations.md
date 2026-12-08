@@ -202,7 +202,8 @@ Leave inference off for the independent core check.
 
 ## Optional local inference
 
-With only `compose.production.yaml`, the published image is manual-only.
+With only `compose.production.yaml`, model inference is off. Manual logging
+and explicitly kept meal photos still work.
 Choose **one** overlay: reuse an approved installed
 [DevBox model by its private Docker alias](#existing-devbox-daemon-on-a-named-private-bridge)
 if available, or [run dedicated local Ollama](#dedicated-pinned-ollama) with
@@ -517,8 +518,10 @@ do not rebuild, and clean up even on failure.
 - **W5 / photo and edit acceptance:** `tools/w5-release-gate.sh` uses the
   loaded candidate and an isolated fake provider to exercise photo proposals,
   chat corrections, explicit confirmation, offline inference and manual
-  fallback in Chromium and WebKit. The release preview uses this exact-image
-  gate, not the standalone W5 PR smoke mode.
+  fallback in Chromium and WebKit. Its kept-photo cases exercise a retry
+  after a lost response and owner-only view, replacement and removal with
+  synthetic accounts. The release preview uses this exact-image gate, not
+  the standalone W5 PR smoke mode.
 - **W6 / Proof:** `tools/w6-production-gate.sh` renders the production Compose
   plans with the candidate manifest and synthetic mounts; it also renders the
   optional Ollama overlay when present without starting it. Its test-only
@@ -541,6 +544,12 @@ do not rebuild, and clean up even on failure.
   account's history. Test data, logs, certificate keys and ledgers are cleaned
   up and never uploaded. The tag job checks the exact tested manifest again
   before publication.
+
+For kept-photo deployment, run W5 on the exact candidate and verify the W6
+TLS mount forwards multipart confirmation and photo `PUT` without the old
+JSON-only body limit, plus owner-only `GET` and `DELETE` with `private,
+no-store`. Use the deployment's real prefix and synthetic data; do not make
+a public or cacheable media location for diary photos.
 
 Daemon-free deployment checks: `python3 -B tools/test_release_operations.py`.
 These render the actual relay, authenticated, and optional local model Compose

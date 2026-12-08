@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
-import type { ApiOptions } from "./web-api";
 
 export type PhotoAttachment = {
   previewUrl: string;
-  upload: (baseRevision: number) => Extract<ApiOptions, { multipart: FormData }>;
+  upload: (baseRevision: number) => { method: "POST"; multipart: FormData };
+  mealUpload: () => { method: "PUT"; multipart: FormData };
   release: () => void;
 };
 
@@ -18,3 +18,4 @@ export type PhotoPickerProps = {
 export const supportsPhoto: boolean = false;
 export function PhotoPicker(_props: PhotoPickerProps) { return null; }
 export function PhotoPreview(_props: { photo: PhotoAttachment; compact: boolean; onError: () => void }) { return null; }
+export function KeepPhotoChoice(_props: { checked: boolean; disabled: boolean; onChange: (checked: boolean) => void }) { return null; }
