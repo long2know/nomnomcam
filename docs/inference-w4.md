@@ -75,7 +75,10 @@ result fields. On `proposal`:
   order. Exact apply retains those IDs; new items in `document` omit `id`.
 - Use `preview` for authoritative nutrition and origins, not model estimates of
   calories. The local catalog is used only for compatible known foods/units;
-  unknown nutrition stays `null`. Show `estimated` name/portion/inclusion or
+  unknown nutrition stays `null`. Plain cooked white rice can match the
+  bundled cooked rice entry even with a note about the white-rice variety.
+  Brown, fried, raw, or mixed rice and rice with added fats are not treated
+  as plain white rice. Show `estimated` name/portion/inclusion or
   grouping separately from manual choices. Unmatched included rows require
   nutrition or exclusion before confirm. Free-text assumptions and questions
   are for review and aren't copied into storage.

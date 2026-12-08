@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using NomNomCam.Core.Diary;
 
 namespace NomNomCam.Api.Inference;
@@ -12,7 +13,7 @@ internal sealed record ProposalPlan<T>(T? Proposal, DiaryDocumentInput? Document
     internal static ProposalPlan<T> Clarify(InferenceQuestion question) => new(null, null, [], question);
 }
 
-internal static class ProposalPlanner
+internal static partial class ProposalPlanner
 {
     internal static ProposalPlan<PhotoProposalV1> Photo(DiaryDocument before, PhotoProposalV1 proposal)
     {
@@ -132,15 +133,26 @@ internal static class ProposalPlanner
             preparation.Equals(food.Preparation, StringComparison.OrdinalIgnoreCase));
         if (exact is not null)
             return exact;
+        if (PlainWhiteRiceName().IsMatch(name) && PlainCookedRicePreparation().IsMatch(preparation))
+            return FoodCatalog.Find("fdc-168878", 1);
+
         var id = (name.ToLowerInvariant(), preparation.ToLowerInvariant()) switch
         {
-            ("white rice" or "cooked white rice" or "white long-grain rice", "cooked" or "steamed" or "boiled") => "fdc-168878",
             ("lentils", "cooked without salt" or "boiled without salt") => "fdc-172421",
             ("chickpeas" or "garbanzo beans", "cooked without salt" or "boiled without salt") => "fdc-173757",
             _ => null
         };
         return id is null ? null : FoodCatalog.Find(id, 1);
     }
+
+    [GeneratedRegex(@"\A(?:plain +)?(?:(?:cooked|steamed|boiled) +)?(?:white(?: +long[- ]grain)?|long[- ]grain +white) +rice\z",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex PlainWhiteRiceName();
+
+    // A variety note may qualify plain cooked rice, but not change the cooking method or add an ingredient.
+    [GeneratedRegex(@"\A(?:plain +)?(?:cooked|steamed|boiled)(?: +(?:white +)?rice)?(?:, +(?:likely +)?(?:jasmine|long[- ]grain)(?: +or +(?:jasmine|long[- ]grain))?(?: +variety)?)?\.?\z",
+        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex PlainCookedRicePreparation();
 
     internal static bool IsPlain(string? value, int max) => value is { Length: > 0 } && value.Length <= max &&
         !string.IsNullOrWhiteSpace(value) && !value.Contains("://", StringComparison.Ordinal) &&

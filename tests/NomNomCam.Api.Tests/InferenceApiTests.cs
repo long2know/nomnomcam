@@ -894,6 +894,59 @@ public sealed class InferenceApiTests
         await AssertNoMeal(browser);
     }
 
+    [Theory]
+    [InlineData("Steamed White Rice", "Plain steamed rice, likely jasmine or long-grain variety", true)]
+    [InlineData("Plain Cooked White Rice", "Cooked white rice", true)]
+    [InlineData("Steamed Brown Rice", "Plain steamed rice", false)]
+    [InlineData("White Rice", "Fried rice", false)]
+    [InlineData("White Rice", "Raw", false)]
+    [InlineData("Steamed White Rice with Chicken", "Plain steamed rice", false)]
+    [InlineData("Steamed White Rice", "Plain steamed rice, likely jasmine or long-grain variety, with butter", false)]
+    [InlineData("Steamed White Rice", "Plain steamed rice, likely jasmine or brown rice", false)]
+    public async Task PhotoCatalogMatchRequiresPlainCookedWhiteRice(string name, string preparation, bool matched)
+    {
+        using var site = new IdentityTestSite();
+        var estimate = new PhotoPortion(180, "g", new(160, 200));
+        var output = new PhotoProposalV1(
+            [new("Plated meal",
+                [new(name, preparation, "plate", "component", estimate),
+                    new("Unidentified drink", "unknown", "background", "component", new(1, "portion"))])], [], []);
+        var fake = new FakeProvider
+        {
+            Photo = (_, _, _) => Task.FromResult(JsonSerializer.Serialize(output, ProposalContracts.StrictJson))
+        };
+        using var app = site.StartWith(Services(fake), Config);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var draft = await CreateDraftAsync(browser, Lunch with { Items = [] });
+        var path = PathFor(draft);
+
+        var result = await JsonAsync(Photo(browser, path, Encode(24, 24, SKEncodedImageFormat.Jpeg)));
+        Assert.Equal("proposal", Text(result, "decision"));
+        var suggestion = result.GetProperty("proposal").GetProperty("groups")[0].GetProperty("components")[0];
+        Assert.Equal(estimate, suggestion.GetProperty("portion").Deserialize<PhotoPortion>(ProposalContracts.StrictJson));
+        var preview = result.GetProperty("preview");
+        Assert.Equal(2, preview.GetProperty("items").GetArrayLength());
+        var rice = Row(preview, 0);
+        Assert.True(rice.GetProperty("included").GetBoolean());
+        var expected = matched ? new NutritionFields(234000, 50760, 4842, 504) : new NutritionFields();
+        if (matched)
+            Assert.Equal("fdc-168878", Text(rice.GetProperty("food"), "foodId"));
+        else
+        {
+            Assert.Equal(JsonValueKind.Null, rice.GetProperty("food").ValueKind);
+            Assert.Equal(name, Text(rice, "name"));
+        }
+        Assert.Equal(expected, rice.GetProperty("nutrition").Deserialize<NutritionFields>(ProposalContracts.StrictJson));
+        var background = Row(preview, 1);
+        Assert.False(background.GetProperty("included").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, background.GetProperty("food").ValueKind);
+        Assert.Equal(expected, preview.GetProperty("totals").Deserialize<NutritionFields>(ProposalContracts.StrictJson));
+        Assert.Equal(1, fake.Generations);
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+        await AssertNoMeal(browser);
+    }
+
     [Fact]
     public async Task UploadBoundsAndActualSignaturesRejectBeforeProvider()
     {
