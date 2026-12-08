@@ -287,3 +287,140 @@ description with authored bounds. Against `62bb2ad` it failed at initial Analyze
 with HTTP 502 `ai_invalid_output`; it now returns a rough mixed row, FDC 169768
 potatoes and an unresolved sauce. The fixture verifies the subtotal, provenance,
 and Apply/edit/Log boundaries; its nutrient numbers are not a model-quality result.
+
+### Paired dish identification smoke
+
+[Frozen cases, credits, licenses, source revisions, byte hashes and visual
+anchors](../tools/model-qualification/photo-identification.v1.json). These are
+two curated public photographs, not a held-out accuracy or nutrition benchmark.
+Case A has two side bowls **on** the foreground plate. Case B has fries on a
+different dish behind two sandwiches. The ambiguous meat or sauce type should
+not become a fact just because the photographer named it. No photos are shipped.
+
+**Decision: retain the production prompt.** The tested candidate gained a useful
+dish name, but lost a source-backed rice match, repeated a side as background,
+and still asserted an unverified type of meat. The other plate did not improve.
+See the [four captured observations](../tools/model-qualification/photo-identification-observations.jsonl)
+for all component names, preparations, placements, origins, amounts and coverage.
+
+| Case / arm | Observed grouping and serving boundaries | Signed nutrition preview | Analyze |
+|---|---|---|---:|
+| A · baseline | “Fried pork cutlet”, rice, curry sauce and mixed salad as four groups. Cutlet **and** its breading counted. Both bowls included. Incorrectly asserted pork. | Five covered: rice `fdc-168878`, four rough rows. 1,424 kcal subtotal, 1,324–1,524. | 29.77 s |
+| A · candidate | “Katsu curry set” correctly connects the cutlet, rice, sauce and salad. Sliced/coated preparation is more useful. No separate breading, but repeats the same salad as an excluded “Background salad bowl”. Still calls the cutlet pork while asking whether it is pork or chicken. | Four covered, all rough. “cooked and molded into a dome shape” no longer matches the known cooked-rice reference. 965 kcal, 875–1,055. | 24.82 s |
+| B · baseline | “Burger with fries”; bun, patty, lettuce, tomato. Misses the second distinguishable sandwich. Fries recognized on the other plate and **excluded**. | Zero covered; all four included rows unresolved. No subtotal, not 0 kcal. | 15.99 s |
+| B · candidate | Same groups and almost identical rows. Fries still correctly excluded despite the label; again misses the breaded sandwich and assumes the patty type. | Zero covered; same four missing, null subtotal. | 13.58 s |
+
+These are not weighed portions. The different calorie sums do **not** show
+which estimate was accurate. Each arm made exactly one generation for each
+case; there were no retries of generated answers or hosted requests. Both
+arms saw identical, uncropped, uncaptioned images. The Commons fetch was
+rate-limited during setup, so the verified
+public cache was used. B's trailing bytes were discovered before B reached
+inference; the already-completed A result was not rerun.
+
+DevBox `http://127.0.0.1:11434`, `qwen3.5:9b-q4_K_M`, pinned model digest
+`56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90`.
+Both used `photo-proposal.v1`, temperature 0, context 4096, predict 1400,
+4 threads and thinking off. SHA-256 from the actual outbound request:
+
+| Input | SHA-256 |
+|---|---|
+| A sanitized pixels encoded as JPEG (both arms) | `e1bba5af113c05eb2b2814ce33d21770765e765f8f56ee3cc5e65cbdf9afee3b` |
+| B sanitized JPEG (both arms) | `f7722c1990bb0708589ccda5b24fef885c92cfbf19c05d2c3a042189a87de4fd` |
+| Settings including schema (all four) | `d47d54429b2e5ab3972d67aae52211fdf4c1ee1d15a57e9260c23cd98f5f231b` |
+| Baseline system + user text | `06f34429ebe7cb772a0735c55cb377d661afd746a1372cede8bd9d84e9155321` |
+| Candidate system + user text | `e15f6073317a099e1264af99e1e40beaf8033db7ef6c8a3c99c090863e18dcb4` |
+
+**Reproduce:** start both disposable checkouts at
+`86d0afecad145409ae7ba67958c5d556faf9d524`, which packages the first study's
+`3dfb234` baseline, `6c7e2ea` harness and archived patch. Leave the baseline
+checkout unchanged. In the candidate checkout only, run
+`git apply tools/model-qualification/photo-identification-candidate.patch`.
+Do not apply the patch to the release branch. Restore with
+`dotnet restore NomNomCam.slnx --locked-mode`. Run once in each:
+
+```sh
+# Set ARM=baseline or ARM=candidate to match the checkout; keep the two logs.
+mkdir -p artifacts
+NOMNOMCAM_TEST_PHOTO_ID_ARM="$ARM" dotnet test tests/NomNomCam.Api.Tests -c Release \
+  --no-restore --filter FullyQualifiedName~PinnedPublicPlatesThroughAuthenticatedAnalyze \
+  --logger 'console;verbosity=detailed' > "artifacts/$ARM.log"
+```
+
+By default the opt-in test downloads only the two pinned originals. To run
+without contacting Wikimedia, set `NOMNOMCAM_PUBLIC_PHOTO_ID_CACHE` to a
+directory containing those originals named `<sha256>.jpg`. A checksum or
+length mismatch stops before inference. For B, extraction of the primary JPEG
+preserves its decoded pixels and avoids sending the file's trailing data to
+the app. Both arms use the real still-image validation and metadata removal.
+
+Run `python3 tools/model-qualification/photo_id_pair.py BASELINE.log CANDIDATE.log`
+to verify one call per case per arm, equal actual sanitized image and generation
+settings hashes, and different prompt hashes. Inspect its row-level report
+against the frozen anchors. Each success includes server coverage and a preview
+reconstructed from its owner/revision-bound proof; neither Analyze nor this
+read-only check applies or logs the synthetic draft.
+
+### Second identification trial: prompt **and** generation format
+
+**Decision: do not enable this challenger.** It restored the cooked-rice
+reference and produced numbers on the sandwich photo, but counted food on
+a neighboring plate and still asserted an unverified meat and duplicate
+coating. There was no third trial. The first experiment and production
+`photo-proposal.v1` behavior remain unchanged.
+
+[Frozen protocol, case C license and gates](../tools/model-qualification/photo-identification.v2.json) ·
+[Five observations with per-row raw field presence, rejection status, signed amounts and sources](../tools/model-qualification/photo-identification-observations.v2.jsonl).
+
+The challenger inventories distinct assembled foods, separates tentative
+dish labels from short food/preparation fields, routes uncertainty to a
+question, and asks for bounds for recognizable foods. Its **outbound-only**
+format requires `nutritionEstimate` after `portion`; an explicit object or
+null is allowed. The matcher, public schema, independent v1 reader, proof,
+portion math and log path were not changed. The true intervention therefore
+was **not** a pure prompt comparison.
+
+The first B trace did not record raw estimate presence. One new, same-setting
+baseline diagnostic reproduced the unknown subtotal: all four included
+components **omitted** the field (also omitted on the excluded fries), rather
+than sending null or bounds that failed validation. Its matching signed rows
+said `unavailable`. This explains the reproduced failure, not a reconstruction
+of a missing original response. The original A/B results remain the primary
+comparators. C was the independent, previously pinned Nutrition5k pilaf and
+corn photograph; its pixels were inspected only after freezing the challenger.
+
+| Case | Baseline → challenger, from actual signed previews |
+|---|---|
+| A · cutlet curry | Catalog white rice retained (`fdc-168878`, 150 g → 195 kcal in the challenger), and the duplicate *background* salad from the first challenger was absent. Still four disconnected dish labels, “Pork cutlet” plus separately counted “Breading”, and an added “Salad dressing” row guessed at **15 tbsp**. The cutlet's animal is not established by sight. Six included rows, 1,092.5 kcal, versus the original five / 1,424 kcal. **Fail.** |
+| B · two sandwiches and rear fries | Original: one sandwich's ingredients, zero covered, fries excluded. Challenger: two distinct sandwich groups and all eight foreground ingredient rows got accepted rough bounds. But it called the right patty grilled chicken and **included the separate 150 g fries** (+375 estimated kcal); all nine rows counted, 1,560 kcal. More numbers did not mean a better serving boundary. **Fail.** |
+| C · independent mixed-grain plate | Baseline: generic “Main dish”, mixed rice plus separate carrots/greens and corn; four rough rows / 570 kcal. Challenger: “Brown rice with mixed vegetables”, rice, mixed vegetables and corn; three covered rows / 492.5 kcal. No spurious plain-white-rice reference. The grain variety and sautéed/steamed preparation remain uncertain. A descriptive-label gain on one control, not an accuracy claim. |
+
+Same local Qwen digest and 4,096 context / 1,400 output-token limit as above.
+One `/api/chat` per observation; no hosted inference, draft mutation or meal.
+B diagnostic 16.13 s, C baseline 14.66 s; challenger A/B/C 22.20/29.94/11.30 s.
+Shared non-format generation settings SHA-256
+`bccfc930248969a2bcb495fdfca76a57befe0bc3c0d33868f6192d7c10ca96ad`;
+format `4e230dbacc1e284829eb2837cb618c9f4445d776ab61e6e7686bb20dbbd23053`
+→ `f73b7ebf04bd6b47ce62c58fd1179d7aab33017bfcb0bbfeba331413633834ad`;
+challenger prompt `8f97b44ccbfcba960ad012749e5f14d83a02f97c029387b94492e6a98a35b4af`.
+C sanitized JPEG `4e8f56b3b1c9689afd36667521c97ab82c306c0a0781e9cfa2444d3d3efc7e14`;
+A/B sanitized hashes match the first study.
+
+The retained production path passed all 45 targeted locked Release tests
+(including chicken/potatoes/sauce, source precedence, signed edits and the
+synthetic hosted adapter). During the challenger suite one unrelated synthetic
+one-second Retry-After timing assertion failed; all three isolated retry cases
+then passed. No public image was resubmitted for this check.
+
+**Reproduce on disposable checkouts only:** start both at the second study's
+evidence commit `0d3fadef2467baa3b52bcac540608d20cb625b11`, not the combined
+release or the first study's checkout. Use the same test and command above.
+`NOMNOMCAM_TEST_PHOTO_ID_ARM=diagnostic` runs B and C on the unchanged
+baseline. In the other checkout apply **only**
+`tools/model-qualification/photo-identification-challenger-v2.patch`, then
+`NOMNOMCAM_TEST_PHOTO_ID_ARM=challenger` runs A, B and C. C uses `<sha256>.png`
+in the optional public cache. Compare the logs with
+`python3 tools/model-qualification/photo_id_pair.py --challenger DIAGNOSTIC.log CHALLENGER.log`;
+it verifies the frozen baseline bridge, identical images and non-format settings,
+and distinct prompt/format hashes. No photographed dish names or source metadata
+are sent as prompt text.

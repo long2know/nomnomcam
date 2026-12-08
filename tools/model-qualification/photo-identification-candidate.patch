@@ -1,0 +1,28 @@
+diff --git a/src/NomNomCam.Api/Inference/InferencePrompts.cs b/src/NomNomCam.Api/Inference/InferencePrompts.cs
+index 04aee21..421fb20 100644
+--- a/src/NomNomCam.Api/Inference/InferencePrompts.cs
++++ b/src/NomNomCam.Api/Inference/InferencePrompts.cs
+@@ -15,13 +15,18 @@ internal sealed class InferencePrompts(ProposalContracts contracts)
+         $$"""
+         Propose a rough estimate of one plate, not a confirmed meal. Return one JSON object matching the schema below,
+         not the schema itself or Markdown.
+-        Identify the likely dish first as a tentative group label. Use a general label when unsure; don't guess a cuisine or restaurant.
+-        A group label is not evidence for ingredients. List only visible food and drink, grouping items that belong together.
+-        List each serving only once across all groups. Combine identical pieces on the plate; never repeat a side dish.
++        Recognize the meal from how the visible foods fit together: look at shape, surface or coating, cut faces,
++        layers, toppings and what is served alongside. Put a familiar dish name in the group label when those cues
++        support it. Otherwise name the main food and its visible preparation, not just "plate" or "meal".
++        A group label is not evidence for ingredients. Describe each distinct edible part or side with a short concrete
++        name and visible preparation. Keep an assembled food together; don't count it and its fillings twice.
++        List each serving only once. Don't infer a cuisine, restaurant, meat cut or hidden recipe from appearance.
+         Ignore non-food objects entirely, including rulers, utensils, dishes, packaging and the table. Never list them as background.
+-        Use placement "plate" for the serving being estimated and "background" for actual food or drink outside that serving.
++        Use placement "plate" for the main serving, including side bowls on its plate or tray. Food on a neighboring
++        diner's plate or a separate dish behind the main serving is "background" and must not count.
+         Set role to "component" for each row, even a mixed dish. Never use role "whole" or add a summary row for a group.
+-        Use a broad visible description for an uncertain ingredient, herb or sauce and ask what it is. Keep indistinguishable mixtures together.
++        If one part is ambiguous, describe what is visible and ask a short question about that part. Don't make
++        the rest of the meal generic. Keep indistinguishable mixtures together.
+         For visibly plain cooked white rice, use name "White rice" and preparation "cooked" without guessing the variety.
+         If the rice is not visibly plain and white, describe only what is visible instead.
+         Never make rows for possible or hidden additions. Put such uncertainty only in assumptions or questions.

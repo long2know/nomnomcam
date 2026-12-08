@@ -1,0 +1,25 @@
+{
+  "baseline": "86d0afecad145409ae7ba67958c5d556faf9d524",
+  "baseCases": "photo-identification.v1.json",
+  "intervention": "One prompt + outbound format challenger. Public response/reader remains photo-proposal.v1. Same Qwen digest, options, timeout, sanitization and signed review path. Keep first answer per arm. No follow-up generations.",
+  "baselinePolicy": "Reuse the published first baseline A and B for quality; neither captured raw estimates. Make exactly one additional B baseline diagnosis (absent vs null vs rejected), not an opportunity to replace the first B outcome. One initial baseline C; one challenger each for A, B and C.",
+  "gates": [
+    "A: useful dish-level identity; individually accounted whole main, sourced plain cooked white rice (fdc-168878) and sides. No double-counting coating, duplicate salad or asserted hidden animal/cut; uncertainty belongs in questions.",
+    "B: recognize both visibly different foreground sandwiches without adding their fillings again; exclude the rear fries. Both recognizable sandwiches need usable source or estimated nutrition, not an entirely unknown review.",
+    "C: preserve or improve recognizable foods, portion nutrient coverage and proper attribution on the new independent control; do not make a specific recipe or incorrect plain-rice catalog match.",
+    "No extra generation/write, changed public validator, loose source matching or invented serving conversion. Do not enable a challenger that fails the decision gates; publish all misses."
+  ],
+  "holdback": {
+    "id": "C",
+    "title": "Nutrition5k dish_1562788536, overhead RGB",
+    "credit": "Quin Thames, Arjun Karpur, Wade Norris, Fangting Xia, Liviu Panait, Tobias Weyand and Jack Sim (CVPR 2021)",
+    "license": "CC BY 4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "source": "https://github.com/google-research-datasets/Nutrition5k/tree/c1f80d7227568cd2e3e8dd6ea214f6b08d5cccf1",
+    "url": "https://storage.googleapis.com/nutrition5k_dataset/nutrition5k_dataset/imagery/realsense_overhead/dish_1562788536/rgb.png?generation=1623824447010986",
+    "media": "image/png",
+    "bytes": 301116,
+    "sha256": "7f6f6160cb436d3559a9302e751e7ccde20b5071b292411ea33df246c991700a",
+    "anchors": ["Previously pinned independent Nutrition5k pair: prepared pilaf and corn on the cob", "Prefer recognizable visual identities over an exact grain variety or invented recipe; accept visible mixed grains rather than requiring the caption word pilaf"]
+  }
+}

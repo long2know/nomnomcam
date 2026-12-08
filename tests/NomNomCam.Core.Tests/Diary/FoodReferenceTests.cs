@@ -40,7 +40,7 @@ public sealed class FoodReferenceTests(ITestOutputHelper output)
     {
         var old = FoodCatalog.Search("pork xiao long bao", 30);
         Assert.Empty(old);
-        Assert.Empty(FoodCatalog.Search("lentils", 30).Where(food => food.Name.Equals("lentils", StringComparison.OrdinalIgnoreCase)));
+        Assert.DoesNotContain(FoodCatalog.Search("lentils", 30), food => food.Name.Equals("lentils", StringComparison.OrdinalIgnoreCase));
         var rice = FoodReferenceSearch.Search("cooked rice", 1)[0];
         Assert.Equal(("fdc-168878", "prepared"), (rice.Food.FoodId, rice.Kind));
         var thai = FoodReferenceSearch.Search("Pad Thai with chicken", 1)[0];
