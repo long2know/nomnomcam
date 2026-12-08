@@ -577,8 +577,9 @@ do not rebuild, and clean up even on failure.
   fixtures to check consent and signed review selection, not GitHub authorization.
   The release preview uses this exact-image gate, not the standalone W5 PR
   smoke mode. Failure output identifies declared scenarios that failed or
-  were missing; private TAP, exception details, and unknown case names are
-  not printed or retained by the gate.
+  were missing. The floating-chat case can also report its last fixed
+  checkpoint. Private TAP, exception details, and unknown names are not
+  printed or retained by the gate.
 - **W6 / Proof:** `tools/w6-production-gate.sh` renders the production Compose
   plans with the candidate manifest and synthetic mounts; it also renders the
   optional Ollama overlay when present without starting it. Its test-only

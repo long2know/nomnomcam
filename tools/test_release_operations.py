@@ -573,6 +573,22 @@ sys.exit(code)
                         passed.replace("# fail 0\n", "")]:
             verify(invalid, False)
 
+    def test_w5_checkpoint_only_reports_a_fixed_marker_for_the_failed_workspace(self):
+        workspace = "floating meal chat moves and resizes without changing the signed conversation"
+        marker = "# W5 workspace checkpoint: resize-handle\n"
+        command = [sys.executable, "-B", ROOT / "tools/w5-fixtures/check-tap.py", workspace, "another case"]
+        details = "  ---\n  error: private@example.test\n    # W5 workspace checkpoint: signed-preview\n  ...\n"
+        passed = f"ok 1 - {workspace}\n{details}{marker}ok 2 - another case\n# pass 2\n# fail 0\n# skipped 0\n"
+        for tap, status, expected in [
+            (passed, 0, ""),
+            (passed.replace("ok 1", "not ok 1"), 1, f"W5 failed case: {workspace}\nW5 workspace checkpoint: resize-handle\n"),
+            (passed.replace("ok 2", "not ok 2") + marker, 1, "W5 failed case: another case\n"),
+            (passed.replace("ok 1", "not ok 1").replace(marker, "# W5 workspace checkpoint: resize-handle private-token\n") + marker,
+             1, f"W5 failed case: {workspace}\n"),
+        ]:
+            result = subprocess.run(command, input=tap, capture_output=True, text=True)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (status, "", expected))
+
     def test_browser_failure_diagnostics_only_emit_allowlisted_fields(self):
         with tempfile.TemporaryDirectory(prefix="w6-logs-", dir=ROOT) as directory:
             tap, app = (Path(directory) / name for name in ("tap.log", "app.log"))
