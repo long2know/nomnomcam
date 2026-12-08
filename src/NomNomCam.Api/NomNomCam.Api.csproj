@@ -23,7 +23,20 @@
              CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(PkgMicrosoft_ML_OnnxRuntime)/ThirdPartyNotices.txt" Link="Models/ONNXRuntime-ThirdPartyNotices.txt"
              CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Licenses/Microsoft.Copilot.SDK-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="IncludeCopilotRuntimeLicense" AfterTargets="ComputeFilesToPublish">
+    <!-- Microsoft.Copilot.SDK 2.0.9 extracts this license from the verified release but excludes it from publish. -->
+    <PropertyGroup>
+      <CopilotRuntimeLicense>$(IntermediateOutputPath)copilot-cli/$(CopilotCliVersion)/$(_CopilotPlatform)/LICENSE.md</CopilotRuntimeLicense>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(CopilotRuntimeLicense)')" Text="The pinned Copilot runtime's supplied LICENSE.md is missing." />
+    <ItemGroup>
+      <ResolvedFileToPublish Include="$(CopilotRuntimeLicense)"
+                             RelativePath="Licenses/GitHub.Copilot.Runtime-LICENSE.md"
+                             CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
   <Target Name="VerifyPhotoEncoder" BeforeTargets="PrepareForBuild;ComputeFilesToPublish">
     <GetFileHash Files="$(MSBuildProjectDirectory)/Models/dinov2-small-int8.onnx">
       <Output TaskParameter="Hash" PropertyName="PhotoEncoderHash" />
