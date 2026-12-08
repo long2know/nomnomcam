@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ComponentRef } from "react";
+import { useEffect, useId, useRef, useState, type ComponentRef } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { createThemedStyles } from "./appearance";
 import { MealRow, NutritionSummary } from "./diary";
@@ -136,20 +136,23 @@ function ReviewNotes({ title, notes }: { title: string; notes: string[] }) {
   );
 }
 
-export function ChatProposal({ answer, actions }: { answer: ChatAnswer; actions: ReviewActions }) {
+export function ChatProposal({ answer, actions, expanded }: { answer: ChatAnswer; actions: ReviewActions; expanded: boolean }) {
   const styles = useStyles();
   const titleId = useId();
+  const [details, setDetails] = useState(expanded);
   const preview = answer.reply.preview;
   if (!preview) return null;
   return <View style={styles.chatReview} role="region" aria-labelledby={titleId} testID="proposal-review">
-    <Kicker tone="review">Working preview · Not applied</Kicker>
-    <Heading level={3} id={titleId}>{answer.kind === "edit" ? "Review one change" : "Review nutrition"}</Heading>
-    <Caption>{answer.selection ? selectionLabel(answer.selection) : "Private food lookup · No model call"}</Caption>
-    {answer.kind === "edit" && answer.reply.proposal &&
+    <View style={styles.reviewHead}>
+      <Heading level={3} id={titleId}>{answer.kind === "edit" ? "Review one change" : "Review nutrition"}</Heading>
+      <Action variant="nav" label="Change details" selected={details} onPress={() => setDetails(!details)}>Details</Action>
+    </View>
+    {answer.selection && <Caption>{selectionLabel(answer.selection)}</Caption>}
+    {details && answer.kind === "edit" && answer.reply.proposal &&
       <EditReview before={answer.before.items} after={preview.items} operation={answer.reply.proposal.operations[0]} />}
-    {answer.kind === "nutrition" && nutritionChanges(answer).map((row) =>
+    {details && answer.kind === "nutrition" && nutritionChanges(answer).map((row) =>
       <Body key={row.id}>{row.name} · {portion(row)}{row.food ? ` · ${row.food.source.publisher}` : ""}</Body>)}
-    <Caption>Apply saves this preview to the draft. It doesn’t log a meal.</Caption>
+    {details && <Caption>Apply saves this preview to the draft. It doesn’t log a meal.</Caption>}
     <ActionGroup>
       <Action disabled={actions.disabled} onPress={actions.onApply}>Apply to draft</Action>
       <Action variant="nav" disabled={actions.disabled} onPress={actions.onDismiss}>Dismiss</Action>
@@ -200,8 +203,9 @@ const useStyles = createThemedStyles((color) => StyleSheet.create({
   split: { flexDirection: "row", alignItems: "flex-start", gap: space.xl },
   changes: { flex: 2 },
   totals: { flex: 1, minWidth: 270 },
-  chatReview: { minWidth: 0, gap: space.s, padding: space.m, borderRadius: radius.medium,
+  chatReview: { minWidth: 0, gap: space.xs, paddingHorizontal: space.m, paddingBottom: space.s, borderRadius: radius.medium,
     borderLeftWidth: 3, borderLeftColor: color.reviewForeground, backgroundColor: color.reviewBackground },
+  reviewHead: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", justifyContent: "space-between", gap: space.xs },
   blocks: { gap: space.m },
   group: { gap: space.xs, padding: space.m, backgroundColor: color.neutralBackground1, borderRadius: radius.medium },
   aside: {

@@ -441,6 +441,7 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   }, "a bare portion addresses only the live question, with no rewritten note, earlier messages, or photo");
   const ownerProposal = await shortReply.json();
   assert.deepEqual(ownerProposal.preview.items.slice(1), photoDraft.document.items.slice(1), "only rice changes");
+  await showChangeDetails(review);
   await review.getByTestId("proposal-before").getByText("1 cup cooked · Included").waitFor();
   await review.getByTestId("proposal-after").getByText("0.5 cup cooked · Included").waitFor();
   await review.getByText("Still excluded: Iced tea, Bread roll.").waitFor();
@@ -513,6 +514,7 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   const measuredProposal = await explicitResponse.json();
   assert.deepEqual(measuredProposal.preview.items.slice(1), saved.document.items.slice(1));
   assert.deepEqual(await read(draftPath), saved);
+  await showChangeDetails(review);
   await review.getByTestId("proposal-before").getByText("1 cup cooked · Included").waitFor();
   await review.getByTestId("proposal-after").getByText("0.5 cup cooked · Included").waitFor();
   const delta = Object.fromEntries(Object.entries(saved.document.totals).map(([field, amount]) =>
@@ -915,6 +917,7 @@ test("meal chat answers from and revises an unapplied photo without writing", { 
   };
   const first = await request("I only ate 120 g of the rice.", photo, undefined, { click: true });
   assert.equal(first.preview.items[0].id, photo.preview.items[0].id, "the preview keeps its row identity");
+  await showChangeDetails(review);
   await review.getByTestId("proposal-before").getByText("160 g · Included").waitFor();
   await review.getByTestId("proposal-after").getByText("120 g · Included").waitFor();
   await totals.getByText("156 kcal", { exact: true }).waitFor();
@@ -935,6 +938,7 @@ test("meal chat answers from and revises an unapplied photo without writing", { 
   await review.getByTestId("proposal-after").getByText("120 g · Included").waitFor();
   assert.equal(requests.filter(({ url }) => url.endsWith("/chat")).length, 3, "a transient failure does not retry by itself");
   const last = await request(followup, first, contextRow, { retry: true });
+  await showChangeDetails(review);
   await review.getByTestId("proposal-before").getByText("120 g · Included").waitFor();
   await review.getByTestId("proposal-after").getByText("100 g · Included").waitFor();
   await totals.getByText("130 kcal", { exact: true }).waitFor();
@@ -1005,7 +1009,8 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
     if (process.env.W5_VISUALS !== "1" || process.env.CI) return;
     const dir = fileURLToPath(new URL("../../../artifacts/meal-chat-ui/", import.meta.url));
     await mkdir(dir, { recursive: true });
-    await main.getByTestId("draft-tools").screenshot({ path: join(dir, `${engine}-${name}.png`), animations: "disabled" });
+    await main.getByTestId("draft-tools").evaluate((e) => e.scrollIntoView({ block: "start" }));
+    await page.screenshot({ path: join(dir, `${engine}-${name}.png`), animations: "disabled" });
   };
   await page.goto(`${base}/account?next=meal-photo`);
   const email = `${randomUUID()}@example.test`;
@@ -1176,6 +1181,11 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   assert.deepEqual(mutations().map((r) => r.method()), ["PATCH"]);
   assert.deepEqual(errors, []);
 });
+
+async function showChangeDetails(review) {
+  const details = review.getByRole("button", { name: "Change details" });
+  if (await details.getAttribute("aria-pressed") !== "true") await details.click();
+}
 
 async function assertContrast(action) {
   const ratio = await action.evaluate((element) => {

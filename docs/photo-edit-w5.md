@@ -192,10 +192,14 @@ removal, and private retrieval on the same mounted route in a second session.
 The matcher case checks an empty result, unavailable-state fallback, a
 real CPU-backed candidate, and explicit reuse of the current meal version.
 
-The meal Chat case checks that a typed nutrition question sends no request,
+The meal Chat cases check that a simple breakdown sends no request,
 shows all four nutrients from a known rice estimate, and works when the model
 is unavailable. It also checks that successive corrections use the exact
-pending server preview and never save or log intermediate steps.
+pending server preview and never save or log intermediate steps. A synthetic
+rice-and-dressing conversation checks ordinary read-only questions, Copy,
+typing and scrolling, private source choice with a measured portion, and an
+explicit Apply after New chat. Running with `W5_VISUALS=1` outside CI stores
+the phone and desktop views in local `artifacts/meal-chat-ui/`.
 
 For plate or chat review, both browsers must abort their pending fetch on a
 manual edit, even after browser garbage collection, and discard a valid late

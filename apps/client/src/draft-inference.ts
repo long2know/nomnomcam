@@ -51,7 +51,7 @@ const emptyReviews: PhotoReviews = { candidates: [], selected: 0, attempts: {} }
 type Notice = { tool: InferenceTool | "all"; text: string; error?: boolean };
 export type ChatMessage = { id: number; time: number } & (
   | { speaker: "you"; text: string }
-  | { speaker: "assistant"; text?: string; selection?: InferenceSelection; question?: InferenceQuestionV1; snapshot?: MealSnapshot; breakdown?: boolean; nutrition?: NutritionDetails }
+  | { speaker: "assistant"; text?: string; selection?: InferenceSelection; question?: InferenceQuestionV1; snapshot?: MealSnapshot; breakdown?: boolean; proposed?: boolean; nutrition?: NutritionDetails }
 );
 type ChatEntry = Omit<Extract<ChatMessage, { speaker: "you" }>, "id" | "time"> | Omit<Extract<ChatMessage, { speaker: "assistant" }>, "id" | "time">;
 const recentMessageLimit = 12;
@@ -434,7 +434,7 @@ export function useDraftInference() {
         const details: NutritionDetails = { knownSubtotal: reply.knownSubtotal, unresolvedCount: reply.unresolvedCount,
           resolutions: reply.resolutions.filter((r) => r.status !== "known" || changed.some((row) => row.id === r.itemId)) };
         setLookup({ details, basis, revision: draft.revision, draftId: draft.draftId });
-        addChatMessages({ speaker: "assistant", nutrition: details, breakdown: true, snapshot: reply.proposalToken ? {
+        addChatMessages({ speaker: "assistant", nutrition: details, breakdown: true, proposed: !!reply.proposalToken, snapshot: reply.proposalToken ? {
           source: "chat", title: "Working nutrition preview", description: "Source-backed estimate. Not applied or logged.", document: reply.preview,
         } : { ...snapshot, document: reply.preview } });
       } catch (error) {
@@ -466,7 +466,7 @@ export function useDraftInference() {
         setLookup(undefined);
         setChatQuestion(undefined);
         if (context.basis === "photo") settlePhoto("superseded");
-        addChatMessages({ speaker: "assistant", selection, text: editDescription(reply), snapshot: {
+        addChatMessages({ speaker: "assistant", selection, proposed: true, text: editDescription(reply), snapshot: {
           source: "chat", title: "Proposed total", description: "Not applied.", document: reply.preview,
         } });
       } else if (reply.decision === "answer" && reply.answer) {

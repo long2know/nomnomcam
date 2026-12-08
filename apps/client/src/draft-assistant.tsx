@@ -142,7 +142,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
             {tool === "chat" && inference.conversation.length > 0 &&
               <Action variant="nav" disabled={switchingDisabled} onPress={() => { focusChat.current = "composer"; inference.newChat(); }}>New chat</Action>}
           </View>
-          {tool === "chat" && <Caption>Ask about this plate, identify a food or tell me how much you ate. Nothing is logged here.</Caption>}
+          {tool === "chat" && <Caption>Your meal, in this tab. Nothing is logged here.</Caption>}
         </View>
       )}
       <View style={tool === "chat" ? styles.chatBench : styles.bench}>
@@ -382,9 +382,9 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
 
   if (!visible) return null;
   const { conversation } = inference;
-  const review = answers.chat && reviewActions ? <ChatProposal answer={answers.chat} actions={reviewActions} /> : null;
-  const reviewEntry = answers.chat && conversation.findLast((entry) => entry.speaker === "assistant" &&
+  const reviewEntry = answers.chat && conversation.findLast((entry) => entry.speaker === "assistant" && entry.proposed &&
     entry.snapshot?.document === answers.chat?.reply.preview);
+  const review = answers.chat && reviewActions ? <ChatProposal answer={answers.chat} actions={reviewActions} expanded={!reviewEntry} /> : null;
   const missing = current.document?.items.filter(incomplete).length ?? 0;
   const model = inference.models.forOperation("chat");
   const measuredControls = portionQuestion && measure && (
@@ -405,7 +405,8 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
         <Caption>{missing ? `${missing} ${missing === 1 ? "food needs" : "foods need"} a reference or portion` :
           current.document.items.length ? formatNutrition(current.document.totals.kcalMilli, "kcal") : "No foods in this preview"}</Caption>
       </View>}
-      {basis && <Caption>{`Using ${answers.chat ? "Chat preview" : inference.reviews.selected ? "estimate B" : "estimate A"} · ${basis.selection ? selectionLabel(basis.selection) : "Private food lookup"} · Not applied`}</Caption>}
+      {answers.photo && !answers.chat &&
+        <Caption>{`Using ${inference.reviews.selected ? "estimate B" : "estimate A"} · ${selectionLabel(answers.photo.selection)} · Not applied`}</Caption>}
       <View style={styles.conversationPanel}>
         <ScrollView ref={log} role="log" aria-label="Recent meal conversation" tabIndex={0} keyboardShouldPersistTaps="handled"
           style={[styles.chatLog, { maxHeight: Math.max(140, Math.min(460, height * 0.46)) }]} contentContainerStyle={styles.thread}

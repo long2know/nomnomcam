@@ -73,8 +73,9 @@ export function MealChatMessage({ entry, canChoose, disabled, onUse, children }:
   const text = [
     entry.text, snapshot?.document && snapshot.title, snapshot?.document && snapshot.description,
     ...(facts?.rows.flatMap(({ name, detail, source }) => [name, detail, source]) ?? []),
-    facts?.excluded.length && "Excluded from totals", ...(facts?.excluded ?? []), facts?.total, facts?.partial,
-    ...groups.flatMap(({ row, ref, lines }) => [row.name, ref.note, ...lines]), meta,
+    facts?.excluded.length && "Excluded from totals", ...(facts?.excluded ?? []),
+    ...groups.flatMap(({ row, ref, show, lines }) => show ? [row.name, ref.note, ...lines] : []),
+    facts?.total, facts?.partial, meta,
   ].filter(Boolean).join("\n");
   const copy = async () => {
     setFeedback("Copying…");
@@ -104,23 +105,22 @@ export function MealChatMessage({ entry, canChoose, disabled, onUse, children }:
           {!!row.source && <Text selectable style={styles.small}>{row.source}</Text>}
         </View>)}
         {!!facts.excluded.length && <><Caption>Excluded from totals</Caption>{facts.excluded.map((row, i) => <Caption key={i}>{row}</Caption>)}</>}
+        {groups.map(({ row, ref, candidate, show, lines }) => <View key={row.id} style={styles.reference}>
+          {show && <><Text selectable style={styles.lead}>{row.name}</Text><Caption>{ref.note}</Caption></>}
+          {canChoose && ref.status === "known" && candidate && <Action variant="nav" selected={show} onPress={() => setExpanded((old) =>
+            ({ ...old, [row.id]: !show }))}>Adjust reference or amount</Action>}
+          {show && !!candidate && <>
+            {canChoose && ref.candidates.length > 1 ?
+              <ChoiceField label={`Reference for ${row.name}`} disabled={disabled} value={candidate.food.foodId}
+                options={ref.candidates.map(({ food }) => ({ value: food.foodId, label: food.name }))}
+                onChange={(value) => { if (value) { setFeedback(""); setSelection((prior) => ({ ...prior, [row.id]: value })); } }} /> : <Body>{lines[0]}</Body>}
+            {lines.slice(1).map((line, i) => <Text key={i} selectable style={styles.small}>{line}</Text>)}
+            {canChoose && <ReferencePortion key={candidate.food.foodId} row={row} candidate={candidate} disabled={disabled} onUse={onUse} />}
+          </>}
+        </View>)}
         <Text selectable style={styles.lead}>{facts.total}</Text>
         {!!facts.partial && <Caption>{facts.partial}</Caption>}
       </View>}
-      {groups.map(({ row, ref, candidate, show, lines }) => <View key={row.id} style={styles.reference}>
-        <Text selectable style={styles.lead}>{row.name}</Text>
-        <Caption>{ref.note}</Caption>
-        {canChoose && ref.status === "known" && candidate && <Action variant="nav" selected={show} onPress={() => setExpanded((old) =>
-          ({ ...old, [row.id]: !show }))}>Adjust reference or amount</Action>}
-        {show && !!candidate && <>
-          {canChoose && ref.candidates.length > 1 ?
-            <ChoiceField label={`Reference for ${row.name}`} disabled={disabled} value={candidate.food.foodId}
-              options={ref.candidates.map(({ food }) => ({ value: food.foodId, label: food.name }))}
-              onChange={(value) => { if (value) { setFeedback(""); setSelection((prior) => ({ ...prior, [row.id]: value })); } }} /> : <Body>{lines[0]}</Body>}
-          {lines.slice(1).map((line, i) => <Text key={i} selectable style={styles.small}>{line}</Text>)}
-          {canChoose && <ReferencePortion key={candidate.food.foodId} row={row} candidate={candidate} disabled={disabled} onUse={onUse} />}
-        </>}
-      </View>)}
       {children}
       <View style={styles.tools}>{!!meta && <View style={styles.meta}><Caption>{meta}</Caption></View>}
         <Action variant="nav" label={`Copy ${assistant ? "assistant" : "your"} message`} onPress={() => void copy()}>Copy</Action>
