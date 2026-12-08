@@ -34,6 +34,7 @@ internal static partial class InferenceEndpoints
         MapRecipeIntake(api);
         api.MapPost("/drafts/{draftId}/analyze", Analyze);
         api.MapPost("/drafts/{draftId}/review-comparison", ReviewComparison);
+        api.MapPost("/drafts/{draftId}/nutrition-review", ReviewNutrition);
         api.MapPost("/drafts/{draftId}/chat", Chat);
     }
 
@@ -212,6 +213,34 @@ internal static partial class InferenceEndpoints
         {
             throw SlowInput();
         }
+    }
+
+    private static async Task<T> ReadPrivateJson<T>(HttpRequest request, int maxBytes, CancellationToken cancellation) where T : class
+    {
+        if (!request.HasJsonContentType())
+            throw new DiaryFailure(415, "unsupported_media_type", "Send the request as JSON.");
+        if (request.ContentLength > maxBytes)
+            throw TooLarge();
+        PhotoUpload.BoundBody(request, maxBytes);
+        try
+        {
+            using var bytes = new MemoryStream();
+            if (!await BoundedRead.Copy(request.Body, bytes, maxBytes, cancellation))
+                throw TooLarge();
+            return JsonSerializer.Deserialize<T>(bytes.GetBuffer().AsSpan(0, (int)bytes.Length), ProposalContracts.StrictJson)
+                ?? throw Invalid();
+        }
+        catch (JsonException)
+        {
+            throw Invalid();
+        }
+        catch (BadHttpRequestException error) when (error.StatusCode == 413)
+        {
+            throw TooLarge();
+        }
+
+        static DiaryFailure Invalid() => new(400, "invalid_request", "The JSON body does not match the request schema.");
+        static DiaryFailure TooLarge() => new(413, "request_too_large", "The request exceeds the size limit.");
     }
 
     private static async Task<ChatInput> ReadChat(HttpRequest request, CancellationToken cancellation)

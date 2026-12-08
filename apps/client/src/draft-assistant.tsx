@@ -1,13 +1,13 @@
 import { useEffect, useEffectEvent, useId, useRef, useState, type ComponentRef, type RefObject } from "react";
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, View, useWindowDimensions, type TextInput } from "react-native";
 import { ChoiceField } from "./choice-field";
-import { NutritionSummary } from "./diary";
+import { DraftNutritionSummary, DraftRowNutrition } from "./draft-nutrition";
 import type { HistoryRange } from "./diary-routes";
 import { isMealBreakdownRequest, mealSnapshot, type MealSnapshot } from "./draft-chat";
 import { inferenceGuidance, isProposal, type answersForDraft, type ChatRequest, type DraftInference, type InferenceTool } from "./draft-inference";
 import { decimalValue, Field } from "./fields";
 import type { DiaryDraftV1, DraftChatContextV1, InferenceQuestionV1 } from "./generated/types.gen";
-import { formatNutrition, formatPortion, nutrients, portionUnitLabel, type DisplayNutrition } from "./nutrition";
+import { formatNutrition, formatPortion, hasAiNutrition, nutrients, portionUnitLabel, type DisplayNutrition } from "./nutrition";
 import { PhotoMatches } from "./photo-matches";
 import { PhotoComparison } from "./photo-comparison";
 import { ModelSettings } from "./model-settings";
@@ -427,12 +427,10 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
       )}
       <View style={styles.copy}>
         {current.document?.items.length
-          ? <NutritionSummary title={current.title} nutrition={current.document.totals} testID="chat-draft-totals" flat announce />
+          ? <DraftNutritionSummary title={current.title} document={current.document} testID="chat-draft-totals"
+              readOnly={current.source === "original-photo"} announce />
           : current.document && <Body>No foods in the working preview.</Body>}
         <Caption>{current.description}</Caption>
-        {current.document?.items.some((row) => row.included && Object.values(row.nutrition).some((amount) => amount === null)) && (
-          <Caption>Unknowns aren’t zero. Choose a catalog match or enter nutrition by hand, or exclude those foods before logging.</Caption>
-        )}
       </View>
     </View>
   );
@@ -447,6 +445,7 @@ function ChatNutrition({ snapshot, breakdown }: { snapshot: MealSnapshot; breakd
   if (!document) return <Body>{description}</Body>;
   const included = document.items.filter((row) => row.included);
   const excluded = document.items.filter((row) => !row.included);
+  const partial = included.some((row) => Object.values(row.nutrition).some((value) => value === null));
   return (
     <View style={styles.copy} testID="meal-chat-nutrition">
       <Body>{title}</Body>
@@ -454,15 +453,18 @@ function ChatNutrition({ snapshot, breakdown }: { snapshot: MealSnapshot; breakd
       {breakdown && included.map((row) => (
         <View key={row.id} style={styles.copy} testID="meal-chat-included-food">
           <Body>{row.name} · {formatPortion(row.portion.quantity, row.portion.unit)}{row.origins.portion.kind === "estimated" ? " estimated" : ""}</Body>
-          <Caption>{nutritionLine(row.nutrition)}</Caption>
+          {hasAiNutrition(row) || Object.values(row.nutrition).some((value) => value === null)
+            ? <DraftRowNutrition row={row} /> : <Caption>{nutritionLine(row.nutrition)}</Caption>}
         </View>
       ))}
       {breakdown && excluded.length > 0 && <>
         <Kicker>Excluded from totals</Kicker>
         {excluded.map((row) => <Caption key={row.id}>{row.name} · {formatPortion(row.portion.quantity, row.portion.unit)}</Caption>)}
       </>}
-      {document.items.length ? <Body>Total · {nutritionLine(document.totals)}</Body> : <Body>No foods in this preview.</Body>}
-      {breakdown && document.items.length > 0 && !included.length && <Caption>No foods are included in this total.</Caption>}
+      {!document.items.length ? <Body>No foods in this preview.</Body>
+        : partial || !included.length || included.some(hasAiNutrition)
+          ? <DraftNutritionSummary title="Meal total" document={document} readOnly={snapshot.source === "original-photo"} />
+          : <Body>Total · {nutritionLine(document.totals)}</Body>}
     </View>
   );
 }
