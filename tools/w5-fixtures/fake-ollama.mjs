@@ -33,6 +33,16 @@ const tray = {
   assumptions: ["The rice estimate is approximate without a scale."],
   questions: ["Was there added oil in the curry?"],
 };
+const measuredRice = {
+  groups: [
+    { label: "Rice plate", components: [
+      { ...component("White rice", "cooked", "g"), portion: { quantity: 160, unit: "g" } },
+      component("Bread roll", "baked", "piece", "background"),
+    ] },
+  ],
+  assumptions: [],
+  questions: [],
+};
 
 const server = createServer(async (req, res) => {
   const respond = (status, body) => res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
@@ -71,12 +81,17 @@ const server = createServer(async (req, res) => {
       assert.equal(images.length, 1);
       const jpeg = Buffer.from(images[0], "base64");
       assert.ok(jpeg[0] === 255 && jpeg[1] === 216 && jpeg.length > 200, "W4 must sanitize the browser PNG to JPEG");
-      output = tray;
+      output = mode === "meal-chat" ? measuredRice : tray;
     } else {
       assert.deepEqual(input.format, editFormat);
       const edit = JSON.parse(content);
       assert.ok(edit.intent === "setPortion" && edit.itemId && /rice/i.test(edit.target.name));
-      assert.deepEqual(edit.approvedPortion, { quantity: 0.5, unit: "cup_cooked" });
+      if (mode === "meal-chat") {
+        assert.deepEqual(edit.target.portion, { quantity: edit.approvedPortion.quantity === 120 ? 160 : 120, unit: "g" });
+        assert.ok(edit.approvedPortion.unit === "g" && [120, 100].includes(edit.approvedPortion.quantity));
+      } else {
+        assert.deepEqual(edit.approvedPortion, { quantity: 0.5, unit: "cup_cooked" });
+      }
       if (mode === "pause-edit") {
         await mark("edit-started");
         try {

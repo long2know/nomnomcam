@@ -34,9 +34,11 @@ export function ProposalReview(props: Props) {
   useEffect(() => focusInView(region.current, "start"), [reply]);
   if (!isProposal(reply)) return null;
   const photo = "state" in props ? props : undefined;
+  const edit = "draft" in props ? props : undefined;
   const saved = "draft" in props ? props.draft.document : undefined;
   const readOnly = photo && !actions;
-  const status = readOnly ? `${photo.state === "applied" ? "Applied" : photo.state === "dismissed" ? "Dismissed" : "Out of date"} · Read-only` : "Not applied";
+  const status = readOnly ? `${photo.state === "applied" ? "Applied" : photo.state === "dismissed" ? "Dismissed"
+    : photo.state === "superseded" ? "Revised in Chat" : "Out of date"} · Read-only` : "Not applied";
   return (
     <View ref={region} role="region" aria-labelledby={titleId} tabIndex={-1} testID="proposal-review" style={[styles.review, wide && styles.roomy]}>
       <View style={styles.copy}>
@@ -44,15 +46,16 @@ export function ProposalReview(props: Props) {
         <Heading level={2} id={titleId}>{photo ? "Check what’s on the plate" : "Review one change"}</Heading>
         <Body>{readOnly ? "These are the original photo estimates, not your current draft. This review can no longer be applied."
           : photo ? "Check these estimates before adding them to your draft. Anything already in the draft stays as it is."
-          : "Compare the saved row with the proposed change. Apply to draft updates the saved meal for your next message without logging it."}</Body>
+          : `Compare the ${edit?.answer.basis === "photo" ? "working photo preview" : edit?.answer.basis === "chat" ? "previous chat preview"
+            : "saved draft"} with the proposed change. Keep editing in Chat or apply the full preview to the draft without logging it.`}</Body>
         {!readOnly && <Caption>{photo ? "Editing the draft makes this preview read-only." : "Editing your draft clears this pending review."}</Caption>}
       </View>
       <View style={[styles.sheet, wide && styles.split]}>
         <View style={[styles.copy, wide && styles.changes]}>
           {reply.schemaVersion === "photo-proposal.v1" && photo
             ? <PhotoReview groups={reply.proposal.groups} added={reply.preview.items.slice(photo.answer.baseItemCount)} />
-            : reply.schemaVersion === "edit-proposal.v1" && saved
-              ? <EditReview before={saved.items} after={reply.preview.items} operation={reply.proposal.operations[0]} /> : null}
+            : reply.schemaVersion === "edit-proposal.v1" && edit
+              ? <EditReview before={edit.answer.before.items} after={reply.preview.items} operation={reply.proposal.operations[0]} /> : null}
           {reply.schemaVersion === "photo-proposal.v1" && (
             <View style={styles.copy} testID="photo-uncertainty">
               <ReviewNotes title="Assumptions" notes={reply.proposal.assumptions} />
@@ -68,8 +71,8 @@ export function ProposalReview(props: Props) {
               : "Unknowns aren’t zero. Add nutrition or exclude those items before logging."}</Caption>}
           {saved && <View style={styles.current} testID="current-draft-totals">
             <Heading level={3}>Current saved total</Heading>
-            <Caption>{nutrients.map(({ key, label, unit }) =>
-              `${label}: ${formatNutrition(saved.totals[key], unit)}`).join(" · ")}</Caption>
+            <Caption>{saved.items.length ? nutrients.map(({ key, label, unit }) =>
+              `${label}: ${formatNutrition(saved.totals[key], unit)}`).join(" · ") : "No foods in the saved draft yet."}</Caption>
           </View>}
         </View>
       </View>
