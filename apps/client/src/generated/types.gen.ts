@@ -1908,11 +1908,11 @@ export type FindPublicFoodReferencesData = {
 
 export type FindPublicFoodReferencesErrors = {
     /**
-     * GitHub Copilot must be connected or reconnected; code is copilot_not_connected.
+     * The notebook has no usable connection (copilot_not_connected) or Copilot could not authenticate this request (copilot_authentication_failed).
      */
     409: ApiProblemV1;
     /**
-     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     * Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.
      */
     429: ApiProblemV1;
     /**
@@ -1955,15 +1955,15 @@ export type ComparePublicFoodReferencesData = {
 
 export type ComparePublicFoodReferencesErrors = {
     /**
-     * GitHub Copilot must be connected or reconnected; code is copilot_not_connected.
+     * The notebook has no usable connection (copilot_not_connected) or Copilot could not authenticate this request (copilot_authentication_failed).
      */
     409: ApiProblemV1;
     /**
-     * The selected model or modality cannot be used: copilot_model_unavailable, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
+     * The selected model, exact session choice or modality cannot be used: copilot_model_unavailable, copilot_selection_conflict, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
      */
     422: ApiProblemV1;
     /**
-     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     * Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.
      */
     429: ApiProblemV1;
     /**
@@ -2002,15 +2002,15 @@ export type GetCopilotModelsErrors = {
      */
     401: ApiProblemV1;
     /**
-     * GitHub Copilot must be connected or reconnected; code is copilot_not_connected.
+     * The notebook has no usable connection (copilot_not_connected) or Copilot could not authenticate this request (copilot_authentication_failed).
      */
     409: ApiProblemV1;
     /**
-     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     * Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.
      */
     429: ApiProblemV1;
     /**
-     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     * Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.
      */
     503: ApiProblemV1;
     /**
@@ -2065,19 +2065,19 @@ export type GetInferenceAvailabilityErrors = {
      */
     401: ApiProblemV1;
     /**
-     * GitHub Copilot must be connected or reconnected; code is copilot_not_connected.
+     * The notebook has no usable connection (copilot_not_connected) or Copilot could not authenticate this request (copilot_authentication_failed).
      */
     409: ApiProblemV1;
     /**
-     * The selected model or modality cannot be used: copilot_model_unavailable, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
+     * The selected model, exact session choice or modality cannot be used: copilot_model_unavailable, copilot_selection_conflict, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
      */
     422: ApiProblemV1;
     /**
-     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     * Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.
      */
     429: ApiProblemV1;
     /**
-     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     * Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.
      */
     503: ApiProblemV1;
     /**
@@ -2153,7 +2153,7 @@ export type ReadMenuPhotoErrors = {
      */
     408: ApiProblemV1;
     /**
-     * GitHub Copilot must be connected or reconnected; code is copilot_not_connected.
+     * The notebook has no usable connection (copilot_not_connected) or Copilot could not authenticate this request (copilot_authentication_failed).
      */
     409: ApiProblemV1;
     /**
@@ -2165,11 +2165,11 @@ export type ReadMenuPhotoErrors = {
      */
     415: ApiProblemV1;
     /**
-     * The selected model or modality cannot be used: copilot_model_unavailable, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
+     * The selected model, exact session choice or modality cannot be used: copilot_model_unavailable, copilot_selection_conflict, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
      */
     422: ApiProblemV1;
     /**
-     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     * Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.
      */
     429: ApiProblemV1;
     /**
@@ -2177,7 +2177,7 @@ export type ReadMenuPhotoErrors = {
      */
     502: ApiProblemV1;
     /**
-     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     * Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.
      */
     503: ApiProblemV1;
     /**
@@ -2253,7 +2253,7 @@ export type ReadRecipePhotoErrors = {
      */
     408: ApiProblemV1;
     /**
-     * GitHub Copilot must be connected or reconnected; code is copilot_not_connected.
+     * The notebook has no usable connection (copilot_not_connected) or Copilot could not authenticate this request (copilot_authentication_failed).
      */
     409: ApiProblemV1;
     /**
@@ -2265,11 +2265,11 @@ export type ReadRecipePhotoErrors = {
      */
     415: ApiProblemV1;
     /**
-     * The selected model or modality cannot be used: copilot_model_unavailable, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
+     * The selected model, exact session choice or modality cannot be used: copilot_model_unavailable, copilot_selection_conflict, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
      */
     422: ApiProblemV1;
     /**
-     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     * Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.
      */
     429: ApiProblemV1;
     /**
@@ -2277,7 +2277,7 @@ export type ReadRecipePhotoErrors = {
      */
     502: ApiProblemV1;
     /**
-     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     * Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.
      */
     503: ApiProblemV1;
     /**
@@ -2350,7 +2350,7 @@ export type ReadRecipeTextErrors = {
      */
     408: ApiProblemV1;
     /**
-     * GitHub Copilot must be connected or reconnected; code is copilot_not_connected.
+     * The notebook has no usable connection (copilot_not_connected) or Copilot could not authenticate this request (copilot_authentication_failed).
      */
     409: ApiProblemV1;
     /**
@@ -2362,11 +2362,11 @@ export type ReadRecipeTextErrors = {
      */
     415: ApiProblemV1;
     /**
-     * The selected model or modality cannot be used: copilot_model_unavailable, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
+     * The selected model, exact session choice or modality cannot be used: copilot_model_unavailable, copilot_selection_conflict, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
      */
     422: ApiProblemV1;
     /**
-     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     * Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.
      */
     429: ApiProblemV1;
     /**
@@ -2374,7 +2374,7 @@ export type ReadRecipeTextErrors = {
      */
     502: ApiProblemV1;
     /**
-     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     * Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.
      */
     503: ApiProblemV1;
     /**
@@ -2530,6 +2530,10 @@ export type AnalyzeDiaryDraftPhotoErrors = {
     /**
      * Typed request failure
      */
+    402: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
     403: ApiProblemV1;
     /**
      * not_found: unavailable or not owned by the current account
@@ -2540,7 +2544,7 @@ export type AnalyzeDiaryDraftPhotoErrors = {
      */
     408: ApiProblemV1;
     /**
-     * Draft revision or signed proposal is stale, or GitHub Copilot must be connected or reconnected (copilot_not_connected).
+     * Draft revision or signed proposal is stale, or Copilot connection/authentication failed (copilot_not_connected or copilot_authentication_failed).
      */
     409: ApiProblemV1;
     /**
@@ -2556,11 +2560,11 @@ export type AnalyzeDiaryDraftPhotoErrors = {
      */
     415: ApiProblemV1;
     /**
-     * The selected model or modality cannot be used: copilot_model_unavailable, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
+     * The selected model, exact session choice or modality cannot be used: copilot_model_unavailable, copilot_selection_conflict, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
      */
     422: ApiProblemV1;
     /**
-     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     * Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.
      */
     429: ApiProblemV1;
     /**
@@ -2568,7 +2572,7 @@ export type AnalyzeDiaryDraftPhotoErrors = {
      */
     502: ApiProblemV1;
     /**
-     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     * Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.
      */
     503: ApiProblemV1;
     /**
@@ -2660,7 +2664,7 @@ export type ReviewDraftComparisonErrors = {
      */
     408: ApiProblemV1;
     /**
-     * Draft revision or signed proposal is stale, or GitHub Copilot must be connected or reconnected (copilot_not_connected).
+     * Draft revision or signed proposal is stale, or Copilot connection/authentication failed (copilot_not_connected or copilot_authentication_failed).
      */
     409: ApiProblemV1;
     /**
@@ -2680,7 +2684,7 @@ export type ReviewDraftComparisonErrors = {
      */
     422: ApiProblemV1;
     /**
-     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     * Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.
      */
     429: ApiProblemV1;
     /**
@@ -2688,7 +2692,7 @@ export type ReviewDraftComparisonErrors = {
      */
     502: ApiProblemV1;
     /**
-     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     * Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.
      */
     503: ApiProblemV1;
     /**
@@ -2753,7 +2757,7 @@ export type ReviewDraftNutritionErrors = {
      */
     408: ApiProblemV1;
     /**
-     * Draft revision or signed proposal is stale, or GitHub Copilot must be connected or reconnected (copilot_not_connected).
+     * Draft revision or signed proposal is stale, or Copilot connection/authentication failed (copilot_not_connected or copilot_authentication_failed).
      */
     409: ApiProblemV1;
     /**
@@ -2838,7 +2842,7 @@ export type ProposeDiaryDraftEditErrors = {
      */
     408: ApiProblemV1;
     /**
-     * Draft revision or signed proposal is stale, or GitHub Copilot must be connected or reconnected (copilot_not_connected).
+     * Draft revision or signed proposal is stale, or Copilot connection/authentication failed (copilot_not_connected or copilot_authentication_failed).
      */
     409: ApiProblemV1;
     /**
@@ -2854,7 +2858,7 @@ export type ProposeDiaryDraftEditErrors = {
      */
     422: ApiProblemV1;
     /**
-     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     * Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.
      */
     429: ApiProblemV1;
     /**
@@ -2862,7 +2866,7 @@ export type ProposeDiaryDraftEditErrors = {
      */
     502: ApiProblemV1;
     /**
-     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     * Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.
      */
     503: ApiProblemV1;
     /**

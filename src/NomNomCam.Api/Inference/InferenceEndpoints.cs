@@ -356,6 +356,10 @@ internal static partial class InferenceEndpoints
         const string photoType = "urn:nomnomcam:problem:photo-review-";
         var (type, guidance) = photoOutput switch
         {
+            InferenceOutputStage.ToolActivity =>
+                (photoType + "tool-activity", "The response contained tool activity or unverified tool metadata. Only a tool-free review can be accepted."),
+            InferenceOutputStage.NoFinalText =>
+                (photoType + "no-final-text", "The model did not return a complete final text response. No review was accepted."),
             InferenceOutputStage.ResponseLimit or InferenceOutputStage.EnvelopeJson or InferenceOutputStage.Envelope =>
                 (photoType + "model-response", "The local model returned an unexpected reply. Keep editing manually, or ask the notebook operator to check photo model compatibility."),
             InferenceOutputStage.Truncated =>

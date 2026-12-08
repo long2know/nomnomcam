@@ -112,6 +112,7 @@ for browser in chromium webkit; do
         'canceling an in-flight comparison and disconnecting never replace the photo or revive an old proof'
         'menu and recipe inference require one confirmation while catalog and portion operations stay private'
         'hosted photo comparison excludes duplicate models and retains the signed first review on quota failure'
+        'photo diagnostics distinguish preparing the draft from a gateway timeout without resending the photo'
       );;
     esac
     grep -qx "# pass ${#scenarios[@]}" "$log" && grep -qx '# skipped 0' "$log" ||

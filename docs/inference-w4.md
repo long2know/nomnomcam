@@ -59,11 +59,13 @@ bounded by the request deadline.
 | Status | Example problem codes |
 |---|---|
 | `400` | `invalid_inference_selection` for missing, repeated or malformed selections |
-| `409` | `copilot_not_connected` (connect or reconnect), or existing draft revision conflict |
-| `422` | `copilot_model_unavailable`, `copilot_vision_required`, `copilot_reasoning_effort_unsupported`, `copilot_image_limit` |
-| `429` | `ai_quota` |
+| `402` | `copilot_quota`: Copilot reported a usage or credit limit, not the notebook’s per-minute limit |
+| `403` | `copilot_access_denied`: Copilot denied access; listing a model does not grant generation permission |
+| `409` | `copilot_not_connected` (notebook connection), `copilot_authentication_failed` (provider authentication), or a draft revision conflict |
+| `422` | `copilot_model_unavailable`, `copilot_selection_conflict` (exact model/effort not confirmed), `copilot_vision_required`, `copilot_reasoning_effort_unsupported`, `copilot_image_limit` |
+| `429` | `ai_quota` (notebook) or `copilot_rate_limited` (provider) |
 | `502` | `ai_invalid_output` |
-| `503` | `copilot_unavailable` or `ai_busy` |
+| `503` | `copilot_unavailable`, `copilot_policy_unverified` (read-only operation not established), or `ai_busy` |
 | `504` | `ai_timeout` |
 
 ## Editor contract
@@ -417,24 +419,48 @@ Review never regenerates the estimates, selects one, changes the draft, logs a m
 
 ### Troubleshoot an unusable suggestion
 
-Analyze photo gives a short explanation when the model's reply can't be used.
-The API keeps `502 ai_invalid_output` and distinguishes three problem types
-under `urn:nomnomcam:problem:photo-review-`:
+**First identify which request failed.** Checking GitHub models is a catalog read; it sends no
+photo and tests neither generation access nor billing. After one-time consent, **Analyze photo**
+first prepares an unlogged draft if needed (`POST /drafts`), then submits the image for that draft
+(`POST /drafts/{id}/analyze`). A failure at `create-draft` means the photo was not submitted.
+The selectable **Support:** line identifies the stage, whether the browser received a notebook
+problem (`api`), an HTTP error without that problem (`http`), or an invalid success response
+(`response`). A `browser` failure isn’t an HTTP status. Copy just this line; it can include a
+notebook request ID, but never a draft URL, filename, photo, credentials, or raw provider reply.
+
+**HTML 504 Gateway Time-out is not JSON `504 ai_timeout`.** With an HTML 504, a gateway stopped
+waiting. The browser cannot tell whether the model finished, whether credits were used, or which
+upstream was slow. A bare 502 likewise does not identify a model-output failure. Nothing is retried
+or applied automatically. Keep editing the unlogged draft; any new hosted send requires consent.
+For operators, check which location actually matches the mounted Analyze POST and whether there is
+another proxy in front. The [nginx example](../deploy/nomnomcam.nginx.conf.example) uses a **130s
+upstream read timeout** for that route, so the **120s** server photo deadline can return a problem
+(browser budget **125s**). These are not measurements of the failed request. Check the effective
+route, upstream availability and error interception rather than raising global timeouts.
+
+**A notebook `502 ai_invalid_output` is different.** Its allowlisted photo problem type, under
+`urn:nomnomcam:problem:photo-review-`, narrows the failure:
 
 | Type suffix | Meaning | Next step |
 |---|---|---|
 | `model-response` | The model returned an unexpected reply. | Enter the food by hand, or ask the notebook operator to check model compatibility. |
+| `tool-activity` | The reply requested tools or contained tool metadata the notebook couldn’t verify as empty. | No review was accepted. Tool access must remain disabled. |
+| `no-final-text` | No complete final text was returned. | No review was accepted; keep editing the draft. |
 | `truncated` | The model stopped before it finished the review. | Try a photo of just one plate, or enter the food by hand. |
 | `invalid-proposal` | The suggestions did not pass the app's checks. | Try a clear photo of one plate, or enter the food by hand. No suggestions were applied. |
 
-These messages never expose the model reply or server logs. If asking for
-help, share the message shown by Analyze photo; you do not need to collect
-logs or share the photo.
+On v0.9.0, hosted `model-response` was raised **before** proposal JSON validation: a missing/textless
+final reply, requested/observed tools, or any `serverTools` object. Runtime 1.0.122 can attach
+`{"provider":"openai-responses"}` even to an ordinary final text response with no tool use. The
+notebook now verifies the original marker is empty of tool data; unknown fields fail closed.
+A present but conflicting final model is rejected; if attribution is omitted, the exact managed
+session model, effort and singleton allowlist must still be confirmed. A problem type alone
+cannot establish which shape a particular private reply had.
 
-These are not upload rejections: `413 request_too_large` and
-`415 unsupported_image` happen before model inference. Do not increase the
-upload limit to troubleshoot a `502`. A `504 ai_timeout` is also separate:
-it means that inference did not complete before the request deadline.
+JSON `413 request_too_large` and `415 unsupported_image` reject the input. A bare/HTML `413` may
+instead come from an intermediary; the example’s Analyze location permits `10248k` (10 MiB plus
+multipart framing), while the app still enforces its own image limits. Changing body size will not
+repair a `502` or `504`. JSON `504 ai_timeout` means the notebook reported a deadline/timeout.
 
 ### Dedicated Compose profile (CPU)
 

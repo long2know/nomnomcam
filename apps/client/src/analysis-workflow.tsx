@@ -95,7 +95,7 @@ export function AnalysisWorkflow({ inference, prepare, draft, locked, blocked, o
       void inference.runAnalysis(offer, allowed);
     }} />}
     {!!inference.chainStatus && <View ref={status} role="status" aria-live="polite" tabIndex={-1}><Body>{inference.chainStatus}</Body></View>}
-    {notice && <Message error={notice.error}>{notice.text}</Message>}
+    {notice && <Message error={notice.error} detail={notice.detail}>{notice.text}</Message>}
     {inference.chainRunning && <Action variant="secondary" onPress={inference.cancel}>Cancel workflow</Action>}
     {second && draft && <PhotoComparison inline draft={draft} inference={inference} disabled={locked} blocked={blocked} onChat={onChat} />}
   </View>;

@@ -67,10 +67,17 @@ export function copilotGuidance(code: string) {
     case "copilot_not_connected": return "GitHub Copilot isn’t connected. Open Account → Connect GitHub Copilot, then check models again.";
     case "copilot_disabled": return "GitHub Copilot isn’t enabled for this notebook. Ask the notebook operator, or choose Local · Ollama.";
     case "copilot_model_unavailable": return "This model isn’t available to this account. Check GitHub models again.";
+    case "copilot_selection_conflict": return "GitHub Copilot didn’t confirm the exact model and reasoning effort you chose. No suggestion was accepted.";
     case "copilot_vision_required": return "This model doesn’t support this image. Choose a model with vision.";
     case "copilot_reasoning_effort_unsupported": return "This model doesn’t support that reasoning effort. Check GitHub models again.";
     case "copilot_image_limit": return "This photo exceeds the selected model’s image limits. Choose a smaller image for a new review.";
+    case "ai_unavailable":
     case "copilot_unavailable": return "GitHub Copilot is unavailable. Nothing was retried with another model.";
+    case "copilot_policy_unverified": return "The notebook couldn’t verify that GitHub Copilot policy permits tool-free inference. No photo or prompt was sent.";
+    case "copilot_authentication_failed": return "GitHub Copilot couldn’t authenticate this request. Check the connection in Account.";
+    case "copilot_access_denied": return "GitHub Copilot denied this request. A listed model doesn’t guarantee generation access; check the account’s access and policy.";
+    case "copilot_quota": return "GitHub Copilot reported a usage or credit limit. Check Copilot usage before sending another request.";
+    case "copilot_rate_limited": return "GitHub Copilot is limiting requests. Nothing was retried.";
     case "invalid_inference_selection": return "This model selection isn’t valid. Check GitHub models again.";
     case "ai_quota": return "The request limit was reached. Nothing was retried or applied.";
     case "ai_busy": return "This model is busy. Nothing was retried or applied.";

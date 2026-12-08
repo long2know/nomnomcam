@@ -879,6 +879,7 @@
           },
           "400": { "$ref": "#/components/responses/ApiProblem" },
           "401": { "$ref": "#/components/responses/ApiProblem" },
+          "402": { "$ref": "#/components/responses/ApiProblem", "description": "GitHub Copilot reported a usage or credit limit (copilot_quota)." },
           "403": { "$ref": "#/components/responses/ApiProblem" },
           "404": { "$ref": "#/components/responses/DiaryNotFound" },
           "408": { "$ref": "#/components/responses/ApiProblem" },
@@ -1475,15 +1476,15 @@
     },
     "responses": {
       "CopilotNotConnected": {
-        "description": "GitHub Copilot must be connected or reconnected; code is copilot_not_connected.",
+        "description": "The notebook has no usable connection (copilot_not_connected) or Copilot could not authenticate this request (copilot_authentication_failed).",
         "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ApiProblemV1" } } }
       },
       "InferenceDraftConflict": {
-        "description": "Draft revision or signed proposal is stale, or GitHub Copilot must be connected or reconnected (copilot_not_connected).",
+        "description": "Draft revision or signed proposal is stale, or Copilot connection/authentication failed (copilot_not_connected or copilot_authentication_failed).",
         "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ApiProblemV1" } } }
       },
       "CopilotModelSelection": {
-        "description": "The selected model or modality cannot be used: copilot_model_unavailable, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.",
+        "description": "The selected model, exact session choice or modality cannot be used: copilot_model_unavailable, copilot_selection_conflict, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.",
         "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ApiProblemV1" } } }
       },
       "InferenceChatInvalid": {
@@ -1556,7 +1557,7 @@
         "description": "draft_revision_conflict, meal_version_conflict, or idempotency_conflict"
       },
       "InferenceRetry": {
-        "description": "Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.",
+        "description": "Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.",
         "headers": {
           "Retry-After": { "description": "Seconds to wait when busy or rate limited.", "schema": { "type": "integer", "minimum": 1 } },
           "X-Request-ID": { "$ref": "#/components/headers/RequestId" },

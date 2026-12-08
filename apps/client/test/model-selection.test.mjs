@@ -9,6 +9,7 @@ import { syntheticCard } from "./intake-fixtures.mjs";
 
 const provider = "x-nomnomcam-inference-provider", model = "x-nomnomcam-inference-model", effort = "x-nomnomcam-reasoning-effort";
 const catalog = [
+  { id: "gpt-6.2-sol", name: "Synthetic max vision", supportsVision: true, supportsCompletion: true, reasoningEfforts: ["max"] },
   { id: "fixture-vision-a", name: "Synthetic camera A", supportsVision: true, supportsCompletion: true, reasoningEfforts: ["low"] },
   { id: "fixture-vision-b", name: "Synthetic camera B", supportsVision: true, supportsCompletion: true, reasoningEfforts: ["high", "max"] },
   { id: "fixture-text", name: "Synthetic text", supportsVision: false, supportsCompletion: true, reasoningEfforts: [] },
@@ -648,7 +649,8 @@ test("menu and recipe inference require one confirmation while catalog and porti
 test("hosted photo comparison excludes duplicate models and retains the signed first review on quota failure", { timeout: 60_000 }, async (t) => {
   const { page, main, button, field, group, result, count, posted, fixture, pick, hosted, consent, analyze } = await editor(t, true);
   await pick();
-  await hosted("Photo", "fixture-vision-a");
+  await hosted("Photo", "gpt-6.2-sol");
+  await field("Photo reasoning effort").selectOption("max");
   await button("Analyze photo").click();
   await consent(false);
   await pick();
@@ -657,7 +659,7 @@ test("hosted photo comparison excludes duplicate models and retains the signed f
   await button("Compare with another model").click();
   await button("GitHub Copilot", group("Second opinion")).click();
   const next = field("Second opinion GitHub model");
-  assert.equal(await next.locator('option[value="fixture-vision-a"]').count(), 0);
+  assert.equal(await next.locator('option[value="gpt-6.2-sol"]').count(), 0);
   await next.selectOption("fixture-vision-b");
   fixture.failure = { status: 429, code: "ai_quota", wait: "2" };
   const refused = result("/analyze", 429);
@@ -670,7 +672,7 @@ test("hosted photo comparison excludes duplicate models and retains the signed f
   await main.getByText(/Retry available after/).waitFor();
   await button("Close comparison").click();
   const review = main.getByTestId("proposal-review");
-  await review.getByText("GitHub-hosted · fixture-vision-a").waitFor();
+  await review.getByText("GitHub-hosted · gpt-6.2-sol · max reasoning").waitFor();
   await button("Compare with another model").click();
   await retry.click();
   await page.getByRole("dialog").getByText(/Last manual retry.*additional Copilot credits/).waitFor();
@@ -688,7 +690,72 @@ test("hosted photo comparison excludes duplicate models and retains the signed f
   assert.deepEqual((await saved).request().postDataJSON(), {
     expectedRevision: first.baseRevision, document: first.document, proposalToken: first.proposalToken,
   });
-  assert.deepEqual(posted().map(({ model }) => model), ["fixture-vision-a", "fixture-vision-b", "fixture-vision-b"],
+  assert.deepEqual(posted().map(({ model }) => model), ["gpt-6.2-sol", "fixture-vision-b", "fixture-vision-b"],
     "one approved retry, no rerun of A or fallback");
   assert.equal(count("/confirm"), 0);
+});
+
+test("photo diagnostics distinguish preparing the draft from a gateway timeout without resending the photo", { timeout: 45_000 }, async (t) => {
+  const { page, main, field, button, hosted, consent, result, base } = await editor(t, true);
+  const encoded = await page.evaluate(() => {
+    const c = document.createElement("canvas"); c.width = c.height = 16;
+    c.getContext("2d").fillRect(4, 4, 8, 8);
+    return c.toDataURL("image/jpeg").split(",")[1];
+  });
+  await field("Meal photo file").setInputFiles({ name: "private-fixture.jpg", mimeType: "image/jpeg", buffer: Buffer.from(encoded, "base64") });
+  await hosted("Photo", "gpt-6.2-sol");
+  await field("Photo reasoning effort").selectOption("max");
+  const drafts = `${base}/api/v1/drafts`, writes = [];
+  page.on("request", r => { if (r.method() !== "GET") writes.push(r); });
+  const send = async () => { await button("Analyze photo").click(); await consent(); };
+  // Use the real mounted Kestrel error/trace ID, not arbitrary fields from an error-page fixture.
+  await page.route(drafts, route => route.continue({ postData: JSON.stringify({ ...route.request().postDataJSON(), title: "" }) }), { times: 1 });
+  const rejected = result("/drafts", 422);
+  await send();
+  const problem = await (await rejected).json();
+  assert.equal(problem.code, "invalid_diary");
+  const alert = main.getByRole("alert");
+  await alert.getByText(`Support: create-draft · api · HTTP 422 · invalid_diary · request ${problem.requestId}`).waitFor();
+  assert.equal(writes.length, 1, "failed to create the unlogged draft; the image wasn't submitted");
+
+  await page.route("**/api/v1/drafts/*/analyze", route => route.fulfill({ status: 504, contentType: "text/html",
+    body: "<html><title>504 Gateway Time-out</title><p>private gateway detail</p></html>" }), { times: 1 });
+  const timedOut = result("/analyze", 504);
+  await button("Analyze photo").click();
+  await page.getByRole("dialog").waitFor();
+  assert.equal(writes.length, 1, "selection and opening the consent dialog don't create or submit anything");
+  await consent();
+  const timed = await timedOut;
+  await alert.getByText(/gateway stopped waiting for photo analysis.*may or may not have finished.*Nothing was retried or applied/).waitFor();
+  const details = alert.getByText("Support: analyze-photo · http · HTTP 504 · request_failed");
+  await details.waitFor();
+  assert.notEqual(await details.evaluate(el => getComputedStyle(el).userSelect), "none");
+  const text = await alert.innerText();
+  assert.doesNotMatch(text, /private gateway detail|private-fixture|\/drafts\//);
+  const path = new URL(timed.url()).pathname;
+  assert.match(path, /\/drafts\/[a-f0-9-]{36}\/analyze$/);
+  assert.deepEqual(writes.map(r => [r.method(), r.url(), r.headers()[model], r.headers()[effort]]), [
+    ["POST", drafts, undefined, undefined], ["POST", drafts, undefined, undefined],
+    ["POST", timed.url(), "gpt-6.2-sol", "max"],
+  ]);
+  assert.equal(timed.request().headers()[provider], "github-copilot");
+  assert.ok(timed.request().headers()["x-csrf-token"]);
+  const input = await form(timed);
+  assert.equal(input.form.get("baseRevision"), "1");
+  assert.ok(input.bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])));
+
+  const syntheticTrace = "0H00000000001:00000002";
+  await page.route(timed.url(), route => route.fulfill({ status: 502, contentType: "application/problem+json",
+    json: { status: 502, type: "urn:nomnomcam:problem:photo-review-model-response",
+      code: "ai_invalid_output", requestId: syntheticTrace, detail: "private SDK text" } }), { times: 1 });
+  await send();
+  await alert.getByText(/photo model returned an unexpected reply/).waitFor();
+  await alert.getByText(`Support: analyze-photo · api · HTTP 502 · ai_invalid_output · model-response · request ${syntheticTrace}`).waitFor();
+  assert.doesNotMatch(await alert.innerText(), /private SDK text|local model/);
+  await page.route(timed.url(), route => route.fulfill({ status: 200, contentType: "application/json", body: "{" }), { times: 1 });
+  await send();
+  await alert.getByText("Support: analyze-photo · response · HTTP 200 · invalid_response").waitFor();
+  await button("Manual entry").click();
+  assert.ok(await field("Meal name").isEditable());
+  assert.deepEqual(writes.slice(3).map(r => r.url()), [timed.url(), timed.url()], "same draft; no Apply, Log or automatic retry");
 });

@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Copilot;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -19,6 +21,56 @@ public sealed partial class InferenceApiTests
     private static (string, string)[] CopilotConfig =>
         [.. Config, ("NomNomCam:AI:CloudAllowed", "false"), ("NomNomCam:Copilot:Enabled", "true"),
             ("NomNomCam:Copilot:ClientId", "SyntheticGitHubApp")];
+
+    [Fact]
+    public async Task SignedKestrelPhotoAcceptsTheResponsesMarkerButRejectsUnverifiedToolContent()
+    {
+        const string model = "gpt-6.2-sol";
+        using var site = new IdentityTestSite();
+        var local = new FakeProvider();
+        var sdk = new CopilotSpy { FirstModel = model };
+        var turns = 0;
+        sdk.Generate = (selection, prompt, ct) =>
+        {
+            Assert.Equal(new(model, "max"), selection);
+            var file = Assert.IsType<AttachmentBlob>(Assert.Single(CopilotSdk.Message(prompt).Attachments!));
+            Assert.Equal("image/jpeg", file.MimeType);
+            Assert.True(Convert.FromBase64String(file.Data!).AsSpan().StartsWith(new byte[] { 0xff, 0xd8, 0xff }));
+            Assert.Null(file.DisplayName);
+            var (reply, wire) = CopilotSdkTests.FinalEvent(new() { ["model"] = model, ["messageId"] = "m", ["content"] = RicePhoto(),
+                ["serverTools"] = ++turns == 1 ? new { provider = "openai-responses", futureTool = true } : (object)new { provider = "openai-responses" } });
+            return CopilotSdk.FinalText(selection, reply, false, _ => Task.FromResult<IReadOnlyList<JsonElement>>([wire]),
+                _ => throw new InvalidOperationException(), ct);
+        };
+        using var app = site.StartWith(HostedServices(local, sdk, new CredentialsSpy()), [.. CopilotConfig,
+            ("NomNomCam:Identity:AllowLoopbackHttp", "true")]);
+        app.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
+        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        using var browser = new BrowserClient(new HttpClient(new HttpClientHandler { UseCookies = false })
+            { BaseAddress = new Uri(address) }, new CookieContainer());
+        await SignInAsync(browser, site.Mail, Alice);
+        var catalog = await JsonAsync(browser.SendAsync(HttpMethod.Get, "/account/copilot/models"));
+        Assert.Contains(catalog.GetProperty("models").EnumerateArray(), m => Text(m, "id") == model &&
+            m.GetProperty("supportsVision").GetBoolean() && m.GetProperty("reasoningEfforts").EnumerateArray().Any(e => e.GetString() == "max"));
+        Assert.Empty(sdk.Turns);
+        var draft = await CreateDraftAsync(browser, Lunch with { Items = [] });
+        var path = PathFor(draft);
+        var jpeg = Encode(16, 16, SKEncodedImageFormat.Jpeg);
+        using var failed = await Photo(browser, path, jpeg, change: Select(model, "max"));
+        Assert.Equal(HttpStatusCode.BadGateway, failed.StatusCode);
+        var problem = await JsonAsync(Task.FromResult(failed), HttpStatusCode.BadGateway);
+        Assert.Equal("ai_invalid_output", Text(problem, "code"));
+        Assert.Equal("urn:nomnomcam:problem:photo-review-tool-activity", Text(problem, "type"));
+        Assert.Equal(failed.Headers.GetValues("X-Request-ID").Single(), Text(problem, "requestId"));
+        var proposal = await JsonAsync(Photo(browser, path, jpeg, change: Select(model, "max")));
+        Assert.Equal("proposal", Text(proposal, "decision"));
+        Assert.NotEmpty(Text(proposal, "proposalToken"));
+        Assert.NotEmpty(proposal.GetProperty("preview").GetProperty("items").EnumerateArray());
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+        Assert.Equal(2, turns);
+        Assert.Equal(0, local.Generations);
+        await AssertNoMeal(browser);
+    }
 
     [Fact]
     public async Task HostedPhotoModelsAndTextModelUseOnlyTheirOwnInputsAndChainFromOneSignedBasis()
@@ -364,6 +416,7 @@ public sealed partial class InferenceApiTests
 
     private sealed class CopilotSpy : ICopilotSdk
     {
+        internal string FirstModel { get; init; } = "photo-one";
         internal List<(string ClientId, string Token)> Opened { get; } = [];
         internal List<(InferenceSelection Selection, InferencePrompt Prompt)> Turns { get; } = [];
         internal Func<InferenceSelection, InferencePrompt, CancellationToken, Task<string>> Generate { get; set; } =
@@ -385,7 +438,7 @@ public sealed partial class InferenceApiTests
                 [
                     new(new("photo-two", "Second Photo", true, true, []), 1024 * 1024),
                     new(new("chat-text", "Chat Text", false, true, ["low"]), 0),
-                    new(new("photo-one", "First Photo", true, true, ["low", "max"]), 1024 * 1024),
+                    new(new(spy.FirstModel, "First Photo", true, true, ["low", "max"]), 1024 * 1024),
                     new(new("not-text", "Not a completion model", true, false, []), 1024 * 1024)
                 ]);
 
