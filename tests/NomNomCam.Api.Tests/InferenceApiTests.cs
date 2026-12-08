@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -143,6 +144,236 @@ public sealed class InferenceApiTests
     }
 
     [Fact]
+    public async Task ChatChainsOnAnUnappliedPhotoAndExplicitPatchKeepsTheExactPreview()
+    {
+        using var site = new IdentityTestSite();
+        var fake = new FakeProvider { Photo = (_, _, _) => Task.FromResult(RicePhoto()) };
+        using var app = site.StartWith(Services(fake), Config);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var draft = await CreateDraftAsync(browser, Lunch with { Items = [] });
+        var path = PathFor(draft);
+        var photo = await JsonAsync(Photo(browser, path, Encode(24, 24, SKEncodedImageFormat.Jpeg)));
+        var photoPreview = photo.GetProperty("preview");
+        var source = Source(photo);
+        var rice = Row(photoPreview, 0);
+        var riceId = Text(rice, "id");
+        var excluded = Row(photoPreview, 1);
+        Assert.False(excluded.GetProperty("included").GetBoolean());
+        Assert.Equal("fdc-168878", Text(rice.GetProperty("food"), "foodId"));
+        Assert.Equal(new NutritionFields(130000, 28200, 2690, 280), Totals(photoPreview));
+
+        var spoon = await JsonAsync(Chat(browser, path,
+            new ChatInput(1, "I only ate two serving spoons of the rice.", SourceProposal: source)));
+        var question = AssertClarification(spoon, "need_portion");
+        Assert.Equal(riceId, Text(question, "itemId"));
+        Assert.Equal(rice.GetProperty("portion").GetRawText(), question.GetProperty("suggestedPortion").GetRawText());
+        Assert.Equal(1, fake.Generations);
+
+        var first = await JsonAsync(Chat(browser, path,
+            new ChatInput(1, "I only ate 120 g of the rice.", SourceProposal: source)));
+        var firstPreview = AssertEdit(first, 120, new(156000, 33840, 3228, 336));
+        Assert.NotNull(fake.LastEditDraft);
+        Assert.Equal(new Portion(100, "g"), fake.LastEditDraft.Items[0].Portion);
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+        await AssertNoMeal(browser);
+
+        var followUp = new ChatInput(1, "Actually, make that 100 g.", SourceProposal: Source(first));
+        AssertClarification(await JsonAsync(Chat(browser, path, followUp)), "choose_item");
+        followUp = followUp with { Context = new(SelectedItemId: riceId) };
+        AssertClarification(await JsonAsync(Chat(browser, path, followUp with { Message = "Actually, don't make that 100 g." })), "choose_intent");
+        AssertClarification(await JsonAsync(Chat(browser, path, followUp with { Message = "Actually, make that 100 g or 120 g." })), "choose_intent");
+        var second = await JsonAsync(Chat(browser, path, followUp));
+        var secondPreview = AssertEdit(second, 100, new(130000, 28200, 2690, 280));
+        Assert.Equal(new Portion(120, "g"), fake.LastEditDraft!.Items[0].Portion);
+        Assert.Equal(3, fake.Generations);
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+        await AssertNoMeal(browser);
+
+        var saved = await Apply(browser, path, second);
+        Assert.Equal(2, saved.GetProperty("revision").GetInt32());
+        Assert.Equal(secondPreview.GetRawText(), saved.GetProperty("document").GetRawText());
+        await AssertNoMeal(browser);
+
+        JsonElement AssertEdit(JsonElement reply, int grams, NutritionFields expected)
+        {
+            Assert.Equal("edit-proposal.v1", Text(reply, "schemaVersion"));
+            Assert.Equal("proposal", Text(reply, "decision"));
+            Assert.Equal(1, reply.GetProperty("baseRevision").GetInt32());
+            var edit = Assert.Single(reply.GetProperty("proposal").GetProperty("operations").EnumerateArray());
+            Assert.Equal("setPortion", Text(edit, "kind"));
+            Assert.Equal(riceId, Text(edit, "itemId"));
+            Assert.Equal(new Portion(grams, "g"), edit.GetProperty("portion").Deserialize<Portion>(ProposalContracts.StrictJson));
+            Assert.All(Source(reply).Document.Items, item => Assert.Null(item.Id));
+            var preview = reply.GetProperty("preview");
+            Assert.Equal(2, preview.GetProperty("items").GetArrayLength());
+            var revised = Row(preview, 0);
+            Assert.Equal(riceId, Text(revised, "id"));
+            Assert.Equal((long)grams * 1000, revised.GetProperty("weightMg").GetInt64());
+            Assert.Equal(expected, revised.GetProperty("nutrition").Deserialize<NutritionFields>(ProposalContracts.StrictJson));
+            Assert.Equal(expected, Totals(preview));
+            Assert.Equal(excluded.GetRawText(), Row(preview, 1).GetRawText());
+            Assert.Equal(rice.GetProperty("food").GetRawText(), revised.GetProperty("food").GetRawText());
+            Assert.Equal(Text(rice, "groupId"), Text(revised, "groupId"));
+            var origins = revised.GetProperty("origins");
+            Assert.Equal("manual", Text(origins.GetProperty("portion"), "kind"));
+            Assert.True(origins.GetProperty("portion").GetProperty("pinned").GetBoolean());
+            foreach (var field in new[] { "name", "included", "group", "kcalMilli", "carbsMg", "proteinMg", "fatMg" })
+                Assert.Equal(rice.GetProperty("origins").GetProperty(field).GetRawText(), origins.GetProperty(field).GetRawText());
+            return preview;
+        }
+    }
+
+    [Fact]
+    public async Task ChainedManualPortionDoesNotRegainEstimateOriginWhenItReturnsToTheSavedAmount()
+    {
+        using var site = new IdentityTestSite();
+        var fake = new FakeProvider { Photo = (_, _, _) => Task.FromResult(RicePhoto()) };
+        using var app = site.StartWith(Services(fake), Config);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var draft = await CreateDraftAsync(browser, Lunch with { Items = Lunch.Items.Skip(1).ToArray() });
+        var path = PathFor(draft);
+        var photo = await JsonAsync(Photo(browser, path, Encode(24, 24, SKEncodedImageFormat.Jpeg)));
+        var applied = await Apply(browser, path, photo);
+        var original = applied.GetProperty("document");
+        var rice = Row(original, 2);
+        var riceId = Text(rice, "id");
+        Assert.Equal("estimated", Text(rice.GetProperty("origins").GetProperty("portion"), "kind"));
+        var first = await JsonAsync(Chat(browser, path, new ChatInput(2, "I only ate 120 g of the rice.")));
+        var second = await JsonAsync(Chat(browser, path, new ChatInput(2, "It was 100 g.", new(SelectedItemId: riceId), Source(first))));
+        var preview = second.GetProperty("preview");
+        Assert.Equal(riceId, Text(Row(preview, 2), "id"));
+        Assert.Equal(riceId, Source(second).Document.Items[2].Id);
+        Assert.Equal("manual", Text(Row(preview, 2).GetProperty("origins").GetProperty("portion"), "kind"));
+        foreach (var index in new[] { 0, 1, 3 })
+            Assert.Equal(Row(original, index).GetRawText(), Row(preview, index).GetRawText());
+        Assert.Equal(Totals(original), Totals(preview));
+        Assert.Equal(applied.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+        Assert.Equal(preview.GetRawText(), (await Apply(browser, path, second)).GetProperty("document").GetRawText());
+        await AssertNoMeal(browser);
+    }
+
+    [Fact]
+    public async Task UntrustedSourceProposalsAreRejectedBeforeTheModelSeesAnEdit()
+    {
+        using var site = new IdentityTestSite();
+        var fake = new FakeProvider { Photo = (_, _, _) => Task.FromResult(RicePhoto()) };
+        using var app = site.StartWith(Services(fake), Config);
+        using var alice = IdentityTestSite.Browser(app);
+        using var bob = IdentityTestSite.Browser(app);
+        await SignInAsync(alice, site.Mail, Alice);
+        await SignInAsync(bob, site.Mail, Bob);
+        var empty = Lunch with { Items = [] };
+        var draft = await CreateDraftAsync(alice, empty);
+        var other = PathFor(await CreateDraftAsync(alice, empty));
+        var bobsDraft = PathFor(await CreateDraftAsync(bob, empty));
+        var path = PathFor(draft);
+        var photo = await JsonAsync(Photo(alice, path, Encode(24, 24, SKEncodedImageFormat.Jpeg)));
+        var source = Source(photo);
+        var input = new ChatInput(1, "I only ate 120 g of the rice.", SourceProposal: source);
+        var tampered = source.Document.Items.ToArray();
+        tampered[0] = tampered[0] with { Portion = new(900, "g") };
+        await RejectToken(alice, path, input with { SourceProposal = source with { Document = source.Document with { Items = tampered } } });
+        await RejectToken(alice, path, input with { SourceProposal = source with { Document = source.Document with { Items = [null!] } } });
+        await RejectToken(alice, other, input);
+        await RejectToken(bob, bobsDraft, input);
+        await ProblemAsync(Chat(bob, path, input), HttpStatusCode.NotFound, "not_found");
+        foreach (var injected in new object[]
+        {
+            new { input.BaseRevision, input.Message, sourceProposal = new { source.Document, source.ProposalToken, preview = photo.GetProperty("preview") } },
+            new { input.BaseRevision, input.Message, sourceProposal = new { source.Document, source.ProposalToken, messages = new[] { "Untrusted history." } } }
+        })
+            await ProblemAsync(Chat(alice, path, injected), HttpStatusCode.BadRequest, "invalid_request");
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(alice.SendAsync(HttpMethod.Get, path))).GetRawText());
+
+        var saved = await Apply(alice, path, photo);
+        await ProblemAsync(Chat(alice, path, input), HttpStatusCode.Conflict, "draft_revision_conflict");
+        await RejectToken(alice, path, input with { BaseRevision = 2 });
+        site.Clock.Advance(TimeSpan.FromMinutes(1));
+        var otherPhoto = await JsonAsync(Photo(alice, other, Encode(24, 24, SKEncodedImageFormat.Jpeg)));
+        site.Clock.Advance(TimeSpan.FromMinutes(15));
+        await RejectToken(alice, other, input with { SourceProposal = Source(otherPhoto) });
+        Assert.Equal(2, fake.Generations); // Only the two photos.
+        Assert.Equal(saved.GetRawText(), (await JsonAsync(alice.SendAsync(HttpMethod.Get, path))).GetRawText());
+        await AssertNoMeal(alice);
+        await AssertNoMeal(bob);
+
+        static Task RejectToken(BrowserClient browser, string path, ChatInput input) =>
+            ProblemAsync(Chat(browser, path, input), HttpStatusCode.UnprocessableEntity, "invalid_proposal_token");
+    }
+
+    [Fact]
+    public async Task OnlySignedSourceRequestsCanUseTheBoundedDiarySizedChatBody()
+    {
+        using var site = new IdentityTestSite();
+        var fake = new FakeProvider();
+        using var app = site.StartWith(Services(fake), Config);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var draft = await CreateDraftAsync(browser, Lunch with
+        {
+            Items = Lunch.Items.Concat(Enumerable.Range(1, 15).Select(index =>
+                new DiaryItemInput(false, new(1, "g"), Name: new string('雪', 140) + index))).ToArray()
+        });
+        var path = PathFor(draft);
+        var input = new ChatInput(1, "I only ate 120 g of the rice.");
+        await ProblemAsync(SendRaw(new string(' ', 8 * 1024) + JsonSerializer.Serialize(input, ProposalContracts.StrictJson)),
+            HttpStatusCode.RequestEntityTooLarge, "request_too_large");
+        await ProblemAsync(Chat(browser, path, input with { Message = new string('x', 601) }),
+            HttpStatusCode.BadRequest, "invalid_request");
+        var first = await JsonAsync(Chat(browser, path, input));
+        var next = input with { Message = "I only ate 100 g of the rice.", SourceProposal = Source(first) };
+        var encoded = JsonSerializer.Serialize(next, ProposalContracts.StrictJson);
+        Assert.True(Encoding.UTF8.GetByteCount(encoded) > 8 * 1024);
+        await ProblemAsync(SendRaw(new string(' ', 256 * 1024) + encoded, streamed: true),
+            HttpStatusCode.RequestEntityTooLarge, "request_too_large");
+        await ProblemAsync(Chat(browser, path, next with { SourceProposal = next.SourceProposal! with { ProposalToken = new string('x', 8193) } }),
+            HttpStatusCode.UnprocessableEntity, "invalid_proposal_token");
+        var second = await JsonAsync(SendRaw(encoded));
+        var preview = second.GetProperty("preview");
+        Assert.Equal(new Portion(100, "g"), Row(preview, 0).GetProperty("portion").Deserialize<Portion>(ProposalContracts.StrictJson));
+        Assert.Equal(draft.GetProperty("document").GetProperty("items").GetArrayLength(), preview.GetProperty("items").GetArrayLength());
+        Assert.Equal(2, fake.Generations);
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+        await AssertNoMeal(browser);
+
+        Task<HttpResponseMessage> SendRaw(string json, bool streamed = false) => browser.SendAsync(HttpMethod.Post, path + "/chat",
+            change: request => request.Content = streamed
+                ? new StreamingJson(json) { Headers = { ContentType = new MediaTypeHeaderValue("application/json") } }
+                : new StringContent(json, Encoding.UTF8, "application/json"));
+    }
+
+    [Fact]
+    public void FullChainedEstimateEvidenceFitsTheExistingTokenLimitAndReconstructsAllIds()
+    {
+        var protection = new EphemeralDataProtectionProvider();
+        var proofs = new ProposalProof(protection, new TestClock());
+        var persisted = DiaryEditor.Save(Lunch with { Items = [] }, "Etc/UTC");
+        var input = Lunch with
+        {
+            Items = Enumerable.Range(0, 100).Select(_ => new DiaryItemInput(true, new(1, "g"), Name: "Rice")).ToArray()
+        };
+        var estimates = Enumerable.Range(0, 100).ToDictionary(i => i, _ =>
+            EstimateFields.Name | EstimateFields.Portion | EstimateFields.Included | EstimateFields.Group);
+        var (authored, preview, rows) = ProposalProof.Author(input, persisted, persisted, estimates);
+        var owner = Guid.NewGuid().ToString();
+        var draft = new NomNomCam.Api.Diary.Draft(Guid.NewGuid().ToString(), int.MaxValue, DateTimeOffset.MaxValue, null, persisted);
+        var token = proofs.Issue(owner, draft, authored, rows);
+        var restored = proofs.Rehydrate(new(authored, token), owner, draft);
+        Assert.Equal(preview.Items, restored.Items);
+
+        // The pre-chain v1 proof format remains valid for existing issued photos.
+        var protector = protection.CreateProtector("NomNomCam.DiaryProposalAcceptance.v1");
+        var legacy = JsonNode.Parse(protector.Unprotect(token))!.AsObject();
+        legacy.Remove("packedRows");
+        legacy["rows"] = JsonSerializer.SerializeToNode(rows.Take(1).Select(row => new { row.Index, row.ItemId, row.Fields }),
+            ProposalContracts.StrictJson);
+        var legacyToken = protector.Protect(legacy.ToJsonString());
+        Assert.Equal(preview.Items[0], proofs.Rehydrate(new(authored, legacyToken), owner, draft).Items[0]);
+    }
+
+    [Fact]
     public async Task AutoServingSpoonContrastAsksThenMeasuredRepliesProposeOnlyRice()
     {
         using var site = new IdentityTestSite();
@@ -233,6 +464,8 @@ public sealed class InferenceApiTests
             ("It was two serving spoons of rice, not a cup, and include chutney.", "choose_intent"),
             ("It was two serving spoons of rice and vegetable curry, not a cup.", "choose_item"),
             ("Set rice to half a cup and curry to one portion.", "choose_item"),
+            ("I only ate 120 g of the rice and 30 g of curry.", "choose_item"),
+            ("I did not eat 120 g of the rice.", "choose_intent"),
             ("I was thinking of rice.", "choose_intent"),
             ("half a cup", "choose_item")
         })
@@ -900,11 +1133,19 @@ public sealed class InferenceApiTests
     [InlineData("Steamed White Rice", "Plain steamed rice, likely jasmine or long-grain variety", "g", true)]
     [InlineData("Steamed White Rice", "Plain steamed rice, likely jasmine or long-grain variety", "cup", true)]
     [InlineData("Plain Cooked White Rice", "Cooked white rice", "g", true)]
+    [InlineData("White rice grains", "Cooked, plain", "g", true)]
+    [InlineData("Steamed jasmine rice", "Cooked, plain", "cup", true)]
+    [InlineData("Long-grain rice", "boiled", "g", true)]
+    [InlineData("Rice", "Plain steamed white rice", "g", true)]
+    [InlineData("Rice", "cooked", "g", false)]
     [InlineData("Steamed White Rice", "Plain steamed rice", "tbsp", false)]
+    [InlineData("White rice grains", "Cooked, plain", "portion", false)]
     [InlineData("Steamed Brown Rice", "Plain steamed rice", "cup", false)]
+    [InlineData("Brown jasmine rice", "Cooked, plain", "g", false)]
     [InlineData("White Rice", "Fried rice", "g", false)]
     [InlineData("White Rice", "Raw", "g", false)]
     [InlineData("Steamed White Rice with Chicken", "Plain steamed rice", "g", false)]
+    [InlineData("White rice grains", "Cooked, plain, with oil", "g", false)]
     [InlineData("Steamed White Rice", "Plain steamed rice, likely jasmine or long-grain variety, with butter", "g", false)]
     [InlineData("Steamed White Rice", "Plain steamed rice, likely jasmine or brown rice", "g", false)]
     public async Task PhotoCatalogMatchRequiresPlainCookedWhiteRice(string name, string preparation, string unit, bool matched)
@@ -1047,6 +1288,13 @@ public sealed class InferenceApiTests
     internal static string Example(string name) => File.ReadAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "contracts", name + ".json"));
     private static string Text(JsonElement json, string name) => json.GetProperty(name).GetString()!;
     private static JsonElement Row(JsonElement document, int index) => document.GetProperty("items")[index];
+    private static NutritionFields Totals(JsonElement preview) =>
+        preview.GetProperty("totals").Deserialize<NutritionFields>(ProposalContracts.StrictJson)!;
+    private static ChatSourceProposal Source(JsonElement proposal) =>
+        new(proposal.GetProperty("document").Deserialize<DiaryDocumentInput>(ProposalContracts.StrictJson)!, Text(proposal, "proposalToken"));
+    private static string RicePhoto() => JsonSerializer.Serialize(new PhotoProposalV1(
+        [new("Rice", [new("White rice grains", "Cooked, plain", "plate", "component", new(100, "g", new(80, 120))),
+            new("Iced tea", "unknown", "background", "component", new(1, "cup"))])], [], []), ProposalContracts.StrictJson);
     private static string PathFor(JsonElement draft) => $"/drafts/{Text(draft, "draftId")}";
     private static ChatInput Message(JsonElement draft) =>
         new(1, "Set the rice to half a cup.", new("setPortion", Text(Row(draft.GetProperty("document"), 0), "id")));
@@ -1208,11 +1456,24 @@ public sealed class InferenceApiTests
         }
     }
 
+    private sealed class StreamingJson(string body) : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            stream.WriteAsync(Encoding.UTF8.GetBytes(body)).AsTask();
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
     private sealed class FakeProvider : ILocalInference
     {
         private int qualifications, generations;
         internal int Qualifications => Volatile.Read(ref qualifications);
         internal int Generations => Volatile.Read(ref generations);
+        internal DiaryDocument? LastEditDraft;
         internal Func<InferenceCapability, CancellationToken, Task> Qualification = (_, _) => Task.CompletedTask;
         internal Func<EditScope, CancellationToken, Task<string>> Edit = (scope, _) =>
             Task.FromResult(PortionOperation(scope.ItemId!, scope.Portion!));
@@ -1234,6 +1495,7 @@ public sealed class InferenceApiTests
         public Task<string> ProposeEdit(OllamaProfile profile, DiaryDocument draft, string message, EditScope context, CancellationToken cancellation)
         {
             Interlocked.Increment(ref generations);
+            LastEditDraft = draft;
             return Edit(context, cancellation);
         }
 

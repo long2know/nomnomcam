@@ -70,11 +70,13 @@ internal sealed class OllamaAdapter(HttpClient http, ProposalContracts contracts
         not the schema itself or Markdown.
         Identify the likely dish first as a tentative group label. Use a general label when unsure; don't guess a cuisine or restaurant.
         A group label is not evidence for ingredients. List only visible food and drink, grouping items that belong together.
-        Ignore non-food objects entirely, including utensils, dishes, packaging and the table.
+        Ignore non-food objects entirely, including rulers, utensils, dishes, packaging and the table. Never list them as background.
         Use placement "plate" for the serving being estimated and "background" for actual food or drink outside that serving.
         Set role to "component" for each row, even a mixed dish. Never use role "whole" or add a summary row for a group.
         Use a broad visible description for an uncertain ingredient, herb or sauce and ask what it is. Keep indistinguishable mixtures together.
-        Mention plausible alternatives or hidden ingredients like cooking oil only in assumptions or questions, never as food rows.
+        For visibly plain cooked white rice, use name "White rice" and preparation "cooked" without guessing the variety.
+        If the rice is not visibly plain and white, describe only what is visible instead.
+        Never make rows for possible or hidden additions. Put such uncertainty only in assumptions or questions.
         Estimate rough grams, household measures or counts when visible scale cues support them. Don't claim a measurement,
         invent a conversion or assume a standard plate or utensil size.
         Give a same-unit range containing the estimate when scale cues support it. If size is unclear, use unit "portion" and ask about the amount.

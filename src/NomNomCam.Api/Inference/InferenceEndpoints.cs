@@ -100,16 +100,17 @@ internal static partial class InferenceEndpoints
                 const InferenceRoute route = InferenceRoute.ProposeEdit;
                 var input = await ReadInput(http, TimeSpan.FromSeconds(8), cancellation, disconnected, ReadChat);
                 CheckRevision(draft, input.BaseRevision);
-                var (scope, question) = EditScoping.Resolve(input, draft.Document);
+                var basis = input.SourceProposal is { } source ? proofs.Rehydrate(source, owner, draft) : draft.Document;
+                var (scope, question) = EditScoping.Resolve(input, basis);
                 if (scope is null)
                     return Reply(contracts, proofs, route, owner, draft, ProposalPlan<EditProposalV1>.Clarify(question!));
                 return await runtime.Run(route, http.TraceIdentifier,
-                    (provider, profile, ct) => provider.ProposeEdit(profile, draft.Document, input.Message, scope, ct),
+                    (provider, profile, ct) => provider.ProposeEdit(profile, basis, input.Message, scope, ct),
                     async (output, ct) =>
                     {
                         await Recheck(store, owner, draft, ct);
                         return Reply(contracts, proofs, route, owner, draft,
-                            ProposalPlanner.Edit(draft.Document, scope, input.Message, contracts.Read<EditProposalV1>(route, output)));
+                            ProposalPlanner.Edit(basis, scope, input.Message, contracts.Read<EditProposalV1>(route, output)), basis);
                     },
                     cancellation, disconnected);
             });
@@ -165,14 +166,24 @@ internal static partial class InferenceEndpoints
     {
         if (!request.HasJsonContentType())
             throw new DiaryFailure(415, "unsupported_media_type", "Send the message and baseRevision as JSON.");
-        PhotoUpload.BoundBody(request, MaxChatBytes);
+        const int maxBytes = DiaryEndpoints.MaxBodyBytes;
+        if (request.ContentLength > maxBytes)
+            throw ChatTooLarge();
+        PhotoUpload.BoundBody(request, maxBytes);
         try
         {
             using var bytes = new MemoryStream();
-            if (!await BoundedRead.Copy(request.Body, bytes, MaxChatBytes, cancellation))
-                throw new DiaryFailure(413, "request_too_large", "Chat requests are limited to 8 KiB.");
-            var input = JsonSerializer.Deserialize<ChatInput>(bytes.GetBuffer().AsSpan(0, (int)bytes.Length),
-                ProposalContracts.StrictJson);
+            if (!await BoundedRead.Copy(request.Body, bytes, maxBytes, cancellation))
+                throw ChatTooLarge();
+            using var json = JsonDocument.Parse(bytes.GetBuffer().AsMemory(0, (int)bytes.Length),
+                new JsonDocumentOptions { MaxDepth = ProposalContracts.StrictJson.MaxDepth, AllowDuplicateProperties = false });
+            var sourceKind = json.RootElement.ValueKind == JsonValueKind.Object &&
+                json.RootElement.TryGetProperty("sourceProposal", out var source) ? source.ValueKind : JsonValueKind.Undefined;
+            if (bytes.Length > MaxChatBytes && sourceKind != JsonValueKind.Object)
+                throw ChatTooLarge();
+            if (sourceKind is not (JsonValueKind.Undefined or JsonValueKind.Object))
+                throw InvalidChat();
+            var input = json.RootElement.Deserialize<ChatInput>(ProposalContracts.StrictJson);
             if (input is null || input.BaseRevision < 1 || string.IsNullOrWhiteSpace(input.Message) ||
                 input.Message.Length > MaxMessage || input.Message.Any(c => char.IsControl(c) && c is not ('\t' or '\n' or '\r')))
                 throw InvalidChat();
@@ -184,30 +195,27 @@ internal static partial class InferenceEndpoints
         }
         catch (BadHttpRequestException error) when (error.StatusCode == 413)
         {
-            throw new DiaryFailure(413, "request_too_large", "Chat requests are limited to 8 KiB.");
+            throw ChatTooLarge();
         }
     }
 
     private static IResult Reply<T>(ProposalContracts contracts, ProposalProof proofs, InferenceRoute route, string owner,
-        Draft draft, ProposalPlan<T> plan) where T : class
+        Draft draft, ProposalPlan<T> plan, DiaryDocument? basis = null) where T : class
     {
         var version = contracts.Version(route);
         if (plan.Document is not { } document)
             return Results.Ok(new DraftProposal<T>(version, draft.Revision, "clarification", null, null, null, null, plan.Question));
 
-        DiaryDocument preview;
         try
         {
-            preview = DiaryEditor.Save(document, draft.Document.EntryTimeZone, draft.Document);
+            var (authored, preview, rows) = ProposalProof.Author(document, basis ?? draft.Document, draft.Document, plan.Estimates);
+            return Results.Ok(new DraftProposal<T>(version, draft.Revision, "proposal", plan.Proposal,
+                preview, authored, proofs.Issue(owner, draft, authored, rows), null));
         }
         catch (DiaryValidationException)
         {
             throw InferenceFailure.InvalidOutput(InferenceOutputStage.Semantic);
         }
-
-        var rows = plan.Estimates.Select(pair => new EstimateRow(pair.Key, preview.Items[pair.Key].Id, pair.Value)).ToArray();
-        return Results.Ok(new DraftProposal<T>(version, draft.Revision, "proposal", plan.Proposal,
-            ProposalProof.Decorate(preview, rows), document, proofs.Issue(owner, draft, document, rows), null));
     }
 
     private static async Task Recheck(DiaryStore store, string owner, Draft draft, CancellationToken cancellation) =>
@@ -226,7 +234,10 @@ internal static partial class InferenceEndpoints
     }
 
     private static DiaryFailure InvalidChat() => new(400, "invalid_request",
-        "Send a positive baseRevision, a message of at most 600 characters and optional row context.");
+        "Send a positive baseRevision, a message of at most 600 characters, and optional row context or source proposal.");
+
+    private static DiaryFailure ChatTooLarge() => new(413, "request_too_large",
+        "Chat requests are limited to 8 KiB without a source proposal and 256 KiB with one.");
 
     private static DiaryFailure SlowInput() =>
         new(408, "ai_input_timeout", "Sending the request took too long. Try again or keep editing manually.");

@@ -139,7 +139,9 @@ internal static partial class ProposalPlanner
             preparation.Equals(food.Preparation, StringComparison.OrdinalIgnoreCase));
         if (exact is not null)
             return exact;
-        if (PlainWhiteRiceName().IsMatch(name) && PlainCookedRicePreparation().IsMatch(preparation))
+        var rice = PlainRiceName().Match(name);
+        var cooked = PlainCookedRicePreparation().Match(preparation);
+        if (rice.Success && cooked.Success && (rice.Groups["variety"].Success || cooked.Groups["variety"].Success))
             return FoodCatalog.Find("fdc-168878", 1);
 
         var id = (name.ToLowerInvariant(), preparation.ToLowerInvariant()) switch
@@ -151,12 +153,15 @@ internal static partial class ProposalPlanner
         return id is null ? null : FoodCatalog.Find(id, 1);
     }
 
-    [GeneratedRegex(@"\A(?:plain +)?(?:(?:cooked|steamed|boiled) +)?(?:white(?: +long[- ]grain)?|long[- ]grain +white) +rice\z",
+    private const string WhiteRiceVariety = @"white(?: +(?:jasmine|long[- ]grain))?|(?:jasmine|long[- ]grain)(?: +white)?";
+
+    [GeneratedRegex(@"\A(?:plain +)?(?:(?:cooked|steamed|boiled) +)?(?:(?<variety>" + WhiteRiceVariety + @") +)?rice(?: +grains)?\z",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
-    private static partial Regex PlainWhiteRiceName();
+    private static partial Regex PlainRiceName();
 
     // A variety note may qualify plain cooked rice, but not change the cooking method or add an ingredient.
-    [GeneratedRegex(@"\A(?:plain +)?(?:cooked|steamed|boiled)(?: +(?:white +)?rice)?(?:, +(?:likely +)?(?:jasmine|long[- ]grain)(?: +or +(?:jasmine|long[- ]grain))?(?: +variety)?)?\.?\z",
+    [GeneratedRegex(@"\A(?:plain +)?(?:cooked|steamed|boiled)(?: +(?:(?<variety>" + WhiteRiceVariety +
+        @") +)?rice(?: +grains)?)?(?:, +plain)?(?:, +(?:likely +)?(?:jasmine|long[- ]grain)(?: +or +(?:jasmine|long[- ]grain))?(?: +variety)?)?\.?\z",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex PlainCookedRicePreparation();
 
