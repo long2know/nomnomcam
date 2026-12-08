@@ -87,12 +87,14 @@ local, ignored synthetic screenshots; CI does not collect them.
 
 The browser gate checks the camera hint, normal picker, and paste behavior,
 including the narrow-screen fallback. It doesn't operate a physical phone
-camera or the phone's clipboard menu.
+camera or the phone's clipboard menu. A separate synthetic menu case verifies
+explicit upload, review of extracted text and catalog references, and a
+manually chosen amount without logging.
 
-Both browsers must abort their pending fetch on a manual edit, even after
-browser garbage collection, and discard a valid late proposal without
-changing the saved draft or diary. A browser fetch abort does not guarantee
-an immediate HTTP disconnect at the server.
+For plate or chat review, both browsers must abort their pending fetch on a
+manual edit, even after browser garbage collection, and discard a valid late
+proposal without changing the saved draft or diary. A browser fetch abort
+does not guarantee an immediate HTTP disconnect at the server.
 The API tests separately require a server-observed disconnect to cancel the
 provider and release the account's inference slot.
 

@@ -25,6 +25,7 @@ internal sealed class InferenceAdmission(TimeProvider clock, InferenceLimits lim
     internal async Task<IDisposable> Enter(string owner, InferenceRoute? route, CancellationToken cancellation)
     {
         var now = clock.GetUtcNow();
+        var photo = route is InferenceRoute.AnalyzePhoto or InferenceRoute.ReadMenuPhoto;
         lock (accounts)
         {
             if (nextSweep <= now)
@@ -48,7 +49,7 @@ internal sealed class InferenceAdmission(TimeProvider clock, InferenceLimits lim
                 account.Inferences = account.Photos = account.Probes = 0;
             }
             if (route is null ? account.Probes >= 12
-                : account.Inferences >= 8 || route == InferenceRoute.AnalyzePhoto && account.Photos >= 3)
+                : account.Inferences >= 8 || photo && account.Photos >= 3)
                 throw new InferenceFailure(InferenceReason.Quota);
             account.Active = true;
             if (route is null)
@@ -56,7 +57,7 @@ internal sealed class InferenceAdmission(TimeProvider clock, InferenceLimits lim
             else
             {
                 account.Inferences++;
-                if (route == InferenceRoute.AnalyzePhoto)
+                if (photo)
                     account.Photos++;
             }
         }
