@@ -134,6 +134,7 @@ test("one reviewed workflow runs A then B then one signed advisory and hands onl
   const { page, main, button, field, fixture, records, posted, mode, pick, hosted, result, consent } = await editor(t);
   const responses = [];
   page.on("response", (r) => { if (r.request().method() === "POST" && /\/(?:drafts|analyze|review-comparison)$/.test(r.url())) responses.push(r); });
+  await mode("photo-macros");
   await pick();
   await field("Meal name").fill("Synthetic workflow supper");
   const image = main.getByRole("img", { name: "Selected meal photo" });
@@ -207,20 +208,32 @@ test("one reviewed workflow runs A then B then one signed advisory and hands onl
     assert.deepEqual(JSON.parse(uploads[2].form.get(key)), { document: src.document, proposalToken: src.proposalToken });
   }
   await main.getByTestId("comparison-advisory").getByText("Reviewer leans toward the second opinion").waitFor();
+  const differences = main.getByTestId("candidate-differences");
+  await differences.getByRole("heading", { name: "Estimated subtotal · 2 of 3 foods", exact: true }).waitFor();
+  await differences.getByText("AI estimate", { exact: true }).waitFor();
+  await differences.getByText(/Not counted: Sauce\./).waitFor();
   assert.equal(await button("Use first review").getAttribute("aria-pressed"), "true", "a recommendation of B is not a selection of B");
   assert.equal(await image.getAttribute("src"), original);
   assert.ok(await main.evaluate((e) => e.scrollWidth <= 320));
   await button("Use B in chat").press("Enter");
   await main.getByText(/Using estimate B .*fixture-vision-b/).waitFor();
+  await main.getByTestId("chat-draft-totals").getByText("208 kcal", { exact: true }).waitFor();
   const note = field("Meal message");
   await note.fill("I only ate 120 g of the rice.");
   await button("Send").press("Enter");
   assert.equal(posted().length, 3, "the plan didn't pre-approve even the preconfigured Chat model");
   const chat = result("/chat");
   await consent();
-  assert.deepEqual((await chat).request().postDataJSON(), {
+  const corrected = await chat;
+  assert.deepEqual(corrected.request().postDataJSON(), {
     baseRevision: empty.revision, message: "I only ate 120 g of the rice.", sourceProposal: { document: b.document, proposalToken: b.proposalToken },
   });
+  const edit = await corrected.json();
+  assert.equal(edit.decision, "proposal");
+  assert.ok(edit.proposalToken && edit.proposalToken !== b.proposalToken);
+  assert.equal(edit.preview.items[0].id, b.preview.items[0].id);
+  assert.deepEqual(edit.preview.items[0].portion, { quantity: 120, unit: "g" });
+  assert.deepEqual(edit.preview.items.slice(1), b.preview.items.slice(1), "only B’s measured rice changed");
   assert.equal(posted().at(-1).model, "fixture-text");
   assert.equal(records.some((r) => r.method === "PATCH" || r.path.endsWith("/confirm")), false);
   assert.deepEqual(await page.evaluate(async (url) => (await fetch(url)).json(), `${created.url()}/${empty.draftId}`), empty);
