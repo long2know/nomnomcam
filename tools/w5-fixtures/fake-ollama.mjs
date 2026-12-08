@@ -10,6 +10,7 @@ const photoFormat = await json("../../contracts/schemas/photo-proposal.v1.schema
 const editFormat = await json("../../contracts/schemas/edit-proposal.v1.schema.json");
 const menuFormat = await json("../../contracts/schemas/menu-extraction.v1.schema.json");
 const recipeFormat = await json("../../contracts/schemas/recipe-extraction.v1.schema.json");
+const reviewerFormat = await json("../../contracts/schemas/comparison-review.v1.schema.json");
 const controlDir = process.env.W5_FIXTURE_CONTROL;
 assert.ok(controlDir, "W5 fixture requires a disposable control directory");
 await access(controlDir, constants.R_OK | constants.W_OK | constants.X_OK);
@@ -67,6 +68,18 @@ const server = createServer(async (req, res) => {
     const { images, content } = input.messages[1];
     const complete = (output) => respond(200, { model: profile.model, done: true, done_reason: "stop",
       message: { role: "assistant", content: JSON.stringify(output) } });
+    if (images && input.format?.title === reviewerFormat.title) {
+      assert.deepEqual(input.format, reviewerFormat);
+      assert.equal(images.length, 1);
+      const jpeg = Buffer.from(images[0], "base64");
+      assert.ok(jpeg[0] === 255 && jpeg[1] === 216 && jpeg.length > 200);
+      const { candidates, allowedReasons } = JSON.parse(content);
+      assert.ok(candidates.A.length && candidates.B.length && allowedReasons.length, "compare the two different signed photo projections");
+      for (const row of [...candidates.A, ...candidates.B])
+        assert.deepEqual(Object.keys(row).sort(), ["included", "name", "portion"]);
+      return complete({ recommendation: "uncertain", reason: "The photo does not clearly distinguish these options.",
+        checks: ["Confirm the amounts using your own measurements."] });
+    }
     if (images && input.format?.title === menuFormat.title) {
       assert.deepEqual(input.format, menuFormat);
       assert.ok(input.messages[0].content.endsWith(JSON.stringify(menuFormat)));

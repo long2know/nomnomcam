@@ -6,9 +6,13 @@ ingredients manually. Read recipe is explicit; choosing a file only opens a loca
 The model may misread a fact. Check the original list, including any unresolved amounts such as
 “to taste,” and enter the actual batch measurements and number of portions made and eaten.
 
-The private photo route uses the existing `NomNomCam:AI:Routes:AnalyzePhoto` vision profile.
-Pasted text uses completion on the same configured private Ollama profile. There is no cloud
-fallback or new deployment setting. The photo route accepts exactly one still JPEG, PNG or WebP
+By default the private photo route uses `NomNomCam:AI:Routes:AnalyzePhoto` and
+pasted text uses completion on the same local Ollama profile. There is no cloud
+fallback. A signed-in user can explicitly select an available GitHub-hosted
+model and confirm one request for the selected image or pasted text. This
+doesn’t change ingredient search, review math or manual entry. See
+[model choice and consent](photo-edit-w5.md#optional-github-hosted-models-and-comparisons).
+The photo route accepts exactly one still JPEG, PNG or WebP
 up to 10 MiB and 24 megapixels, strips encoded metadata, corrects orientation and re-encodes
 at up to a 1,600-pixel long edge. It shares the existing account/host photo admission limits,
 deadlines and cancellation. The versioned [`recipe-extraction.v1`](../contracts/schemas/recipe-extraction.v1.schema.json)

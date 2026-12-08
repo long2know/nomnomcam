@@ -1,0 +1,54 @@
+import type { CopilotReasoningEffortV1, GetInferenceAvailabilityData } from "./generated/types.gen";
+
+const efforts = ["low", "medium", "high", "xhigh", "max"] as const;
+export type ReasoningEffort = CopilotReasoningEffortV1;
+export const validEffort = (value: unknown): value is ReasoningEffort => efforts.some((e) => e === value);
+export const validModelId = (value: unknown): value is string => typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}$/.test(value);
+export type HostedSelection = { provider: "github-copilot"; model: string; reasoningEffort?: ReasoningEffort };
+export type InferenceSelection = { provider: "ollama" } | HostedSelection;
+export const localModel: InferenceSelection = { provider: "ollama" };
+
+export function selectionLabel(selection: InferenceSelection) {
+  return selection.provider === "ollama" ? "Local · Ollama" :
+    `GitHub-hosted · ${selection.model}${selection.reasoningEffort ? ` · ${selection.reasoningEffort} reasoning` : ""}`;
+}
+
+export function sameModel(a: InferenceSelection, b: InferenceSelection) {
+  return a.provider === b.provider && (a.provider === "ollama" || b.provider === "github-copilot" && a.model === b.model);
+}
+
+export function inferenceHeaders(path: string, method: string, selection?: InferenceSelection) {
+  if (!selection || selection.provider === "ollama") return;
+  const allowed = method === "GET" && path === "/api/v1/inference/availability" || method === "POST" && (
+    /^\/api\/v1\/drafts\/[a-zA-Z0-9-]+\/(?:analyze|chat|review-comparison)$/.test(path) ||
+    ["/api/v1/inference/menu-photo", "/api/v1/inference/recipe-photo", "/api/v1/inference/recipe-text"].includes(path));
+  if (!allowed || selection.provider !== "github-copilot" || !validModelId(selection.model) ||
+      selection.reasoningEffort !== undefined && !validEffort(selection.reasoningEffort)) {
+    throw new Error("invalid_inference_selection");
+  }
+  const headers: NonNullable<GetInferenceAvailabilityData["headers"]> = {
+    "X-NomNomCam-Inference-Provider": selection.provider,
+    "X-NomNomCam-Inference-Model": selection.model,
+  };
+  if (selection.reasoningEffort) headers["X-NomNomCam-Reasoning-Effort"] = selection.reasoningEffort;
+  return headers;
+}
+
+export const connectionEvent = "nomnomcam:copilot-connection-changed";
+
+export function copilotGuidance(code: string) {
+  switch (code) {
+    case "copilot_not_connected": return "GitHub Copilot isn’t connected. Open Account → Connect GitHub Copilot, then check models again.";
+    case "copilot_disabled": return "GitHub Copilot isn’t enabled for this notebook. Ask the notebook operator, or choose Local · Ollama.";
+    case "copilot_model_unavailable": return "This model isn’t available to this account. Check GitHub models again.";
+    case "copilot_vision_required": return "This model doesn’t support this image. Choose a model with vision.";
+    case "copilot_reasoning_effort_unsupported": return "This model doesn’t support that reasoning effort. Check GitHub models again.";
+    case "copilot_image_limit": return "This photo exceeds the selected model’s image limits. Choose a smaller image for a new review.";
+    case "copilot_unavailable": return "GitHub Copilot is unavailable. Nothing was retried with another model.";
+    case "invalid_inference_selection": return "This model selection isn’t valid. Check GitHub models again.";
+    case "ai_quota": return "The request limit was reached. Nothing was retried or applied.";
+    case "ai_busy": return "This model is busy. Nothing was retried or applied.";
+    case "ai_timeout": return "The selected model timed out. Nothing was retried or applied.";
+    default: return undefined;
+  }
+}

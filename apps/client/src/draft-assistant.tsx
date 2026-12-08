@@ -9,6 +9,9 @@ import { decimalValue, Field } from "./fields";
 import type { DiaryDraftV1, DraftChatContextV1, InferenceQuestionV1 } from "./generated/types.gen";
 import { formatNutrition, formatPortion, nutrients, portionUnitLabel, type DisplayNutrition } from "./nutrition";
 import { PhotoMatches } from "./photo-matches";
+import { PhotoComparison } from "./photo-comparison";
+import { ModelSettings } from "./model-settings";
+import { selectionLabel } from "./inference-selection";
 import { PhotoPicker, PhotoPreview, type PhotoAttachment } from "./photo-picker";
 import { ProposalReview } from "./proposal-review";
 import { createThemedStyles, usePalette } from "./appearance";
@@ -34,6 +37,8 @@ type Props = {
 const progress = {
   availability: "Checking the local model…",
   photo: "Looking at your photo. This can take up to two minutes.",
+  second: "Getting one second opinion. Your first review stays here.",
+  reviewer: "Asking for an advisory. Your working review won’t change.",
   chat: "Checking the requested edit…",
   apply: "Applying to the draft, not logging…",
 };
@@ -71,13 +76,15 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
     focusChat.current = next === "chat" ? focus ? "composer" : "intro" : null;
     onToolChange(next);
   };
-  const status = tool === "photo" ? inference.availability?.analyzePhoto : inference.availability?.proposeEdit;
+  const control = inference.models.forOperation(tool === "chat" ? "chat" : "photo");
+  const status = control.hosted ? undefined : tool === "photo" ? inference.availability?.analyzePhoto : inference.availability?.proposeEdit;
   const disabled = switchingDisabled || !!blocked;
-  const notice = inference.notice?.tool === tool ? inference.notice : undefined;
+  const notice = inference.notice?.tool === tool || inference.notice?.tool === "all" ? inference.notice : undefined;
+  const photoInChat = !!answers.chat?.fromPhoto;
   const photoProposal = photoAnswer && isProposal(photoAnswer.reply);
   const photoState = photoAnswer?.state === "pending" && photoProposal && !answers.photo ? "stale" : photoAnswer?.state;
   const photoQuestion = photoAnswer?.reply.decision === "clarification" ? photoAnswer.reply.question : null;
-  const canRequest = !disabled && status?.available !== false;
+  const canRequest = !disabled && status?.available !== false && control.ready;
   const closePhoto = () => {
     setAttachment(null);
     if (reviewing === "chat") {
@@ -102,7 +109,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
     <View testID="draft-tools" style={tool ? styles.workspace : styles.hidden}>
       {tool && (
         <View ref={toolIntro} tabIndex={-1} aria-labelledby={toolTitle} style={[styles.intro, wide && styles.introWide]}>
-          <Kicker>Optional · Local Ollama beta</Kicker>
+          <Kicker>Optional · {control.selection ? selectionLabel(control.selection) : "Configure GitHub Copilot"}</Kicker>
           <Heading level={2} id={toolTitle}>{tool === "chat" ? "Chat about this meal" : "Add from a photo"}</Heading>
           {tool === "chat" && <Caption>Ask about the foods and nutrition shown here, or describe one correction at a time.</Caption>}
         </View>
@@ -111,24 +118,27 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
           {tool === "photo" && (
             <View style={[styles.photoLayout, wide && !!photo && styles.photoLayoutWide]}>
               <View style={[styles.stack, wide && !!photo && styles.left]}>
-                <PhotoPicker hasPhoto={!!photo} disabled={switchingDisabled}
+                <PhotoPicker hasPhoto={!!photo} disabled={switchingDisabled || photoInChat}
                   onClear={() => setAttachment(null)} onChoose={setAttachment}>
-                  <Action variant="nav" disabled={locked} onPress={closePhoto}>Close photo</Action>
+                  <Action variant="nav" disabled={locked || photoInChat} onPress={closePhoto}>Close photo</Action>
                 </PhotoPicker>
                 <View style={styles.copy}>
                   {photo && <View role="status"><Heading level={3}>{reviewing === "photo" ? "Photo ready to review" : photoAnswer ? "Original photo" : "Photo selected"}</Heading></View>}
-                  <Caption>The photo and its review stay in this tab while you edit. Analyze sends the photo to the local model without keeping it. Chat doesn’t send the image.</Caption>
+                  <Caption>{control.hosted ? "The photo stays in this tab until you request analysis. GitHub-hosted analysis sends one sanitized image. Chat doesn’t send the image."
+                    : "The photo and its review stay in this tab while you edit. Analyze sends the photo to the local model without keeping it. Chat doesn’t send the image."}</Caption>
                   {!photo && <Caption>Take photo opens a picker if capture isn’t available. Paste with Ctrl+V or Command+V outside a text field. JPEG, PNG or WebP up to 10 MB and 24 MP.</Caption>}
                 </View>
                 {photoError && <Message error>{photoError}</Message>}
+                {reviewing !== "photo" && <ModelSettings key="photo" control={control} disabled={switchingDisabled} />}
                 {reviewing === "chat" && <Message>Return to Chat to apply or dismiss the edit review before analyzing another photo.</Message>}
+                {photoInChat && <Caption>Clearing or replacing this photo would discard its pending Chat edit.</Caption>}
                 {photo && <PhotoMatches key={photo.previewUrl} photo={photo} range={range} disabled={disabled || !!reviewing} />}
                 {photo && reviewing !== "photo" && (
                   <>
                     {!draft && preparePhotoDraft && <Caption>Analyze starts an empty, unlogged draft. The photo rows won’t be added until you apply.</Caption>}
                     {!preparePhotoDraft && <Caption>Save your manual edits to an unlogged draft first.</Caption>}
                     <Action disabled={!canRequest || !preparePhotoDraft || reviewing === "chat"}
-                      onPress={() => preparePhotoDraft && void inference.analyze(preparePhotoDraft)}>
+                      onPress={() => preparePhotoDraft && control.request(() => void inference.analyze(preparePhotoDraft))}>
                       {photoAnswer ? "Analyze photo again" : "Analyze photo"}
                     </Action>
                   </>
@@ -156,12 +166,13 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
             </View>
           )}
           <ChatEditor key={`${draft?.draftId}:${draft?.revision}:${dirty}:${blocked}`} draft={draft} answers={answers}
-            visible={tool === "chat"} modelUnavailable={status?.available === false} fieldsLocked={locked}
+            visible={tool === "chat"} modelUnavailable={status?.available === false || !control.ready} fieldsLocked={locked}
             dirty={dirty} blocked={blocked} wide={wide} inference={inference} composer={composer} />
           {tool && (
             <View style={styles.stack}>
           {tool === "photo" && photoQuestion && (
             <View style={styles.copy}>
+              <Caption>{`Photo response · ${selectionLabel(photoAnswer.selection)}`}</Caption>
               {photoState === "stale" && <Caption>Original photo response · Read-only</Caption>}
               <Question question={photoQuestion} />
             </View>
@@ -170,7 +181,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
             <View style={styles.progress} role="status" aria-live="polite">
               <ActivityIndicator size="small" color={color.brandForeground} accessibilityElementsHidden aria-hidden />
               <View style={styles.flex}><Caption>{progress[inference.working]}</Caption></View>
-              {(inference.working === "photo" || inference.working === "chat") &&
+              {(inference.working === "photo" || inference.working === "second" || inference.working === "reviewer" || inference.working === "chat") &&
                 <Action variant="secondary" onPress={() => {
                   focusChat.current = tool === "chat" ? "composer" : null;
                   inference.cancel();
@@ -180,13 +191,15 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
           {status && !status.available && <Message>{inferenceGuidance(status.code)} Manual entry is below.</Message>}
           {status?.available && !inference.working && !notice?.error && <Message>Local Ollama is ready.</Message>}
           {tool === "photo" && notice && <Message error={notice.error}>{notice.text}</Message>}
-          {!inference.working && (!status?.available || notice?.error) &&
+          {!control.hosted && !inference.working && (!status?.available || notice?.error) &&
             <Action variant="nav" disabled={locked} onPress={() => void inference.check(tool)}>
               {status || notice?.error ? "Check local model again" : "Check local model"}
             </Action>}
           {tool === "photo" && photoProposal && photoState &&
             <ProposalReview answer={photoAnswer} state={photoState} actions={reviewActions}
               onChat={() => chooseTool("chat", true)} chatDisabled={switchingDisabled} />}
+          {tool === "photo" && draft && photo && <PhotoComparison key={photo.previewUrl} draft={draft} inference={inference}
+            disabled={locked} blocked={dirty || !!blocked} onChat={() => chooseTool("chat", true)} />}
           {tool === "chat" && answers.chat && draft && reviewActions &&
             <ProposalReview answer={answers.chat} draft={draft} actions={reviewActions} />}
             </View>
@@ -216,12 +229,12 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
   const [advanced, setAdvanced] = useState(false);
   const [selectedId, setSelectedId] = useState<string>();
   const [intent, setIntent] = useState<Intent>();
-  const [message, setMessage] = useState("");
-  const unsent = useRef("");
+  const message = inference.composerText;
+  const unsent = useRef(message);
   const submitting = useRef(false);
   const updateMessage = (text: string) => {
     unsent.current = text;
-    setMessage(text);
+    inference.setComposerText(text);
   };
   const log = useRef<ComponentRef<typeof ScrollView>>(null);
   const { question } = answers;
@@ -249,19 +262,21 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
   const measure = !!portionQuestion && (target || portionQuestion.itemId === null && intent === "addItem");
   const controlsLocked = fieldsLocked || !!inference.working;
   const correctionsDisabled = controlsLocked || !!correctionBlock || modelUnavailable;
-  const notice = inference.notice?.tool === "chat" ? inference.notice : undefined;
+  const notice = inference.notice?.tool === "chat" || inference.notice?.tool === "all" ? inference.notice : undefined;
   const send = (request: ChatRequest, display = request.message) => {
     if (!visible || !draft || correctionsDisabled || submitting.current || !request.message) return;
-    const sentText = unsent.current;
-    submitting.current = true;
-    setSubmittedBasis({ basis });
-    focusInView(composer.current);
-    void inference.chat(draft, request, display, basis).then((answered) => {
-      if (answered && unsent.current === sentText) {
-        updateMessage("");
-        setSubmittedBasis(undefined);
-      }
-    }).finally(() => { submitting.current = false; });
+    inference.models.forOperation("chat").request(() => {
+      const sentText = unsent.current;
+      submitting.current = true;
+      setSubmittedBasis({ basis });
+      focusInView(composer.current);
+      void inference.chat(draft, request, display, basis).then((answered) => {
+        if (answered && unsent.current === sentText) {
+          updateMessage("");
+          setSubmittedBasis(undefined);
+        }
+      }).finally(() => { submitting.current = false; });
+    });
   };
   const request = () => {
     const text = unsent.current.trim();
@@ -325,7 +340,8 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
 
   return (
     <View style={styles.stack}>
-      <Caption>Corrections use your working preview or saved draft and your new message, not the photo. Recent messages stay in this tab and aren’t sent as history.</Caption>
+      <Caption>Food and nutrition questions use the displayed totals without a model call. Corrections use your working preview or saved draft and your new message, not the photo. Recent messages stay in this tab and aren’t sent as history.</Caption>
+      {basis && <Caption>{`Using ${answers.chat ? "Chat preview" : inference.reviews.selected ? "estimate B" : "estimate A"} · ${selectionLabel(basis.selection)} · Not applied`}</Caption>}
       <Caption>Keep refining the preview or choose Apply to draft when ready. It doesn’t log a meal.</Caption>
       {inference.conversation.length > 0 && (
         <ScrollView ref={log} role="log" aria-label="Recent meal conversation" tabIndex={0}
@@ -334,6 +350,8 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
           {inference.conversation.map((entry) => (
             <View key={entry.id} style={styles.exchange} testID={`meal-chat-${entry.speaker}`}>
               <Kicker>{entry.speaker === "you" ? "You" : "Assistant"}</Kicker>
+              {entry.speaker === "assistant" && (entry.selection ? <Caption>{selectionLabel(entry.selection)}</Caption> :
+                entry.breakdown && <Caption>Notebook calculation · No model call</Caption>)}
               {entry.speaker === "assistant" && entry.question && entry.question === question
                 ? <Question question={entry.question} /> : entry.text && <Body>{entry.text}</Body>}
               {entry.speaker === "assistant" && entry.snapshot &&
@@ -360,6 +378,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
             }, target ? formatPortion(quantity, unit) : `${message.trim()} · ${formatPortion(quantity, unit)}`)} />
         </View>
       )}
+      <ModelSettings control={inference.models.forOperation("chat")} disabled={controlsLocked} />
       <Field label="Meal message" inputRef={composer} maxLength={600} editable={!controlsLocked} multiline
         enterKeyHint="send" submitBehavior={Platform.OS === "web" ? undefined : "submit"}
         onSubmitEditing={Platform.OS === "web" ? undefined : request}

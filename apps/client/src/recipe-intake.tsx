@@ -11,6 +11,8 @@ import type {
   SearchRecipeIngredientsData, SearchRecipeIngredientsResponse,
 } from "./generated/types.gen";
 import { formatNutrition, formatPortion, nutrients, type DisplayNutrition } from "./nutrition";
+import { ModelSettings, useModelSettings } from "./model-settings";
+import { copilotGuidance, selectionLabel, type InferenceSelection } from "./inference-selection";
 import { PhotoPicker, PhotoPreview, supportsPhoto, type PhotoAttachment } from "./photo-picker";
 import { useSession } from "./session";
 import { space } from "./tokens";
@@ -73,6 +75,16 @@ function RecipeReader({ disabled, onUse }: Pick<Props, "disabled" | "onUse">) {
   const [review, setReview] = useState<RecipeReviewV1>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState<"reading" | "reviewing">();
+  const [source, setSource] = useState<InferenceSelection>();
+  const models = useModelSettings(() => {
+    if (busy === "reading" && source?.provider === "github-copilot") {
+      active.current?.abort();
+      active.current = null;
+      setBusy(undefined);
+      setError("GitHub connection changed. Your recipe input is still here.");
+    }
+  });
+  const control = models.forOperation(mode === "photo" ? "recipePhoto" : "recipeText");
 
   const release = useCallback(() => {
     active.current?.abort();
@@ -103,6 +115,7 @@ function RecipeReader({ disabled, onUse }: Pick<Props, "disabled" | "onUse">) {
   };
   const clear = (next = mode) => {
     release();
+    models.clearConsent();
     setMode(next);
     setPhoto(null);
     setText("");
@@ -125,7 +138,9 @@ function RecipeReader({ disabled, onUse }: Pick<Props, "disabled" | "onUse">) {
       const reply = await privateRequest<T>(path, { ...options, signal: controller.signal });
       if (!controller.signal.aborted) apply(reply);
     } catch (problem) {
-      if (!controller.signal.aborted) setError(recipeError(problem, kind));
+      if (!controller.signal.aborted) setError(options.inference?.provider === "github-copilot" && problem instanceof ApiError
+        ? copilotGuidance(problem.code) ?? "GitHub could not read this recipe. Your input is still here; you can also enter ingredients."
+        : recipeError(problem, kind));
     } finally {
       if (active.current === controller) {
         active.current = null;
@@ -135,10 +150,13 @@ function RecipeReader({ disabled, onUse }: Pick<Props, "disabled" | "onUse">) {
   };
   const read = () => {
     if (disabled || active.current || mode === "manual" || (mode === "photo" ? !photo : !text.trim())) return;
+    const selection = control.take();
+    if (!selection) return;
     clearExtracted();
+    setSource(selection);
     const body: ReadRecipeTextData["body"] = { text };
     void run<RecipeIntakeV1>("reading", mode === "photo" ? photoRoute : textRoute,
-      mode === "photo" && photo ? photo.imageUpload("POST") : { method: "POST", body }, (reply) => {
+      mode === "photo" && photo ? { ...photo.imageUpload("POST"), inference: selection } : { method: "POST", body, inference: selection }, (reply) => {
         setExtraction(reply);
         setTitle(reply.title ?? "");
         setRows(reply.ingredients.map(newRow));
@@ -182,7 +200,7 @@ function RecipeReader({ disabled, onUse }: Pick<Props, "disabled" | "onUse">) {
   const locked = disabled || !!busy;
   return (
     <View role="group" accessibilityLabel="Review one recipe" style={styles.group}>
-      <Caption>Crop to the title and ingredient list of one recipe. Only Read recipe sends your photo or pasted text to your private server and local model. Nothing here is saved. Clear or close to remove your input and review.</Caption>
+      <Caption>Crop to the title and ingredient list of one recipe. Only Read recipe sends your photo or pasted text to your private server and selected model. Calculation and ingredient lookup don’t use a model. Clear or close to remove your input and review.</Caption>
       <ActionGroup>
         {supportsPhoto && <Action variant="secondary" selected={mode === "photo"} disabled={disabled} onPress={() => changeMode("photo")}>Recipe photo</Action>}
         <Action variant="secondary" selected={mode === "text"} disabled={disabled} onPress={() => changeMode("text")}>Paste recipe text</Action>
@@ -196,14 +214,17 @@ function RecipeReader({ disabled, onUse }: Pick<Props, "disabled" | "onUse">) {
       )}
       {mode === "text" && (
         <Field label="Recipe text" hint="Paste one ingredient list (up to 3,000 characters)." maxLength={3000} multiline
-          value={text} editable={!locked} onChangeText={(value) => { clearExtracted(); setText(value); }} />
+          value={text} editable={!locked} onChangeText={(value) => { clearExtracted(); models.clearConsent("recipeText"); setText(value); }} />
       )}
+      {mode !== "manual" && <ModelSettings key={mode} control={control} disabled={locked} />}
       <ActionGroup>
-        {mode !== "manual" && <Action disabled={locked || (mode === "photo" ? !photo : !text.trim())} onPress={read}>Read recipe</Action>}
-        <Action variant="secondary" disabled={disabled} onPress={() => clear()}>Clear recipe</Action>
+        {mode !== "manual" && <Action disabled={locked || !control.ready || (mode === "photo" ? !photo : !text.trim())}
+          onPress={() => control.request(read)}>Read recipe</Action>}
+        <Action variant="secondary" disabled={disabled} onPress={() => { models.reset(); clear(); }}>Clear recipe</Action>
       </ActionGroup>
-      {busy && <Message>{busy === "reading" ? "Reading recipe facts locally…" : "Calculating the reviewed portion…"}</Message>}
+      {busy && <Message>{busy === "reading" ? source?.provider === "github-copilot" ? "Reading recipe facts with GitHub Copilot…" : "Reading recipe facts locally…" : "Calculating the reviewed portion…"}</Message>}
       {error && <Message error>{error}</Message>}
+      {extraction && source && <Caption>{`Recipe reading · ${selectionLabel(source)}`}</Caption>}
       {extraction && (extraction.ingredients.length ? (
         <Caption>{extraction.reportedServings === null ? "The recipe did not report a single readable serving count."
           : `Reported servings: ${extraction.reportedServings}. Enter the number you actually made.`} Check the read text against your recipe.</Caption>
