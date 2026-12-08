@@ -14,7 +14,7 @@ namespace NomNomCam.Api.Diary;
 
 public static class DiaryEndpoints
 {
-    private const int MaxBodyBytes = 256 * 1024;
+    internal const int MaxBodyBytes = 256 * 1024;
     private static readonly JsonSerializerOptions InputJson = new(JsonSerializerDefaults.Web)
     {
         NumberHandling = JsonNumberHandling.Strict,

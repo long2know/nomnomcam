@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -165,6 +166,100 @@ public sealed class OllamaAdapterTests
         Assert.Equal(5, responses.Requests.Count);
     }
 
+    [Theory]
+    [InlineData("photo", HttpStatusCode.ServiceUnavailable, null)]
+    [InlineData("edit", HttpStatusCode.TooManyRequests, "1")]
+    [InlineData("menu", HttpStatusCode.ServiceUnavailable, "Mon, 01 Jan 2001 00:00:00 GMT")]
+    public async Task GenerationRetriesTheSamePrivateRequestOnceOnTransientRejection(string route, HttpStatusCode status, string? retryAfter)
+    {
+        var responses = new ReplyHandler();
+        responses.EnqueueRejection(status, retryAfter);
+        using var provider = new OllamaAdapter(new HttpClient(responses), new ProposalContracts());
+        var ct = CancellationToken.None;
+        var draft = DiaryEditor.Save(new("Synthetic rice", "2026-12-05T00:00:00Z", new(2026, 12, 5),
+            [new(true, new(1, "g"), Name: "Cooked rice")]), "Etc/UTC");
+        var result = await (route switch
+        {
+            "photo" => provider.AnalyzePhoto(Profile, new byte[] { 1 }, new(1), ct),
+            "edit" => provider.ProposeEdit(Profile, draft, "Make it 2 g.", new("setPortion", draft.Items[0].Id, new(2, "g")), ct),
+            _ => provider.ReadMenuPhoto(Profile, new byte[] { 2 }, ct)
+        });
+
+        Assert.Equal("""{"question":"Which row?"}""", result);
+        Assert.Equal(2, responses.Requests.Count);
+        var first = responses.Requests[0];
+        var second = responses.Requests[1];
+        Assert.Equal(new Uri(Profile.Endpoint, "/api/chat"), first.Uri);
+        Assert.Equal(first.Uri, second.Uri);
+        Assert.Equal(HttpMethod.Post, second.Method);
+        Assert.Equal(Profile.Model, second.Body.GetProperty("model").GetString());
+        Assert.True(JsonElement.DeepEquals(first.Body, second.Body));
+        if (retryAfter == "1")
+            Assert.True(Stopwatch.GetElapsedTime(first.At, second.At) >= TimeSpan.FromSeconds(1));
+    }
+
+    [Fact]
+    public async Task TwoTransientRejectionsEndWithoutAThirdSend()
+    {
+        var responses = new ReplyHandler();
+        responses.EnqueueRejection(HttpStatusCode.ServiceUnavailable, "0");
+        responses.EnqueueRejection(HttpStatusCode.TooManyRequests, "0");
+        using var provider = new OllamaAdapter(new HttpClient(responses), new ProposalContracts());
+        await Fails(provider.AnalyzePhoto(Profile, new byte[] { 1 }, new(1), CancellationToken.None), InferenceReason.Unavailable);
+        Assert.Equal(2, responses.Requests.Count);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests, "3", "busy")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "later", "busy")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "1, 0", "busy")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "0", """{"error":"CUDA error: out of memory"}""")]
+    [InlineData(HttpStatusCode.InternalServerError, "0", """{"error":"model requires more system memory"}""")]
+    [InlineData(HttpStatusCode.Unauthorized, "0", "unauthorized")]
+    [InlineData(HttpStatusCode.RequestTimeout, "0", "timed out")]
+    public async Task NonRetryableRejectionsSendOnlyOnce(HttpStatusCode status, string retryAfter, string error)
+    {
+        var responses = new ReplyHandler();
+        responses.EnqueueRejection(status, retryAfter, error);
+        using var provider = new OllamaAdapter(new HttpClient(responses), new ProposalContracts());
+        await Fails(provider.AnalyzePhoto(Profile, new byte[] { 1 }, new(1), CancellationToken.None), InferenceReason.Unavailable);
+        Assert.Equal("/api/chat", Assert.Single(responses.Requests).Path);
+    }
+
+    [Fact]
+    public async Task QualificationAndConnectionResetsAreNotGenerationRetries()
+    {
+        var responses = new ReplyHandler { TagsStatus = HttpStatusCode.ServiceUnavailable };
+        using var provider = new OllamaAdapter(new HttpClient(responses), new ProposalContracts());
+        await Fails(provider.Qualify(Profile, InferenceCapability.Vision, CancellationToken.None), InferenceReason.Unavailable);
+        responses.GenerationReplies.Enqueue(_ => Task.FromException<HttpResponseMessage>(new HttpRequestException("Synthetic reset.")));
+        await Fails(provider.AnalyzePhoto(Profile, new byte[] { 1 }, new(1), CancellationToken.None), InferenceReason.Unavailable);
+        Assert.Equal(new[] { "/api/tags", "/api/chat" }, responses.Requests.Select(request => request.Path));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OriginalDeadlineStopsAStalledGenerationOrRetryDelay(bool duringDelay)
+    {
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var responses = new ReplyHandler();
+        responses.GenerationReplies.Enqueue(async token =>
+        {
+            reached.SetResult();
+            if (!duringDelay)
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return Rejection(HttpStatusCode.ServiceUnavailable, "2", "busy");
+        });
+        using var provider = new OllamaAdapter(new HttpClient(responses), new ProposalContracts());
+        using var deadline = new CancellationTokenSource();
+        var operation = provider.ReadMenuPhoto(Profile, new byte[] { 2 }, deadline.Token);
+        await reached.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        deadline.CancelAfter(TimeSpan.FromMilliseconds(50));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation.WaitAsync(TimeSpan.FromSeconds(4)));
+        Assert.Equal("/api/chat", Assert.Single(responses.Requests).Path);
+    }
+
     [Fact]
     public async Task HostAcceptsOnlyTwoActiveAndTwoWaitingJobs()
     {
@@ -227,19 +322,34 @@ public sealed class OllamaAdapterTests
         ? $$"""{"models":[{"model":"{{model}}"}]}"""
         : $$"""{"models":[{"model":"{{model}}","digest":"{{digest}}"}]}""";
 
+    private static HttpResponseMessage Rejection(HttpStatusCode status, string? retryAfter, string error)
+    {
+        var response = new HttpResponseMessage(status) { Content = new StringContent(error, Encoding.UTF8, "application/json") };
+        if (retryAfter is not null)
+            response.Headers.TryAddWithoutValidation("Retry-After", retryAfter);
+        return response;
+    }
+
     private sealed class ReplyHandler : HttpMessageHandler
     {
         internal string Tags = OllamaAdapterTests.Tags(Profile.Model, Digest);
         internal string Show = """{"capabilities":["completion","vision"]}""";
         internal string Chat = ChatReply("""{"question":"Which row?"}""");
+        internal HttpStatusCode TagsStatus = HttpStatusCode.OK;
         internal readonly List<WireRequest> Requests = [];
+        internal readonly Queue<Func<CancellationToken, Task<HttpResponseMessage>>> GenerationReplies = new();
+
+        internal void EnqueueRejection(HttpStatusCode status, string? retryAfter, string error = "busy") =>
+            GenerationReplies.Enqueue(_ => Task.FromResult(Rejection(status, retryAfter, error)));
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
             using var json = JsonDocument.Parse(request.Content is null ? "{}" : await request.Content.ReadAsStringAsync(cancellationToken));
-            Requests.Add(new(path, request.Method, json.RootElement.Clone()));
-            return new(HttpStatusCode.OK)
+            Requests.Add(new(request.RequestUri, request.Method, json.RootElement.Clone(), Stopwatch.GetTimestamp()));
+            if (path == "/api/chat" && GenerationReplies.TryDequeue(out var reply))
+                return await reply(cancellationToken);
+            return new(path == "/api/tags" ? TagsStatus : HttpStatusCode.OK)
             {
                 Content = new StringContent(path switch
                 {
@@ -252,5 +362,8 @@ public sealed class OllamaAdapterTests
         }
     }
 
-    private sealed record WireRequest(string Path, HttpMethod Method, JsonElement Body);
+    private sealed record WireRequest(Uri Uri, HttpMethod Method, JsonElement Body, long At)
+    {
+        internal string Path => Uri.AbsolutePath;
+    }
 }

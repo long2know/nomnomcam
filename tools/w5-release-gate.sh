@@ -75,7 +75,9 @@ printf 'Testing candidate %s with isolated W5 fixtures.\n' "$W6_CANDIDATE_ID"
 for browser in chromium webkit; do
   for spec in inference menu-photo; do
     NOMNOMCAM_TEST_BROWSER="$browser" node --test --test-reporter=tap "apps/client/test/$spec.test.mjs" | tee "$work/$browser-$spec.tap"
-    grep -qx '# pass 1' "$work/$browser-$spec.tap" && grep -qx '# skipped 0' "$work/$browser-$spec.tap" ||
+    expected=1
+    [[ "$spec" != inference ]] || expected=2
+    grep -qx "# pass $expected" "$work/$browser-$spec.tap" && grep -qx '# skipped 0' "$work/$browser-$spec.tap" ||
       die "W5 $spec live acceptance did not execute on $browser."
   done
   printf 'W5 live acceptance passed on %s.\n' "$browser"

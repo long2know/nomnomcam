@@ -1,0 +1,55 @@
+import type { DiaryDocumentV1 } from "./generated/types.gen";
+
+const editWords = /\b(?:add|adjust|apply|change|correct|decrease|delete|drop|exclude|increase|include|instead|leave out|log|make|omit|reduce|remove|replace|save|set|should be|swap|take out|update)\b/;
+const nutritionWords = /\b(?:breakdown|calories|carbs|energy|fat|kcal|macros?|macronutrients?|nutrition(?:al)?|nutrients?|protein)\b/;
+
+export function isMealBreakdownRequest(message: string) {
+  const text = message.toLowerCase().replaceAll("’", "'").replace(/\bbreak[\s-]*down\b/g, "breakdown")
+    .replace(/\s+/g, " ").trim().replace(/[.!?]+$/, "");
+  if (editWords.test(text)) return false;
+  const query = text.replace(/^(?:please[ ,]+)?(?:(?:can|could|would) (?:you|i) )?(?:(?:give|show|tell) me |(?:see|list) )?(?:please[ ,]+)?/, "");
+  return /^what(?:'s| is) (?:in|on) (?:this|the|my) (?:meal|plate|photo|picture)\b/.test(query) ||
+    /^what (?:foods? |items? )?(?:did|does) (?:the|this|my) (?:photo|picture|analysis) (?:find|show|detect)\b/.test(query) ||
+    /^what (?:foods?|items?) (?:are|were) (?:included|found|detected|on the plate)\b/.test(query) ||
+    /^(?:all )?(?:(?:a|the|this|my) )?(?:foods?|meal|photo|picture|items?)(?: (?:breakdown|in (?:the|this|my) (?:meal|photo|picture)))?$/.test(query) ||
+    /^(?:(?:a|the) )?breakdown (?:this|the|my) (?:meal|photo|picture|plate)\b/.test(query) ||
+    (/^(?:what(?:\b|'s)|how (?:many|much)\b|(?:(?:a|the|my|this|meal|food|total|estimated) )*(?:breakdown|calories|carbs|energy|fat|kcal|macros?|macronutrients?|nutrition(?:al)?|nutrients?|protein)\b)/.test(query) && nutritionWords.test(query));
+}
+
+type SnapshotSource = "chat" | "photo" | "saved" | "original-photo" | "empty";
+
+export type MealSnapshot = {
+  source: SnapshotSource;
+  title: string;
+  description: string;
+  document?: DiaryDocumentV1;
+};
+
+export function mealSnapshot({ chat, photo, saved, original, dirty, stale }: {
+  chat?: DiaryDocumentV1; photo?: DiaryDocumentV1; saved?: DiaryDocumentV1; original?: DiaryDocumentV1;
+  dirty: boolean; stale: boolean;
+}): MealSnapshot {
+  if (chat) return {
+    source: "chat", title: "Working chat preview totals", document: chat,
+    description: "Not applied or logged. Portions marked estimated are still estimates.",
+  };
+  if (photo) return {
+    source: "photo", title: "Working photo preview totals", document: photo,
+    description: "Includes photo estimates. Not applied or logged.",
+  };
+  if (saved?.items.length) return {
+    source: "saved", document: saved,
+    title: stale ? "Last loaded draft totals" : dirty ? "Last saved draft totals" : "Current saved draft totals",
+    description: stale ? "This copy may be out of date. Recent changes are not reflected here."
+      : dirty ? "From the saved draft, not your unsaved edits."
+        : "From the saved draft, including any estimates you applied.",
+  };
+  if (original) return {
+    source: "original-photo", title: "Original photo review totals", document: original,
+    description: "Estimated · Read-only. These are the original photo estimates, not the current saved draft.",
+  };
+  return {
+    source: "empty", title: "No meal nutrition yet",
+    description: "There are no analyzed or saved foods to show. Analyze a photo or add foods and save an unlogged draft.",
+  };
+}

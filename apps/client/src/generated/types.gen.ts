@@ -15,14 +15,27 @@ export type InferenceAvailabilityV1 = {
     proposeEdit: InferenceStatusV1;
 };
 
+/**
+ * Limited to 8 KiB without a source proposal, or 256 KiB with one.
+ */
 export type DraftChatInputV1 = {
     baseRevision: number;
     message: string;
     context?: DraftChatContextV1 | null;
+    /**
+     * The exact authored document and token from a photo or edit proposal on the current draft revision. Omit to use the saved draft.
+     */
+    sourceProposal?: {
+        document: DiaryDocumentInputV1;
+        proposalToken: string;
+    };
 };
 
 export type DraftChatContextV1 = {
     intent?: 'setPortion' | 'replaceFood' | 'include' | 'exclude' | 'addItem' | 'removeItem';
+    /**
+     * The selected row ID from the source proposal's preview, or from the saved draft when no source proposal is supplied.
+     */
     selectedItemId?: string | null;
     /**
      * A measured user-supplied amount, for setPortion or addItem only.
@@ -38,7 +51,7 @@ export type InferenceQuestionV1 = {
     message: string;
     itemId: string | null;
     /**
-     * Current saved portion for an editable control, not a model conversion.
+     * Current row portion from the draft or source preview, not a model conversion.
      */
     suggestedPortion: DiaryPortionV1 | null;
     units: Array<string> | null;

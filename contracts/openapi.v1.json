@@ -434,7 +434,7 @@
       "post": {
         "operationId": "proposeDiaryDraftEdit",
         "summary": "Propose one scoped row edit or ask for clarification",
-        "description": "Read-only, no transcript or photo. Without an explicit intent, only clearly scoped single-row requests are eligible. Review the preview and explicitly PATCH at baseRevision to accept. The original draft remains unchanged.",
+        "description": "Read-only, no transcript or photo. Optionally correct an unexpired server proposal for this account, draft and baseRevision; otherwise use the saved draft. Without an explicit intent, only clearly scoped single-row requests are eligible. Review the preview and explicitly PATCH at baseRevision to accept. The original draft remains unchanged.",
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/DraftId" },
@@ -775,17 +775,29 @@
       },
       "DraftChatInputV1": {
         "type": "object", "additionalProperties": false, "required": ["baseRevision", "message"],
+        "description": "Limited to 8 KiB without a source proposal, or 256 KiB with one.",
         "properties": {
           "baseRevision": { "type": "integer", "minimum": 1 },
           "message": { "type": "string", "minLength": 1, "maxLength": 600 },
-          "context": { "oneOf": [{ "$ref": "#/components/schemas/DraftChatContextV1" }, { "type": "null" }] }
+          "context": { "oneOf": [{ "$ref": "#/components/schemas/DraftChatContextV1" }, { "type": "null" }] },
+          "sourceProposal": {
+            "type": "object", "additionalProperties": false, "required": ["document", "proposalToken"],
+            "description": "The exact authored document and token from a photo or edit proposal on the current draft revision. Omit to use the saved draft.",
+            "properties": {
+              "document": { "$ref": "#/components/schemas/DiaryDocumentInputV1" },
+              "proposalToken": { "type": "string", "minLength": 1, "maxLength": 8192 }
+            }
+          }
         }
       },
       "DraftChatContextV1": {
         "type": "object", "additionalProperties": false,
         "properties": {
           "intent": { "enum": ["setPortion", "replaceFood", "include", "exclude", "addItem", "removeItem", null] },
-          "selectedItemId": { "type": ["string", "null"], "minLength": 36, "maxLength": 36 },
+          "selectedItemId": {
+            "type": ["string", "null"], "minLength": 36, "maxLength": 36,
+            "description": "The selected row ID from the source proposal's preview, or from the saved draft when no source proposal is supplied."
+          },
           "portion": {
             "description": "A measured user-supplied amount, for setPortion or addItem only.",
             "oneOf": [{ "$ref": "#/components/schemas/DiaryPortionV1" }, { "type": "null" }]
@@ -803,7 +815,7 @@
           "message": { "type": "string", "maxLength": 200, "description": "Plain display text." },
           "itemId": { "type": ["string", "null"] },
           "suggestedPortion": {
-            "description": "Current saved portion for an editable control, not a model conversion.",
+            "description": "Current row portion from the draft or source preview, not a model conversion.",
             "oneOf": [{ "$ref": "#/components/schemas/DiaryPortionV1" }, { "type": "null" }]
           },
           "units": { "type": ["array", "null"], "items": { "type": "string" } }
