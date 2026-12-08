@@ -9,6 +9,8 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       BASE_URL: ${NOMNOMCAM_BASE_URL:-/nomnomcam}
       NomNomCam__Accounts__Enabled: "${NOMNOMCAM_ACCOUNTS_ENABLED:-false}"
+      NomNomCam__Copilot__Enabled: "${NomNomCam__Copilot__Enabled-${NOMNOMCAM_COPILOT_ENABLED:-false}}"
+      NomNomCam__Copilot__ClientId: "${NomNomCam__Copilot__ClientId-${NOMNOMCAM_COPILOT_CLIENT_ID:-}}"
       NomNomCam__Smtp__Enabled: "${NomNomCam__Smtp__Enabled-${NOMNOMCAM_SMTP_ENABLED:-false}}"
       NomNomCam__Smtp__Host: "${NomNomCam__Smtp__Host-${NOMNOMCAM_SMTP_HOST:-mail.gmx.com}}"
       NomNomCam__Smtp__Port: "${NomNomCam__Smtp__Port-${NOMNOMCAM_SMTP_PORT:-587}}"

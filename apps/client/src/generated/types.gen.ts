@@ -181,6 +181,20 @@ export type AccountPreferencesV1 = {
     timeZone: string;
 };
 
+export type CopilotStatusV1 = {
+    status: 'disabled' | 'not_connected' | 'pending' | 'connected' | 'reconnect_required';
+    canDisconnect: boolean;
+    reason?: 'approval_in_another_session' | 'authorization_invalid' | 'authorization_unavailable' | 'configuration_changed' | 'connection_expired' | 'denied' | 'expired' | 'sso_required';
+    challenge?: CopilotChallengeV1;
+};
+
+export type CopilotChallengeV1 = {
+    verificationUri: 'https://github.com/login/device';
+    userCode: string;
+    expiresInSeconds: number;
+    pollAfterSeconds: number;
+};
+
 export type RiceCorrectionFixture = {
     title: string;
     components: Array<SampleComponent>;
@@ -910,6 +924,187 @@ export type DeleteAccountResponses = {
 };
 
 export type DeleteAccountResponse = DeleteAccountResponses[keyof DeleteAccountResponses];
+
+export type DisconnectCopilotData = {
+    body?: never;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/account/copilot';
+};
+
+export type DisconnectCopilotErrors = {
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type DisconnectCopilotError = DisconnectCopilotErrors[keyof DisconnectCopilotErrors];
+
+export type DisconnectCopilotResponses = {
+    /**
+     * Succeeded
+     */
+    204: void;
+};
+
+export type DisconnectCopilotResponse = DisconnectCopilotResponses[keyof DisconnectCopilotResponses];
+
+export type GetCopilotConnectionData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/account/copilot';
+};
+
+export type GetCopilotConnectionErrors = {
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type GetCopilotConnectionError = GetCopilotConnectionErrors[keyof GetCopilotConnectionErrors];
+
+export type GetCopilotConnectionResponses = {
+    /**
+     * Account-owned authorization state, with a human code only for its originating session
+     */
+    200: CopilotStatusV1;
+};
+
+export type GetCopilotConnectionResponse = GetCopilotConnectionResponses[keyof GetCopilotConnectionResponses];
+
+export type StartCopilotConnectionData = {
+    body?: never;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/account/copilot/connect';
+};
+
+export type StartCopilotConnectionErrors = {
+    /**
+     * Typed request failure
+     */
+    429: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type StartCopilotConnectionError = StartCopilotConnectionErrors[keyof StartCopilotConnectionErrors];
+
+export type StartCopilotConnectionResponses = {
+    /**
+     * Account-owned authorization state, with a human code only for its originating session
+     */
+    200: CopilotStatusV1;
+};
+
+export type StartCopilotConnectionResponse = StartCopilotConnectionResponses[keyof StartCopilotConnectionResponses];
+
+export type PollCopilotConnectionData = {
+    body?: never;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/account/copilot/poll';
+};
+
+export type PollCopilotConnectionErrors = {
+    /**
+     * Typed request failure
+     */
+    429: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type PollCopilotConnectionError = PollCopilotConnectionErrors[keyof PollCopilotConnectionErrors];
+
+export type PollCopilotConnectionResponses = {
+    /**
+     * Account-owned authorization state, with a human code only for its originating session
+     */
+    200: CopilotStatusV1;
+};
+
+export type PollCopilotConnectionResponse = PollCopilotConnectionResponses[keyof PollCopilotConnectionResponses];
+
+export type CancelCopilotChallengeData = {
+    body?: never;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/account/copilot/challenge';
+};
+
+export type CancelCopilotChallengeErrors = {
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type CancelCopilotChallengeError = CancelCopilotChallengeErrors[keyof CancelCopilotChallengeErrors];
+
+export type CancelCopilotChallengeResponses = {
+    /**
+     * Succeeded
+     */
+    204: void;
+};
+
+export type CancelCopilotChallengeResponse = CancelCopilotChallengeResponses[keyof CancelCopilotChallengeResponses];
 
 export type SearchFoodsData = {
     body?: never;

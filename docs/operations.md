@@ -318,6 +318,12 @@ manual-only mode, start `nomnomcam` with the original `compose` array (no AI
 overlay), and stop the optional dedicated daemon if you started it. Leave the
 existing DevBox daemon, its networks, and the desktop relay alone.
 
+## Optional GitHub Copilot connection
+
+The connector is off by default. See [setting up an app-owned GitHub connection](github-copilot-connection.md)
+for the GitHub App settings, outbound endpoints and recovery behavior. It does
+not change email sign-in or the existing local Ollama profile.
+
 ## Cold backup, deletion ledger, and restore
 
 Use Bash, SQLite CLI, GNU tar, and `age` for these Linux examples. Use a
@@ -490,7 +496,9 @@ old snapshot**. Discard failed `.partial` files; they are not backups.
    This feeds the JSON to `dotnet NomNomCam.Api.dll --reapply-deletions` on
    stdin. Do not start on decryption, replay, or schema failure. The ledger
    prevents deleted **accounts** from returning; it does not replay newer
-   meal edits or other subsequent writes.
+   meal edits or other subsequent writes. Replay discards all restored GitHub
+   connections and pending approvals, including those for surviving accounts,
+   so a snapshot cannot undo a local disconnect. Users can reconnect afterward.
 4. With the bind still offline, discard restored login sessions and in-flight
    codes so already signed-out sessions cannot come back with the snapshot.
    On the supported identity schema, run this only on the fresh restore. Use

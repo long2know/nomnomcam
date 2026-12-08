@@ -191,6 +191,80 @@
                 }
               }
     },
+    "/api/v1/account/copilot": {
+      "get": {
+        "operationId": "getCopilotConnection",
+        "summary": "Read the signed-in account's optional GitHub Copilot connection without contacting GitHub",
+        "security": [{ "nomNomCamSession": [] }],
+        "responses": {
+          "200": { "$ref": "#/components/responses/CopilotConnectionStatus" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      },
+      "delete": {
+        "operationId": "disconnectCopilot",
+        "summary": "Clear the account's locally stored Copilot authorization and pending approval",
+        "description": "Works while the connector is disabled. Does not revoke GitHub authorization or remove prior backup copies.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" }
+        ],
+        "responses": {
+          "204": { "$ref": "#/components/responses/NoContent" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
+    "/api/v1/account/copilot/connect": {
+      "post": {
+        "operationId": "startCopilotConnection",
+        "summary": "Start optional GitHub App device approval for this signed-in session",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/CopilotConnectionStatus" },
+          "429": { "$ref": "#/components/responses/ApiProblem" },
+          "503": { "$ref": "#/components/responses/ApiProblem" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
+    "/api/v1/account/copilot/poll": {
+      "post": {
+        "operationId": "pollCopilotConnection",
+        "summary": "Advance only this signed-in session's pending approval, no faster than GitHub permits",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" }
+        ],
+        "responses": {
+          "200": { "$ref": "#/components/responses/CopilotConnectionStatus" },
+          "429": { "$ref": "#/components/responses/ApiProblem" },
+          "503": { "$ref": "#/components/responses/ApiProblem" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
+    "/api/v1/account/copilot/challenge": {
+      "delete": {
+        "operationId": "cancelCopilotChallenge",
+        "summary": "Cancel this signed-in session's pending GitHub approval without disconnecting an existing authorization",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" }
+        ],
+        "responses": {
+          "204": { "$ref": "#/components/responses/NoContent" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
     "/api/v1/foods": {
       "get": {
         "operationId": "searchFoods",
@@ -1097,6 +1171,16 @@
           "application/problem+json": { "schema": { "$ref": "#/components/schemas/ApiProblemV1" } }
         }
       },
+      "CopilotConnectionStatus": {
+        "description": "Account-owned authorization state, with a human code only for its originating session",
+        "headers": {
+          "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+          "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+        },
+        "content": {
+          "application/json": { "schema": { "$ref": "#/components/schemas/CopilotStatusV1" } }
+        }
+      },
       "NoContent": {
         "description": "Succeeded",
         "headers": {
@@ -1378,6 +1462,31 @@
         "required": ["timeZone"],
         "properties": {
           "timeZone": { "type": "string", "minLength": 1, "maxLength": 128, "description": "Validated, case-sensitive IANA time zone; the default is Etc/UTC." }
+        }
+      },
+      "CopilotStatusV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status", "canDisconnect"],
+        "properties": {
+          "status": { "type": "string", "enum": ["disabled", "not_connected", "pending", "connected", "reconnect_required"] },
+          "canDisconnect": { "type": "boolean" },
+          "reason": {
+            "type": "string",
+            "enum": ["approval_in_another_session", "authorization_invalid", "authorization_unavailable", "configuration_changed", "connection_expired", "denied", "expired", "sso_required"]
+          },
+          "challenge": { "$ref": "#/components/schemas/CopilotChallengeV1" }
+        }
+      },
+      "CopilotChallengeV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["verificationUri", "userCode", "expiresInSeconds", "pollAfterSeconds"],
+        "properties": {
+          "verificationUri": { "type": "string", "const": "https://github.com/login/device" },
+          "userCode": { "type": "string", "pattern": "^[A-Z0-9]{4}-[A-Z0-9]{4}$" },
+          "expiresInSeconds": { "type": "integer", "minimum": 1, "maximum": 900 },
+          "pollAfterSeconds": { "type": "integer", "minimum": 0, "maximum": 900 }
         }
       },
       "RiceCorrectionFixture": {
