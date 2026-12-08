@@ -17,6 +17,7 @@ internal interface ILocalInference
     Task Qualify(OllamaProfile profile, InferenceCapability capability, CancellationToken cancellation);
     Task<string> AnalyzePhoto(OllamaProfile profile, ReadOnlyMemory<byte> image, PhotoContext context, CancellationToken cancellation);
     Task<string> ProposeEdit(OllamaProfile profile, DiaryDocument draft, string message, EditScope context, CancellationToken cancellation);
+    Task<string> InterpretMeal(OllamaProfile profile, MealTurn turn, CancellationToken cancellation);
     Task<string> ReadMenuPhoto(OllamaProfile profile, ReadOnlyMemory<byte> image, CancellationToken cancellation);
 }
 
@@ -82,6 +83,9 @@ internal sealed partial class OllamaAdapter(HttpClient http, ProposalContracts c
         CancellationToken cancellation) =>
         Chat(profile, InferenceRoute.ProposeEdit, prompts.ProposeEdit(draft, message, context), cancellation);
 
+    public Task<string> InterpretMeal(OllamaProfile profile, MealTurn turn, CancellationToken cancellation) =>
+        Chat(profile, InferenceRoute.InterpretMeal, prompts.InterpretMeal(turn), cancellation);
+
     public Task<string> ReadMenuPhoto(OllamaProfile profile, ReadOnlyMemory<byte> image, CancellationToken cancellation) =>
         Chat(profile, InferenceRoute.ReadMenuPhoto, prompts.ReadMenuPhoto(image), cancellation);
 
@@ -97,10 +101,11 @@ internal sealed partial class OllamaAdapter(HttpClient http, ProposalContracts c
             think = false,
             format = contracts.Format(route),
             messages = new object[] { new { role = "system", content = prompt.System }, user },
-            options = new { temperature = 0, num_ctx = 4096, num_predict = prompt.MaxTokens, num_thread = profile.Threads }
+            options = new { temperature = 0, num_ctx = route == InferenceRoute.InterpretMeal ? 1536 : 4096,
+                num_predict = prompt.MaxTokens, num_thread = profile.Threads }
         };
         using var reply = await Send(profile, HttpMethod.Post, "chat", payload, 96 * 1024, cancellation,
-            retryRejectedChat: route != InferenceRoute.ReviewComparison);
+            retryRejectedChat: route is not (InferenceRoute.ProposeEdit or InferenceRoute.InterpretMeal or InferenceRoute.ReviewComparison));
         var envelope = reply.RootElement;
         if (Remote(envelope))
             throw Failure(InferenceReason.ModelNotLocal);

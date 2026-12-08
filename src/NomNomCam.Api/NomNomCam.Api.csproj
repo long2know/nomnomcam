@@ -16,6 +16,7 @@
     <EmbeddedResource Include="../../contracts/schemas/photo-proposal.v1.schema.json" LogicalName="photo-proposal.v1" />
     <EmbeddedResource Include="../../contracts/schemas/comparison-review.v1.schema.json" LogicalName="comparison-review.v1" />
     <EmbeddedResource Include="../../contracts/schemas/edit-proposal.v1.schema.json" LogicalName="edit-proposal.v1" />
+    <EmbeddedResource Include="../../contracts/schemas/meal-dialogue.v1.schema.json" LogicalName="meal-dialogue.v1" />
     <EmbeddedResource Include="../../contracts/schemas/menu-extraction.v1.schema.json" LogicalName="menu-extraction.v1" />
     <EmbeddedResource Include="../../contracts/schemas/recipe-extraction.v1.schema.json" LogicalName="recipe-extraction.v1" />
     <Content Include="Models/dinov2-small-int8.onnx;Models/DINOv2-LICENSE.txt;Models/DINOv2-NOTICE.txt"

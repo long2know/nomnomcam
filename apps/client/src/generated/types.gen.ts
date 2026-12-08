@@ -165,12 +165,21 @@ export type PhotoDraftProposalV1 = {
 export type EditDraftProposalV1 = {
     schemaVersion: 'edit-proposal.v1';
     baseRevision: number;
-    decision: 'proposal' | 'clarification';
+    decision: 'proposal' | 'clarification' | 'answer';
     proposal: EditProposalV1 | null;
     preview: DiaryDocumentV1 | null;
     document: DiaryDocumentInputV1 | null;
     proposalToken: string | null;
     question: InferenceQuestionV1 | null;
+    answer?: MealAnswerV1;
+};
+
+/**
+ * Present only on decision=answer. Plain read-only text grounded in the saved or signed working document; no edit, proof or logging action.
+ */
+export type MealAnswerV1 = {
+    message: string;
+    itemId: string | null;
 };
 
 export type PhotoProposalV1 = {
