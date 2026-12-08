@@ -3,6 +3,7 @@ import { Platform, StyleSheet, Text, View } from "react-native";
 import { createThemedStyles } from "./appearance";
 import { mealBreakdown, nutrientLine } from "./chat-breakdown";
 import { ChoiceField } from "./choice-field";
+import { DraftNutritionSummary, DraftRowNutrition, readoutText } from "./draft-nutrition";
 import type { ChatMessage, NutritionChoice, NutritionDetails } from "./draft-inference";
 import { decimalValue, Field } from "./fields";
 import type { DiaryItemV1, DraftNutritionCandidateV1 } from "./generated/types.gen";
@@ -71,11 +72,11 @@ export function MealChatMessage({ entry, canChoose, disabled, onUse, children }:
     return [{ row, ref, candidate, show, lines: show && candidate ? referenceText(candidate) : [] }];
   });
   const text = [
-    entry.text, snapshot?.document && snapshot.title, snapshot?.document && snapshot.description,
-    ...(facts?.rows.flatMap(({ name, detail, source }) => [name, detail, source]) ?? []),
+    entry.text, snapshot?.document && facts?.summary?.heading !== snapshot.title && snapshot.title, snapshot?.document && snapshot.description,
+    ...(facts?.rows.flatMap(({ name, readout, detail, source }) => [name, readout && readoutText(readout), detail, source]) ?? []),
     facts?.excluded.length && "Excluded from totals", ...(facts?.excluded ?? []),
     ...groups.flatMap(({ row, ref, show, lines }) => show ? [row.name, ref.note, ...lines] : []),
-    facts?.total, facts?.partial, meta,
+    facts?.summary ? readoutText(facts.summary) : facts?.total, facts?.partial, meta,
   ].filter(Boolean).join("\n");
   const copy = async () => {
     setFeedback("Copying…");
@@ -99,9 +100,11 @@ export function MealChatMessage({ entry, canChoose, disabled, onUse, children }:
     <View style={[styles.bubble, assistant ? styles.answer : styles.you]}>
       {entry.text && <View testID={question ? "inference-question" : undefined}><Text selectable style={styles.text}>{entry.text}</Text></View>}
       {snapshot && facts && <View testID="meal-chat-nutrition" style={styles.section}>
-        {snapshot.document && <><Text selectable style={styles.lead}>{snapshot.title}</Text><Caption>{snapshot.description}</Caption></>}
-        {facts.rows.map((row) => <View key={row.id} testID="meal-chat-included-food" style={styles.detail}>
-          <Text selectable style={styles.lead}>{row.name}</Text><Text selectable style={styles.small}>{row.detail}</Text>
+        {snapshot.document && <>{facts.summary?.heading !== snapshot.title && <Text selectable style={styles.lead}>{snapshot.title}</Text>}<Caption>{snapshot.description}</Caption></>}
+        {facts.rows.map((row) => <View key={row.item.id} testID="meal-chat-included-food" style={styles.detail}>
+          <Text selectable style={styles.lead}>{row.name}</Text>
+          {row.readout && <DraftRowNutrition row={row.item} info={row.readout} />}
+          {!!row.detail && <Text selectable style={styles.small}>{row.detail}</Text>}
           {!!row.source && <Text selectable style={styles.small}>{row.source}</Text>}
         </View>)}
         {!!facts.excluded.length && <><Caption>Excluded from totals</Caption>{facts.excluded.map((row, i) => <Caption key={i}>{row}</Caption>)}</>}
@@ -118,7 +121,9 @@ export function MealChatMessage({ entry, canChoose, disabled, onUse, children }:
             {canChoose && <ReferencePortion key={candidate.food.foodId} row={row} candidate={candidate} disabled={disabled} onUse={onUse} />}
           </>}
         </View>)}
-        <Text selectable style={styles.lead}>{facts.total}</Text>
+        {facts.summary && snapshot.document ?
+          <DraftNutritionSummary document={snapshot.document} title={snapshot.title} info={facts.summary} showContext={false} testID="reply-nutrition-summary" />
+          : <Text selectable style={styles.lead}>{facts.total}</Text>}
         {!!facts.partial && <Caption>{facts.partial}</Caption>}
       </View>}
       {children}

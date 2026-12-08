@@ -1,6 +1,7 @@
 import type { MealSnapshot } from "./draft-chat";
+import { draftRowReadout, draftSummaryReadout } from "./draft-nutrition";
 import type { DiaryItemV1 } from "./generated/types.gen";
-import { formatNutrition, formatPortion, knownCoverage, nutrients, type DisplayNutrition } from "./nutrition";
+import { formatNutrition, formatPortion, hasAiNutrition, nutrients, type DisplayNutrition } from "./nutrition";
 
 export const nutrientLine = (nutrition: DisplayNutrition) => nutrients
   .filter(({ key }) => nutrition[key] !== null)
@@ -12,22 +13,23 @@ export function mealBreakdown(snapshot: MealSnapshot, detailed: boolean, serverS
   const { document } = snapshot;
   const included = document?.items.filter((row) => row.included) ?? [];
   const unresolved = included.filter(incomplete);
-  const { foods, amounts } = knownCoverage(included);
-  const values = unresolved.length ? serverSubtotal ?? amounts : document?.totals ?? amounts;
-  const total = !document ? snapshot.description : !included.length ? "No foods are included in this total."
-    : !foods ? "No nutrition is known yet. Choose a food reference and a measured portion."
-      : `${unresolved.length ? `Known subtotal from ${foods} ${foods === 1 ? "food" : "foods"}` : "Total"} · ${nutrientLine(values)}`;
+  const info = document && draftSummaryReadout(document, snapshot.title, snapshot.source === "original-photo");
+  const summary = info && (info.partial || info.ai || !included.length) ? info : undefined;
+  const total = !document ? snapshot.description : summary ? undefined : `Total · ${nutrientLine(document.totals)}`;
   const rows = detailed ? included.map((row) => {
     const missing = nutrients.filter(({ key }) => row.nutrition[key] === null).map(({ label }) => label.toLowerCase());
     const portion = formatPortion(row.portion.quantity, row.portion.unit);
-    return {
-      id: row.id, name: `${row.name} · ${portion}${row.origins.portion.kind === "estimated" ? " estimated" : ""}`,
-      detail: [nutrientLine(row.nutrition), missing.length ? `Needs a source or portion for ${missing.join(", ")}.` : ""].filter(Boolean).join("\n"),
-      source: row.food ? `${row.food.source.publisher} · ${row.food.source.dataset} · ${row.food.foodId} v${row.food.version}` : undefined,
-    };
+    const readout = summary || hasAiNutrition(row) || missing.length ? draftRowReadout(row) : undefined;
+    return { item: row, name: `${row.name} · ${portion}${row.origins.portion.kind === "estimated" ? " estimated" : ""}`, readout,
+      detail: missing.length ? `Needs a source or portion for ${missing.join(", ")}.` : !readout ? nutrientLine(row.nutrition) : undefined,
+      source: row.food ? `${row.food.source.publisher} · ${row.food.source.dataset} · ${row.food.foodId} v${row.food.version}` :
+        !readout ? "Manual nutrition" : undefined };
   }) : [];
   const excluded = detailed ? document?.items.filter((row) => !row.included)
     .map((row) => `${row.name} · ${formatPortion(row.portion.quantity, row.portion.unit)}`) ?? [] : [];
-  const partial = unresolved.length && foods ? "Partial, not a meal total. Only available values are counted for each nutrient." : "";
-  return { rows, excluded, total, partial };
+  const partialFields = unresolved.some((row) => nutrients.some(({ key }) => row.nutrition[key] !== null));
+  const partial = serverSubtotal && partialFields ? `Available fields across included foods (including incomplete rows, not the meal subtotal): ${nutrientLine(serverSubtotal)}`
+    : serverSubtotal && summary?.partial && !summary.ai && summary.coveredCount ?
+      `Known subtotal from ${summary.coveredCount} ${summary.coveredCount === 1 ? "food" : "foods"} with complete nutrition.` : undefined;
+  return { rows, excluded, total, partial, summary };
 }

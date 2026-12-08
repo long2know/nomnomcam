@@ -128,14 +128,14 @@ export const server = createServer(async (req, res) => {
       assert.ok(jpeg[0] === 255 && jpeg[1] === 216 && jpeg.length > 200, "W4 must sanitize the browser PNG to JPEG");
       output = mode === "ranch-chat" ? ranchPlate : mode === "meal-chat" ? measuredRice : mode === "photo-macros" ? supper
         : mode === "unresolved-photo" ? { ...supper, groups: [{ label: "Sauce dish", components: [supper.groups[0].components[2]] }] } : tray;
-    } else if (mode === "ranch-chat") {
+    } else if (mode === "ranch-chat" || mode === "photo-macros" && input.format?.title === "MealDialogueV1") {
       assert.equal(input.format?.title, "MealDialogueV1");
       const { message, rows } = JSON.parse(content);
       assert.ok(Array.isArray(rows) && rows.length <= 6);
       assert.ok(rows.every((r) => Object.keys(r).every((key) => ["handle", "label"].includes(key))));
       const handle = (label) => rows.find((r) => label.test(r.label)).handle;
       if (message === "The white sipping sauce is ranch.") output = { kind: "replaceFood", row: handle(/sauce/i), targetText: "white sipping sauce", valueText: "ranch" };
-      else if (message === "Why are the ranch macros unknown?") output = { kind: "rowNutrition", row: handle(/ranch/i), targetText: "ranch", valueText: "" };
+      else if (message === "Why are the sauce macros unknown?") output = { kind: "rowNutrition", row: handle(/sauce/i), targetText: "sauce", valueText: "" };
       else if (message === "Why might ranch add more calories than soy sauce to this rice?") output = {
         kind: "explain", explanation: "Ranch often gets its creamy body from oil or dairy; soy sauce is usually water-based. Which preparation did you use?",
       };

@@ -2,6 +2,7 @@ import { Fragment, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, us
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions, type TextInput } from "react-native";
 import { incomplete } from "./chat-breakdown";
 import { MealChatMessage } from "./chat-message";
+import { DraftNutritionSummary, draftSummaryReadout } from "./draft-nutrition";
 import { ChoiceField } from "./choice-field";
 import type { HistoryRange } from "./diary-routes";
 import { isMealBreakdownRequest, isNutritionLookupRequest, mealSnapshot } from "./draft-chat";
@@ -269,6 +270,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
     dirty, stale: !!blocked,
   });
   const current = snapshot();
+  const currentInfo = current.document && draftSummaryReadout(current.document, current.title, current.source === "original-photo");
   const originalOnly = inference.photoAnswer && !basis;
   const correctionBlock = blocked === "draft" ? "Reload the saved draft before asking for a correction."
     : blocked === "meal" ? "Open the current meal before asking for a correction."
@@ -382,7 +384,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
   }, [composer, visible, message, width]);
   const lastMessageId = inference.conversation.at(-1)?.id;
   useLayoutEffect(() => {
-    if (visible && atBottom.current) log.current?.scrollToEnd({ animated: false });
+    if (visible && lastMessageId && atBottom.current) log.current?.scrollToEnd({ animated: false });
   }, [visible, lastMessageId]);
 
   if (!visible) return null;
@@ -390,7 +392,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
   const reviewEntry = answers.chat && conversation.findLast((entry) => entry.speaker === "assistant" && entry.proposed &&
     entry.snapshot?.document === answers.chat?.reply.preview);
   const review = answers.chat && reviewActions ? <ChatProposal answer={answers.chat} actions={reviewActions} expanded={!reviewEntry} /> : null;
-  const missing = current.document?.items.filter(incomplete).length ?? 0;
+  const detailedContext = currentInfo && (!currentInfo.coveredCount || currentInfo.partial || currentInfo.ai > 0);
   const model = inference.models.forOperation("chat");
   const measuredControls = portionQuestion && measure && (
     <View style={styles.copy}>
@@ -405,10 +407,14 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
     </View>);
   return (
     <View style={styles.stack} testID="meal-chat-workspace">
-      {current.document && <View style={styles.context} testID="chat-draft-totals">
+      {current.document && !detailedContext && <View style={styles.context} testID="chat-draft-totals">
         <Text role="heading" aria-level={3} style={styles.contextTitle}>{current.title}</Text>
-        <Caption>{missing ? `${missing} ${missing === 1 ? "food needs" : "foods need"} a reference or portion` :
-          current.document.items.length ? formatNutrition(current.document.totals.kcalMilli, "kcal") : "No foods in this preview"}</Caption>
+        <Caption>{current.document.items.length ? formatNutrition(current.document.totals.kcalMilli, "kcal") : "No foods in this preview"}</Caption>
+      </View>}
+      {detailedContext && conversation.length > 0 && <View style={styles.context}>
+        <Action variant="nav" label="View current meal nutrition" onPress={() => {
+          atBottom.current = false; log.current?.scrollTo({ y: 0, animated: false });
+        }}>{currentInfo.facts.length ? `${currentInfo.heading} · ${currentInfo.facts[0].amount}` : currentInfo.heading}</Action>
       </View>}
       {answers.photo && !answers.chat &&
         <Caption>{`Using ${inference.reviews.selected ? "estimate B" : "estimate A"} · ${selectionLabel(answers.photo.selection)} · Not applied`}</Caption>}
@@ -424,7 +430,9 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
             else if (y < lastOffset.current) atBottom.current = false;
             lastOffset.current = y;
           }}
-          onContentSizeChange={() => { if (atBottom.current) log.current?.scrollToEnd({ animated: false }); }}>
+          onContentSizeChange={() => { if (conversation.length && atBottom.current) log.current?.scrollToEnd({ animated: false }); }}>
+          {detailedContext && current.document && <DraftNutritionSummary document={current.document} title={current.title} info={currentInfo}
+            testID="chat-draft-totals" readOnly={current.source === "original-photo"} />}
           {!conversation.length && <View style={styles.welcome}>
             <Heading level={3}>{current.document?.items.length ? "What would you like to check?" : "Start with what’s on your plate"}</Heading>
             <Caption>{current.document?.items.length ? "Try “How many calories?” or tell me which food looks wrong." :
