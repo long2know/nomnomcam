@@ -15,6 +15,9 @@ internal static partial class InferenceEndpoints
     {
         services.AddSingleton(sp => new InferenceProfiles(sp.GetRequiredService<IConfiguration>()));
         services.AddSingleton<ProposalContracts>();
+        services.AddSingleton<InferencePrompts>();
+        services.AddSingleton<ICopilotSdk, CopilotSdk>();
+        services.AddSingleton<CopilotInference>();
         services.AddSingleton<ProposalProof>();
         services.AddSingleton(InferenceLimits.Default);
         services.AddSingleton<InferenceAdmission>();
@@ -26,16 +29,55 @@ internal static partial class InferenceEndpoints
     internal static void MapLocalInference(this RouteGroupBuilder api)
     {
         api.MapGet("/inference/availability", Availability);
+        api.MapGet("/account/copilot/models", CopilotModels);
         api.MapPost("/inference/menu-photo", ReadMenuPhoto);
         MapRecipeIntake(api);
         api.MapPost("/drafts/{draftId}/analyze", Analyze);
         api.MapPost("/drafts/{draftId}/chat", Chat);
     }
 
+    private static Task<IResult> CopilotModels(HttpContext http, CopilotInference copilot, InferenceAdmission admission) =>
+        DiaryEndpoints.Handle(http, async (owner, disconnected) =>
+        {
+            RejectQuery(http);
+            return await CopilotProbe(http, owner, disconnected, copilot, admission, catalog => catalog.Catalog());
+        });
+
+    private static async Task<IResult> CopilotProbe<T>(HttpContext http, string owner, CancellationToken disconnected,
+        CopilotInference copilot, InferenceAdmission admission, Func<CopilotRequest, T> result)
+    {
+        copilot.RequireConfigured();
+        using var timeout = Deadline(disconnected, CopilotInference.CatalogTimeout);
+        try
+        {
+            using var lease = await admission.Enter(owner, null, timeout.Token);
+            await using var catalog = await copilot.Open(http.RequestServices, owner, timeout.Token);
+            timeout.Token.ThrowIfCancellationRequested();
+            return Results.Ok(result(catalog));
+        }
+        catch (InferenceFailure error)
+        {
+            throw Problem(http, error.Reason, hosted: true);
+        }
+        catch (OperationCanceledException) when (!disconnected.IsCancellationRequested)
+        {
+            throw Problem(http, InferenceReason.Timeout, hosted: true);
+        }
+    }
+
     private static Task<IResult> Availability(HttpContext http, InferenceProfiles profiles, InferenceRuntime runtime,
-        InferenceAdmission admission, InferenceLimits limits) => DiaryEndpoints.Handle(http, async (owner, disconnected) =>
+        CopilotInference copilot, InferenceAdmission admission, InferenceLimits limits) => DiaryEndpoints.Handle(http, async (owner, disconnected) =>
     {
         RejectQuery(http);
+        if (InferenceSelection.Read(http.Request.Headers) is { } selection)
+            return await CopilotProbe(http, owner, disconnected, copilot, admission, catalog =>
+            {
+                var model = catalog.Model(selection, vision: false);
+                var ready = InferenceStatus.For(InferenceReason.Ready);
+                var vision = CopilotRequest.VisionRequired();
+                return new InferenceAvailability(model.Info.SupportsVision
+                    ? ready : new(false, vision.Code, vision.Detail!), ready);
+            });
         const InferenceRoute photo = InferenceRoute.AnalyzePhoto;
         const InferenceRoute chat = InferenceRoute.ProposeEdit;
         if (profiles[photo].Reason != InferenceReason.Ready && profiles[chat].Reason != InferenceReason.Ready)
@@ -71,19 +113,21 @@ internal static partial class InferenceEndpoints
     private static Task<IResult> Analyze(HttpContext http, string draftId, DiaryStore store, InferenceRuntime runtime,
         InferenceAdmission admission, InferenceLimits limits, ProposalContracts contracts, ProposalProof proofs) =>
         ForDraft(http, draftId, InferenceRoute.AnalyzePhoto, store, runtime, admission, limits.Photo,
-            async (owner, draft, cancellation, disconnected) =>
+            async (owner, draft, selection, cancellation, disconnected) =>
             {
                 const InferenceRoute route = InferenceRoute.AnalyzePhoto;
                 using var upload = await ReadInput(http, limits.Upload, cancellation, disconnected, PhotoUpload.Read);
                 CheckRevision(draft, upload.BaseRevision);
+                await using var hosted = await runtime.Open(route, selection, http.RequestServices, owner, cancellation);
                 if (draft.Document.Items.Count == 100)
                     return Reply(contracts, proofs, route, owner, draft, ProposalPlan<PhotoProposalV1>.Clarify(
                         new("draft_item_limit", "This draft already has 100 items.")));
 
                 var photo = upload.Sanitize(cancellation);
-                return await runtime.Run(route, http.TraceIdentifier,
-                    (provider, profile, ct) => provider.AnalyzePhoto(profile, photo,
-                        new PhotoContext(Math.Min(24, 100 - draft.Document.Items.Count)), ct),
+                var context = new PhotoContext(Math.Min(24, 100 - draft.Document.Items.Count));
+                return await runtime.Run(route, http.TraceIdentifier, selection, hosted,
+                    (provider, profile, ct) => provider.AnalyzePhoto(profile, photo, context, ct),
+                    prompts => prompts.AnalyzePhoto(photo, context),
                     async (output, ct) =>
                     {
                         await Recheck(store, owner, draft, ct);
@@ -96,18 +140,20 @@ internal static partial class InferenceEndpoints
     private static Task<IResult> Chat(HttpContext http, string draftId, DiaryStore store, InferenceRuntime runtime,
         InferenceAdmission admission, InferenceLimits limits, ProposalContracts contracts, ProposalProof proofs) =>
         ForDraft(http, draftId, InferenceRoute.ProposeEdit, store, runtime, admission, limits.Chat,
-            async (owner, draft, cancellation, disconnected) =>
+            async (owner, draft, selection, cancellation, disconnected) =>
             {
                 const InferenceRoute route = InferenceRoute.ProposeEdit;
                 var input = await ReadInput(http, TimeSpan.FromSeconds(8), cancellation, disconnected, ReadChat);
                 CheckRevision(draft, input.BaseRevision);
                 var basis = input.SourceProposal is { } source ? proofs.Rehydrate(source, owner, draft) : draft.Document;
                 var (scope, question) = EditScoping.Resolve(input, basis);
+                await using var hosted = await runtime.Open(route, selection, http.RequestServices, owner, cancellation);
                 if (scope is null)
                     return Reply(contracts, proofs, route, owner, draft, ProposalPlan<EditProposalV1>.Clarify(question!));
-                return await runtime.Run(route, http.TraceIdentifier,
-                    (provider, profile, ct) => provider.ProposeEdit(profile, basis with { Metadata = null },
-                        input.Message, scope, ct),
+                var context = basis with { Metadata = null };
+                return await runtime.Run(route, http.TraceIdentifier, selection, hosted,
+                    (provider, profile, ct) => provider.ProposeEdit(profile, context, input.Message, scope, ct),
+                    prompts => prompts.ProposeEdit(context, input.Message, scope),
                     async (output, ct) =>
                     {
                         await Recheck(store, owner, draft, ct);
@@ -119,17 +165,19 @@ internal static partial class InferenceEndpoints
 
     private static Task<IResult> ForDraft(HttpContext http, string draftId, InferenceRoute route, DiaryStore store,
         InferenceRuntime runtime, InferenceAdmission admission, TimeSpan total,
-        Func<string, Draft, CancellationToken, CancellationToken, Task<IResult>> action) =>
+        Func<string, Draft, InferenceSelection?, CancellationToken, CancellationToken, Task<IResult>> action) =>
         DiaryEndpoints.Handle(http, async (owner, disconnected) =>
         {
             RejectQuery(http);
             using var deadline = Deadline(disconnected, total);
+            InferenceSelection? selection = null;
             try
             {
                 var draft = await store.GetDraftAsync(owner, DiaryEndpoints.ResourceId(draftId), deadline.Token);
-                runtime.RequireConfigured(route);
+                selection = InferenceSelection.Read(http.Request.Headers);
+                runtime.RequireConfigured(route, selection);
                 using var lease = await admission.Enter(owner, route, deadline.Token);
-                var result = await action(owner, draft, deadline.Token, disconnected);
+                var result = await action(owner, draft, selection, deadline.Token, disconnected);
                 deadline.Token.ThrowIfCancellationRequested();
                 return result;
             }
@@ -137,11 +185,11 @@ internal static partial class InferenceEndpoints
             {
                 var photoOutput = route == InferenceRoute.AnalyzePhoto && error.Reason == InferenceReason.InvalidOutput
                     ? error.OutputStage : null;
-                throw Problem(http, error.Reason, photoOutput);
+                throw Problem(http, error.Reason, photoOutput, hosted: selection is not null);
             }
             catch (OperationCanceledException) when (!disconnected.IsCancellationRequested)
             {
-                throw Problem(http, InferenceReason.Timeout);
+                throw Problem(http, InferenceReason.Timeout, hosted: selection is not null);
             }
         });
 
@@ -244,7 +292,8 @@ internal static partial class InferenceEndpoints
     private static DiaryFailure SlowInput() =>
         new(408, "ai_input_timeout", "Sending the request took too long. Try again or keep editing manually.");
 
-    private static DiaryFailure Problem(HttpContext http, InferenceReason reason, InferenceOutputStage? photoOutput = null)
+    private static DiaryFailure Problem(HttpContext http, InferenceReason reason, InferenceOutputStage? photoOutput = null,
+        bool hosted = false)
     {
         if (reason is InferenceReason.Busy or InferenceReason.Quota)
             http.Response.Headers.RetryAfter = reason == InferenceReason.Quota ? "60" : "2";
@@ -266,7 +315,9 @@ internal static partial class InferenceEndpoints
             InferenceReason.InvalidOutput => 502,
             InferenceReason.Timeout => 504,
             _ => 503
-        }, status.Code, guidance, type);
+        }, status.Code, hosted ? guidance.Replace("The local model", "The selected GitHub Copilot model", StringComparison.Ordinal)
+            .Replace("Local inference", "GitHub Copilot inference", StringComparison.Ordinal)
+            .Replace("Local suggestions", "GitHub Copilot suggestions", StringComparison.Ordinal) : guidance, type);
     }
 
     private static CancellationTokenSource Deadline(CancellationToken cancellation, TimeSpan elapsed)

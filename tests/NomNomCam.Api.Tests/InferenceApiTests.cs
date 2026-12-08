@@ -20,7 +20,7 @@ using static NomNomCam.Api.Tests.DiaryIdentityApiTests;
 
 namespace NomNomCam.Api.Tests;
 
-public sealed class InferenceApiTests
+public sealed partial class InferenceApiTests
 {
     private const string Prefix = "NomNomCam:AI:";
     private const string Alice = "w4-alice@example.test";

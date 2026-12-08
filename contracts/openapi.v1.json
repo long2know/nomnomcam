@@ -436,12 +436,42 @@
         }
       }
     },
+    "/api/v1/account/copilot/models": {
+      "get": {
+        "operationId": "getCopilotModels",
+        "summary": "List eligible GitHub Copilot models for this connected account",
+        "description": "Authenticated and operator-enabled only. Returns up to 100 exact conversation model IDs and the capabilities reported for this account; no model is selected automatically. No inference input is sent.",
+        "security": [{ "nomNomCamSession": [] }],
+        "responses": {
+          "200": {
+            "description": "Eligible model catalog for the current owner",
+            "headers": {
+              "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/CopilotModelCatalogV1" } } }
+          },
+          "400": { "$ref": "#/components/responses/ApiProblem" },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "409": { "$ref": "#/components/responses/CopilotNotConnected" },
+          "429": { "$ref": "#/components/responses/InferenceRetry" },
+          "503": { "$ref": "#/components/responses/InferenceRetry" },
+          "504": { "$ref": "#/components/responses/ApiProblem" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
     "/api/v1/inference/availability": {
       "get": {
         "operationId": "getInferenceAvailability",
-        "summary": "Check the server-selected local suggestion routes",
-        "description": "Authenticated, on-demand probe. No model or endpoint can be selected. Manual diary and readiness do not use this route.",
+        "summary": "Check suggestion availability for the selected provider and model",
+        "description": "Authenticated on-demand probe. Omit all selection headers for the server-configured Ollama routes. A Copilot selection qualifies the exact model and effort for this account; a text-only model marks photo unavailable. There is no fallback. Manual diary and readiness do not use this route.",
         "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/InferenceProvider" },
+          { "$ref": "#/components/parameters/InferenceModel" },
+          { "$ref": "#/components/parameters/InferenceReasoningEffort" }
+        ],
         "responses": {
           "200": {
             "description": "Safe photo and chat capability status and guidance",
@@ -451,9 +481,13 @@
             },
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/InferenceAvailabilityV1" } } }
           },
+          "400": { "$ref": "#/components/responses/ApiProblem" },
           "401": { "$ref": "#/components/responses/ApiProblem" },
+          "409": { "$ref": "#/components/responses/CopilotNotConnected" },
+          "422": { "$ref": "#/components/responses/CopilotModelSelection" },
           "429": { "$ref": "#/components/responses/InferenceRetry" },
           "503": { "$ref": "#/components/responses/InferenceRetry" },
+          "504": { "$ref": "#/components/responses/ApiProblem" },
           "default": { "$ref": "#/components/responses/ApiProblem" }
         }
       }
@@ -462,11 +496,14 @@
       "post": {
         "operationId": "readMenuPhoto",
         "summary": "Read one printed menu item and find similar catalog foods",
-        "description": "Read-only; no draft required. Uses the configured local vision profile to read printed text, not to estimate nutrition or a portion. Does not store the image or text.",
+        "description": "Read-only; no draft required. Uses local vision by default or an explicitly selected GitHub Copilot vision model to read printed text, not to estimate nutrition or a portion. Does not store the image or text.",
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/SameOrigin" },
-          { "$ref": "#/components/parameters/CsrfToken" }
+          { "$ref": "#/components/parameters/CsrfToken" },
+          { "$ref": "#/components/parameters/InferenceProvider" },
+          { "$ref": "#/components/parameters/InferenceModel" },
+          { "$ref": "#/components/parameters/InferenceReasoningEffort" }
         ],
         "requestBody": {
           "required": true,
@@ -495,9 +532,10 @@
           "401": { "$ref": "#/components/responses/ApiProblem" },
           "403": { "$ref": "#/components/responses/ApiProblem" },
           "408": { "$ref": "#/components/responses/ApiProblem" },
+          "409": { "$ref": "#/components/responses/CopilotNotConnected" },
           "413": { "$ref": "#/components/responses/ApiProblem" },
           "415": { "$ref": "#/components/responses/ApiProblem" },
-          "422": { "$ref": "#/components/responses/ApiProblem" },
+          "422": { "$ref": "#/components/responses/CopilotModelSelection" },
           "429": { "$ref": "#/components/responses/InferenceRetry" },
           "502": { "$ref": "#/components/responses/ApiProblem" },
           "503": { "$ref": "#/components/responses/InferenceRetry" },
@@ -510,11 +548,14 @@
       "post": {
         "operationId": "readRecipePhoto",
         "summary": "Read the title, stated serving count and ingredients from one recipe photo",
-        "description": "Stateless. Re-encodes one still image and uses the configured local vision profile. No nutrition is generated and no diary data is changed.",
+        "description": "Stateless. Re-encodes one still image and uses local vision by default or an explicitly selected GitHub Copilot vision model. No nutrition is generated and no diary data is changed.",
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/SameOrigin" },
-          { "$ref": "#/components/parameters/CsrfToken" }
+          { "$ref": "#/components/parameters/CsrfToken" },
+          { "$ref": "#/components/parameters/InferenceProvider" },
+          { "$ref": "#/components/parameters/InferenceModel" },
+          { "$ref": "#/components/parameters/InferenceReasoningEffort" }
         ],
         "requestBody": {
           "required": true,
@@ -536,9 +577,10 @@
           "401": { "$ref": "#/components/responses/ApiProblem" },
           "403": { "$ref": "#/components/responses/ApiProblem" },
           "408": { "$ref": "#/components/responses/ApiProblem" },
+          "409": { "$ref": "#/components/responses/CopilotNotConnected" },
           "413": { "$ref": "#/components/responses/ApiProblem" },
           "415": { "$ref": "#/components/responses/ApiProblem" },
-          "422": { "$ref": "#/components/responses/ApiProblem" },
+          "422": { "$ref": "#/components/responses/CopilotModelSelection" },
           "429": { "$ref": "#/components/responses/InferenceRetry" },
           "502": { "$ref": "#/components/responses/ApiProblem" },
           "503": { "$ref": "#/components/responses/InferenceRetry" },
@@ -550,12 +592,15 @@
     "/api/v1/inference/recipe-text": {
       "post": {
         "operationId": "readRecipeText",
-        "summary": "Extract ingredient facts from one pasted recipe using the local model",
-        "description": "Stateless. Pasted plain text is untrusted data and is never stored in the diary or treated as instructions.",
+        "summary": "Extract ingredient facts from one pasted recipe",
+        "description": "Stateless. Uses the local model by default or an explicitly selected GitHub Copilot text model. Pasted plain text is untrusted data and is never stored in the diary or treated as instructions.",
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/SameOrigin" },
-          { "$ref": "#/components/parameters/CsrfToken" }
+          { "$ref": "#/components/parameters/CsrfToken" },
+          { "$ref": "#/components/parameters/InferenceProvider" },
+          { "$ref": "#/components/parameters/InferenceModel" },
+          { "$ref": "#/components/parameters/InferenceReasoningEffort" }
         ],
         "requestBody": {
           "required": true,
@@ -570,8 +615,10 @@
           "401": { "$ref": "#/components/responses/ApiProblem" },
           "403": { "$ref": "#/components/responses/ApiProblem" },
           "408": { "$ref": "#/components/responses/ApiProblem" },
+          "409": { "$ref": "#/components/responses/CopilotNotConnected" },
           "413": { "$ref": "#/components/responses/ApiProblem" },
           "415": { "$ref": "#/components/responses/ApiProblem" },
+          "422": { "$ref": "#/components/responses/CopilotModelSelection" },
           "429": { "$ref": "#/components/responses/InferenceRetry" },
           "502": { "$ref": "#/components/responses/ApiProblem" },
           "503": { "$ref": "#/components/responses/InferenceRetry" },
@@ -636,12 +683,15 @@
       "post": {
         "operationId": "analyzeDiaryDraftPhoto",
         "summary": "Propose adding foods estimated from a single photo to an owned draft",
-        "description": "Read-only. Existing rows are not changed. Review the computed preview and explicitly PATCH the document at baseRevision to accept. Only confirm logs the meal.",
+        "description": "Read-only. Uses local vision by default or an explicitly selected GitHub Copilot vision model. Existing rows are not changed. Review the computed preview and explicitly PATCH the document at baseRevision to accept. Only confirm logs the meal.",
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/DraftId" },
           { "$ref": "#/components/parameters/SameOrigin" },
-          { "$ref": "#/components/parameters/CsrfToken" }
+          { "$ref": "#/components/parameters/CsrfToken" },
+          { "$ref": "#/components/parameters/InferenceProvider" },
+          { "$ref": "#/components/parameters/InferenceModel" },
+          { "$ref": "#/components/parameters/InferenceReasoningEffort" }
         ],
         "requestBody": {
           "required": true,
@@ -672,10 +722,10 @@
           "403": { "$ref": "#/components/responses/ApiProblem" },
           "404": { "$ref": "#/components/responses/DiaryNotFound" },
           "408": { "$ref": "#/components/responses/ApiProblem" },
-          "409": { "$ref": "#/components/responses/DiaryConflict" },
+          "409": { "$ref": "#/components/responses/InferenceDraftConflict" },
           "413": { "$ref": "#/components/responses/ApiProblem" },
           "415": { "$ref": "#/components/responses/ApiProblem" },
-          "422": { "$ref": "#/components/responses/ApiProblem" },
+          "422": { "$ref": "#/components/responses/CopilotModelSelection" },
           "429": { "$ref": "#/components/responses/InferenceRetry" },
           "502": { "$ref": "#/components/responses/ApiProblem" },
           "503": { "$ref": "#/components/responses/InferenceRetry" },
@@ -688,12 +738,15 @@
       "post": {
         "operationId": "proposeDiaryDraftEdit",
         "summary": "Propose one scoped row edit or ask for clarification",
-        "description": "Read-only, no transcript or photo. Optionally correct an unexpired server proposal for this account, draft and baseRevision; otherwise use the saved draft. Without an explicit intent, only clearly scoped single-row requests are eligible. Review the preview and explicitly PATCH at baseRevision to accept. The original draft remains unchanged.",
+        "description": "Read-only, no transcript or photo. Uses the local model by default or an explicitly selected GitHub Copilot text model. Optionally correct an unexpired server proposal for this account, draft and baseRevision; otherwise use the saved draft. Without an explicit intent, only clearly scoped single-row requests are eligible. Review the preview and explicitly PATCH at baseRevision to accept. The original draft remains unchanged.",
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/DraftId" },
           { "$ref": "#/components/parameters/SameOrigin" },
-          { "$ref": "#/components/parameters/CsrfToken" }
+          { "$ref": "#/components/parameters/CsrfToken" },
+          { "$ref": "#/components/parameters/InferenceProvider" },
+          { "$ref": "#/components/parameters/InferenceModel" },
+          { "$ref": "#/components/parameters/InferenceReasoningEffort" }
         ],
         "requestBody": {
           "required": true,
@@ -713,10 +766,10 @@
           "403": { "$ref": "#/components/responses/ApiProblem" },
           "404": { "$ref": "#/components/responses/DiaryNotFound" },
           "408": { "$ref": "#/components/responses/ApiProblem" },
-          "409": { "$ref": "#/components/responses/DiaryConflict" },
+          "409": { "$ref": "#/components/responses/InferenceDraftConflict" },
           "413": { "$ref": "#/components/responses/ApiProblem" },
           "415": { "$ref": "#/components/responses/ApiProblem" },
-          "422": { "$ref": "#/components/responses/ApiProblem" },
+          "422": { "$ref": "#/components/responses/InferenceChatInvalid" },
           "429": { "$ref": "#/components/responses/InferenceRetry" },
           "502": { "$ref": "#/components/responses/ApiProblem" },
           "503": { "$ref": "#/components/responses/InferenceRetry" },
@@ -1126,6 +1179,21 @@
         "description": "Current antiforgery request token from GET /api/v1/auth/session.",
         "schema": { "type": "string" }
       },
+      "InferenceProvider": {
+        "in": "header", "name": "X-NomNomCam-Inference-Provider",
+        "description": "Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.",
+        "schema": { "type": "string", "const": "github-copilot" }
+      },
+      "InferenceModel": {
+        "in": "header", "name": "X-NomNomCam-Inference-Model",
+        "description": "Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.",
+        "schema": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
+      },
+      "InferenceReasoningEffort": {
+        "in": "header", "name": "X-NomNomCam-Reasoning-Effort",
+        "description": "Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.",
+        "schema": { "$ref": "#/components/schemas/CopilotReasoningEffortV1" }
+      },
       "DraftId": {
         "in": "path", "name": "draftId", "required": true,
         "schema": { "type": "string", "format": "uuid" }
@@ -1140,6 +1208,22 @@
       }
     },
     "responses": {
+      "CopilotNotConnected": {
+        "description": "GitHub Copilot must be connected or reconnected; code is copilot_not_connected.",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ApiProblemV1" } } }
+      },
+      "InferenceDraftConflict": {
+        "description": "Draft revision or signed proposal is stale, or GitHub Copilot must be connected or reconnected (copilot_not_connected).",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ApiProblemV1" } } }
+      },
+      "CopilotModelSelection": {
+        "description": "The selected model or modality cannot be used: copilot_model_unavailable, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ApiProblemV1" } } }
+      },
+      "InferenceChatInvalid": {
+        "description": "The source proposal proof is invalid, or the requested GitHub Copilot model or effort is unavailable.",
+        "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ApiProblemV1" } } }
+      },
       "ApiProblem": {
         "description": "Typed request failure",
         "headers": {
@@ -1233,6 +1317,29 @@
       }
     },
     "schemas": {
+      "CopilotReasoningEffortV1": {
+        "type": "string", "enum": ["low", "medium", "high", "xhigh", "max"]
+      },
+      "CopilotModelV1": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "name", "supportsVision", "supportsCompletion", "reasoningEfforts"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "supportsVision": { "type": "boolean", "description": "Accepts a sanitized JPEG for photo, menu and recipe extraction." },
+          "supportsCompletion": { "type": "boolean", "description": "Eligible for text completion, including chat and pasted recipes." },
+          "reasoningEfforts": {
+            "type": "array", "uniqueItems": true, "maxItems": 5,
+            "items": { "$ref": "#/components/schemas/CopilotReasoningEffortV1" }
+          }
+        }
+      },
+      "CopilotModelCatalogV1": {
+        "type": "object", "additionalProperties": false, "required": ["models"],
+        "properties": {
+          "models": { "type": "array", "maxItems": 100, "items": { "$ref": "#/components/schemas/CopilotModelV1" } }
+        }
+      },
       "InferenceStatusV1": {
         "type": "object", "additionalProperties": false, "required": ["available", "code", "guidance"],
         "properties": {
@@ -1240,7 +1347,7 @@
           "code": {
             "enum": ["ready", "ai_disabled", "ai_not_configured", "ai_misconfigured", "ai_cloud_disallowed",
               "ai_model_not_installed", "ai_model_digest_mismatch", "ai_model_not_local", "ai_vision_required",
-              "ai_completion_required", "ai_unavailable", "ai_timeout"]
+              "ai_completion_required", "ai_unavailable", "ai_timeout", "copilot_vision_required"]
           },
           "guidance": { "type": "string" }
         }

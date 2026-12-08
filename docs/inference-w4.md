@@ -1,10 +1,63 @@
-# Optional local photo and edit proposals (W4)
+# Optional photo and edit proposals
 
 The private diary works without AI, including readiness, manual editing and
 confirmation. The [1B browser beta](photo-edit-w5.md) uses these authenticated
-local API routes. This is not an accuracy claim. Ollama must be an
-operator-controlled local service; no fallback,
-automatic download, cloud account, conversation history or tool invocation.
+API routes. This is not an accuracy claim. Ollama must be an
+operator-controlled local service. No route automatically downloads a model,
+switches providers or keeps a conversation history.
+
+## Optional GitHub Copilot
+
+The operator must enable `NomNomCam__Copilot__Enabled=true` and set
+`NomNomCam__Copilot__ClientId` to the operator's GitHub app ID. Each notebook
+owner must connect their own GitHub Copilot in **Account**. This option is
+independent of local inference: keep `NomNomCam__AI__CloudAllowed=false`;
+that setting prevents Ollama's external model paths.
+
+The signed-in `GET /api/v1/account/copilot/models` returns a `models` array
+of up to 100 eligible conversation models. Each model has `id`, `name`,
+`supportsVision`, `supportsCompletion`, and `reasoningEfforts`.
+Selection uses the case-sensitive `id`; input support and reasoning efforts
+come from the official SDK for this account, not hardcoded model names.
+Requirements, entitlement and catalog entries can change.
+
+Send these headers on the individual action to use GitHub Copilot:
+
+| Header | Value |
+|---|---|
+| `X-NomNomCam-Inference-Provider` | `github-copilot` |
+| `X-NomNomCam-Inference-Model` | One exact `id` from the account catalog |
+| `X-NomNomCam-Reasoning-Effort` | Optional: one reported value from `low`, `medium`, `high`, `xhigh`, or `max` |
+
+Omit **all** three headers to use the configured local routes. Selection is
+supported on availability, draft analyze and chat, menu photo, recipe photo
+and recipe text. Use a JPEG-capable model for any photo; a text-only model
+can handle chat or pasted recipe text. The same selection headers on
+availability qualify the selected model and effort and distinguish text from
+photo support. Photo and chat can choose independently. A second opinion is
+a second explicit analyze request that counts toward the same quota; neither
+proposal replaces or applies the other.
+
+Each explicit cloud request sends only what that action needs: the
+re-encoded JPEG, pasted recipe, or current correction text and the scoped
+row details. It does not send the full diary, existing notes or an earlier
+transcript. Photos and text go to GitHub Copilot under the connected owner's
+account and are subject to the provider's handling and usage policies. The
+SDK runs in-process, with no tools or persisted session history. NomNomCam
+validates one JSON reply against the same versioned schema and review guards
+as Ollama. A selected provider or model failure never falls back, retries
+an invalid proposal, or changes the draft. The SDK's transport remains
+bounded by the request deadline.
+
+| Status | Example problem codes |
+|---|---|
+| `400` | `invalid_inference_selection` for missing, repeated or malformed selections |
+| `409` | `copilot_not_connected` (connect or reconnect), or existing draft revision conflict |
+| `422` | `copilot_model_unavailable`, `copilot_vision_required`, `copilot_reasoning_effort_unsupported`, `copilot_image_limit` |
+| `429` | `ai_quota` |
+| `502` | `ai_invalid_output` |
+| `503` | `copilot_unavailable` or `ai_busy` |
+| `504` | `ai_timeout` |
 
 ## Editor contract
 
@@ -12,7 +65,8 @@ In **Add Meal → Menu photo or text**, choose a photo of one
 readable printed dish, check the preview, and explicitly select **Read menu
 photo** to send it. The authenticated `POST /api/v1/inference/menu-photo`
 accepts just an `image` part with the same photo limits as plate analysis and
-uses the same private vision profile and photo quota. It returns reviewed
+uses the configured local vision profile or the explicitly selected Copilot
+vision model, with the same photo quota. It returns reviewed
 menu text (`menu-extraction.v1`) and up to six matching catalog references;
 `item: null` asks the client to suggest a tighter crop. Matches are not the
 restaurant's recipe, nutrition or portion. No draft or diary write happens.

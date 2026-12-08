@@ -230,6 +230,28 @@ Do not use the holdout or any real account or photo for this smoke. If it
 fails, leave the serving app disabled. Use the narrow
 [TLS proxy photo limits](#tls-proxy-and-startup) above for either overlay.
 
+### GitHub Copilot is a separate opt-in
+
+Set `NomNomCam__Copilot__Enabled` and `NomNomCam__Copilot__ClientId` in the
+app's environment to make the [GitHub Copilot selection](inference-w4.md#optional-github-copilot)
+available to connected owners. Leave `NomNomCam__AI__CloudAllowed=false`.
+The app does not take a Copilot CLI login, PAT, custom model endpoint or
+third-party provider configuration. Do not mount a development home,
+credential store, or workspace into the app container.
+Leave `/nomnomcam-copilot-workspace`, `/nomnomcam-copilot-session`,
+`/.git`, and the `copilot-empty-home` directory beside the app absent.
+The SDK can probe for policy files, but will not be started if these
+reserved paths exist. If running outside the image, set
+`COPILOT_TELEMETRY_DISABLED=true` before starting the process.
+
+The locked `Microsoft.Copilot.SDK` 2.0.9 acquires checksum-verified Copilot
+runtime 1.0.122 for the build architecture. Linux x64 and arm64 images
+retain their native FFI library and run
+`dotnet NomNomCam.Api.dll --copilot-runtime-probe` as the non-root app user
+at build time. That probe starts the library without any account
+configuration; it does not verify GitHub connectivity, subscription,
+specific model availability or inference quality.
+
 ### Dedicated pinned Ollama
 
 Layer [compose.ollama.yaml](../compose.ollama.yaml) over production, not over

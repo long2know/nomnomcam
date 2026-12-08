@@ -2,6 +2,7 @@
   <ItemGroup>
     <PackageReference Include="JsonSchema.Net" Version="[8.0.5]" />
     <PackageReference Include="MailKit" Version="[4.18.2]" />
+    <PackageReference Include="Microsoft.Copilot.SDK" Version="[2.0.9]" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="[10.0.15]" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="[1.24.4]" GeneratePathProperty="true" />
     <PackageReference Include="SkiaSharp" Version="[4.159.0]" />

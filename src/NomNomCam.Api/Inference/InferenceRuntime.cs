@@ -116,12 +116,17 @@ internal sealed class InferenceAdmission(TimeProvider clock, InferenceLimits lim
 }
 
 internal sealed class InferenceRuntime(InferenceProfiles profiles, ILocalInference provider, TimeProvider clock,
-    ProposalContracts contracts, ILogger<InferenceRuntime> logger)
+    ProposalContracts contracts, InferencePrompts prompts, CopilotInference copilot, ILogger<InferenceRuntime> logger)
 {
     private readonly ConcurrentDictionary<string, Breaker> breakers = new(StringComparer.Ordinal);
 
-    internal void RequireConfigured(InferenceRoute route)
+    internal void RequireConfigured(InferenceRoute route, InferenceSelection? selection = null)
     {
+        if (selection is not null)
+        {
+            copilot.RequireConfigured();
+            return;
+        }
         var state = profiles[route].Reason;
         if (state != InferenceReason.Ready)
             throw new InferenceFailure(state);
@@ -130,20 +135,55 @@ internal sealed class InferenceRuntime(InferenceProfiles profiles, ILocalInferen
     internal Task<T> Run<T>(InferenceRoute route, string requestId,
         Func<ILocalInference, OllamaProfile, CancellationToken, Task<T>> action,
         CancellationToken cancellation, CancellationToken disconnected) =>
-        Run(route, requestId, action, static (value, _) => Task.FromResult(value), cancellation, disconnected);
+        RunCore(route, requestId, null, ct => CallLocal(route, action, ct, disconnected),
+            static (value, _) => Task.FromResult(value), cancellation, disconnected);
 
-    internal async Task<TResult> Run<T, TResult>(InferenceRoute route, string requestId,
-        Func<ILocalInference, OllamaProfile, CancellationToken, Task<T>> action, Func<T, CancellationToken, Task<TResult>> complete,
+    internal async Task<CopilotRequest?> Open(InferenceRoute route, InferenceSelection? selection, IServiceProvider services,
+        string owner, CancellationToken cancellation)
+    {
+        if (selection is null)
+            return null;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        timeout.CancelAfter(CopilotInference.CatalogTimeout);
+        var client = await copilot.Open(services, owner, timeout.Token);
+        try
+        {
+            client.Model(selection, CopilotInference.NeedsVision(route));
+            return client;
+        }
+        catch
+        {
+            await client.DisposeAsync();
+            throw;
+        }
+    }
+
+    internal Task<TResult> Run<TResult>(InferenceRoute route, string requestId, InferenceSelection? selection,
+        CopilotRequest? hosted, Func<ILocalInference, OllamaProfile, CancellationToken, Task<string>> local,
+        Func<InferencePrompts, InferencePrompt> prompt, Func<string, CancellationToken, Task<TResult>> complete,
+        CancellationToken cancellation, CancellationToken disconnected) =>
+        RunCore(route, requestId, selection, selection is null ? ct => CallLocal(route, local, ct, disconnected)
+            : ct => (hosted ?? throw CopilotInference.Unavailable()).Complete(selection, prompt(prompts), ct),
+            complete, cancellation, disconnected);
+
+    private Task<T> CallLocal<T>(InferenceRoute route, Func<ILocalInference, OllamaProfile, CancellationToken, Task<T>> action,
         CancellationToken cancellation, CancellationToken disconnected)
     {
         RequireConfigured(route);
         var (profile, capability, _) = profiles[route];
+        return CallProvider(profile!, capability, action, cancellation, disconnected);
+    }
+
+    private async Task<TResult> RunCore<T, TResult>(InferenceRoute route, string requestId, InferenceSelection? selection,
+        Func<CancellationToken, Task<T>> action, Func<T, CancellationToken, Task<TResult>> complete,
+        CancellationToken cancellation, CancellationToken disconnected)
+    {
         var started = Stopwatch.GetTimestamp();
         var outcome = "failed";
         InferenceOutputStage? outputStage = null;
         try
         {
-            var value = await CallProvider(profile!, capability, action, cancellation, disconnected);
+            var value = await action(cancellation);
             var result = await complete(value, cancellation);
             cancellation.ThrowIfCancellationRequested();
             outcome = InferenceStatus.For(InferenceReason.Ready).Code;
@@ -165,16 +205,20 @@ internal sealed class InferenceRuntime(InferenceProfiles profiles, ILocalInferen
             outputStage = error.OutputStage;
             throw;
         }
-        catch (DiaryFailure error) when (error.Code is "draft_revision_conflict" or "not_found")
+        catch (DiaryFailure error)
         {
             outcome = error.Code;
             throw;
         }
         finally
         {
-            logger.LogInformation("Local inference {SchemaVersion} {Outcome} (output stage {OutputStage}) in {ElapsedMs} ms (request {RequestId}).",
-                contracts.Version(route), outcome, outputStage,
-                (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds, requestId);
+            var elapsed = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            if (selection is null)
+                logger.LogInformation("Local inference {SchemaVersion} {Outcome} (output stage {OutputStage}) in {ElapsedMs} ms (request {RequestId}).",
+                    contracts.Version(route), outcome, outputStage, elapsed, requestId);
+            else
+                logger.LogInformation("GitHub Copilot inference {SchemaVersion} {Outcome} (output stage {OutputStage}) in {ElapsedMs} ms (request {RequestId}).",
+                    contracts.Version(route), outcome, outputStage, elapsed, requestId);
         }
     }
 

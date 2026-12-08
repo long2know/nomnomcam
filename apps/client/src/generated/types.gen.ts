@@ -4,9 +4,29 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}/nomnomcam` | (string & {});
 };
 
+export type CopilotReasoningEffortV1 = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
+
+export type CopilotModelV1 = {
+    id: string;
+    name: string;
+    /**
+     * Accepts a sanitized JPEG for photo, menu and recipe extraction.
+     */
+    supportsVision: boolean;
+    /**
+     * Eligible for text completion, including chat and pasted recipes.
+     */
+    supportsCompletion: boolean;
+    reasoningEfforts: Array<CopilotReasoningEffortV1>;
+};
+
+export type CopilotModelCatalogV1 = {
+    models: Array<CopilotModelV1>;
+};
+
 export type InferenceStatusV1 = {
     available: boolean;
-    code: 'ready' | 'ai_disabled' | 'ai_not_configured' | 'ai_misconfigured' | 'ai_cloud_disallowed' | 'ai_model_not_installed' | 'ai_model_digest_mismatch' | 'ai_model_not_local' | 'ai_vision_required' | 'ai_completion_required' | 'ai_unavailable' | 'ai_timeout';
+    code: 'ready' | 'ai_disabled' | 'ai_not_configured' | 'ai_misconfigured' | 'ai_cloud_disallowed' | 'ai_model_not_installed' | 'ai_model_digest_mismatch' | 'ai_model_not_local' | 'ai_vision_required' | 'ai_completion_required' | 'ai_unavailable' | 'ai_timeout' | 'copilot_vision_required';
     guidance: string;
 };
 
@@ -663,6 +683,21 @@ export type SameOrigin = string;
  * Current antiforgery request token from GET /api/v1/auth/session.
  */
 export type CsrfToken = string;
+
+/**
+ * Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.
+ */
+export type InferenceProvider = 'github-copilot';
+
+/**
+ * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+ */
+export type InferenceModel = string;
+
+/**
+ * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
+ */
+export type InferenceReasoningEffort = CopilotReasoningEffortV1;
 
 export type DraftId = string;
 
@@ -1414,8 +1449,71 @@ export type UpdateDiaryDraftResponses = {
 
 export type UpdateDiaryDraftResponse = UpdateDiaryDraftResponses[keyof UpdateDiaryDraftResponses];
 
+export type GetCopilotModelsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/account/copilot/models';
+};
+
+export type GetCopilotModelsErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * GitHub Copilot must be connected or reconnected; code is copilot_not_connected.
+     */
+    409: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    429: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    504: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type GetCopilotModelsError = GetCopilotModelsErrors[keyof GetCopilotModelsErrors];
+
+export type GetCopilotModelsResponses = {
+    /**
+     * Eligible model catalog for the current owner
+     */
+    200: CopilotModelCatalogV1;
+};
+
+export type GetCopilotModelsResponse = GetCopilotModelsResponses[keyof GetCopilotModelsResponses];
+
 export type GetInferenceAvailabilityData = {
     body?: never;
+    headers?: {
+        /**
+         * Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.
+         */
+        'X-NomNomCam-Inference-Provider'?: 'github-copilot';
+        /**
+         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         */
+        'X-NomNomCam-Inference-Model'?: string;
+        /**
+         * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
+         */
+        'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
+    };
     path?: never;
     query?: never;
     url: '/api/v1/inference/availability';
@@ -1425,7 +1523,19 @@ export type GetInferenceAvailabilityErrors = {
     /**
      * Typed request failure
      */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
     401: ApiProblemV1;
+    /**
+     * GitHub Copilot must be connected or reconnected; code is copilot_not_connected.
+     */
+    409: ApiProblemV1;
+    /**
+     * The selected model or modality cannot be used: copilot_model_unavailable, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
+     */
+    422: ApiProblemV1;
     /**
      * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
      */
@@ -1434,6 +1544,10 @@ export type GetInferenceAvailabilityErrors = {
      * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
      */
     503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    504: ApiProblemV1;
     /**
      * Typed request failure
      */
@@ -1467,6 +1581,18 @@ export type ReadMenuPhotoData = {
          * Current antiforgery request token from GET /api/v1/auth/session.
          */
         'X-CSRF-Token': string;
+        /**
+         * Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.
+         */
+        'X-NomNomCam-Inference-Provider'?: 'github-copilot';
+        /**
+         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         */
+        'X-NomNomCam-Inference-Model'?: string;
+        /**
+         * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
+         */
+        'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
     };
     path?: never;
     query?: never;
@@ -1491,6 +1617,10 @@ export type ReadMenuPhotoErrors = {
      */
     408: ApiProblemV1;
     /**
+     * GitHub Copilot must be connected or reconnected; code is copilot_not_connected.
+     */
+    409: ApiProblemV1;
+    /**
      * Typed request failure
      */
     413: ApiProblemV1;
@@ -1499,7 +1629,7 @@ export type ReadMenuPhotoErrors = {
      */
     415: ApiProblemV1;
     /**
-     * Typed request failure
+     * The selected model or modality cannot be used: copilot_model_unavailable, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
      */
     422: ApiProblemV1;
     /**
@@ -1551,6 +1681,18 @@ export type ReadRecipePhotoData = {
          * Current antiforgery request token from GET /api/v1/auth/session.
          */
         'X-CSRF-Token': string;
+        /**
+         * Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.
+         */
+        'X-NomNomCam-Inference-Provider'?: 'github-copilot';
+        /**
+         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         */
+        'X-NomNomCam-Inference-Model'?: string;
+        /**
+         * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
+         */
+        'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
     };
     path?: never;
     query?: never;
@@ -1575,6 +1717,10 @@ export type ReadRecipePhotoErrors = {
      */
     408: ApiProblemV1;
     /**
+     * GitHub Copilot must be connected or reconnected; code is copilot_not_connected.
+     */
+    409: ApiProblemV1;
+    /**
      * Typed request failure
      */
     413: ApiProblemV1;
@@ -1583,7 +1729,7 @@ export type ReadRecipePhotoErrors = {
      */
     415: ApiProblemV1;
     /**
-     * Typed request failure
+     * The selected model or modality cannot be used: copilot_model_unavailable, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
      */
     422: ApiProblemV1;
     /**
@@ -1632,6 +1778,18 @@ export type ReadRecipeTextData = {
          * Current antiforgery request token from GET /api/v1/auth/session.
          */
         'X-CSRF-Token': string;
+        /**
+         * Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.
+         */
+        'X-NomNomCam-Inference-Provider'?: 'github-copilot';
+        /**
+         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         */
+        'X-NomNomCam-Inference-Model'?: string;
+        /**
+         * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
+         */
+        'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
     };
     path?: never;
     query?: never;
@@ -1656,6 +1814,10 @@ export type ReadRecipeTextErrors = {
      */
     408: ApiProblemV1;
     /**
+     * GitHub Copilot must be connected or reconnected; code is copilot_not_connected.
+     */
+    409: ApiProblemV1;
+    /**
      * Typed request failure
      */
     413: ApiProblemV1;
@@ -1663,6 +1825,10 @@ export type ReadRecipeTextErrors = {
      * Typed request failure
      */
     415: ApiProblemV1;
+    /**
+     * The selected model or modality cannot be used: copilot_model_unavailable, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
+     */
+    422: ApiProblemV1;
     /**
      * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
      */
@@ -1792,6 +1958,18 @@ export type AnalyzeDiaryDraftPhotoData = {
          * Current antiforgery request token from GET /api/v1/auth/session.
          */
         'X-CSRF-Token': string;
+        /**
+         * Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.
+         */
+        'X-NomNomCam-Inference-Provider'?: 'github-copilot';
+        /**
+         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         */
+        'X-NomNomCam-Inference-Model'?: string;
+        /**
+         * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
+         */
+        'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
     };
     path: {
         draftId: string;
@@ -1822,9 +2000,9 @@ export type AnalyzeDiaryDraftPhotoErrors = {
      */
     408: ApiProblemV1;
     /**
-     * draft_revision_conflict, meal_version_conflict, or idempotency_conflict
+     * Draft revision or signed proposal is stale, or GitHub Copilot must be connected or reconnected (copilot_not_connected).
      */
-    409: unknown;
+    409: ApiProblemV1;
     /**
      * Typed request failure
      */
@@ -1834,7 +2012,7 @@ export type AnalyzeDiaryDraftPhotoErrors = {
      */
     415: ApiProblemV1;
     /**
-     * Typed request failure
+     * The selected model or modality cannot be used: copilot_model_unavailable, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
      */
     422: ApiProblemV1;
     /**
@@ -1881,6 +2059,18 @@ export type ProposeDiaryDraftEditData = {
          * Current antiforgery request token from GET /api/v1/auth/session.
          */
         'X-CSRF-Token': string;
+        /**
+         * Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.
+         */
+        'X-NomNomCam-Inference-Provider'?: 'github-copilot';
+        /**
+         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         */
+        'X-NomNomCam-Inference-Model'?: string;
+        /**
+         * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
+         */
+        'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
     };
     path: {
         draftId: string;
@@ -1911,9 +2101,9 @@ export type ProposeDiaryDraftEditErrors = {
      */
     408: ApiProblemV1;
     /**
-     * draft_revision_conflict, meal_version_conflict, or idempotency_conflict
+     * Draft revision or signed proposal is stale, or GitHub Copilot must be connected or reconnected (copilot_not_connected).
      */
-    409: unknown;
+    409: ApiProblemV1;
     /**
      * Typed request failure
      */
@@ -1923,7 +2113,7 @@ export type ProposeDiaryDraftEditErrors = {
      */
     415: ApiProblemV1;
     /**
-     * Typed request failure
+     * The source proposal proof is invalid, or the requested GitHub Copilot model or effort is unavailable.
      */
     422: ApiProblemV1;
     /**
