@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState, type ComponentRef } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { createThemedStyles } from "./appearance";
-import { MealRow, NutritionSummary } from "./diary";
+import { MealRow } from "./diary";
 import { isProposal, nutritionChanges, type ChatAnswer, type EditAnswer, type PhotoAnswer } from "./draft-inference";
+import { DraftNutritionSummary, DraftRowNutrition } from "./draft-nutrition";
 import type { DiaryItemV1, PhotoComponentV1 } from "./generated/types.gen";
 import { formatPortion } from "./nutrition";
 import { radius, space } from "./tokens";
@@ -17,11 +18,6 @@ export type ReviewActions = {
 type Props = { actions?: ReviewActions; answer: PhotoAnswer; state: PhotoAnswer["state"]; onChat: () => void; chatDisabled: boolean };
 
 const portion = (item: DiaryItemV1) => formatPortion(item.portion.quantity, item.portion.unit);
-
-function nutritionSource(item: DiaryItemV1) {
-  return item.food ? "Catalog nutrition" : Object.values(item.nutrition).some((amount) => amount === null)
-    ? "Nutrition unknown" : "Manual nutrition";
-}
 
 export function ProposalReview(props: Props) {
   const styles = useStyles();
@@ -42,10 +38,13 @@ export function ProposalReview(props: Props) {
         <Caption>{selectionLabel(props.answer.selection)}</Caption>
         <Heading level={2} id={titleId}>Check what’s on the plate</Heading>
         <Body>{readOnly ? "These are the original photo estimates, not your current draft. This review can no longer be applied."
-          : "Check these estimates before adding them to your draft. Anything already in the draft stays as it is."}</Body>
-        {!readOnly && <Caption>Editing the draft makes this preview read-only.</Caption>}
+          : "Check the portions below. Apply adds these foods to your draft, not your diary."}</Body>
       </View>
       <View style={[styles.sheet, wide && styles.split]}>
+        <View style={[styles.copy, wide && styles.totals]}>
+          <DraftNutritionSummary title={readOnly ? "Original projected draft total" : "Projected draft total"}
+            document={reply.preview} testID="projected-totals" readOnly={readOnly} />
+        </View>
         <View style={[styles.copy, wide && styles.changes]}>
           <PhotoReview groups={reply.proposal.groups} added={reply.preview.items.slice(photo.answer.baseItemCount)} />
           {reply.schemaVersion === "photo-proposal.v1" && (
@@ -54,13 +53,6 @@ export function ProposalReview(props: Props) {
               <ReviewNotes title="Things to check" notes={reply.proposal.questions} />
             </View>
           )}
-        </View>
-        <View style={[styles.copy, wide && styles.totals]}>
-          <NutritionSummary title={readOnly ? "Original projected draft total" : "Projected draft total"}
-            nutrition={reply.preview.totals} testID="projected-totals" flat />
-          {reply.preview.items.some((item) => item.included && Object.values(item.nutrition).some((value) => value === null)) &&
-            <Caption>{readOnly ? "Some original estimates had unknown nutrition."
-              : "Unknowns aren’t zero. Add nutrition or exclude those items before logging."}</Caption>}
         </View>
       </View>
       <View style={styles.footer}>
@@ -116,12 +108,15 @@ function PhotoRow({ row, candidate }: { row: DiaryItemV1; candidate: PhotoCompon
   const range = candidate.portion.range;
   const { unit } = row.portion;
   return (
-    <MealRow title={row.name} nutrition={row.included && Object.values(row.nutrition).some((amount) => amount !== null) ? row.nutrition : undefined}
+    <MealRow title={row.name} testID="photo-food-row"
       detail={[
-        candidate.preparation, `${portion(row)} estimated`, row.included ? `Included · ${nutritionSource(row)}`
+        candidate.preparation, `${portion(row)} estimated`, row.included ? "Included"
           : candidate.placement === "background" ? "Background · excluded" : "Alternative whole · excluded",
       ].join(" · ")}
-      action={range && <Caption>Estimated range: {formatPortion(range.min, unit)} to {formatPortion(range.max, unit)}</Caption>} />
+      action={<>
+        <DraftRowNutrition row={row} />
+        {range && <Caption>Estimated range: {formatPortion(range.min, unit)} to {formatPortion(range.max, unit)}</Caption>}
+      </>} />
   );
 }
 
@@ -186,7 +181,8 @@ function Compare({ label, item, fallback, testID }: { label: string; item?: Diar
     <View style={[styles.compareCard, label === "After" && styles.after]} testID={testID}>
       <Kicker tone={label === "After" ? "review" : undefined}>{label}</Kicker>
       {item
-        ? <><Body>{item.name}</Body><Caption>{`${portion(item)} · ${item.included ? "Included" : "Excluded"}`}</Caption></>
+        ? <MealRow title={item.name} detail={`${portion(item)} · ${item.included ? "Included" : "Excluded"}`}
+            action={<DraftRowNutrition row={item} />} />
         : <Caption>{fallback}</Caption>}
     </View>
   );
@@ -200,7 +196,7 @@ const useStyles = createThemedStyles((color) => StyleSheet.create({
   roomy: { padding: space.xl, gap: space.xl },
   copy: { gap: space.s, minWidth: 0 },
   sheet: { gap: space.l },
-  split: { flexDirection: "row", alignItems: "flex-start", gap: space.xl },
+  split: { flexDirection: "row-reverse", alignItems: "flex-start", gap: space.xl },
   changes: { flex: 2 },
   totals: { flex: 1, minWidth: 270 },
   chatReview: { minWidth: 0, gap: space.xs, paddingHorizontal: space.m, paddingBottom: space.s, borderRadius: radius.medium,

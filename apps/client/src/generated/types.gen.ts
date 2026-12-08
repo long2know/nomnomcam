@@ -196,6 +196,14 @@ export type PhotoComponentV1 = {
     preparation: string;
     placement: 'plate' | 'background';
     role: 'whole' | 'component';
+    nutritionEstimate?: {
+        low: PhotoNutrientVectorV1;
+        high: PhotoNutrientVectorV1;
+    } | null;
+    /**
+     * Server assessment when optional model nutrition is discarded or unavailable. Use preview rows for authoritative values.
+     */
+    readonly nutritionEstimateStatus?: 'invalid' | 'unavailable';
     portion: {
         quantity: number;
         unit: 'g' | 'cup' | 'cup_cooked' | 'tbsp' | 'tbsp_cooked' | 'tsp' | 'piece' | 'portion';
@@ -205,6 +213,16 @@ export type PhotoComponentV1 = {
         };
     };
 };
+
+/**
+ * For the proposed portion: [energy kcal, carbohydrate g, protein g, fat g].
+ */
+export type PhotoNutrientVectorV1 = [
+    number,
+    number,
+    number,
+    number
+];
 
 export type EditProposalV1 = {
     operations: [
@@ -550,6 +568,35 @@ export type DiaryNutritionFieldsV1 = {
 
 export type DiaryNoteV1 = string;
 
+/**
+ * Server-authored bounds at the original portion. Only an authenticated proposal can introduce these values; ordinary writes use only the saved same-row basis.
+ */
+export type PhotoEstimateBasisV1 = {
+    quantityMilli: number;
+    unit: string;
+    low: Nutrition;
+    high: Nutrition;
+};
+
+/**
+ * Rough bounds projected to the displayed portion. An entered nutrient overrides both its bounds.
+ */
+export type DiaryNutritionRangeV1 = {
+    low: Nutrition;
+    high: Nutrition;
+};
+
+/**
+ * Sums only included rows with all four nutrients. Point and bounds are null if no row contributes; missingNames lists the other included rows.
+ */
+export type DiaryNutritionCoverageV1 = {
+    subtotal: Nutrition | null;
+    low: Nutrition | null;
+    high: Nutrition | null;
+    coveredCount: number;
+    missingNames: Array<string>;
+};
+
 export type DiaryItemInputV1 = ({
     name: string;
     foodId?: null;
@@ -575,6 +622,7 @@ export type DiaryItemInputV1 = ({
     foodId?: string | null;
     foodVersion?: number | null;
     manualPerUnit?: DiaryManualNutritionInputV1 | null;
+    estimateBasis?: PhotoEstimateBasisV1;
     groupId?: string | null;
     groupRole?: 'whole' | 'component' | null;
 };
@@ -635,6 +683,8 @@ export type DiaryItemV1 = {
     food: FoodV1 | null;
     manualPerUnit: DiaryNutritionFieldsV1 | null;
     nutrition: DiaryNutritionFieldsV1;
+    estimateBasis?: PhotoEstimateBasisV1;
+    nutritionEstimate?: DiaryNutritionRangeV1;
     origins: DiaryItemOriginsV1;
 };
 
@@ -650,6 +700,7 @@ export type DiaryDocumentV1 = {
     assumptions: Array<DiaryNoteV1>;
     questions: Array<DiaryNoteV1>;
     totals: DiaryNutritionFieldsV1;
+    nutritionCoverage?: DiaryNutritionCoverageV1;
     metadata?: MealMetadataV1;
 };
 
@@ -764,6 +815,45 @@ export type ApiProblemV1 = {
     code: string;
     requestId: string;
     detail?: string;
+};
+
+export type PhotoDraftProposalV1Writable = {
+    schemaVersion: 'photo-proposal.v1';
+    baseRevision: number;
+    decision: 'proposal' | 'clarification';
+    proposal: PhotoProposalV1Writable | null;
+    preview: DiaryDocumentV1 | null;
+    document: DiaryDocumentInputV1 | null;
+    proposalToken: string | null;
+    question: InferenceQuestionV1 | null;
+};
+
+export type PhotoProposalV1Writable = {
+    groups: Array<{
+        label: string;
+        components: Array<PhotoComponentV1Writable>;
+    }>;
+    assumptions: Array<string>;
+    questions: Array<string>;
+};
+
+export type PhotoComponentV1Writable = {
+    name: string;
+    preparation: string;
+    placement: 'plate' | 'background';
+    role: 'whole' | 'component';
+    nutritionEstimate?: {
+        low: PhotoNutrientVectorV1;
+        high: PhotoNutrientVectorV1;
+    } | null;
+    portion: {
+        quantity: number;
+        unit: 'g' | 'cup' | 'cup_cooked' | 'tbsp' | 'tbsp_cooked' | 'tsp' | 'piece' | 'portion';
+        range?: {
+            min: number;
+            max: number;
+        };
+    };
 };
 
 /**

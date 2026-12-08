@@ -140,9 +140,9 @@ row ID with `setPortion`, `replaceFood`, `include`, `exclude`, or
 can bind a single unambiguous name. Adding a food still requires explicit
 intent. A replacement keeps the row's portion, inclusion and group and uses
 only preparation stated in the message.
-Nutrition updates only for a compatible match in the local catalog; an
-unmatched correction stays unknown. Replace a food with pinned manual
-nutrition in the manual editor.
+Replacing a food drops its old photo nutrition and uses a compatible catalog
+match if available. A rough estimate is not a manual pin. Replace a food with
+pinned manual nutrition in the manual editor.
 
 `It was two serving spoons of rice, not a cup.` asks `need_portion` for the
 rice row. The trailing contrast does not supply a unit. Show `itemId`, the
@@ -191,17 +191,44 @@ variants. On `proposal`:
   contribute to totals. In `preview`, appended IDs appear in group/component
   order. Chat and exact apply retain those IDs; items not yet in the saved
   draft have a null or omitted `id` in `document`.
-- Use `preview` for authoritative nutrition and origins, not model estimates of
-  calories. The local catalog is used only for compatible known foods/units;
-  unknown nutrition stays `null`. Plain cooked white rice can match the
+- Use `preview` for nutrition and origins, not the raw model output. In the **same**
+  Analyze generation, the selected local or hosted model can supply `nutritionEstimate`
+  with `low` and `high` arrays: `[kcal, carbohydrate g, protein g, fat g]` for
+  the entire proposed portion. One mixed row refers to the whole mixture, not
+  its main ingredient alone. Old proposals can omit the field. Malformed bounds
+  discard only that estimate (`nutritionEstimateStatus: "invalid"`); missing
+  or unidentified foods can be `"unavailable"`. In both cases an independently
+  compatible catalog match still wins. The server rejects model meal totals.
+- Compatible sources win over model numbers. Plain cooked mashed potatoes use
+  the generic USDA SR Legacy **Potatoes, mashed, ready-to-eat** (FDC 169768):
+  120 g gives 127.2 kcal, 15.96 g carbohydrate, 2.364 g protein and 6.012 g fat.
+  It is a representative food, **not** evidence of butter, oil, milk, a brand or
+  a restaurant recipe. The listed cup weighs 229 g; do not infer other densities.
+  Dry flakes, fried or named restaurant dishes are not this generic match.
+  Plain cooked white rice can match the
   bundled cooked rice entry even with a note about the white-rice variety.
   Brown, fried, raw, or mixed rice and rice with added fats are not treated
   as plain white rice. If a matched plate food has a cooked-cup serving but
   no plain-cup serving, a photo estimate in cups can use the cooked cup
   without changing the amount or estimated range. Show `estimated` name,
-  portion, inclusion or grouping separately from manual choices. Unmatched
-  included rows require nutrition or exclusion before confirm. Free-text
+  portion, inclusion or grouping separately from manual choices. Free-text
   assumptions and questions are for review and aren't copied into storage.
+- Without a compatible reference, the server uses the midpoint of valid bounds
+  in `items[].nutrition` and reports `estimated` (not pinned) for each affected
+  nutrient. `items[].nutritionEstimate.low/high` are in the same milli-units
+  as `nutrition`. A manual nutrient, including zero, takes precedence over that
+  estimated field. Ordinary edits can resize the same saved food and preparation
+  from its original basis in the same unit, or among US volume measures (one
+  cup = 16 tbsp = 48 tsp). No gram/volume or count conversion is invented.
+  Changing identity or selecting an incompatible unit discards the old basis.
+  Only exact signed proposals can introduce a basis; unsigned inputs cannot.
+- `nutritionCoverage` returns `subtotal`, `low`, `high`, `coveredCount` and
+  `missingNames`. It includes only **complete, included** rows. Exact fields
+  contribute their point value to both bounds; no contributing rows means
+  null, not zero. Bounds are a rough envelope, not a statistical confidence
+  interval or measured portion. `totals` still propagates missing nutrients.
+  Fill in or exclude incomplete included rows before explicitly logging. A
+  confirmed snapshot retains estimated origins and ranges.
 - To accept the proposal **as shown**, PATCH the existing W2 draft with
   `{ expectedRevision: baseRevision, document, proposalToken }`. The token
   binds that exact document to the account, draft and revision, is valid for

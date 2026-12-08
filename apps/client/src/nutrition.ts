@@ -1,4 +1,4 @@
-import type { Nutrition } from "./generated/types.gen";
+import type { DiaryItemV1, Nutrition } from "./generated/types.gen";
 
 export type DisplayNutrition = { readonly [Key in keyof Nutrition]: number | null };
 
@@ -25,6 +25,10 @@ export function knownCoverage(rows: readonly { included: boolean; nutrition: Dis
 }
 
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
+
+export function hasAiNutrition(row: DiaryItemV1) {
+  return nutrients.some(({ key }) => row.origins[key].kind === "estimated");
+}
 
 export function formatPortion(quantity: number, unit: string) {
   return `${number.format(quantity)} ${portionUnitLabel(unit, quantity)}`;

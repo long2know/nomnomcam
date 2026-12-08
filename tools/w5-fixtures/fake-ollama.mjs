@@ -50,6 +50,16 @@ const ranchPlate = {
   groups: [{ label: "Rice and dip", components: [{ ...measuredRice.groups[0].components[0], portion: { quantity: 180, unit: "g" } },
     component("White dipping sauce", "unknown", "portion"), measuredRice.groups[0].components[1]] }],
 };
+const grams = (name, preparation, quantity, low, high) => ({
+  ...component(name, preparation, "g"), portion: { quantity, unit: "g" }, nutritionEstimate: { low, high },
+});
+const supper = {
+  groups: [{ label: "Dinner plate", components: [
+    grams("Chicken breast with mushrooms and asparagus", "grilled", 150, [160, 3, 22, 5], [240, 9, 38, 11]),
+    grams("Mashed potatoes", "ready-to-eat", 120, [80, 14, 1, 1], [110, 19, 2, 3]),
+    grams("Sauce", "unknown", 30, [25, 1, 0, 2], [65, 4, 1, 5]),
+  ] }], assumptions: ["The chicken weight includes the vegetables."], questions: ["What kind of sauce was served?"],
+};
 
 export const server = createServer(async (req, res) => {
   const respond = (status, body) => res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
@@ -116,7 +126,8 @@ export const server = createServer(async (req, res) => {
       assert.equal(images.length, 1);
       const jpeg = Buffer.from(images[0], "base64");
       assert.ok(jpeg[0] === 255 && jpeg[1] === 216 && jpeg.length > 200, "W4 must sanitize the browser PNG to JPEG");
-      output = mode === "meal-chat" ? measuredRice : mode === "ranch-chat" ? ranchPlate : tray;
+      output = mode === "ranch-chat" ? ranchPlate : mode === "meal-chat" ? measuredRice : mode === "photo-macros" ? supper
+        : mode === "unresolved-photo" ? { ...supper, groups: [{ label: "Sauce dish", components: [supper.groups[0].components[2]] }] } : tray;
     } else if (mode === "ranch-chat") {
       assert.equal(input.format?.title, "MealDialogueV1");
       const { message, rows } = JSON.parse(content);
@@ -135,6 +146,10 @@ export const server = createServer(async (req, res) => {
     } else {
       assert.deepEqual(input.format, editFormat);
       const edit = JSON.parse(content);
+      if (mode === "photo-macros") {
+        assert.ok(edit.intent === "exclude" && edit.itemId && edit.target.name === "Sauce");
+        return complete({ operations: [{ kind: "exclude", itemId: edit.itemId }] });
+      }
       assert.ok(edit.intent === "setPortion" && edit.itemId && /rice/i.test(edit.target.name));
       if (mode === "meal-chat") {
         assert.deepEqual(edit.target.portion, { quantity: edit.approvedPortion.quantity === 120 ? 160 : 120, unit: "g" });

@@ -307,17 +307,18 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   assert.equal(await composer.count(), 0, "an analyzed proposal does not open chat");
   assert.ok(await button("Log meal").isDisabled(), "resolve the review before logging");
   await review.getByText("Photo review · Not applied", { exact: true }).waitFor();
-  await review.getByText("stewed · 1 cup estimated · Included · Nutrition unknown", { exact: true }).waitFor();
+  const curry = review.getByTestId("photo-food-row").filter({ hasText: "Vegetable curry" });
+  await curry.getByText("stewed · 1 cup estimated · Included", { exact: true }).waitFor();
+  await curry.getByText("Nutrition unknown · Not in subtotal", { exact: true }).waitFor();
   await review.getByText(/Estimated range: 0.75 cup cooked to 1.25 cups cooked/).waitFor();
   await review.getByText("The rice estimate is approximate without a scale.", { exact: false }).waitFor();
   await review.getByText("Was there added oil in the curry?", { exact: false }).waitFor();
   assert.equal(await review.getByText(/Background · excluded/).count(), 2);
   const photoTotal = review.getByTestId("projected-totals");
-  assert.match(await photoTotal.innerText(), /Unknown/);
-  for (const key of ["carbsMg", "proteinMg", "fatMg"]) {
-    const unknown = photoTotal.getByTestId(`summary-${key}`).getByText("Unknown", { exact: true });
-    assert.ok((await unknown.boundingBox()).height < 30, "an unknown macro stays on one line at 320px");
-  }
+  const riceSubtotal = ["205.4 kcal", "44.6 g", "4.3 g", "0.4 g"];
+  await photoTotal.getByRole("heading", { name: "Estimated subtotal · 1 of 3 foods" }).waitFor();
+  await assertFacts(photoTotal, "summary", riceSubtotal);
+  await photoTotal.getByText(/Not counted: Vegetable curry, Mango chutney/).waitFor();
   assert.ok(photoProposal.preview.items[0].food?.foodId, "W4 projects actual catalog rice");
   assert.equal(photoProposal.preview.items[1].nutrition.kcalMilli, null, "unmatched curry never defaults to zero");
   assert.deepEqual(photoProposal.document.assumptions, []);
@@ -339,12 +340,13 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await chatHeading.waitFor();
   assert.equal(await chatToggle.getAttribute("aria-pressed"), "true");
   assert.equal(await preview.getAttribute("src"), selectedUrl, "Chat shows the same selected photo without another upload");
-  await chatTotals.getByRole("heading", { name: "Working photo preview totals" }).waitFor();
+  await chatTotals.getByRole("heading", { name: "Estimated subtotal · 1 of 3 foods" }).waitFor();
   await composer.fill("What did the photo find?");
   await composer.press("Enter");
   await assistant.last().getByTestId("meal-chat-included-food").filter({ hasText: "Vegetable curry" })
     .getByText("Needs a source or portion for calories, carbs, protein, fat.").waitFor();
-  await assistant.last().getByText(/Known subtotal from 1 food/).waitFor();
+  await assistant.last().getByText("Nutrition unknown · Not in subtotal").first().waitFor();
+  await assertFacts(assistant.last(), "summary", riceSubtotal);
   await assistant.last().getByText("Excluded from totals", { exact: true }).waitFor();
   assert.ok(await composer.isEditable(), "an unapplied photo review can be corrected in Chat");
   assert.ok(await button("Log meal").isDisabled());
@@ -383,7 +385,9 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
     await review.getByText("Photo review · Applied · Read-only", { exact: true }).waitFor();
     await review.getByRole("heading", { name: "Check what’s on the plate", exact: true }).waitFor();
     await review.getByText(/Estimated range: 0.75 cup cooked to 1.25 cups cooked/).waitFor();
-    await review.getByRole("heading", { name: "Original projected draft total", exact: true }).waitFor();
+    await photoTotal.getByText("Original projected draft", { exact: true }).waitFor();
+    await photoTotal.getByRole("heading", { name: "Estimated subtotal · 1 of 3 foods" }).waitFor();
+    await assertFacts(photoTotal, "summary", riceSubtotal);
     assert.equal(await review.getByRole("button", { name: "Apply to draft" }).count(), 0, "the original cannot be applied again");
     assert.equal(await preview.getAttribute("src"), selectedUrl);
   };
@@ -400,8 +404,9 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
     return top >= 0 && bottom <= innerHeight;
   }, await composer.elementHandle());
   await main.getByText(/Chat uses the current meal and your new message, not the photo or transcript/).waitFor();
-  await chatTotals.getByText(/foods need a reference or portion/).waitFor();
   assert.ok(await button("Calculate nutrition").isEnabled());
+  await assertFacts(chatTotals, "summary", riceSubtotal);
+  await chatTotals.getByText(/Not counted: Vegetable curry, Mango chutney.*add nutrition by hand/i).waitFor();
   assert.equal(await field("Action").count(), 0, "the chat composer does not require choosing an action");
   assert.ok(!watch.some(({ path }) => path.endsWith("/chat")), "the automatic handoff sends nothing");
   await visual(main.getByTestId("draft-tools"), "04-chat-handoff-phone");
@@ -725,7 +730,7 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await review.getByRole("button", { name: "Apply to draft" }).waitFor();
   const beforePhotoInvalidation = writes().length;
   await chatToggle.click();
-  await chatTotals.getByRole("heading", { name: "Working photo preview totals" }).waitFor();
+  await chatTotals.getByRole("heading", { name: "Estimated subtotal · 1 of 4 foods" }).waitFor();
   await field("Meal name").fill("Unapplied manual edit");
   await main.getByText("Save your manual edits to an unlogged draft before asking for a correction.").waitFor();
   assert.ok(await button("Log meal").isEnabled(), "the invalidated hidden review no longer blocks logging");
@@ -833,6 +838,9 @@ test("meal chat answers from and revises an unapplied photo without writing", { 
   assert.equal(firstPhoto.preview.items[0].portion.quantity, 160);
   assert.deepEqual((await read(path)).document.items, []);
   await review.getByRole("heading", { name: "Rice plate" }).waitFor();
+  const firstTotals = review.getByTestId("projected-totals");
+  await firstTotals.getByRole("heading", { name: "Projected draft total" }).waitFor();
+  await assertFacts(firstTotals, "summary", ["208 kcal", "45.1 g", "4.3 g", "0.4 g"]);
   const photoUrl = await main.getByRole("img", { name: "Selected meal photo" }).getAttribute("src");
   await mode("offline");
   await chatToggle.click();
@@ -1250,6 +1258,184 @@ async function assertContrast(action) {
   });
   assert.ok(ratio >= 4.5, `photo action contrast must be at least 4.5:1, got ${ratio.toFixed(2)}`);
 }
+
+async function assertFacts(scope, prefix, values, ranges = []) {
+  for (const [i, key] of ["kcalMilli", "carbsMg", "proteinMg", "fatMg"].entries()) {
+    const fact = scope.getByTestId(`${prefix}-${key}`);
+    await fact.getByText(["Calories", "Carbs", "Protein", "Fat"][i], { exact: true }).waitFor();
+    await fact.getByText(values[i], { exact: true }).waitFor();
+    if (ranges[i]) await fact.getByText(ranges[i], { exact: true }).waitFor();
+  }
+}
+
+test("initial photo macros distinguish estimated and catalog nutrition from an unresolved sauce", { timeout: 65_000 }, async (t) => {
+  const control = process.env.W5_FIXTURE_CONTROL;
+  assert.ok(control);
+  const mode = (value) => writeFile(join(control, "mode"), value);
+  await mode("photo-macros");
+  t.after(() => mode("ready"));
+  const { app, prefix, browser, engine, getCode } = await connectToLocalServices(t, {
+    appVariable: "W5_URL", mailVariable: "W5_MAILPIT_URL", temp: join(control, "browser-scratch"),
+  });
+  const context = await browser.newContext({ viewport: { width: 320, height: 760 }, colorScheme: "dark", locale: "en-US", timezoneId: "UTC" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(9_000);
+  const base = `${app.origin}${prefix}`, apiBase = `${base}/api/v1`;
+  const main = page.getByRole("main");
+  const field = (name) => main.getByLabel(name, { exact: true });
+  const button = (name) => main.getByRole("button", { name, exact: true });
+  const response = (path, method, status) => apiResponse(page, app, prefix, path, method, status);
+  const read = async (path) => {
+    const result = await context.request.get(`${apiBase}${path}`);
+    assert.ok(result.ok(), `Expected successful GET ${path.split("?")[0]}: ${result.status()}`);
+    return result.json();
+  };
+  await page.goto(`${base}/account?next=meal-photo`);
+  const address = `${randomUUID()}@example.test`;
+  await field("Email address").fill(address);
+  await button("Request email code").click();
+  await field("Six-digit code").fill((await getCode(address)).code);
+  await button("Verify and sign in").click();
+  await page.waitForURL((value) => value.pathname === `${prefix}/add-meal`);
+  const requests = [];
+  page.on("request", (request) => {
+    if (request.url().startsWith(`${apiBase}/`) && request.method() !== "GET")
+      requests.push(`${request.method()} ${request.url().slice(apiBase.length)}`);
+  });
+  const image = { name: "synthetic-dinner.png", mimeType: "image/png", buffer: await syntheticTray(page) };
+  await field("Meal photo file").setInputFiles(image);
+  const diary = `/diary?date=${await field("Eaten date").inputValue()}`;
+  const created = response("/drafts", "POST", 201);
+  const analyzed = page.waitForResponse((result) => result.url().endsWith("/analyze") && result.request().method() === "POST");
+  await button("Analyze photo").click();
+  const stub = await (await created).json();
+  const path = `/drafts/${stub.draftId}`;
+  const result = await analyzed;
+  assert.equal(result.status(), 200, "the release API must accept the four-nutrient vision reply");
+  const proposal = await result.json();
+  assert.equal(proposal.decision, "proposal");
+  const [chicken, potato, sauce] = proposal.preview.items;
+  const keys = ["kcalMilli", "carbsMg", "proteinMg", "fatMg"];
+  const origins = (row) => keys.map((key) => row.origins[key].kind);
+  assert.deepEqual(origins(chicken), Array(4).fill("estimated"));
+  assert.deepEqual(origins(potato), Array(4).fill("catalog"));
+  assert.equal(potato.food.foodId, "fdc-169768");
+  assert.deepEqual(keys.map((key) => potato.nutrition[key]), [127200, 15960, 2364, 6012]);
+  assert.deepEqual(keys.map((key) => sauce.nutrition[key]), [null, null, null, null]);
+  assert.equal((await read(diary)).mealCount, 0);
+  assert.deepEqual(await read(path), stub);
+  assert.deepEqual(requests, ["POST /drafts", `POST ${path}/analyze`], "no nutrition re-query, saved foods, edit, or confirmation");
+
+  const review = main.getByTestId("proposal-review");
+  const summary = review.getByTestId("projected-totals");
+  const food = (name) => review.getByTestId("photo-food-row").filter({ has: page.getByRole("heading", { name, exact: true }) });
+  const values = ["327 kcal", "22 g", "32.4 g", "14 g"];
+  const ranges = ["287–367 kcal", "19–25 g", "24.4–40.4 g", "11–17 g"];
+  const partial = async (scope) => {
+    await scope.getByRole("heading", { name: "Estimated subtotal · 2 of 3 foods", exact: true }).waitFor();
+    await assertFacts(scope, "summary", values, ranges);
+    await scope.getByText(/Not counted: Sauce\./).waitFor();
+  };
+  const rough = food(chicken.name);
+  await rough.getByText(/grilled · 150 g estimated/).waitFor();
+  await rough.getByText("AI estimate", { exact: true }).waitFor();
+  await assertFacts(rough, "food", ["200 kcal", "6 g", "30 g", "8 g"], ["160–240 kcal", "3–9 g", "22–38 g", "5–11 g"]);
+  const reference = food(potato.name);
+  await reference.getByText(/120 g estimated/).waitFor();
+  await reference.getByText(/USDA.*Catalog nutrition/i).waitFor();
+  await assertFacts(reference, "food", ["127.2 kcal", "16 g", "2.4 g", "6 g"]);
+  assert.equal(await reference.getByText("AI estimate", { exact: true }).count(), 0);
+  const unresolved = food("Sauce");
+  await unresolved.getByText(/30 g estimated/).waitFor();
+  await unresolved.getByText("Nutrition unknown · Not in subtotal", { exact: true }).waitFor();
+  assert.equal(await unresolved.getByTestId(/^food-/).count(), 0, "an unknown is not a group of zero values");
+  await partial(summary);
+  const next = summary.getByText(/Not counted: Sauce\..*in Chat/);
+  await next.waitFor();
+  const visibleInFirstView = async (locator) => assert.ok(await locator.evaluate((element) => {
+    const { left, right, top, bottom } = element.getBoundingClientRect();
+    return left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight;
+  }), `${locator} must fit when the review first receives focus`);
+  const capture = async (name) => {
+    if (engine !== "chromium" || process.env.W5_VISUALS !== "1" || process.env.CI) return;
+    const directory = fileURLToPath(new URL("../../../artifacts/w5-visuals/chromium/", import.meta.url));
+    await mkdir(directory, { recursive: true });
+    await page.screenshot({ path: join(directory, `08-initial-photo-macros-${name}.png`), animations: "disabled" });
+  };
+  await noOverflow(main);
+  await visibleInFirstView(summary);
+  await visibleInFirstView(rough.getByTestId("food-kcalMilli").getByText("200 kcal", { exact: true }));
+  await assertReadable(next, "dark");
+  await capture("320-dark");
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === "light");
+  await review.evaluate((element) => element.scrollIntoView({ block: "start" }));
+  await noOverflow(main);
+  const [statsBox, rowBox] = await Promise.all([summary.boundingBox(), rough.boundingBox()]);
+  assert.ok(statsBox.x >= rowBox.x + rowBox.width, "the desktop subtotal is alongside the foods");
+  await visibleInFirstView(summary);
+  await assertReadable(next, "light");
+  await capture("desktop-light");
+  assert.ok(await button("Log meal").isDisabled());
+
+  const compact = main.getByTestId("chat-draft-totals");
+  await button("Chat about this meal").click();
+  await partial(compact);
+  assert.ok(await field("Meal message").isEditable());
+  await button("Review original photo").click();
+  const patched = response(path, "PATCH", 200);
+  await button("Apply to draft").click();
+  const applied = await (await patched).json();
+  assert.deepEqual(applied.document, proposal.preview);
+  assert.deepEqual(origins(applied.document.items[0]), Array(4).fill("estimated"));
+  await partial(compact);
+  await partial(main.getByTestId("draft-totals"));
+  await main.getByTestId("draft-item-1").getByText("AI estimate", { exact: true }).waitFor();
+  await button("Log meal").click();
+  await main.getByRole("alert").getByText(/still has unknown nutrition/).waitFor();
+  assert.ok(requests.every((entry) => !entry.endsWith("/confirm")), "an explicit Log cannot treat the unknown sauce as zero");
+  await field("Meal name").fill("Dinner with vegetables");
+  const savedName = response(path, "PATCH", 200);
+  await button("Save unlogged draft").click();
+  const renamed = await (await savedName).json();
+  assert.deepEqual(renamed.document.items, applied.document.items, "editing the title must not reauthor AI nutrition as manual");
+  await partial(main.getByTestId("draft-totals"));
+  await button("Review original photo").click();
+  await partial(summary);
+  assert.equal(await button("Apply to draft").count(), 0);
+  await button("Back to chat").click();
+  await field("Meal message").fill("Exclude the sauce");
+  const edited = response(`${path}/chat`, "POST", 200);
+  await button("Send").click();
+  const correction = await (await edited).json();
+  assert.equal(correction.decision, "proposal");
+  await summary.getByRole("heading", { name: "Projected draft total", exact: true }).waitFor();
+  await assertFacts(summary, "summary", values, ranges);
+  await summary.getByText(/Includes 1 AI estimate/).waitFor();
+  assert.deepEqual(await read(path), renamed);
+  const saved = response(path, "PATCH", 200);
+  await button("Apply to draft").click();
+  const ready = await (await saved).json();
+  assert.equal(ready.document.items[2].included, false);
+  assert.deepEqual(origins(ready.document.items[0]), Array(4).fill("estimated"));
+  assert.equal((await read(diary)).mealCount, 0);
+  assert.ok(requests.every((entry) => !entry.endsWith("/confirm")));
+  const confirmed = response(`${path}/confirm`, "POST", 200);
+  await button("Log meal").click();
+  await confirmed;
+  assert.equal((await read(diary)).mealCount, 1);
+  assert.equal(requests.filter((entry) => entry.endsWith("/confirm")).length, 1);
+
+  await mode("unresolved-photo");
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Add Meal" }).click();
+  await field("Meal photo file").setInputFiles(image);
+  await button("Analyze photo").click();
+  await summary.getByRole("heading", { name: "Nutrition needs a reference" }).waitFor();
+  await summary.getByText(/Not counted: Sauce\..*in Chat/).waitFor();
+  assert.equal(await summary.getByTestId(/^summary-/).count(), 0, "no covered food means no four-number panel");
+  assert.equal((await read(diary)).mealCount, 1);
+});
 
 async function paste(target, { file, text }) {
   return target.evaluate((element, payload) => {

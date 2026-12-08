@@ -10,6 +10,7 @@ import { diaryHref, mealHref, type HistoryRange } from "./diary-routes";
 import { DraftAssistant } from "./draft-assistant";
 import { blankDiaryDraft, diaryDocumentInput, DraftInputError, editDiaryDraft, hasOnlyBlankItems, isUntouchedItem, newDiaryItem, type DraftFields, type ItemFields } from "./draft-editor-state";
 import { answersForDraft, useDraftInference } from "./draft-inference";
+import { DraftNutritionSummary, DraftRowNutrition } from "./draft-nutrition";
 import { decimalValue, Field, PortionControl } from "./fields";
 import type {
   CreateDiaryDraftResponse, DiaryDraftRevisionV1, DiaryDraftUpdateV1, DiaryDraftV1, DiaryItemV1, FoodV1,
@@ -18,7 +19,7 @@ import type {
 import { EatenAtEditor, ManualItemEditor } from "./meal-editor";
 import { rejectedPhotoUpload } from "./meal-photo-requests";
 import { MenuIntake } from "./menu-intake";
-import { formatPortion, portionUnitLabel } from "./nutrition";
+import { formatPortion, hasAiNutrition, portionUnitLabel } from "./nutrition";
 import { KeepPhotoChoice, supportsPhoto } from "./photo-picker";
 import { RecipeIntake } from "./recipe-intake";
 import { RestaurantIntake, RestaurantMetadataFields } from "./restaurant-intake";
@@ -155,8 +156,8 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
     setDirty(false);
   };
   const save = async (confirming: boolean, signal: AbortSignal) => {
-    const body = diaryDocumentInput(fields, zone, confirming);
     if (draft && !dirty) return draft;
+    const body = diaryDocumentInput(fields, zone, confirming);
     let updated: DiaryDraftV1;
     if (draft) {
       const update: DiaryDraftUpdateV1 = { expectedRevision: draft.revision, document: body };
@@ -203,8 +204,9 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
     const saved = await save(confirming, signal);
     signal.throwIfAborted();
     if (confirming) {
-      if (!saved.document.items.filter((item) => item.included)
-        .every((item) => Object.values(item.nutrition).every((value) => value !== null))) {
+      const included = saved.document.items.filter((item) => item.included);
+      if (!included.length) throw new DraftInputError("Include at least one item to log the meal.");
+      if (!included.every((item) => Object.values(item.nutrition).every((value) => value !== null))) {
         throw new DraftInputError("An included item still has unknown nutrition. Fill it in before logging.");
       }
       await confirm({
@@ -304,7 +306,9 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
             )}
           </LedgerSection>
           {draft && !dirty && (draft.document.items.length
-            ? <NutritionSummary title="Saved draft totals" nutrition={draft.document.totals} testID="draft-totals" />
+            ? draft.document.items.some((item) => Object.values(item.origins).some(({ kind }) => kind === "estimated"))
+              ? <DraftNutritionSummary title="Saved draft totals" document={draft.document} testID="draft-totals" />
+              : <NutritionSummary title="Saved draft totals" nutrition={draft.document.totals} testID="draft-totals" />
             : <Caption>No foods in the saved draft yet.</Caption>)}
           {draft && dirty && <Caption>Save the draft to see updated server totals.</Caption>}
         </>
@@ -373,8 +377,7 @@ function ItemEditor({ item, index, disabled, saved, onChange, onRemove }: {
     else update({ ...item, catalog: { ...item.catalog, quantity } });
   };
   if (estimate && !expanded) {
-    const unknown = Object.values(saved.nutrition).some((amount) => amount === null);
-    const edited = editedAt === saved;
+    const edited = editedAt === saved || item.included !== saved.included;
     const displayName = edited ? item.mode === "manual" ? item.manual.name.trim() : item.catalog.food?.name : saved.name;
     const quantity = decimalValue(active.quantity);
     const displayPortion = edited ? quantity && active.unit ? formatPortion(quantity, active.unit) : "Portion not set"
@@ -382,9 +385,8 @@ function ItemEditor({ item, index, disabled, saved, onChange, onRemove }: {
     return (
       <LedgerSection testID={`draft-item-${index + 1}`}>
         <MealRow title={displayName || saved.name} detail={`${displayPortion} · ${item.included ? "Included" : "Excluded"}`}
-          nutrition={!edited && item.included ? saved.nutrition : undefined} />
-        {edited ? <Caption>Save the draft to see updated nutrition.</Caption> : item.included && unknown &&
-          <Caption>Nutrition unknown. Add it or exclude this item before logging.</Caption>}
+          action={!edited && <DraftRowNutrition row={saved} />} />
+        {edited && <Caption>Save the draft to see updated nutrition.</Caption>}
         <ActionGroup>
           <Action variant="secondary" label={`Edit item: ${saved.name}`} disabled={disabled}
             onPress={() => setExpanded(true)}>Edit item</Action>
@@ -397,7 +399,8 @@ function ItemEditor({ item, index, disabled, saved, onChange, onRemove }: {
   return (
     <LedgerSection testID={`draft-item-${index + 1}`}>
       <Heading level={3}>{`Item ${index + 1}`}</Heading>
-      {estimate && <Caption>{saved.name} · From a suggestion</Caption>}
+      {estimate && <Caption>{saved.name} · {hasAiNutrition(saved)
+        ? "Saved AI estimate. Enter your own nutrition only to replace it." : "From a suggestion"}</Caption>}
       <ActionGroup>
         <Action variant="secondary" selected={item.mode === "manual"} onPress={() => update({ ...item, mode: "manual" })} disabled={disabled}>Manual</Action>
         <Action variant="secondary" selected={item.mode === "lookup"} onPress={() => update({ ...item, mode: "lookup" })} disabled={disabled}>Food lookup</Action>

@@ -34,8 +34,9 @@ internal static class ProposalPlanner
             Require(IsPlain(group.Label, 80) && group.Components.Count(item => item.Role == "whole") <= 1);
             var groupId = Guid.NewGuid().ToString("D");
             var hasComponents = group.Components.Any(item => item.Role == "component" && item.Placement == "plate");
-            foreach (var candidate in group.Components)
+            for (var i = 0; i < group.Components.Length; i++)
             {
+                var candidate = group.Components[i];
                 var portion = candidate.Portion;
                 Require(EditScoping.ValidQuantity(portion.Quantity) && (portion.Range is null ||
                     EditScoping.ValidQuantity(portion.Range.Min) && EditScoping.ValidQuantity(portion.Range.Max) &&
@@ -44,6 +45,13 @@ internal static class ProposalPlanner
                 hasPlate |= plate;
                 var food = Candidate(new(candidate.Name, candidate.Preparation),
                     new(portion.Quantity, portion.Unit), plate && (!hasComponents || candidate.Role != "whole"), photoPlate: plate);
+                if (plate && food.FoodId is null)
+                {
+                    if (candidate.NutritionEstimate is { } rough && !Unidentified(candidate.Name))
+                        food = food with { EstimateBasis = rough.At(portion) };
+                    else if (candidate.NutritionEstimateStatus is null)
+                        group.Components[i] = candidate with { NutritionEstimate = null, NutritionEstimateStatus = "unavailable" };
+                }
                 estimates.Add(items.Count, EstimateFields.Name | EstimateFields.Portion | EstimateFields.Included | EstimateFields.Group);
                 items.Add(food with { GroupId = groupId, GroupRole = candidate.Role });
             }
@@ -129,10 +137,11 @@ internal static class ProposalPlanner
 
     internal static DiaryItemInput Editable(DiaryItem item) => new(item.Included, item.Portion, item.Id,
         item.Food is null ? item.Name : null, item.Food?.FoodId, item.Food?.Version, item.ManualPerUnit, item.GroupId,
-        item.GroupRole, item.Preparation);
+        item.GroupRole, item.Preparation, item.EstimateBasis);
 
     internal static DiaryItemInput Link(DiaryItemInput item, FoodSnapshot food) =>
-        item with { Name = null, Preparation = null, ManualPerUnit = null, FoodId = food.FoodId, FoodVersion = food.Version };
+        item with { Name = null, Preparation = null, ManualPerUnit = null, EstimateBasis = null,
+            FoodId = food.FoodId, FoodVersion = food.Version };
 
     private static DiaryItemInput Candidate(CandidateFood food, Portion portion, bool included, bool photoPlate = false)
     {
@@ -159,6 +168,13 @@ internal static class ProposalPlanner
                 UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark ||
             character is ' ' or '.' or ',' or '!' or '?' or '\'' or '’' or '"' or '-' or '_' or '–' or '—' or '/' or
                 '(' or ')' or ':' or ';' or '+' or '%' or '&');
+
+    private static bool Unidentified(string name)
+    {
+        var words = name.Trim().ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return words is ["unidentified" or "unidentifiable" or "unknown" or "unspecified", ..] ||
+            words is ["sauce" or "dip" or "dressing" or "food" or "drink" or "mixture" or "dish"];
+    }
 
     private static void Require(bool valid)
     {

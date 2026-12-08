@@ -1037,6 +1037,8 @@ public sealed partial class InferenceApiTests
             var attempt = Interlocked.Increment(ref calls);
             // After demonstrating the rejection, this provider fixture follows the guidance in the prompt rather than format.
             var content = attempt > 1 && HasSchema(system) && HasGuidance(system, user) &&
+                system.Contains("nutritionEstimate for the entire proposed portion", StringComparison.Ordinal) &&
+                !system.Contains("Do not give calorie or macro", StringComparison.OrdinalIgnoreCase) &&
                 system.Contains("A group label is not evidence for ingredients.", StringComparison.Ordinal) &&
                 user.Contains("Estimate only visible food and drink", StringComparison.Ordinal) ? goodOutput : invalidOutput;
             return Results.Json(new { model, done = true, done_reason = "stop", message = new { role = "assistant", content } });
