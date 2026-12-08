@@ -28,6 +28,9 @@ RUN dotnet publish src/NomNomCam.Api/NomNomCam.Api.csproj -c Release --no-restor
     test -f "$native/libSkiaSharp.so" && \
     test -f "$native/libonnxruntime.so" && \
     test -s "$native/libcopilot_runtime.so" && \
+    test -s "/out/Licenses/Microsoft.Copilot.SDK-LICENSE.txt" && \
+    test -s "/out/Licenses/GitHub.Copilot.Runtime-LICENSE.md" && \
+    test -s "$native/Unicode.LICENSE.txt" && \
     rm -f "$native/copilot" "$native/copilot-runtime" "$native/copilot-launcher" "$native/runtime.node" && \
     find /out/runtimes -mindepth 1 -maxdepth 1 -type d ! -name "$rid" -exec rm -rf {} +
 

@@ -163,6 +163,25 @@ public sealed partial class InferenceApiTests
     }
 
     [Theory]
+    [InlineData("ghu_not=header-safe")]
+    [InlineData("ghu_synthetic\r\nControl")]
+    [InlineData("github_pat_synthetic")]
+    [InlineData("ghp_synthetic")]
+    [InlineData("gho_synthetic")]
+    public async Task UnsafeOrNonDeviceCredentialsNeverReachTheSdk(string invalidToken)
+    {
+        using var site = new IdentityTestSite();
+        var sdk = new CopilotSpy();
+        var credentials = new CredentialsSpy { Connect = _ => invalidToken };
+        using var app = site.StartWith(HostedServices(new FakeProvider(), sdk, credentials), CopilotConfig);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        await ProblemAsync(browser.SendAsync(HttpMethod.Get, "/account/copilot/models"), HttpStatusCode.Conflict, "copilot_not_connected");
+        Assert.Single(credentials.Owners);
+        Assert.Empty(sdk.Opened);
+    }
+
+    [Theory]
     [InlineData("copilot_model_unavailable", "photo-unknown", null, 422)]
     [InlineData("copilot_vision_required", "chat-text", null, 422)]
     [InlineData("copilot_reasoning_effort_unsupported", "photo-two", "max", 422)]

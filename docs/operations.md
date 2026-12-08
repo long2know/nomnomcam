@@ -249,7 +249,10 @@ reserved paths exist. If running outside the image, set
 
 The locked `Microsoft.Copilot.SDK` 2.0.9 acquires checksum-verified Copilot
 runtime 1.0.122 for the build architecture. Linux x64 and arm64 images
-retain their native FFI library and run
+retain their native FFI library and supplied `Unicode.LICENSE.txt` notice,
+along with separate managed SDK MIT and native runtime license files in
+`/app/Licenses`. The native library is distributed unmodified with the app;
+the interactive CLI wrappers are not included. The image build runs
 `dotnet NomNomCam.Api.dll --copilot-runtime-probe` as the non-root app user
 at build time. That probe starts the library without any account
 configuration; it does not verify GitHub connectivity, subscription,

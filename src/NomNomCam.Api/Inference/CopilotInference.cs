@@ -19,32 +19,21 @@ internal interface ICopilotSdkClient : IAsyncDisposable
     Task<string> Complete(InferenceSelection selection, InferencePrompt prompt, CancellationToken cancellation);
 }
 
-internal sealed class CopilotInference(IConfiguration configuration, ICopilotSdk sdk)
+internal sealed class CopilotInference(CopilotSettings settings, ICopilotSdk sdk)
 {
     internal static readonly TimeSpan CatalogTimeout = TimeSpan.FromSeconds(10);
     private const int MaxModels = 100;
 
     internal void RequireConfigured() => _ = ClientId();
 
-    private string ClientId()
-    {
-        var optIn = configuration["NomNomCam:Copilot:Enabled"];
-        var clientId = configuration["NomNomCam:Copilot:ClientId"];
-        if (!bool.TryParse(optIn, out var enabled) || !enabled ||
-            clientId is not { Length: > 0 and <= 120 } ||
-            !clientId.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
-            throw Unavailable();
-        return clientId;
-    }
+    private string ClientId() => settings.ClientId ?? throw Unavailable();
 
     internal async Task<CopilotRequest> Open(IServiceProvider services, string owner, CancellationToken cancellation)
     {
         var clientId = ClientId();
         var credentials = services.GetService<ICopilotCredentials>() ?? throw NotConnected();
         var token = await credentials.RequireAccessTokenAsync(owner, cancellation);
-        if (token is not { Length: > 4 and <= 512 } ||
-            !(token.StartsWith("ghu_", StringComparison.Ordinal) || token.StartsWith("gho_", StringComparison.Ordinal)) ||
-            !token.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
+        if (!GitHubDeviceClient.IsAccessToken(token))
             throw NotConnected();
         cancellation.ThrowIfCancellationRequested();
         var client = await sdk.Open(clientId, token, cancellation);

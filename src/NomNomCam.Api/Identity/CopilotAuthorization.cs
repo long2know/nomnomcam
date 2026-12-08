@@ -183,7 +183,7 @@ internal sealed class CopilotAuthorization(
         if (current.AccessExpiresAt <= now)
             current = await RefreshAsync(current, ct);
         var access = Unprotect(owner, clientId, "access", current.ProtectedAccess);
-        if (access is null)
+        if (!GitHubDeviceClient.IsAccessToken(access))
         {
             await MarkReconnectAsync(current, "authorization_invalid", ct);
             throw NotConnected();
