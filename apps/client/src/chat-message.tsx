@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import { createThemedStyles } from "./appearance";
 import { mealBreakdown, nutrientLine } from "./chat-breakdown";
@@ -58,7 +58,8 @@ export function MealChatMessage({ entry, canChoose, disabled, onUse, children }:
   const author = assistant ? "Assistant" : "You";
   const meta = assistant?.selection ? selectionLabel(assistant.selection) : nutrition ? "Private food lookup · No model call" :
     assistant?.breakdown ? "Notebook calculation · No model call" : "";
-  const facts = snapshot && mealBreakdown(snapshot, !!assistant?.breakdown, nutrition?.knownSubtotal);
+  const facts = useMemo(() => snapshot && mealBreakdown(snapshot, !!assistant?.breakdown, nutrition?.knownSubtotal),
+    [snapshot, assistant?.breakdown, nutrition?.knownSubtotal]);
   const [selection, setSelection] = useState<Record<string, string>>({});
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [feedback, setFeedback] = useState("");

@@ -52,10 +52,24 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
   const [photoError, setPhotoError] = useState<string>();
   const { photo, photoAnswer } = inference;
   const toolIntro = useRef<ComponentRef<typeof View>>(null);
+  const workspace = useRef<ComponentRef<typeof View>>(null);
   const toolTitle = useId();
   const composer = useRef<ComponentRef<typeof TextInput>>(null);
   const focusChat = useRef<"intro" | "composer" | null>(null);
   const previousTool = useRef<InferenceTool | null>(null);
+
+  useEffect(() => {
+    if (Platform.OS !== "web" || tool !== "chat" || !(workspace.current instanceof HTMLElement)) return;
+    const panel = workspace.current;
+    // Keep an active composer while pressing a chat button. WebKit can restore its pre-focus
+    // scroll position on mousedown blur, moving the button away before the actual click.
+    const keepCursor = (event: MouseEvent) => {
+      if (event.button === 0 && document.activeElement === composer.current && event.target instanceof Element &&
+          event.target.closest("button,[role=button]")) event.preventDefault();
+    };
+    panel.addEventListener("mousedown", keepCursor);
+    return () => panel.removeEventListener("mousedown", keepCursor);
+  }, [tool]);
 
   useEffect(() => {
     if (tool !== "chat") focusChat.current = null;
@@ -119,7 +133,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
     </View>);
 
   return (
-    <View testID="draft-tools" style={tool ? styles.workspace : styles.hidden}>
+    <View ref={workspace} testID="draft-tools" style={tool ? styles.workspace : styles.hidden}>
       {tool && (
         <View ref={toolIntro} tabIndex={-1} aria-labelledby={toolTitle} style={[styles.intro, wide && styles.introWide]}>
           <Kicker>{tool === "chat" ? "Food notebook · This meal" : `Optional · ${control.selection ? selectionLabel(control.selection) : "Configure GitHub Copilot"}`}</Kicker>
