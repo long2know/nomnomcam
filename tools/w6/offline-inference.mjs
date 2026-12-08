@@ -104,11 +104,32 @@ export async function checkInference(mode, cookie) {
   }
 }
 
+export async function checkNotebookOwnerStatus(cookies) {
+  require(Array.isArray(cookies) && cookies.length === 2 && cookies[0] !== cookies[1] &&
+    cookies.every(c => typeof c === 'string' && c.length > 0 && c.length <= 8192), 'Expected two distinct synthetic sessions');
+  const [owner, other] = cookies.map(cookie => privateClient(app, cookie, origin));
+  const status = async (browser, allowed) => {
+    const { data } = await browser.call('/account/copilot');
+    require(data.status === 'disabled' && data.canDisconnect === false && uuid.test(data.accountId) &&
+      Object.keys(data).length === 4 && data.notebook?.available === allowed &&
+      data.notebook?.billing === (allowed ? 'operator_personal' : null) && Object.keys(data.notebook).length === 2,
+      'Signed Account status did not match the owner overlay and disabled My Copilot');
+    return data.accountId;
+  };
+  require(await status(owner, true) !== await status(other, false), 'Expected independent verified accounts');
+  await privateClient(app).call('/account/copilot', { status: 401, reason: 'authentication_required' });
+  // Never ask the allowed owner for models. A forged selection by the other owner must stop before credentials.
+  await other.call('/account/copilot/models', { headers: { 'X-NomNomCam-Copilot-Source': 'notebook' },
+    status: 403, reason: 'copilot_notebook_unavailable' });
+}
+
 if (import.meta.main) {
   try {
     require((await readdir('/sys/class/net')).join() === 'lo', 'Refusing to run outside a loopback-only network namespace');
-    await checkInference(process.argv[2], (await text(process.stdin)).trim());
-    console.log(`W6 offline inference (${process.argv[2]}): passed`);
+    const mode = process.argv[2], input = (await text(process.stdin)).trim();
+    if (mode === 'notebook-owner') await checkNotebookOwnerStatus(JSON.parse(input));
+    else await checkInference(mode, input);
+    console.log(`W6 offline inference (${mode}): passed`);
   } catch (error) {
     console.error(`W6 offline inference: ${error instanceof GateError ? error.message : 'synthetic fixture failed (details withheld)'}`);
     process.exitCode = 1;

@@ -607,7 +607,14 @@ do not rebuild, and clean up even on failure.
   (`409 copilot_not_connected`). A
   successful hosted response **or any local-model request** on those rejected
   paths fails qualification. CI does not initiate a device flow or test a
-  GitHub entitlement.
+  GitHub entitlement. A third, separate status-only scenario layers the real
+  `deploy/compose.copilot-owner.yaml` onto the same egress-isolated candidate.
+  Only this scenario permits one extra read-only file bind: a fresh 0400,
+  deliberately invalid credential sentinel outside `/data`. The verified
+  snapshot's allowlisted owner must see Notebook Copilot available with
+  `operator_personal` billing and My Copilot disabled. The second signed-in
+  account and guest get no access. No allowed model catalog or inference is
+  requested. Neither the fixture identities nor cookies appear in gate output.
 - **Offline Copilot runtime gate:** W0 and both release paths also invoke
   `tools/w6/copilot-runtime-probe.sh` with the loaded image ID. It runs the
   candidate's own `--copilot-runtime-probe` as UID/GID 1000 with

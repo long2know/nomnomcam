@@ -53,8 +53,8 @@ class ProductionComposeTests(unittest.TestCase):
                 "-f", "compose.production.yaml"]
         if authenticated:
             args += ["-f", "deploy/compose.production.smtp.yaml"]
-        if override:
-            args += ["-f", override]
+        for overlay in ([override] if isinstance(override, str) else override or []):
+            args += ["-f", overlay]
         if profile:
             args += ["--profile", profile]
         return subprocess.run(args + ["config", "--no-path-resolution", "--format", "json"],
@@ -388,6 +388,15 @@ class ProductionComposeTests(unittest.TestCase):
         result = verify([*mounts, {**smtp, "Destination": "/unexpected"}])
         self.assertEqual((result.returncode, result.stdout.strip()), (1, "false"))
 
+    @staticmethod
+    def offline_container(app):
+        mounts = [{"Type": volume["type"], "Source": volume["source"], "Destination": volume["target"],
+                   "RW": not volume.get("read_only", False)} for volume in app["volumes"]]
+        return {"Image": app["image"], "Config": {"User": app["user"], "Env": [
+                    "COPILOT_TELEMETRY_DISABLED=true", *(f"{k}={v}" for k, v in app["environment"].items())]},
+                "Mounts": mounts, "HostConfig": {"NetworkMode": app["network_mode"], "Privileged": False,
+                    "LogConfig": {"Type": app["logging"]["driver"]}, "CapDrop": app["cap_drop"], "SecurityOpt": app["security_opt"]}}
+
     def test_offline_inference_runs_only_the_candidate_and_synthetic_bind(self):
         self.env.update(W6_CANDIDATE_ID=DIGEST, W6_LOCAL_MODEL="synthetic:local", W6_LOCAL_THREADS="4")
         overlay = "tools/w6/compose-offline.yaml"
@@ -408,13 +417,8 @@ class ProductionComposeTests(unittest.TestCase):
         self.assertEqual(enabled, config, "The operator opt-in should change only the connector configuration")
 
         data = str(self.install / "data")
-        mounts = [{"Type": volume["type"], "Source": volume["source"], "Destination": volume["target"],
-                   "RW": not volume.get("read_only", False)} for volume in app["volumes"]]
-        runtime = {"Image": app["image"], "Config": {"User": app["user"], "Env": [
-                       "COPILOT_TELEMETRY_DISABLED=true", *(f"{k}={v}" for k, v in env.items())]},
-                   "Mounts": mounts, "HostConfig": {"NetworkMode": app["network_mode"], "Privileged": False,
-                       "LogConfig": {"Type": app["logging"]["driver"]},
-                       "CapDrop": app["cap_drop"], "SecurityOpt": app["security_opt"]}}
+        runtime = self.offline_container(app)
+        mounts = runtime["Mounts"]
 
         def verify(container):
             return subprocess.run(["jq", "-e", "--arg", "id", DIGEST, "--arg", "data", data,
@@ -434,8 +438,49 @@ class ProductionComposeTests(unittest.TestCase):
                 result = verify({**runtime, **mutation})
                 self.assertEqual((result.returncode, result.stdout.strip()), (1, "false"))
 
+    def test_offline_owner_overlay_is_an_exclusive_single_file_exception(self):
+        owner = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        self.env.update(W6_CANDIDATE_ID=DIGEST, W6_LOCAL_MODEL="synthetic:local", W6_LOCAL_THREADS="4",
+                        NOMNOMCAM_COPILOT_NOTEBOOK_ACCOUNTS=owner)
+        offline = "tools/w6/compose-offline.yaml"
+        baseline = self.offline_container(self.rendered(override=offline, use_settings=True)["services"]["nomnomcam"])
+        rendered = self.rendered(override=[offline, "deploy/compose.copilot-owner.yaml"], use_settings=True)
+        self.assertEqual(list(rendered["services"]), ["nomnomcam"])
+        app = rendered["services"]["nomnomcam"]
+        self.assertFalse(app.get("ports") or app.get("networks") or app.get("build"))
+        actual = self.offline_container(app)
+
+        def verify(container, accepted=False, gate="owner", configured=owner):
+            result = subprocess.run(["jq", "-e", "--arg", "id", DIGEST, "--arg", "data", str(self.install / "data"),
+                                     "--arg", "file", str(self.install / "secrets/copilot.token"), "-f",
+                                     ROOT / f"tools/w6/check-offline-{gate}.jq"], input=json.dumps([container]),
+                                    env={**self.env, "NOMNOMCAM_COPILOT_NOTEBOOK_ACCOUNTS": configured}, text=True, capture_output=True)
+            self.assertEqual((result.returncode, result.stdout.strip()), (0, "true") if accepted else (1, "false"))
+
+        verify(actual, True)
+        verify(baseline)
+        verify(actual, gate="container")  # The old zero-credential gate has not gained an exception.
+        verify(actual, configured=owner + "," + owner)
+        data, secret = sorted(actual["Mounts"], key=lambda m: m["Destination"])
+        env = actual["Config"]["Env"]
+        for mutation in [
+                {"Image": "sha256:" + "b" * 64}, {"Config": {**actual["Config"], "User": "0:0"}},
+                {"HostConfig": {**actual["HostConfig"], "NetworkMode": "default"}},
+                {"Mounts": [data, {**secret, "RW": True}]}, {"Mounts": [data, {**secret, "Source": data["Source"]}]},
+                {"Mounts": [data, secret, {**secret, "Destination": "/home/app"}]},
+                {"Config": {**actual["Config"], "Env": [*env, "GH_TOKEN=synthetic"]}},
+                {"Config": {**actual["Config"], "Env": [*env, "NomNomCam__Copilot__Enabled=true"]}},
+                {"Config": {**actual["Config"], "Env": [v.replace(owner, owner + "," + owner) for v in env]}}]:
+            with self.subTest(field=next(iter(mutation))):
+                verify({**actual, **mutation})
+
 
 class ProductionGateFixtureTests(unittest.TestCase):
+    def test_offline_notebook_owner_status_probe(self):
+        result = subprocess.run(["node", "--test", ROOT / "tools/w6/notebook-owner-status.test.mjs"],
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_native_probe_requires_version_callback_and_clean_exit_without_forwarding_credentials(self):
         marker = "Copilot SDK in-process runtime 1.0.122 is available."
         with tempfile.TemporaryDirectory(prefix="w6-native-", dir=ROOT) as directory:
