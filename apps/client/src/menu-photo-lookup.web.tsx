@@ -1,37 +1,21 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { diaryError } from "./diary-requests";
 import type { ReadMenuPhotoData, ReadMenuPhotoResponse } from "./generated/types.gen";
 import type { MenuPhotoLookupProps } from "./menu-photo-lookup";
+import { PhotoPicker, PhotoPreview, type PhotoAttachment } from "./photo-picker";
 import { useSession } from "./session";
 import { space } from "./tokens";
 import { Action, ActionGroup, Body, Caption, Message } from "./ui";
 import { ApiError } from "./web-api";
 
 const route = "/api/v1/inference/menu-photo" satisfies ReadMenuPhotoData["url"];
-const formats: Readonly<Record<string, string>> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
-type Photo = { image: Blob; extension: string; url: string };
 
-export function MenuPhotoLookup(props: MenuPhotoLookupProps) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <Action variant="secondary" selected={open} disabled={props.disabled} onPress={() => setOpen(!open)}>Menu photo lookup</Action>
-      {open && <MenuPhotoReader {...props} onUseName={(name) => {
-        setOpen(false);
-        props.onUseName(name);
-      }} />}
-    </>
-  );
-}
-
-function MenuPhotoReader({ disabled, selected, onSelect, onUseName }: MenuPhotoLookupProps) {
+export function MenuPhotoLookup({ disabled, selected, onSelect, onUseName }: MenuPhotoLookupProps) {
   const { privateRequest } = useSession();
-  const camera = useRef<HTMLInputElement>(null);
-  const upload = useRef<HTMLInputElement>(null);
-  const attachment = useRef<Photo | null>(null);
+  const attachment = useRef<PhotoAttachment | null>(null);
   const active = useRef<AbortController | null>(null);
-  const [photo, setPhoto] = useState<Photo | null>(null);
+  const [photo, setPhoto] = useState<PhotoAttachment | null>(null);
   const [result, setResult] = useState<ReadMenuPhotoResponse>();
   const [error, setError] = useState<string>();
   const [reading, setReading] = useState(false);
@@ -40,34 +24,18 @@ function MenuPhotoReader({ disabled, selected, onSelect, onUseName }: MenuPhotoL
   const release = useCallback(() => {
     active.current?.abort();
     active.current = null;
-    if (attachment.current) URL.revokeObjectURL(attachment.current.url);
+    attachment.current?.release();
     attachment.current = null;
   }, []);
   useEffect(() => release, [release]);
 
-  const reset = (next: Photo | null, message?: string) => {
+  const reset = (next: PhotoAttachment | null, message?: string) => {
     release();
     attachment.current = next;
     setPhoto(next);
     setResult(undefined);
     setError(message);
     setReading(false);
-  };
-  const choose = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.currentTarget.files?.[0];
-    event.currentTarget.value = "";
-    if (!file) return;
-    const suffix = file.name.split(".").pop()?.toLowerCase();
-    const type = file.type || (suffix === "jpg" || suffix === "jpeg" ? "image/jpeg" : `image/${suffix}`);
-    if (!Object.hasOwn(formats, type)) {
-      setError("Choose a still JPEG, PNG or WebP menu photo.");
-      return;
-    }
-    if (file.size === 0 || file.size > 10 * 1024 * 1024) {
-      setError("Choose a non-empty image no larger than 10 MiB.");
-      return;
-    }
-    reset({ image: file.slice(0, file.size, type), extension: formats[type], url: URL.createObjectURL(file) });
   };
   const read = async () => {
     if (!photo || disabled || active.current) return;
@@ -77,10 +45,7 @@ function MenuPhotoReader({ disabled, selected, onSelect, onUseName }: MenuPhotoL
     setResult(undefined);
     setError(undefined);
     try {
-      const { image }: ReadMenuPhotoData["body"] = photo;
-      const multipart = new FormData();
-      multipart.append("image", image, `menu-photo.${photo.extension}`);
-      const reply = await privateRequest<ReadMenuPhotoResponse>(route, { method: "POST", multipart, signal: controller.signal });
+      const reply = await privateRequest<ReadMenuPhotoResponse>(route, { ...photo.uploadImage(), signal: controller.signal });
       if (!controller.signal.aborted) setResult(reply);
     } catch (error) {
       if (!controller.signal.aborted) setError(menuError(error));
@@ -98,21 +63,15 @@ function MenuPhotoReader({ disabled, selected, onSelect, onUseName }: MenuPhotoL
         The preview stays in this tab. Only Read menu photo sends it to your private NomNomCam server and its local vision model.
         There’s no cloud processing. The app doesn’t save the photo or extracted text. Clear or close this lookup to remove the preview and results.
       </Caption>
-      <input ref={camera} type="file" accept="image/*" capture="environment" aria-label="Menu photo camera"
-        hidden disabled={disabled || reading} onChange={choose} />
-      <input ref={upload} type="file" accept="image/jpeg,image/png,image/webp,.jpeg,.jpg,.png,.webp" aria-label="Menu photo file"
-        hidden disabled={disabled || reading} onChange={choose} />
-      <ActionGroup>
-        <Action variant="secondary" disabled={disabled || reading} onPress={() => camera.current?.click()}>Take menu photo</Action>
-        <Action variant="secondary" disabled={disabled || reading} onPress={() => upload.current?.click()}>Upload menu photo</Action>
-      </ActionGroup>
+      <PhotoPicker purpose="menu" hasPhoto={!!photo} disabled={disabled || reading}
+        onClear={() => reset(null)} onChoose={(next, message) => message ? setError(message) : reset(next)} />
       {photo && (
         <>
-          <img alt="Selected menu photo" src={photo.url} onError={() => reset(null, "This menu photo could not be previewed. Choose another.")}
-            style={{ display: "block", width: "100%", height: 190, objectFit: "contain" }} />
+          <PhotoPreview key={photo.previewUrl} purpose="menu" photo={photo} compact={false}
+            onError={() => reset(null, "This menu photo could not be previewed. Choose another.")} />
           <ActionGroup>
             <Action disabled={disabled || reading} onPress={() => void read()}>Read menu photo</Action>
-            <Action variant="secondary" onPress={() => reset(null)}>Clear menu photo</Action>
+            {reading && <Action variant="secondary" disabled={disabled} onPress={() => reset(null)}>Cancel reading and clear photo</Action>}
           </ActionGroup>
         </>
       )}
@@ -130,16 +89,16 @@ function MenuPhotoReader({ disabled, selected, onSelect, onUseName }: MenuPhotoL
                 <View key={`${food.foodId}-${food.version}`} style={styles.reference}>
                   <Action variant="secondary" disabled={disabled} onPress={() => onSelect(food)}
                     selected={food.foodId === selected?.foodId && food.version === selected.version}>
-                    {`Use ${food.name}`}
+                    {`Select ${food.name}`}
                   </Action>
                   <Caption>{food.source.publisher} · {food.source.dataset} · {food.foodId} · Version {food.version}</Caption>
                 </View>
               ))}
             </>
           ) : <Message>No similar catalog foods match. Edit the name to try a shorter or different search.</Message>}
-          <Action variant="secondary" disabled={disabled} onPress={() => onUseName(menuItem.name)}>Edit name in Food lookup</Action>
+          <Action variant="secondary" disabled={disabled} onPress={() => { reset(null); onUseName(menuItem.name); }}>Edit name for menu search</Action>
         </View>
-      ) : <Message>No single readable menu item was found. Crop to one item and try again, or type its name in Food lookup.</Message>)}
+      ) : <Message>No single readable menu item was found. Crop to one item and try again, or type its name below.</Message>)}
     </View>
   );
 }

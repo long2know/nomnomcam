@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:nomnomcam:schema:recipe-extraction:v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title", "reportedServings", "ingredients"],
+  "properties": {
+    "title": { "type": ["string", "null"], "minLength": 1, "maxLength": 120 },
+    "reportedServings": { "type": ["number", "null"], "exclusiveMinimum": 0, "maximum": 10000 },
+    "ingredients": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "amount", "unit"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "amount": { "type": ["string", "null"], "minLength": 1, "maxLength": 32 },
+          "unit": { "type": ["string", "null"], "minLength": 1, "maxLength": 24 }
+        }
+      }
+    }
+  }
+}

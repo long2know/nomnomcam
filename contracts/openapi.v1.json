@@ -214,6 +214,60 @@
         }
       }
     },
+    "/api/v1/foods/barcode": {
+      "get": {
+        "operationId": "lookupBarcode",
+        "summary": "Find an exact GTIN in the bundled mass-based USDA branded food catalog",
+        "description": "Validates the GS1 check digit and normalizes to 14 digits. Read-only and offline on the server. No match is returned for unlisted or unsupported labels.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          {
+            "in": "query", "name": "code", "required": true,
+            "schema": { "type": "string", "pattern": "^(?:[0-9]{8}|[0-9]{12}|[0-9]{13}|[0-9]{14})$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The exact label snapshot or null, never a similar food",
+            "headers": {
+              "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/BarcodeLookupV1" } } }
+          },
+          "400": { "$ref": "#/components/responses/ApiProblem" },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
+    "/api/v1/restaurants/lookup": {
+      "post": {
+        "operationId": "lookupRestaurantDish",
+        "summary": "Look up a restaurant dish in the offline published nutrition compilation",
+        "description": "Read-only. Search text stays in the request body and is not retained or sent to a provider. Exact matches and same-restaurant candidates require an explicit choice of portion before adding anything to a draft.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RestaurantLookupInputV1" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Versioned published-serving references, or no match. Never returns generic foods.",
+            "headers": {
+              "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RestaurantLookupV1" } } }
+          },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
     "/api/v1/drafts": {
       "post": {
         "operationId": "createDiaryDraft",
@@ -374,6 +428,132 @@
           "502": { "$ref": "#/components/responses/ApiProblem" },
           "503": { "$ref": "#/components/responses/InferenceRetry" },
           "504": { "$ref": "#/components/responses/ApiProblem" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
+    "/api/v1/inference/recipe-photo": {
+      "post": {
+        "operationId": "readRecipePhoto",
+        "summary": "Read the title, stated serving count and ingredients from one recipe photo",
+        "description": "Stateless. Re-encodes one still image and uses the configured local vision profile. No nutrition is generated and no diary data is changed.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object", "additionalProperties": false, "required": ["image"],
+                "properties": {
+                  "image": { "type": "string", "format": "binary", "description": "One still JPEG, PNG or WebP of at most 10 MiB and 24 megapixels." }
+                }
+              },
+              "encoding": { "image": { "contentType": "image/jpeg, image/png, image/webp" } }
+            }
+          }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/RecipeIntake" },
+          "400": { "$ref": "#/components/responses/ApiProblem" },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "403": { "$ref": "#/components/responses/ApiProblem" },
+          "408": { "$ref": "#/components/responses/ApiProblem" },
+          "413": { "$ref": "#/components/responses/ApiProblem" },
+          "415": { "$ref": "#/components/responses/ApiProblem" },
+          "422": { "$ref": "#/components/responses/ApiProblem" },
+          "429": { "$ref": "#/components/responses/InferenceRetry" },
+          "502": { "$ref": "#/components/responses/ApiProblem" },
+          "503": { "$ref": "#/components/responses/InferenceRetry" },
+          "504": { "$ref": "#/components/responses/ApiProblem" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
+    "/api/v1/inference/recipe-text": {
+      "post": {
+        "operationId": "readRecipeText",
+        "summary": "Extract ingredient facts from one pasted recipe using the local model",
+        "description": "Stateless. Pasted plain text is untrusted data and is never stored in the diary or treated as instructions.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": {
+            "type": "object", "additionalProperties": false, "required": ["text"],
+            "properties": { "text": { "type": "string", "minLength": 1, "maxLength": 3000 } }
+          } } }
+        },
+        "responses": {
+          "200": { "$ref": "#/components/responses/RecipeIntake" },
+          "400": { "$ref": "#/components/responses/ApiProblem" },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "403": { "$ref": "#/components/responses/ApiProblem" },
+          "408": { "$ref": "#/components/responses/ApiProblem" },
+          "413": { "$ref": "#/components/responses/ApiProblem" },
+          "415": { "$ref": "#/components/responses/ApiProblem" },
+          "429": { "$ref": "#/components/responses/InferenceRetry" },
+          "502": { "$ref": "#/components/responses/ApiProblem" },
+          "503": { "$ref": "#/components/responses/InferenceRetry" },
+          "504": { "$ref": "#/components/responses/ApiProblem" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
+    "/api/v1/recipes/ingredients": {
+      "post": {
+        "operationId": "searchRecipeIngredients",
+        "summary": "Search pinned USDA reference foods for a recipe ingredient",
+        "description": "Read-only. Uses JSON so ingredient names are not in URLs. Candidates require user selection and do not imply a serving weight.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": {
+            "type": "object", "additionalProperties": false, "required": ["query"],
+            "properties": { "query": { "type": "string", "minLength": 1, "maxLength": 120 } }
+          } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Up to six candidate USDA foods",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FoodSearchV1" } } }
+          },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
+    "/api/v1/recipes/review": {
+      "post": {
+        "operationId": "reviewRecipePortion",
+        "summary": "Calculate whole-batch and consumed nutrition without changing a draft",
+        "description": "Stateless. Catalog calculations use only the selected USDA ID/version and a mass unit or an exact serving documented on that version. Null inputs are unresolved. Ready rows contain standard diary item inputs.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RecipeReviewInputV1" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Server-computed per-ingredient and total batch and eaten nutrition",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RecipeReviewV1" } } }
+          },
+          "422": { "$ref": "#/components/responses/ApiProblem" },
           "default": { "$ref": "#/components/responses/ApiProblem" }
         }
       }
@@ -743,6 +923,14 @@
         },
         "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ApiProblemV1" } } }
       },
+      "RecipeIntake": {
+        "description": "Bounded recipe facts and unselected USDA candidates, or an empty ingredient list when unreadable",
+        "headers": {
+          "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+          "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+        },
+        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/RecipeIntakeV1" } } }
+      },
       "DiaryBusy": {
         "description": "diary_busy: bounded SQLite lock wait exhausted; retry confirmation with the same idempotency key",
         "headers": {
@@ -1055,7 +1243,7 @@
         "properties": {
           "unit": { "type": "string" },
           "label": { "type": "string" },
-          "milligramsPerUnit": { "type": "integer", "minimum": 1 }
+          "milligramsPerUnit": { "type": ["integer", "null"], "minimum": 1, "description": "Null when the published serving has no documented weight." }
         }
       },
       "FoodAttributionV1": {
@@ -1066,7 +1254,11 @@
           "publisher": { "type": "string" },
           "dataset": { "type": "string" },
           "publishedOn": { "type": "string", "format": "date" },
-          "url": { "type": "string", "format": "uri" }
+          "url": { "type": "string", "format": "uri" },
+          "license": { "type": "string" },
+          "licenseUrl": { "type": "string", "format": "uri" },
+          "revision": { "type": "string", "description": "Immutable source revision for the compiled snapshot." },
+          "snapshotUrl": { "type": "string", "format": "uri" }
         }
       },
       "FoodV1": {
@@ -1078,7 +1270,15 @@
           "version": { "type": "integer", "minimum": 1 },
           "name": { "type": "string" },
           "preparation": { "type": "string" },
-          "per100Grams": { "$ref": "#/components/schemas/Nutrition" },
+          "per100Grams": {
+            "description": "Present for mass-based foods; null for an unweighted listed serving.",
+            "oneOf": [{ "$ref": "#/components/schemas/Nutrition" }, { "type": "null" }]
+          },
+          "nutritionPerServing": {
+            "description": "Published nutrition per one listed serving, only for a non-mass restaurant reference.",
+            "$ref": "#/components/schemas/Nutrition"
+          },
+          "restaurant": { "type": "string", "description": "The chain name as listed in the restaurant source." },
           "servings": { "type": "array", "items": { "$ref": "#/components/schemas/FoodServingV1" } },
           "source": { "$ref": "#/components/schemas/FoodAttributionV1" }
         }
@@ -1089,6 +1289,60 @@
         "required": ["foods"],
         "properties": {
           "foods": { "type": "array", "maxItems": 30, "items": { "$ref": "#/components/schemas/FoodV1" } }
+        }
+      },
+      "BarcodeLookupV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["gtin", "match"],
+        "properties": {
+          "gtin": { "type": "string", "pattern": "^[0-9]{14}$" },
+          "match": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["brand", "food"],
+                "properties": {
+                  "brand": { "type": "string", "minLength": 1 },
+                  "food": { "$ref": "#/components/schemas/FoodV1" }
+                }
+              },
+              { "type": "null" }
+            ]
+          }
+        }
+      },
+      "RestaurantLookupInputV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "restaurant": { "type": ["string", "null"], "minLength": 1, "maxLength": 120 },
+          "dish": { "type": ["string", "null"], "minLength": 1, "maxLength": 120 },
+          "query": { "type": ["string", "null"], "minLength": 1, "maxLength": 246, "description": "One “dish from restaurant” phrase, instead of the two separate fields." }
+        },
+        "oneOf": [
+          {
+            "required": ["restaurant", "dish"],
+            "properties": { "restaurant": { "type": "string" }, "dish": { "type": "string" }, "query": { "type": "null" } }
+          },
+          {
+            "required": ["query"],
+            "properties": { "restaurant": { "type": "null" }, "dish": { "type": "null" }, "query": { "type": "string" } }
+          }
+        ]
+      },
+      "RestaurantLookupV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["match", "foods", "hasMore"],
+        "properties": {
+          "match": {
+            "type": "string", "enum": ["exact", "candidates", "no_match"],
+            "description": "An exact normalized title, same-restaurant related titles to compare, or no safe reference."
+          },
+          "foods": { "type": "array", "maxItems": 12, "items": { "$ref": "#/components/schemas/FoodV1" } },
+          "hasMore": { "type": "boolean", "description": "More candidates match; narrow the dish name or size." }
         }
       },
       "MenuPhotoLookupV1": {
@@ -1114,6 +1368,102 @@
         "properties": {
           "name": { "type": "string", "minLength": 1, "maxLength": 120 },
           "description": { "type": "string", "maxLength": 240, "description": "Empty when no description is printed." }
+        }
+      },
+      "RecipeIntakeV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schemaVersion", "title", "reportedServings", "ingredients"],
+        "properties": {
+          "schemaVersion": { "const": "recipe-extraction.v1" },
+          "title": { "type": ["string", "null"], "minLength": 1, "maxLength": 120 },
+          "reportedServings": {
+            "description": "Only a single explicit serving count, not a recommendation or an amount eaten.",
+            "oneOf": [{ "$ref": "#/components/schemas/RecipeQuantityV1" }, { "type": "null" }]
+          },
+          "ingredients": {
+            "type": "array", "maxItems": 20,
+            "items": { "$ref": "#/components/schemas/RecipeIngredientMatchV1" }
+          }
+        }
+      },
+      "RecipeIngredientMatchV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "amount", "unit", "foods"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "amount": { "type": ["string", "null"], "minLength": 1, "maxLength": 32, "description": "Unverified wording, possibly a fraction, range or ambiguity such as 'to taste'." },
+          "unit": { "type": ["string", "null"], "minLength": 1, "maxLength": 24 },
+          "foods": {
+            "description": "Server-found references, not conclusions or conversions of the printed amount.",
+            "type": "array", "maxItems": 6, "items": { "$ref": "#/components/schemas/FoodV1" }
+          }
+        }
+      },
+      "RecipeQuantityV1": {
+        "type": "number", "exclusiveMinimum": 0, "maximum": 10000, "multipleOf": 0.001
+      },
+      "RecipeReviewInputV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["portionsMade", "portionsEaten", "ingredients"],
+        "properties": {
+          "portionsMade": { "oneOf": [{ "$ref": "#/components/schemas/RecipeQuantityV1" }, { "type": "null" }] },
+          "portionsEaten": {
+            "description": "May be fractional, cannot exceed portionsMade.",
+            "oneOf": [{ "$ref": "#/components/schemas/RecipeQuantityV1" }, { "type": "null" }]
+          },
+          "ingredients": {
+            "type": "array", "minItems": 1, "maxItems": 20,
+            "items": { "$ref": "#/components/schemas/RecipeMeasureV1" }
+          }
+        }
+      },
+      "RecipeMeasureV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "quantity", "unit"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "quantity": { "oneOf": [{ "$ref": "#/components/schemas/RecipeQuantityV1" }, { "type": "null" }] },
+          "unit": { "type": ["string", "null"], "minLength": 1, "maxLength": 32 },
+          "foodId": { "type": ["string", "null"], "minLength": 1, "maxLength": 64 },
+          "foodVersion": { "type": ["integer", "null"], "minimum": 1 },
+          "manualPerUnit": { "oneOf": [{ "$ref": "#/components/schemas/DiaryManualNutritionInputV1" }, { "type": "null" }] }
+        }
+      },
+      "RecipeReviewV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["rows", "whole", "eaten", "readyToUse"],
+        "properties": {
+          "rows": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "$ref": "#/components/schemas/RecipeReviewRowV1" } },
+          "whole": { "$ref": "#/components/schemas/DiaryNutritionFieldsV1" },
+          "eaten": { "$ref": "#/components/schemas/DiaryNutritionFieldsV1" },
+          "readyToUse": { "type": "boolean", "description": "All quantities are transferable; some manual nutrition may still be unknown." }
+        }
+      },
+      "RecipeReviewRowV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "food", "whole", "eaten", "item", "issue"],
+        "properties": {
+          "name": { "type": "string" },
+          "food": { "oneOf": [{ "$ref": "#/components/schemas/FoodV1" }, { "type": "null" }] },
+          "whole": { "$ref": "#/components/schemas/RecipeNutritionV1" },
+          "eaten": { "$ref": "#/components/schemas/RecipeNutritionV1" },
+          "item": { "oneOf": [{ "$ref": "#/components/schemas/DiaryItemInputV1" }, { "type": "null" }] },
+          "issue": { "enum": ["measure_ingredient", "unsupported_unit", "measure_out_of_range", "share_too_small", null] }
+        }
+      },
+      "RecipeNutritionV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["weightMg", "nutrition"],
+        "properties": {
+          "weightMg": { "type": ["integer", "null"], "minimum": 1, "maximum": 10000000 },
+          "nutrition": { "$ref": "#/components/schemas/DiaryNutritionFieldsV1" }
         }
       },
       "DiaryPortionV1": {
@@ -1181,6 +1531,16 @@
           }
         ]
       },
+      "MealMetadataV1": {
+        "type": "object",
+        "description": "Editable personal meal details. They do not change authoritative catalog identity or nutrition.",
+        "additionalProperties": false,
+        "properties": {
+          "dishName": { "type": ["string", "null"], "maxLength": 160 },
+          "restaurantName": { "type": ["string", "null"], "maxLength": 120 },
+          "description": { "type": ["string", "null"], "maxLength": 240 }
+        }
+      },
       "DiaryDocumentInputV1": {
         "type": "object",
         "additionalProperties": false,
@@ -1194,7 +1554,11 @@
           "diaryDate": { "type": "string", "format": "date", "description": "Must match the instant in the captured entry time zone." },
           "items": { "type": "array", "maxItems": 100, "items": { "$ref": "#/components/schemas/DiaryItemInputV1" } },
           "assumptions": { "type": ["array", "null"], "maxItems": 12, "items": { "$ref": "#/components/schemas/DiaryNoteV1" } },
-          "questions": { "type": ["array", "null"], "maxItems": 12, "items": { "$ref": "#/components/schemas/DiaryNoteV1" } }
+          "questions": { "type": ["array", "null"], "maxItems": 12, "items": { "$ref": "#/components/schemas/DiaryNoteV1" } },
+          "metadata": {
+            "description": "Omit or use null to retain saved details on edit. An object replaces the details; an empty object clears them.",
+            "oneOf": [{ "$ref": "#/components/schemas/MealMetadataV1" }, { "type": "null" }]
+          }
         }
       },
       "DiaryFieldOriginV1": {
@@ -1251,7 +1615,8 @@
           "items": { "type": "array", "maxItems": 100, "items": { "$ref": "#/components/schemas/DiaryItemV1" } },
           "assumptions": { "type": "array", "maxItems": 12, "items": { "$ref": "#/components/schemas/DiaryNoteV1" } },
           "questions": { "type": "array", "maxItems": 12, "items": { "$ref": "#/components/schemas/DiaryNoteV1" } },
-          "totals": { "$ref": "#/components/schemas/DiaryNutritionFieldsV1" }
+          "totals": { "$ref": "#/components/schemas/DiaryNutritionFieldsV1" },
+          "metadata": { "$ref": "#/components/schemas/MealMetadataV1" }
         }
       },
       "DiaryCorrectionTargetV1": {
@@ -1335,7 +1700,8 @@
           "eatenAtUtc": { "type": "string", "format": "date-time" },
           "entryTimeZone": { "type": "string" },
           "diaryDate": { "type": "string", "format": "date" },
-          "totals": { "$ref": "#/components/schemas/Nutrition" }
+          "totals": { "$ref": "#/components/schemas/Nutrition" },
+          "description": { "type": "string", "maxLength": 240, "description": "Optional notebook description, for the current owner's diary." }
         }
       },
       "DiaryHistoryPageV1": {
