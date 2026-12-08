@@ -38,6 +38,41 @@ export type GroundedFoodV1 = {
     };
 };
 
+export type FoodResearchCapabilityV1 = {
+    referenceAvailable: boolean;
+    webSearchAvailable: false;
+    reason: 'disabled' | 'not_connected' | 'ready';
+};
+
+export type FoodReferenceServingV1 = {
+    size: number;
+    unit: 'g' | 'mL';
+    caloriesKcal: number | null;
+    proteinG: number | null;
+    carbsG: number | null;
+    fatG: number | null;
+};
+
+export type PublicFoodReferenceV1 = {
+    id: number;
+    name: string;
+    kind: 'dish' | 'branded' | 'reference';
+    brand: string | null;
+    /**
+     * Canonical USDA detail API for the returned FDC ID with the public demonstration key; never an operator credential or model-provided URL.
+     */
+    sourceUrl: string;
+    serving: FoodReferenceServingV1 | null;
+};
+
+export type FoodResearchReferencesV1 = {
+    references: Array<PublicFoodReferenceV1>;
+    /**
+     * Expiring opaque proof, bound to this owner and session; contains the already reviewed public query and candidate IDs/names/types/brand fields only.
+     */
+    reviewTicket: string | null;
+};
+
 export type CopilotReasoningEffortV1 = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 export type CopilotModelV1 = {
@@ -1687,6 +1722,133 @@ export type UpdateDiaryDraftResponses = {
 };
 
 export type UpdateDiaryDraftResponse = UpdateDiaryDraftResponses[keyof UpdateDiaryDraftResponses];
+
+export type GetCopilotFoodResearchData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/food-research/copilot';
+};
+
+export type GetCopilotFoodResearchErrors = {
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type GetCopilotFoodResearchError = GetCopilotFoodResearchErrors[keyof GetCopilotFoodResearchErrors];
+
+export type GetCopilotFoodResearchResponses = {
+    /**
+     * A configured independent source is not general web search or proof of model entitlement.
+     */
+    200: FoodResearchCapabilityV1;
+};
+
+export type GetCopilotFoodResearchResponse = GetCopilotFoodResearchResponses[keyof GetCopilotFoodResearchResponses];
+
+export type FindPublicFoodReferencesData = {
+    body: {
+        /**
+         * One public food, filling or brand; up to eight words. No URL, photo, location or private meal text.
+         */
+        publicQuery: string;
+        confirmed: true;
+    };
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/food-research/copilot/references';
+};
+
+export type FindPublicFoodReferencesErrors = {
+    /**
+     * GitHub Copilot must be connected or reconnected; code is copilot_not_connected.
+     */
+    409: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    429: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type FindPublicFoodReferencesError = FindPublicFoodReferencesErrors[keyof FindPublicFoodReferencesErrors];
+
+export type FindPublicFoodReferencesResponses = {
+    /**
+     * Up to three actual USDA records. Only a retrieved branded serving label can supply numbers.
+     */
+    200: FoodResearchReferencesV1;
+};
+
+export type FindPublicFoodReferencesResponse = FindPublicFoodReferencesResponses[keyof FindPublicFoodReferencesResponses];
+
+export type ComparePublicFoodReferencesData = {
+    body: {
+        reviewTicket: string;
+        model: string;
+        confirmed: true;
+    };
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/food-research/copilot/compare';
+};
+
+export type ComparePublicFoodReferencesErrors = {
+    /**
+     * GitHub Copilot must be connected or reconnected; code is copilot_not_connected.
+     */
+    409: ApiProblemV1;
+    /**
+     * The selected model or modality cannot be used: copilot_model_unavailable, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
+     */
+    422: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    429: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type ComparePublicFoodReferencesError = ComparePublicFoodReferencesErrors[keyof ComparePublicFoodReferencesErrors];
+
+export type ComparePublicFoodReferencesResponses = {
+    /**
+     * Only unique FDC IDs present in the authenticated review ticket. An empty list means no proposed match.
+     */
+    200: {
+        matches: Array<number>;
+    };
+};
+
+export type ComparePublicFoodReferencesResponse = ComparePublicFoodReferencesResponses[keyof ComparePublicFoodReferencesResponses];
 
 export type GetCopilotModelsData = {
     body?: never;

@@ -47,7 +47,7 @@ internal static partial class InferenceEndpoints
             async (deadline, disconnected) =>
             {
                 var input = await ReadInput(http, TimeSpan.FromSeconds(8), deadline, disconnected,
-                    (request, ct) => ReadLookupJson<RecipeTextInputV1>(request, 16 * 1024, ct));
+                    (request, ct) => ReadBoundedJson<RecipeTextInputV1>(request, 16 * 1024, ct));
                 if (string.IsNullOrWhiteSpace(input.Text) || input.Text.Length > MaxRecipeText ||
                     input.Text.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')))
                     throw new DiaryFailure(400, "invalid_request", "Send one recipe as plain text of at most 3,000 characters.");
@@ -100,7 +100,7 @@ internal static partial class InferenceEndpoints
     {
         RejectQuery(http);
         var input = await ReadInput(http, TimeSpan.FromSeconds(8), disconnected, disconnected,
-            (request, ct) => ReadLookupJson<RecipeIngredientSearchInputV1>(request, 1024, ct));
+            (request, ct) => ReadBoundedJson<RecipeIngredientSearchInputV1>(request, 1024, ct));
         var term = input.Query;
         if (term.Length > 120 || string.IsNullOrWhiteSpace(term) || term.Any(char.IsControl))
             throw new DiaryFailure(400, "invalid_request", "Enter an ingredient name of at most 120 characters.");
@@ -112,14 +112,15 @@ internal static partial class InferenceEndpoints
     {
         RejectQuery(http);
         var input = await ReadInput(http, TimeSpan.FromSeconds(8), disconnected, disconnected,
-            (request, ct) => ReadLookupJson<RecipeReviewInputV1>(request, 32 * 1024, ct));
+            (request, ct) => ReadBoundedJson<RecipeReviewInputV1>(request, 32 * 1024, ct));
         return Results.Ok(RecipePortions.Review(input, disconnected));
     });
 
-    private static async Task<T> ReadLookupJson<T>(HttpRequest request, int maxBytes, CancellationToken cancellation) where T : class
+    private static async Task<T> ReadBoundedJson<T>(HttpRequest request, int maxBytes, CancellationToken cancellation,
+        string kind = "recipe") where T : class
     {
         if (!request.HasJsonContentType())
-            throw new DiaryFailure(415, "unsupported_media_type", "Send the request as JSON.");
+            throw new DiaryFailure(415, "unsupported_media_type", $"Send the {kind} request as JSON.");
         if (request.ContentLength > maxBytes)
             throw TooLarge();
         PhotoUpload.BoundBody(request, maxBytes);
@@ -140,8 +141,8 @@ internal static partial class InferenceEndpoints
             throw TooLarge();
         }
 
-        static DiaryFailure Invalid() => new(400, "invalid_request", "Send a valid lookup request.");
-        static DiaryFailure TooLarge() => new(413, "request_too_large", "The lookup request exceeds the size limit.");
+        DiaryFailure Invalid() => new(400, "invalid_request", $"Send a valid {kind} request.");
+        DiaryFailure TooLarge() => new(413, "request_too_large", $"The {kind} request exceeds the size limit.");
     }
 
     private static RecipeIntakeV1 ValidateRecipeExtraction(string version, RecipeExtractionV1 recipe, string? text,

@@ -156,6 +156,10 @@ depends on SMTP or inference.
   for an alternate build.
 - The signed-in diary uses `/api/v1/foods`, `/api/v1/drafts`, `/api/v1/diary`,
   and `/api/v1/meals`. Drafts do not change intake until confirmed.
+- [Optional public food research](docs/copilot-food-research.md) retrieves
+  USDA records only after reviewing a public query. A separate approval lets
+  a connected Copilot model compare those names. This is not general web
+  search and does not send photos or change the diary.
 - Errors under `/api` are `application/problem+json` with `status`, `code`
   and `requestId`; the latter matches the response's `X-Request-ID` header.
   An unknown API route is an HTTP 404, never an HTML shell.

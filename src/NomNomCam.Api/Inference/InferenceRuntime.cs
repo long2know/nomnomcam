@@ -22,10 +22,17 @@ internal sealed class InferenceAdmission(TimeProvider clock, InferenceLimits lim
     private readonly Dictionary<string, Account> accounts = new(StringComparer.Ordinal);
     private DateTimeOffset nextSweep;
 
-    internal async Task<IDisposable> Enter(string owner, InferenceRoute? route, CancellationToken cancellation)
+    internal Task<IDisposable> Enter(string owner, InferenceRoute? route, CancellationToken cancellation) =>
+        Enter(owner, route is null,
+            route is InferenceRoute.AnalyzePhoto or InferenceRoute.ReadMenuPhoto or InferenceRoute.ReadRecipePhoto or InferenceRoute.ReviewComparison,
+            cancellation);
+
+    internal Task<IDisposable> EnterResearch(string owner, CancellationToken cancellation) =>
+        Enter(owner, probe: false, photo: false, cancellation);
+
+    private async Task<IDisposable> Enter(string owner, bool probe, bool photo, CancellationToken cancellation)
     {
         var now = clock.GetUtcNow();
-        var photo = route is InferenceRoute.AnalyzePhoto or InferenceRoute.ReadMenuPhoto or InferenceRoute.ReadRecipePhoto or InferenceRoute.ReviewComparison;
         lock (accounts)
         {
             if (nextSweep <= now)
@@ -48,11 +55,11 @@ internal sealed class InferenceAdmission(TimeProvider clock, InferenceLimits lim
                 account.End = now.AddMinutes(1);
                 account.Inferences = account.Photos = account.Probes = 0;
             }
-            if (route is null ? account.Probes >= 12
+            if (probe ? account.Probes >= 12
                 : account.Inferences >= 8 || photo && account.Photos >= 3)
                 throw new InferenceFailure(InferenceReason.Quota);
             account.Active = true;
-            if (route is null)
+            if (probe)
                 account.Probes++;
             else
             {

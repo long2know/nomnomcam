@@ -40,7 +40,7 @@ internal static partial class InferenceEndpoints
         try
         {
             var input = await ReadInput(http, TimeSpan.FromSeconds(8), deadline.Token, disconnected,
-                (request, ct) => ReadLookupJson<FoodAliasInput>(request, 1024, ct));
+                (request, ct) => ReadBoundedJson<FoodAliasInput>(request, 1024, ct, "lookup"));
             if (string.IsNullOrWhiteSpace(input.Query) || input.Query.Length > 120 || input.Query.Any(char.IsControl))
                 throw new DiaryFailure(400, "invalid_request", "Provide a food name up to 120 characters.");
             var query = input.Query.Trim();
