@@ -190,7 +190,10 @@ test("a rejected photo can be dropped explicitly, and attaching later needs its 
   const title = "Synthetic no-photo meal";
   await openManual(page, base, title);
   const photo = await makePhoto(page, 94, 72, "#455889");
-  const corrupt = { ...photo, buffer: Buffer.concat([photo.buffer, Buffer.from("after IEND")]) };
+  // An ordinary still with intact container boundaries but unreadable compressed pixels.
+  // It passes client preflight unchanged; the real server must reject it without logging.
+  const corrupt = { ...photo, buffer: Buffer.from(photo.buffer) };
+  corrupt.buffer[corrupt.buffer.indexOf("IDAT") + 4] = 0;
   await field("Meal photo file").setInputFiles(corrupt);
   await field("Keep photo with logged meal").check();
   const reject = () => page.waitForResponse((result) =>

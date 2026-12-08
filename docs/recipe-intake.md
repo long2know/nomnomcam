@@ -12,6 +12,7 @@ fallback. A signed-in user can explicitly select an available GitHub-hosted
 model and confirm one request for the selected image or pasted text. This
 doesn’t change ingredient search, review math or manual entry. See
 [model choice and consent](photo-edit-w5.md#optional-github-hosted-models-and-comparisons).
+The web picker [prepares one still locally](photo-edit-w5.md#which-still-is-selected).
 The photo route accepts exactly one still JPEG, PNG or WebP
 up to 10 MiB and 24 megapixels, strips encoded metadata, corrects orientation and re-encodes
 at up to a 1,600-pixel long edge. It shares the existing account/host photo admission limits,
