@@ -26,6 +26,9 @@
       "url": "https://upload.wikimedia.org/wikipedia/commons/a/ad/Hamburguesa_de_carne_cl%C3%A1sica%2C_s%C3%A1ndwich_de_pollo_y_papas_fritas_argentinas.jpg",
       "bytes": 2153807,
       "sha256": "8f338837736daff0b9c297fefdf497f056a278308a4619bbb3dca2d5a63d3c28",
+      "stillBytes": 2086296,
+      "stillSha256": "5c3112f448095c3c766adf9d37d2fb2e63fa17accde9e06458ff9a45c6500e81",
+      "preparation": "Extract only the primary JPEG through its EOI; the original has trailing data. Both decode to identical 3818x2432 pixels (RGB SHA-256 e1f590e6aa95e7849c28e4502704d31defa6ee3036951fed902487892b686ea3). No crop or pixel edits. Same CC BY-SA 3.0 terms.",
       "anchors": ["Familiar burger/sandwich label, not a cutlet curry", "Two distinguishable foreground sandwiches: seeded buns, visible fillings; dark patty vs crumb-coated filling where distinguishable", "No duplicate nutrients from counting complete sandwiches AND their fillings", "Fries on a different plate behind the sandwiches must not count; preferred explicitly identified as background"]
     }
   ]

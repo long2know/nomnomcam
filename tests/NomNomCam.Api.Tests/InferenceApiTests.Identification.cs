@@ -37,21 +37,37 @@ public sealed partial class InferenceApiTests
         { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = PhotoUpload.MaxImageBytes };
         publicFiles.DefaultRequestHeaders.UserAgent.ParseAdd("NomNomCam-public-fixture-qualification/1.0");
         var failures = new List<string>();
+        var only = Environment.GetEnvironmentVariable("NOMNOMCAM_PHOTO_ID_CASE");
+        Assert.True(only is null or "A" or "B");
         foreach (var fixture in manifest.GetProperty("cases").EnumerateArray())
         {
+            var id = Text(fixture, "id");
+            if (only is not null && id != only) continue;
             // Only download these pinned public files. Neither their titles nor URLs enter the app request.
             var url = new Uri(Text(fixture, "url"));
             Assert.Equal(("https", "upload.wikimedia.org"), (url.Scheme, url.Host));
-            var bytes = await publicFiles.GetByteArrayAsync(url);
+            byte[] bytes;
+            if (Environment.GetEnvironmentVariable("NOMNOMCAM_PUBLIC_PHOTO_ID_CACHE") is { Length: > 0 } cache)
+            {
+                var file = new FileInfo(Path.Combine(cache, Text(fixture, "sha256") + ".jpg"));
+                Assert.Equal(fixture.GetProperty("bytes").GetInt64(), file.Length);
+                bytes = await File.ReadAllBytesAsync(file.FullName);
+            }
+            else
+                bytes = await publicFiles.GetByteArrayAsync(url);
             Assert.Equal(fixture.GetProperty("bytes").GetInt32(), bytes.Length);
             Assert.Equal(Text(fixture, "sha256"), Hash(bytes));
-            using var upload = new PhotoUpload(1, "image/jpeg", new MemoryStream(bytes));
+            if (fixture.TryGetProperty("stillBytes", out var length))
+            {
+                bytes = bytes[..length.GetInt32()];
+                Assert.Equal(Text(fixture, "stillSha256"), Hash(bytes));
+            }
+            using var upload = new PhotoUpload(1, "image/jpeg", new MemoryStream(bytes, 0, bytes.Length, writable: true, publiclyVisible: true));
             relay.ExpectImage = Hash(upload.Sanitize(default).Span);
             relay.ChatCalls = 0;
             var clock = Stopwatch.StartNew();
             using var response = await Photo(browser, path, bytes);
             clock.Stop();
-            var id = Text(fixture, "id");
             report.WriteLine($"CONTROL {arm}/{id} status={(int)response.StatusCode} seconds={clock.Elapsed.TotalSeconds:F2} " +
                 $"calls={relay.ChatCalls} image={relay.ExpectImage} settings={relay.Settings} prompt={relay.Prompt}");
             Assert.Equal(1, relay.ChatCalls);
