@@ -20,7 +20,7 @@ internal interface ILocalInference
     Task<string> ReadMenuPhoto(OllamaProfile profile, ReadOnlyMemory<byte> image, CancellationToken cancellation);
 }
 
-internal sealed class OllamaAdapter(HttpClient http, ProposalContracts contracts) : ILocalInference, IDisposable
+internal sealed partial class OllamaAdapter(HttpClient http, ProposalContracts contracts) : IRecipeInference, IDisposable
 {
     private static readonly TimeSpan DefaultRetryDelay = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(2);

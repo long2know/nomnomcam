@@ -32,6 +32,18 @@ assert.equal(entry.headers.get('cache-control'), 'no-store', 'the SPA entry must
 const index = await entry.text();
 assert.match(index, /<!doctype html>/i);
 assert.match(index, /id=["']root["']/, 'Expo index should contain its React mount');
+
+const iconLinks = [...index.matchAll(/<link\b[^>]*\srel\s*=\s*["']icon["'][^>]*>/gi)];
+assert.equal(iconLinks.length, 1, 'Expo index must link exactly one tab icon');
+const [iconLink] = iconLinks;
+const iconPath = `${basePath}/favicon.ico`;
+assert.equal(iconLink[0].match(/\shref\s*=\s*["']([^"']+)["']/i)?.[1], iconPath, 'the tab icon must use the build mount');
+assert.ok(iconLink.index < index.search(/<\/head>/i) && iconLink.index < index.search(/<script\b/i),
+  'the tab icon must be linked in the initial head before scripts');
+const favicon = await request(iconPath, { contentType: /^image\/(?:x-icon|vnd\.microsoft\.icon)\b/ });
+const iconBytes = Buffer.from(await favicon.arrayBuffer());
+assert.deepEqual([...iconBytes.subarray(0, 4)], [0, 0, 1, 0], `${iconPath} must contain an ICO image, not a fallback page`);
+
 for (const route of ['/history', '/add-meal', '/sample', '/account', '/meal/00000000-0000-0000-0000-000000000001', '/index.html', ...(basePath ? [''] : [])]) {
   const direct = await request(`${basePath}${route}`, { contentType: html });
   assert.equal(direct.headers.get('cache-control'), 'no-store', `${route} must load the current build`);
@@ -90,4 +102,4 @@ for (const path of missing) {
   assert.doesNotMatch(await response.text(), /<!doctype html>|id=["']root["']/i, path);
 }
 
-console.log(`HTTP smoke passed: ${mount.href} (${scripts.length} real Expo scripts).`);
+console.log(`HTTP smoke passed: ${mount.href} (${scripts.length} real Expo scripts, ${iconPath}).`);

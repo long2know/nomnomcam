@@ -21,6 +21,7 @@ internal sealed class IdentityTestSite : IDisposable
     private readonly string root = Path.Combine(AppContext.BaseDirectory, "identity-fixtures", Guid.NewGuid().ToString("N"));
     private readonly List<WebApplicationFactory<Program>> factories = [];
     private readonly HashSet<string> testDataDirectories = [];
+    internal string ContentRoot => root;
     internal string DataDirectory => Path.Combine(root, "data");
     internal string LegacyKeyFile => Path.Combine(root, "identity.key");
     internal TestClock Clock { get; }

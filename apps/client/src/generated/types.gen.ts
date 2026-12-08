@@ -221,7 +221,10 @@ export type Nutrition = {
 export type FoodServingV1 = {
     unit: string;
     label: string;
-    milligramsPerUnit: number;
+    /**
+     * Null when the published serving has no documented weight.
+     */
+    milligramsPerUnit: number | null;
 };
 
 export type FoodAttributionV1 = {
@@ -229,6 +232,13 @@ export type FoodAttributionV1 = {
     dataset: string;
     publishedOn: string;
     url: string;
+    license?: string;
+    licenseUrl?: string;
+    /**
+     * Immutable source revision for the compiled snapshot.
+     */
+    revision?: string;
+    snapshotUrl?: string;
 };
 
 export type FoodV1 = {
@@ -236,13 +246,61 @@ export type FoodV1 = {
     version: number;
     name: string;
     preparation: string;
-    per100Grams: Nutrition;
+    /**
+     * Present for mass-based foods; null for an unweighted listed serving.
+     */
+    per100Grams: Nutrition | null;
+    /**
+     * Published nutrition per one listed serving, only for a non-mass restaurant reference.
+     */
+    nutritionPerServing?: Nutrition;
+    /**
+     * The chain name as listed in the restaurant source.
+     */
+    restaurant?: string;
     servings: Array<FoodServingV1>;
     source: FoodAttributionV1;
 };
 
 export type FoodSearchV1 = {
     foods: Array<FoodV1>;
+};
+
+export type BarcodeLookupV1 = {
+    gtin: string;
+    match: {
+        brand: string;
+        food: FoodV1;
+    } | null;
+};
+
+export type RestaurantLookupInputV1 = ({
+    restaurant: string;
+    dish: string;
+    query?: null;
+} | {
+    restaurant?: null;
+    dish?: null;
+    query: string;
+}) & {
+    restaurant?: string | null;
+    dish?: string | null;
+    /**
+     * One “dish from restaurant” phrase, instead of the two separate fields.
+     */
+    query?: string | null;
+};
+
+export type RestaurantLookupV1 = {
+    /**
+     * An exact normalized title, same-restaurant related titles to compare, or no safe reference.
+     */
+    match: 'exact' | 'candidates' | 'no_match';
+    foods: Array<FoodV1>;
+    /**
+     * More candidates match; narrow the dish name or size.
+     */
+    hasMore: boolean;
 };
 
 export type MenuPhotoLookupV1 = {
@@ -263,6 +321,73 @@ export type MenuItemTextV1 = {
      * Empty when no description is printed.
      */
     description: string;
+};
+
+export type RecipeIntakeV1 = {
+    schemaVersion: 'recipe-extraction.v1';
+    title: string | null;
+    /**
+     * Only a single explicit serving count, not a recommendation or an amount eaten.
+     */
+    reportedServings: RecipeQuantityV1 | null;
+    ingredients: Array<RecipeIngredientMatchV1>;
+};
+
+export type RecipeIngredientMatchV1 = {
+    name: string;
+    /**
+     * Unverified wording, possibly a fraction, range or ambiguity such as 'to taste'.
+     */
+    amount: string | null;
+    unit: string | null;
+    /**
+     * Server-found references, not conclusions or conversions of the printed amount.
+     */
+    foods: Array<FoodV1>;
+};
+
+export type RecipeQuantityV1 = number;
+
+export type RecipeReviewInputV1 = {
+    portionsMade: RecipeQuantityV1 | null;
+    /**
+     * May be fractional, cannot exceed portionsMade.
+     */
+    portionsEaten: RecipeQuantityV1 | null;
+    ingredients: Array<RecipeMeasureV1>;
+};
+
+export type RecipeMeasureV1 = {
+    name: string;
+    quantity: RecipeQuantityV1 | null;
+    unit: string | null;
+    foodId?: string | null;
+    foodVersion?: number | null;
+    manualPerUnit?: DiaryManualNutritionInputV1 | null;
+};
+
+export type RecipeReviewV1 = {
+    rows: Array<RecipeReviewRowV1>;
+    whole: DiaryNutritionFieldsV1;
+    eaten: DiaryNutritionFieldsV1;
+    /**
+     * All quantities are transferable; some manual nutrition may still be unknown.
+     */
+    readyToUse: boolean;
+};
+
+export type RecipeReviewRowV1 = {
+    name: string;
+    food: FoodV1 | null;
+    whole: RecipeNutritionV1;
+    eaten: RecipeNutritionV1;
+    item: DiaryItemInputV1 | null;
+    issue: 'measure_ingredient' | 'unsupported_unit' | 'measure_out_of_range' | 'share_too_small';
+};
+
+export type RecipeNutritionV1 = {
+    weightMg: number | null;
+    nutrition: DiaryNutritionFieldsV1;
 };
 
 export type DiaryPortionV1 = {
@@ -319,6 +444,15 @@ export type DiaryItemInputV1 = ({
     groupRole?: 'whole' | 'component' | null;
 };
 
+/**
+ * Editable personal meal details. They do not change authoritative catalog identity or nutrition.
+ */
+export type MealMetadataV1 = {
+    dishName?: string | null;
+    restaurantName?: string | null;
+    description?: string | null;
+};
+
 export type DiaryDocumentInputV1 = {
     title: string;
     eatenAtUtc: string;
@@ -329,6 +463,10 @@ export type DiaryDocumentInputV1 = {
     items: Array<DiaryItemInputV1>;
     assumptions?: Array<DiaryNoteV1> | null;
     questions?: Array<DiaryNoteV1> | null;
+    /**
+     * Omit or use null to retain saved details on edit. An object replaces the details; an empty object clears them.
+     */
+    metadata?: MealMetadataV1 | null;
 };
 
 export type DiaryFieldOriginV1 = {
@@ -376,6 +514,7 @@ export type DiaryDocumentV1 = {
     assumptions: Array<DiaryNoteV1>;
     questions: Array<DiaryNoteV1>;
     totals: DiaryNutritionFieldsV1;
+    metadata?: MealMetadataV1;
 };
 
 export type DiaryCorrectionTargetV1 = {
@@ -431,6 +570,10 @@ export type DiaryMealSummaryV1 = {
     entryTimeZone: string;
     diaryDate: string;
     totals: Nutrition;
+    /**
+     * Optional notebook description, for the current owner's diary.
+     */
+    description?: string;
 };
 
 export type DiaryHistoryPageV1 = {
@@ -771,6 +914,76 @@ export type SearchFoodsResponses = {
 
 export type SearchFoodsResponse = SearchFoodsResponses[keyof SearchFoodsResponses];
 
+export type LookupBarcodeData = {
+    body?: never;
+    path?: never;
+    query: {
+        code: string;
+    };
+    url: '/api/v1/foods/barcode';
+};
+
+export type LookupBarcodeErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type LookupBarcodeError = LookupBarcodeErrors[keyof LookupBarcodeErrors];
+
+export type LookupBarcodeResponses = {
+    /**
+     * The exact label snapshot or null, never a similar food
+     */
+    200: BarcodeLookupV1;
+};
+
+export type LookupBarcodeResponse = LookupBarcodeResponses[keyof LookupBarcodeResponses];
+
+export type LookupRestaurantDishData = {
+    body: RestaurantLookupInputV1;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/restaurants/lookup';
+};
+
+export type LookupRestaurantDishErrors = {
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type LookupRestaurantDishError = LookupRestaurantDishErrors[keyof LookupRestaurantDishErrors];
+
+export type LookupRestaurantDishResponses = {
+    /**
+     * Versioned published-serving references, or no match. Never returns generic foods.
+     */
+    200: RestaurantLookupV1;
+};
+
+export type LookupRestaurantDishResponse = LookupRestaurantDishResponses[keyof LookupRestaurantDishResponses];
+
 export type CreateDiaryDraftData = {
     body: DiaryDocumentInputV1;
     headers: {
@@ -1097,6 +1310,243 @@ export type ReadMenuPhotoResponses = {
 };
 
 export type ReadMenuPhotoResponse = ReadMenuPhotoResponses[keyof ReadMenuPhotoResponses];
+
+export type ReadRecipePhotoData = {
+    body: {
+        /**
+         * One still JPEG, PNG or WebP of at most 10 MiB and 24 megapixels.
+         */
+        image: Blob | File;
+    };
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/inference/recipe-photo';
+};
+
+export type ReadRecipePhotoErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    408: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    413: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    415: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    422: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    429: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    502: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    504: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type ReadRecipePhotoError = ReadRecipePhotoErrors[keyof ReadRecipePhotoErrors];
+
+export type ReadRecipePhotoResponses = {
+    /**
+     * Bounded recipe facts and unselected USDA candidates, or an empty ingredient list when unreadable
+     */
+    200: RecipeIntakeV1;
+};
+
+export type ReadRecipePhotoResponse = ReadRecipePhotoResponses[keyof ReadRecipePhotoResponses];
+
+export type ReadRecipeTextData = {
+    body: {
+        text: string;
+    };
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/inference/recipe-text';
+};
+
+export type ReadRecipeTextErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    408: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    413: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    415: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    429: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    502: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    504: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type ReadRecipeTextError = ReadRecipeTextErrors[keyof ReadRecipeTextErrors];
+
+export type ReadRecipeTextResponses = {
+    /**
+     * Bounded recipe facts and unselected USDA candidates, or an empty ingredient list when unreadable
+     */
+    200: RecipeIntakeV1;
+};
+
+export type ReadRecipeTextResponse = ReadRecipeTextResponses[keyof ReadRecipeTextResponses];
+
+export type SearchRecipeIngredientsData = {
+    body: {
+        query: string;
+    };
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/recipes/ingredients';
+};
+
+export type SearchRecipeIngredientsErrors = {
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type SearchRecipeIngredientsError = SearchRecipeIngredientsErrors[keyof SearchRecipeIngredientsErrors];
+
+export type SearchRecipeIngredientsResponses = {
+    /**
+     * Up to six candidate USDA foods
+     */
+    200: FoodSearchV1;
+};
+
+export type SearchRecipeIngredientsResponse = SearchRecipeIngredientsResponses[keyof SearchRecipeIngredientsResponses];
+
+export type ReviewRecipePortionData = {
+    body: RecipeReviewInputV1;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/recipes/review';
+};
+
+export type ReviewRecipePortionErrors = {
+    /**
+     * Typed request failure
+     */
+    422: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type ReviewRecipePortionError = ReviewRecipePortionErrors[keyof ReviewRecipePortionErrors];
+
+export type ReviewRecipePortionResponses = {
+    /**
+     * Server-computed per-ingredient and total batch and eaten nutrition
+     */
+    200: RecipeReviewV1;
+};
+
+export type ReviewRecipePortionResponse = ReviewRecipePortionResponses[keyof ReviewRecipePortionResponses];
 
 export type AnalyzeDiaryDraftPhotoData = {
     body: {

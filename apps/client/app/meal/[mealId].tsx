@@ -9,7 +9,7 @@ import type { DiaryMealVersionV1, GetDiaryMealResponse, OpenMealEditDraftRespons
 import { DiaryReadNotice, formatEntryTime, PrivateDiary } from "../../src/private-diary";
 import { formatPortion } from "../../src/nutrition";
 import { useSession } from "../../src/session";
-import { Action, ActionGroup, Heading, LedgerSection, Message, NotebookGrid, Page } from "../../src/ui";
+import { Action, ActionGroup, Body, Heading, LedgerSection, Message, NotebookGrid, Page } from "../../src/ui";
 import { ApiError } from "../../src/web-api";
 
 export default function MealDetail() {
@@ -54,6 +54,14 @@ function MealContent({ mealId, range }: { mealId: string; range: HistoryRange })
     <Page title={document.title} eyebrow="Confirmed meal"
       description={`${formatStoredDiaryDate(document.diaryDate)} · ${formatEntryTime(document.eatenAtUtc, document.entryTimeZone)} · ${document.entryTimeZone}`}>
       <Action href={history} variant="secondary">Back to history</Action>
+      {document.metadata && (
+        <LedgerSection>
+          <Heading level={2}>Meal details</Heading>
+          {document.metadata.dishName && <Body>Dish: {document.metadata.dishName}</Body>}
+          {document.metadata.restaurantName && <Body>Restaurant: {document.metadata.restaurantName}</Body>}
+          {document.metadata.description && <Body>{document.metadata.description}</Body>}
+        </LedgerSection>
+      )}
       <NotebookGrid
         summary={<NutritionSummary title="Meal totals" nutrition={document.totals} testID="meal-totals" />}
         detail={(

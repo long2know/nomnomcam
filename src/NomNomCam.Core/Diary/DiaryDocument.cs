@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using NomNomCam.Core.Recipes;
+
 namespace NomNomCam.Core.Diary;
 
 public sealed record Portion(decimal Quantity, string Unit);
@@ -30,9 +33,15 @@ public sealed record DiaryItemInput(
     string? Id = null, string? Name = null, string? FoodId = null, int? FoodVersion = null,
     NutritionFields? ManualPerUnit = null, string? GroupId = null, string? GroupRole = null);
 
+public sealed record MealMetadata(
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DishName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RestaurantName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description = null);
+
 public sealed record DiaryDocumentInput(
     string Title, string EatenAtUtc, DateOnly DiaryDate, IReadOnlyList<DiaryItemInput> Items,
-    IReadOnlyList<string>? Assumptions = null, IReadOnlyList<string>? Questions = null);
+    IReadOnlyList<string>? Assumptions = null, IReadOnlyList<string>? Questions = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MealMetadata? Metadata = null);
 
 public sealed record FieldOrigin(string Kind, bool Pinned)
 {
@@ -54,7 +63,8 @@ public sealed record DiaryItem(
 public sealed record DiaryDocument(
     string Title, DateTimeOffset EatenAtUtc, string EntryTimeZone, DateOnly DiaryDate,
     IReadOnlyList<DiaryItem> Items, IReadOnlyList<string> Assumptions, IReadOnlyList<string> Questions,
-    NutritionFields Totals);
+    NutritionFields Totals,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MealMetadata? Metadata = null);
 
 public sealed class DiaryValidationException(string message) : Exception(message);
 
@@ -116,7 +126,8 @@ public static class DiaryEditor
         }
 
         return new DiaryDocument(RequiredText(input.Title, 120), instant, zoneId, input.DiaryDate, items.ToArray(),
-            SaveNotes(input.Assumptions), SaveNotes(input.Questions), totals);
+            SaveNotes(input.Assumptions), SaveNotes(input.Questions), totals,
+            input.Metadata is null ? previous?.Metadata : SaveMetadata(input.Metadata));
     }
 
     public static Nutrition ConfirmedTotals(DiaryDocument document)
@@ -135,7 +146,7 @@ public static class DiaryEditor
         return new Nutrition(kcal, carbs, protein, fat);
     }
 
-    private static DiaryItem SaveItem(DiaryItemInput item, DiaryItem? before)
+    internal static DiaryItem SaveItem(DiaryItemInput item, DiaryItem? before)
     {
         if (item.Portion is not { Quantity: > 0 and <= 10000 } portion ||
             decimal.Round(portion.Quantity, 3) != portion.Quantity)
@@ -167,16 +178,32 @@ public static class DiaryEditor
                 throw new DiaryValidationException("Catalog items require foodId and foodVersion, without manual nutrition or name.");
             }
 
-            food = before?.Food is { } saved && saved.FoodId == foodId && saved.Version == item.FoodVersion
-                ? saved : FoodCatalog.Find(foodId, item.FoodVersion.Value);
+            var version = item.FoodVersion.Value;
+            food = before?.Food is { } saved && saved.FoodId == foodId && saved.Version == version
+                ? saved
+                : foodId.StartsWith(RestaurantCatalog.IdPrefix, StringComparison.Ordinal)
+                    ? RestaurantCatalog.Find(foodId, version)
+                    : FoodCatalog.Find(foodId, version) ?? RecipeIngredientCatalog.Find(foodId, version);
             if (food is null || food.Servings.FirstOrDefault(serving => serving.Unit == unit) is not { } serving)
             {
                 throw new DiaryValidationException("Select a known catalog food version and one of its documented units.");
             }
 
             name = food.Name;
-            weight = RoundWeight(portion.Quantity, serving.MilligramsPerUnit);
-            nutrition = NutritionFields.From(food.Per100Grams.Scale(weight.Value / 100000m));
+            if (food.NutritionPerServing is { } perServing && food.Per100Grams is null &&
+                unit == RestaurantCatalog.ServingUnit && serving.MilligramsPerUnit is null)
+            {
+                nutrition = NutritionFields.From(perServing.Scale(portion.Quantity));
+            }
+            else if (food.Per100Grams is { } per100Grams && serving.MilligramsPerUnit is long milligramsPerUnit)
+            {
+                weight = RoundWeight(portion.Quantity, milligramsPerUnit);
+                nutrition = NutritionFields.From(per100Grams.Scale(weight.Value / 100000m));
+            }
+            else
+            {
+                throw new DiaryValidationException("The selected food version does not document nutrition for that unit.");
+            }
         }
         else
         {
@@ -222,6 +249,18 @@ public static class DiaryEditor
 
         return notes?.Select(note => RequiredText(note, 200)).ToArray() ?? [];
     }
+
+    private static MealMetadata? SaveMetadata(MealMetadata metadata)
+    {
+        var dishName = OptionalText(metadata.DishName, 160);
+        var restaurantName = OptionalText(metadata.RestaurantName, 120);
+        var description = OptionalText(metadata.Description, 240);
+        return dishName is null && restaurantName is null && description is null ? null :
+            new(dishName, restaurantName, description);
+    }
+
+    private static string? OptionalText(string? value, int maxLength) =>
+        string.IsNullOrWhiteSpace(value) ? null : RequiredText(value, maxLength);
 
     private static string RequiredText(string? value, int maxLength)
     {

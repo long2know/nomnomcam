@@ -10,10 +10,10 @@ const formats: Readonly<Record<string, "jpg" | "png" | "webp">> = {
   "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
 };
 type Format = (typeof formats)[string];
+type Purpose = NonNullable<PhotoPickerProps["purpose"]>;
 const formatHint = "Choose JPEG, PNG or WebP. For HEIC, export a JPEG and try again.";
-const pasteHint = "Tap and hold to paste here, or press Ctrl+V or Command+V. You can also use Upload photo.";
 
-export function PhotoPicker({ hasPhoto, disabled, children, onClear, onChoose }: PhotoPickerProps) {
+export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, onClear, onChoose }: PhotoPickerProps) {
   const color = usePalette();
   const camera = useRef<HTMLInputElement>(null);
   const upload = useRef<HTMLInputElement>(null);
@@ -23,6 +23,8 @@ export function PhotoPicker({ hasPhoto, disabled, children, onClear, onChoose }:
   const [reading, setReading] = useState(false);
   const [pasteNotice, setPasteNotice] = useState<string>();
   const [pasteFocused, setPasteFocused] = useState(false);
+  const photo = purpose === "meal" ? "photo" : `${purpose} photo`;
+  const photoLabel = `${purpose[0].toUpperCase()}${purpose.slice(1)} photo`;
 
   useEffect(() => () => { attempt.current++; }, []);
   useEffect(() => {
@@ -47,7 +49,7 @@ export function PhotoPicker({ hasPhoto, disabled, children, onClear, onChoose }:
     if (!file) return;
     clearPaste();
     const result = validate(file);
-    if (result.format) onChoose(attachment(file, result.format));
+    if (result.format) onChoose(attachment(file, result.format, purpose));
     else onChoose(null, result.error);
   };
 
@@ -73,7 +75,7 @@ export function PhotoPicker({ hasPhoto, disabled, children, onClear, onChoose }:
         return;
       }
       setPasteNotice(undefined);
-      onChoose(attachment(file, result.format));
+      onChoose(attachment(file, result.format, purpose));
     } catch {
       if (readingAttempt === attempt.current) setPasteNotice("Clipboard access isn’t available from this button.");
     } finally {
@@ -118,28 +120,32 @@ export function PhotoPicker({ hasPhoto, disabled, children, onClear, onChoose }:
     };
     document.addEventListener("paste", paste);
     return () => document.removeEventListener("paste", paste);
-  }, [disabled, readPhoto]);
+  }, [disabled, purpose, readPhoto]);
 
   return (
     <>
       <ActionGroup>
         <input ref={camera} type="file" accept="image/*" capture="environment"
-          aria-label="Meal photo camera" hidden disabled={disabled} onChange={choose} />
+          aria-label={`${photoLabel} camera`} hidden disabled={disabled} onChange={choose} />
         <input ref={upload} type="file" accept="image/jpeg,image/png,image/webp,.jpeg,.jpg,.png,.webp"
-          aria-label="Meal photo file" hidden disabled={disabled} onChange={choose} />
-        <Action variant={hasPhoto ? "secondary" : "primary"} disabled={disabled} onPress={() => camera.current?.click()}>Take photo</Action>
-        <Action variant="secondary" disabled={disabled} onPress={() => upload.current?.click()}>Upload photo</Action>
-        <Action variant="secondary" disabled={disabled || reading} onPress={pasteFromButton}>Paste photo</Action>
+          aria-label={`${photoLabel} file`} hidden disabled={disabled} onChange={choose} />
+        <Action variant={hasPhoto ? "secondary" : "primary"} disabled={disabled} onPress={() => camera.current?.click()}>
+          {`Take ${photo}`}
+        </Action>
+        <Action variant="secondary" disabled={disabled} onPress={() => upload.current?.click()}>
+          {`Upload ${photo}`}
+        </Action>
+        <Action variant="secondary" disabled={disabled || reading} onPress={pasteFromButton}>{`Paste ${photo}`}</Action>
         {hasPhoto && <Action variant="secondary" disabled={disabled}
-          onPress={() => { clearPaste(); onClear(); }}>Clear photo</Action>}
+          onPress={() => { clearPaste(); onClear(); }}>{purpose === "menu" ? "Clear menu photo" : "Clear photo"}</Action>}
         {children}
       </ActionGroup>
       {reading && <Message>Reading a photo from the clipboard…</Message>}
       {pasteNotice && (
         <>
           <Message>{pasteNotice}</Message>
-          <div id={pasteHintId}><Caption>{pasteHint}</Caption></div>
-          <div ref={pasteArea} role="textbox" aria-label="Paste meal photo here" aria-describedby={pasteHintId}
+          <div id={pasteHintId}><Caption>{`Tap and hold to paste here, or press Ctrl+V or Command+V. You can also use Upload ${photo}.`}</Caption></div>
+          <div ref={pasteArea} role="textbox" aria-label={`Paste ${purpose} photo here`} aria-describedby={pasteHintId}
             tabIndex={disabled ? -1 : 0} contentEditable={!disabled} aria-disabled={disabled} spellCheck={false}
             onFocus={() => setPasteFocused(true)} onBlur={() => setPasteFocused(false)}
             onDrop={(event) => event.preventDefault()}
@@ -176,7 +182,7 @@ function matchesHeader(bytes: Uint8Array, format: Format) {
   return matches([0x52, 0x49, 0x46, 0x46]) && matches([0x57, 0x45, 0x42, 0x50], 8);
 }
 
-function attachment(file: File, format: Format): PhotoAttachment {
+function attachment(file: File, format: Format, purpose: Purpose): PhotoAttachment {
   const previewUrl = URL.createObjectURL(file);
   return {
     previewUrl,
@@ -187,11 +193,19 @@ function attachment(file: File, format: Format): PhotoAttachment {
       multipart.append("image", image, `meal-photo.${format}`);
       return { method: "POST", multipart };
     },
+    uploadImage() {
+      const multipart = new FormData();
+      const type = format === "jpg" ? "image/jpeg" : `image/${format}`;
+      multipart.append("image", file.slice(0, file.size, type), `${purpose}-photo.${format}`);
+      return { method: "POST", multipart };
+    },
     release: () => URL.revokeObjectURL(previewUrl),
   };
 }
 
-export function PhotoPreview({ photo, compact, onError }: { photo: PhotoAttachment; compact: boolean; onError: () => void }) {
-  return <img alt="Selected meal photo" src={photo.previewUrl} onError={onError}
+export function PhotoPreview({ photo, compact, purpose = "meal", onError }: {
+  photo: PhotoAttachment; compact: boolean; purpose?: Purpose; onError: () => void;
+}) {
+  return <img alt={`Selected ${purpose} photo`} src={photo.previewUrl} onError={onError}
     style={{ display: "block", width: "100%", height: compact ? 144 : 218, objectFit: "contain" }} />;
 }

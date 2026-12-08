@@ -157,14 +157,16 @@ public sealed class IdentityApiTests
     }
 
     [Theory]
-    [InlineData("maybe", "NomNomCam:Other")]
-    [InlineData("true", "NomNomCam:TrustedProxies:0")]
-    public void InvalidOrConflictingProxyConfigurationFailsBeforeStorageSetup(string setting, string other)
+    [InlineData("maybe", null, "NomNomCam BehindHttpsProxy must be a boolean.")]
+    [InlineData("true", "127.0.0.1", "NomNomCam BehindHttpsProxy and TrustedProxies cannot be combined.")]
+    public async Task InvalidOrConflictingProxyConfigurationFailsBeforeStorageSetup(string setting, string? trustedProxy, string message)
     {
         using var site = new IdentityTestSite();
-        using var app = site.Start(("NomNomCam:BehindHttpsProxy", setting), (other, "127.0.0.1"));
-        Assert.Contains("BehindHttpsProxy", Assert.Throws<InvalidOperationException>(() => IdentityTestSite.Browser(app)).Message);
-        Assert.False(Directory.Exists(site.DataDirectory));
+        var proxy = ("NomNomCam:BehindHttpsProxy", setting);
+        var result = await DeletionCliTest.RunWebStartupAsync(site.ContentRoot, site.DataDirectory,
+            trustedProxy is null ? [proxy] : [proxy, ("NomNomCam:TrustedProxies:0", trustedProxy)]);
+        DeletionCliTest.AssertStartupRejected(result, message);
+        Assert.False(Path.Exists(site.DataDirectory), "Startup created storage before rejecting the proxy configuration.");
     }
 
     [Fact]

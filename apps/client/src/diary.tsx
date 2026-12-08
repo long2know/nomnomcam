@@ -38,14 +38,15 @@ export function NutritionSummary({ title, nutrition, announce, testID, flat }: {
   );
 }
 
-export function MealRow({ title, detail, nutrition, testID, action, href, excluded = false }: {
-  title: string; detail?: string; nutrition?: DisplayNutrition; testID?: string; action?: ReactNode; href?: Href; excluded?: boolean;
+export function MealRow({ title, detail, description, nutrition, testID, action, href, excluded = false }: {
+  title: string; detail?: string; description?: string; nutrition?: DisplayNutrition; testID?: string; action?: ReactNode; href?: Href; excluded?: boolean;
 }) {
   const styles = useStyles();
   return (
     <View style={[styles.mealRow, href && styles.linkedRow]} role={href ? "listitem" : undefined} testID={testID}>
       {href ? <Action href={href} variant="entry">{title}</Action> : <Heading level={3}>{title}</Heading>}
       {detail && <Caption>{detail}</Caption>}
+      {description && <Body>{description}</Body>}
       {excluded && <Caption>Excluded from totals</Caption>}
       {nutrition && (
         <View style={styles.rowNutrition}>

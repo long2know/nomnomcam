@@ -110,7 +110,8 @@ internal static partial class ProposalPlanner
     }
 
     private static DiaryDocumentInput Document(DiaryDocument before, List<DiaryItemInput> items) => new(before.Title,
-        before.EatenAtUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture), before.DiaryDate, items, before.Assumptions, before.Questions);
+        before.EatenAtUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture), before.DiaryDate, items,
+        before.Assumptions, before.Questions, before.Metadata);
 
     private static DiaryItemInput Editable(DiaryItem item) => new(item.Included, item.Portion, item.Id,
         item.Food is null ? item.Name : null, item.Food?.FoodId, item.Food?.Version, item.ManualPerUnit, item.GroupId, item.GroupRole);

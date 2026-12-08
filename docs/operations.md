@@ -166,10 +166,11 @@ mount. Use recent Docker (28+ for loopback publish isolation).
   known routes and distinguishes asset 404s from API problem responses.
 - The example applies a `10248k` body limit (10 MiB image plus 8 KiB multipart
   framing) and a `130s` upstream read timeout only to plate analysis
-  (`/nomnomcam/api/v1/drafts/<id>/analyze`) and menu lookup
-  (`/nomnomcam/api/v1/inference/menu-photo`). The app still enforces image,
+  (`/nomnomcam/api/v1/drafts/<id>/analyze`), menu lookup
+  (`/nomnomcam/api/v1/inference/menu-photo`), and recipe photo reading
+  (`/nomnomcam/api/v1/inference/recipe-photo`). The app still enforces image,
   request body and 120-second processing bounds. Leave other routes and limits
-  unchanged. If you use an alternate mount, match both routes at that mount.
+  unchanged. If you use an alternate mount, match these routes at that mount.
 - Reject unapproved `Host` at the proxy, then pass the original allowlisted
   `Host` (including port if applicable) and the original `Origin` unchanged.
   Do not rewrite `Origin` to match `Host`. Strip incoming forwarding headers.

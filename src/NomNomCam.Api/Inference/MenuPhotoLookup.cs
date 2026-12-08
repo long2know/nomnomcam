@@ -23,7 +23,7 @@ internal static partial class InferenceEndpoints
             runtime.RequireConfigured(route);
             using var lease = await admission.Enter(owner, route, deadline.Token);
             ReadOnlyMemory<byte> photo;
-            using (var upload = await ReadInput(http, limits.Upload, deadline.Token, disconnected, PhotoUpload.ReadMenuImage))
+            using (var upload = await ReadInput(http, limits.Upload, deadline.Token, disconnected, PhotoUpload.ReadSingleImage))
                 photo = upload.Sanitize(deadline.Token);
             return await runtime.Run(route, http.TraceIdentifier,
                 (provider, profile, ct) => provider.ReadMenuPhoto(profile, photo, ct),

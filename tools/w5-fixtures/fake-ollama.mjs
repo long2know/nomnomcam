@@ -9,6 +9,7 @@ const profile = await json("./profile.json");
 const photoFormat = await json("../../contracts/schemas/photo-proposal.v1.schema.json");
 const editFormat = await json("../../contracts/schemas/edit-proposal.v1.schema.json");
 const menuFormat = await json("../../contracts/schemas/menu-extraction.v1.schema.json");
+const recipeFormat = await json("../../contracts/schemas/recipe-extraction.v1.schema.json");
 const controlDir = process.env.W5_FIXTURE_CONTROL;
 assert.ok(controlDir, "W5 fixture requires a disposable control directory");
 await access(controlDir, constants.R_OK | constants.W_OK | constants.X_OK);
@@ -74,6 +75,21 @@ const server = createServer(async (req, res) => {
       assert.ok(jpeg[0] === 255 && jpeg[1] === 216 && jpeg.length > 200, "Menu lookup must sanitize the browser PNG to JPEG");
       return complete(mode === "menu-no-match" ? { name: "Moonlight special XJ04", description: "" } :
         { name: "8 oz. Pad Thai with chicken", description: "Rice noodles, chicken and peanuts." });
+    }
+    if (input.format?.$id === recipeFormat.$id) {
+      assert.deepEqual(input.format, recipeFormat);
+      assert.ok(input.messages[0].content.endsWith(JSON.stringify(recipeFormat)));
+      if (images) {
+        assert.equal(images.length, 1);
+        const jpeg = Buffer.from(images[0], "base64");
+        assert.ok(jpeg[0] === 255 && jpeg[1] === 216 && jpeg.length > 200, "Recipe reading must sanitize the browser PNG to JPEG");
+        return complete({ title: "Buttered onions", reportedServings: 4, ingredients: [
+          { name: "raw onions", amount: "1", unit: "cup" }, { name: "salted butter", amount: "2", unit: "tbsp" },
+        ] });
+      }
+      assert.equal(content, "Pantry supper\nZemara powder to taste");
+      return complete({ title: "Pantry supper", reportedServings: null,
+        ingredients: [{ name: "Zemara powder", amount: "to taste", unit: null }] });
     }
     let output;
     if (images) {

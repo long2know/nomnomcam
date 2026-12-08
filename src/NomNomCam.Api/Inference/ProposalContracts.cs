@@ -39,15 +39,23 @@ internal sealed class ProposalContracts
     {
         [InferenceRoute.AnalyzePhoto] = Load("photo-proposal.v1"),
         [InferenceRoute.ProposeEdit] = Load("edit-proposal.v1"),
-        [InferenceRoute.ReadMenuPhoto] = Load("menu-extraction.v1")
+        [InferenceRoute.ReadMenuPhoto] = Load("menu-extraction.v1"),
+        [InferenceRoute.ReadRecipePhoto] = Recipe,
+        [InferenceRoute.ReadRecipeText] = Recipe
     };
+    private static readonly Contract Recipe = Load("recipe-extraction.v1");
 
     internal string Version(InferenceRoute route) => schemas[route].Version;
     internal JsonElement Format(InferenceRoute route) => schemas[route].Format;
 
     internal T Read<T>(InferenceRoute route, string output)
     {
-        var maxBytes = route == InferenceRoute.ReadMenuPhoto ? 4 * 1024 : MaxProposalBytes;
+        var maxBytes = route switch
+        {
+            InferenceRoute.ReadMenuPhoto => 4 * 1024,
+            InferenceRoute.ReadRecipePhoto or InferenceRoute.ReadRecipeText => 12 * 1024,
+            _ => MaxProposalBytes
+        };
         if (System.Text.Encoding.UTF8.GetByteCount(output) > maxBytes)
             throw InferenceFailure.InvalidOutput(InferenceOutputStage.ProposalLimit);
         var stage = InferenceOutputStage.ProposalJson;

@@ -4,6 +4,7 @@ The offline diary catalog includes **1,598** prepared-dish records from
 USDA FoodData Central’s **FNDDS 2021–2023** survey release (2024-10-31).
 These describe generic foods as consumed. They do not identify a restaurant’s
 recipe, validate a visual guess, or establish the weight of someone’s serving.
+For raw and pantry ingredients, see the separate [recipe reference data](recipe-intake.md#bundled-usda-data).
 Search returns choices; only an explicit food ID and version select a catalog
 snapshot. The five existing SR Legacy snapshots are independent of this import.
 

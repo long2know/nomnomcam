@@ -123,7 +123,7 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   for (const action of [camera, upload, pasteButton, button("Chat about this meal")]) {
     const bounds = await action.boundingBox();
     assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= 760 &&
-      bounds.width >= 44 && bounds.height >= 44, "the capture and chat actions fit the first phone view as touch targets");
+      bounds.width >= 44 && bounds.height >= 44, `${action} must fit the first phone view as a touch target: ${JSON.stringify(bounds)}`);
   }
   const beforeShortcuts = watch.length;
   let pickerOpened = 0;
@@ -136,9 +136,8 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   assert.equal(new URL(page.url()).searchParams.get("entry"), "manual");
   assert.equal(await camera.count(), 0, "manual entry does not mount a photo picker");
   const manualName = await field("Meal name").boundingBox();
-  const manualTools = await main.getByTestId("draft-tools").boundingBox();
-  assert.ok(manualName.y < manualTools.y && manualName.y + manualName.height < 760,
-    "the real manual form is first and usable without scrolling on a phone");
+  assert.equal(await button("Manual entry").getAttribute("aria-pressed"), "true");
+  assert.ok(manualName.y + manualName.height < 760, "the manual-first shortcut shows the form without scrolling on a phone");
   await todayLink.click();
   await main.getByRole("link", { name: "Add from photo" }).click();
   await upload.waitFor();
@@ -212,7 +211,7 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await button("Close photo").click();
   await preview.waitFor({ state: "hidden" });
   assert.ok(await photoReleased(page, closedUrl), "closing revokes the camera preview URL");
-  await button("Use a photo").click();
+  await button("Meal photo").click();
   const beforePaste = network.length;
   assert.equal(await paste(field("Meal name"), { text: "Lunch tray text" }), false, "normal meal text paste isn't intercepted");
   assert.equal(await paste(main, { text: "https://example.invalid/clipboard.png" }), false, "a URL isn't a photo");
@@ -279,6 +278,10 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   assert.ok(await field("Food name").isEditable(), "manual fields are available while choosing a photo");
   await button("Manual entry").click();
   assert.ok(await field("Meal name").evaluate((element) => document.activeElement === element), "manual jump focuses the editor");
+  assert.equal(await preview.count(), 0, "manual mode hides the assistant");
+  assert.equal(await paste(main, { file: tray }), false, "the hidden meal picker does not capture paste");
+  await button("Meal photo").click();
+  assert.equal(await preview.getAttribute("src"), selectedUrl, "returning to meal-photo mode keeps the same original selection");
   await page.setViewportSize({ width: 320, height: 760 });
   await noOverflow(main);
   await visual(main.getByTestId("draft-tools"), "01-preview-phone");

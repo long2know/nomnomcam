@@ -25,7 +25,7 @@ internal sealed class InferenceAdmission(TimeProvider clock, InferenceLimits lim
     internal async Task<IDisposable> Enter(string owner, InferenceRoute? route, CancellationToken cancellation)
     {
         var now = clock.GetUtcNow();
-        var photo = route is InferenceRoute.AnalyzePhoto or InferenceRoute.ReadMenuPhoto;
+        var photo = route is InferenceRoute.AnalyzePhoto or InferenceRoute.ReadMenuPhoto or InferenceRoute.ReadRecipePhoto;
         lock (accounts)
         {
             if (nextSweep <= now)

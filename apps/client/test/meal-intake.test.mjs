@@ -1,0 +1,284 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { test } from "node:test";
+import { assertReadable, assertVisibleFocus } from "./browser-helpers.mjs";
+import { apiResponse, connectToLocalServices } from "./e2e-helpers.mjs";
+import { eanBars, syntheticCard, uploadPng } from "./intake-fixtures.mjs";
+
+test("Add Meal barcode decodes local pixels and adds one USDA label serving only on Use", { timeout: 55_000 }, async (t) => {
+  const { page, main, button, field, row, watch, response, unchangedDiary } = await addMeal(t);
+  const barcode = button("Barcode");
+  await barcode.focus();
+  await assertVisibleFocus(barcode);
+  await barcode.press("Enter");
+  const group = main.getByRole("group", { name: "Packaged food barcode lookup" });
+  const digits = field("Barcode digits", group);
+  await digits.waitFor();
+  assert.equal(await button("Scan barcode").count(), 0, "there is no second scanner launcher");
+  assert.equal(await page.locator("video:visible").count(), 0);
+  assert.deepEqual(watch(), [], "opening barcode mode does not request anything");
+
+  await digits.fill("99999999999997");
+  await button("Find product", group).click();
+  await group.getByText(/No supported packaged label matches/).waitFor();
+  assert.equal(await digits.inputValue(), "99999999999997", "a failed match retains the typed barcode");
+  assert.equal(await button("Use in draft", group).count(), 0);
+
+  const pixels = [[...eanBars("0044000032029")].map((bit) => bit === "1")];
+  const chooser = page.waitForEvent("filechooser");
+  await button("Upload barcode photo", group).press("Enter");
+  await (await chooser).setFiles(await uploadPng(page, pixels, "synthetic-upc"));
+  await group.getByText(/Barcode read on this device/).waitFor();
+  assert.match(await digits.inputValue(), /^0+44000032029$/);
+  assert.deepEqual(watch(), ["GET /foods/barcode?code=99999999999997"], "decoding sends no image, code, or model request");
+
+  const lookup = response("/foods/barcode?code=00044000032029", "GET", 200);
+  await button("Find product", group).click();
+  const { match } = await (await lookup).json();
+  assert.deepEqual([match.brand, match.food.foodId, match.food.version], ["OREO", "fdc-2500691", 1]);
+  await group.getByRole("heading", { name: "CHOCOLATE SANDWICH COOKIES, CHOCOLATE" }).waitFor();
+  await group.getByText(/FoodData Central Global Branded · fdc-2500691/).waitFor();
+  for (const nutrient of ["Calories: 471 kcal", "Carbs: 73.5 g", "Protein: 2.94 g", "Fat: 20.6 g"]) {
+    await group.getByText(nutrient, { exact: true }).waitFor();
+  }
+  const amount = field("Amount eaten", group);
+  const use = button("Use in draft", group);
+  assert.equal(await amount.inputValue(), "");
+  assert.equal(await use.isDisabled(), true);
+  assert.equal(await field("Food name", row(1)).inputValue(), "");
+  await field("Amount unit", group).selectOption("label_serving");
+  await amount.fill("0.5");
+  await use.press("Enter");
+  await group.waitFor({ state: "detached" });
+  assert.equal(await row(2).count(), 0, "the only untouched placeholder is replaced");
+  assert.equal(await field("Quantity", row(1)).inputValue(), "0.5");
+  assert.deepEqual(watch(), [
+    "GET /foods/barcode?code=99999999999997", "GET /foods/barcode?code=00044000032029",
+  ], "Use changes only the editable draft");
+
+  await field("Meal name").fill("Packaged snack");
+  const saving = response("/drafts", "POST", 201);
+  await button("Save unlogged draft").click();
+  const saved = await saving;
+  assert.deepEqual(saved.request().postDataJSON().items, [{
+    included: true, portion: { quantity: 0.5, unit: "label_serving" }, foodId: "fdc-2500691", foodVersion: 1,
+  }]);
+  await unchangedDiary();
+});
+
+test("Add Meal recipe reads photo and pasted text and reviews half of one of four portions", { timeout: 65_000 }, async (t) => {
+  const { page, main, button, field, row, watch, response, unchangedDiary } = await addMeal(t);
+  await field("Meal name").fill("Family supper");
+  await field("Food name", row(1)).fill("Existing banana");
+  await field("Calories (kcal)", row(1)).fill("102");
+  await field("Eaten time").fill("12:34");
+  const day = await field("Eaten date").inputValue();
+  await button("Recipe").press("Enter");
+  const group = main.getByRole("group", { name: "Review one recipe" });
+  const ingredient = (index) => group.getByRole("group", { name: `Recipe ingredient ${index}` });
+  const photo = group.getByRole("img", { name: "Selected recipe photo" });
+  assert.equal(await button("Recipe intake").count(), 0, "recipe mode shows real inputs directly");
+  assert.equal(await field("Recipe photo camera", group).getAttribute("capture"), "environment");
+  assert.equal(await field("Meal photo file").count(), 0);
+  const card = await syntheticCard(page);
+  assert.equal(await main.evaluate((element, { mimeType, name, data }) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([Uint8Array.from(atob(data), (character) => character.charCodeAt(0))], name, { type: mimeType }));
+    return element.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }));
+  }, { name: card.name, mimeType: card.mimeType, data: card.buffer.toString("base64") }), false, "the active recipe picker handles the pasted photo");
+  await photo.waitFor();
+  const blob = await photo.getAttribute("src");
+  assert.match(blob, /^blob:/);
+  assert.deepEqual(watch(), [], "only a local preview exists before Read recipe");
+
+  const recipe = response("/inference/recipe-photo", "POST", 200);
+  await button("Read recipe", group).press("Enter");
+  const read = await recipe;
+  assert.match(await read.headerValue("cache-control"), /private.*no-store/);
+  assert.ok(await read.request().headerValue("x-csrf-token"));
+  assert.equal((await read.json()).reportedServings, 4);
+  await ingredient(1).getByText("Read: raw onions · 1 cup", { exact: true }).waitFor();
+  assert.equal(await field("Whole-recipe amount", ingredient(1)).inputValue(), "");
+  assert.equal(await field("Portions made", group).inputValue(), "");
+  assert.equal(await field("Ingredient reference or manual entry", ingredient(1)).inputValue(), "");
+  await field("Ingredient reference or manual entry", ingredient(1)).selectOption("fdc-170000:1");
+  await field("Amount unit", ingredient(1)).selectOption("cup_chopped");
+  await field("Whole-recipe amount", ingredient(1)).fill("1");
+  await field("Ingredient reference or manual entry", ingredient(2)).selectOption("fdc-173410:1");
+  await field("Amount unit", ingredient(2)).selectOption("tbsp");
+  await field("Whole-recipe amount", ingredient(2)).fill("2");
+  await field("Portions made", group).fill("4");
+  await field("Portions eaten", group).fill("0.5");
+  assert.deepEqual(watch(), ["POST /inference/recipe-photo"]);
+
+  await button("Calculate portions", group).click();
+  const totals = group.getByRole("group", { name: "Recipe totals" });
+  const eaten = totals.getByText("Calories: 33.454 kcal · Carbs: 1.87 g · Protein: 0.25 g · Fat: 2.899 g", { exact: true });
+  await eaten.waitFor();
+  await assertReadable(eaten, "light");
+  await ingredient(1).getByText("Eaten ingredient · 20 g", { exact: true }).waitFor();
+  await ingredient(2).getByText("Eaten ingredient · 3.55 g", { exact: true }).waitFor();
+  await ingredient(1).getByText(/FoodData Central SR Legacy/).first().waitFor();
+  assert.equal(await row(2).count(), 0);
+  await button("Use reviewed portion", totals).press("Enter");
+  await group.waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(async (url) => fetch(url).then(({ ok }) => ok, () => false), blob), false);
+  assert.equal(await field("Food name", row(1)).inputValue(), "Existing banana");
+  assert.equal(await field("Quantity", row(2)).inputValue(), "20");
+  assert.equal(await field("Quantity", row(3)).inputValue(), "3.55");
+  assert.equal(await field("Meal name").inputValue(), "Family supper", "the recipe title does not replace an existing meal title");
+  assert.equal(await field("Eaten time").inputValue(), "12:34");
+
+  await button("Recipe").click();
+  await button("Paste recipe text", group).click();
+  const text = field("Recipe text", group);
+  await text.fill("Pantry supper\nZemara powder to taste");
+  await button("Read recipe", group).click();
+  await ingredient(1).getByText("Read: Zemara powder · to taste", { exact: true }).waitFor();
+  await ingredient(1).getByText(/No USDA reference matched/).waitFor();
+  assert.equal(await text.inputValue(), "Pantry supper\nZemara powder to taste", "unmatched recipe text stays available");
+  assert.equal(await button("Use reviewed portion", group).count(), 0);
+  assert.deepEqual(watch(), ["POST /inference/recipe-photo", "POST /recipes/review", "POST /inference/recipe-text"]);
+
+  const saving = response("/drafts", "POST", 201);
+  await button("Save unlogged draft").click();
+  const saved = await saving;
+  const document = saved.request().postDataJSON();
+  assert.equal(document.eatenAtUtc, `${day}T12:34:00.000Z`);
+  assert.deepEqual(document.items.slice(1), [
+    { included: true, portion: { quantity: 20, unit: "g" }, foodId: "fdc-170000", foodVersion: 1 },
+    { included: true, portion: { quantity: 3.55, unit: "g" }, foodId: "fdc-173410", foodVersion: 1 },
+  ]);
+  assert.equal(document.items[0].manualPerUnit.kcalMilli, 102_000);
+  await unchangedDiary();
+});
+
+test("Add Meal restaurant uses published fractional serving nutrition and preserves notebook details", { timeout: 65_000 }, async (t) => {
+  const { page, main, button, field, row, watch, response, unchangedDiary } = await addMeal(t);
+  await button("Restaurant").press("Enter");
+  const group = main.getByRole("group", { name: "Restaurant dish lookup" });
+  const restaurantQuery = field("Restaurant or dish from restaurant", group);
+  const lookup = button("Find restaurant nutrition", group);
+  await restaurantQuery.fill("Cheeseburger Protein Style from In-N-Out");
+  assert.deepEqual(watch(), [], "opening Restaurant and typing does not search");
+  const found = response("/restaurants/lookup", "POST", 200);
+  await lookup.press("Enter");
+  const reply = await found;
+  assert.ok(await reply.request().headerValue("x-csrf-token"));
+  const { match, foods } = await reply.json();
+  assert.equal(match, "exact");
+  assert.equal(foods.length, 1);
+  const [reference] = foods;
+  assert.equal(reference.restaurant, "In-N-Out Burger");
+  assert.equal(reference.per100Grams, null);
+  assert.equal(reference.servings.find(({ unit }) => unit === "listed_serving").milligramsPerUnit, null);
+  await group.getByText("Nutrition for one listed serving · No documented weight", { exact: true }).waitFor();
+  const attribution = group.getByRole("link", { name: reference.source.publisher, exact: true });
+  assert.equal(await attribution.getAttribute("href"), reference.source.url);
+  await button("Select Cheeseburger Protein Style", group).press("Enter");
+  const selection = group.getByRole("group", { name: "Selected restaurant serving" });
+  const use = button("Use in draft", selection);
+  assert.equal(await field("Listed servings eaten", selection).inputValue(), "");
+  assert.equal(await use.isDisabled(), true);
+  await field("Listed servings eaten", selection).fill("0.5");
+  await selection.getByText("For the amount eaten: Calories: 140 kcal · Carbs: 5.5 g · Protein: 8 g · Fat: 9.5 g", { exact: true }).waitFor();
+  const title = "My cheeseburger";
+  const description = "Half of the lettuce-wrapped burger.";
+  await field("Meal dish name", selection).fill(title);
+  await field("Short meal description", selection).fill(description);
+  assert.equal(await field("Food name", row(1)).inputValue(), "");
+  await use.click();
+  await group.waitFor({ state: "detached" });
+  assert.deepEqual(watch(), ["POST /restaurants/lookup"], "Use does not save or confirm");
+  assert.equal(await field("Meal name").inputValue(), title);
+  assert.equal(await field("Quantity", row(1)).inputValue(), "0.5");
+  assert.equal(await row(2).count(), 0);
+  assert.equal(await field("Meal restaurant name").inputValue(), reference.restaurant);
+  assert.equal(await field("Short meal description").inputValue(), description);
+  const updatedDescription = `${description} No side.`;
+  await field("Short meal description").fill(updatedDescription);
+  const saving = response("/drafts", "POST", 201);
+  await button("Save unlogged draft").click();
+  const saved = await (await saving).json();
+  const [item] = saved.document.items;
+  assert.deepEqual(item.portion, { quantity: 0.5, unit: "listed_serving" });
+  assert.equal(item.weightMg, null, "unweighted servings do not gain a gram conversion");
+  assert.deepEqual(item.food, reference);
+  assert.deepEqual(item.nutrition, { kcalMilli: 140_000, carbsMg: 5_500, proteinMg: 8_000, fatMg: 9_500 });
+  assert.deepEqual(saved.document.metadata, { dishName: title, restaurantName: reference.restaurant, description: updatedDescription });
+  await unchangedDiary();
+
+  await page.waitForURL((url) => url.searchParams.get("draft") === saved.draftId);
+  await page.reload();
+  await field("Short meal description").waitFor();
+  assert.equal(await field("Short meal description").inputValue(), updatedDescription);
+  const confirming = response(`/drafts/${saved.draftId}/confirm`, "POST", 200);
+  await button("Log meal").click();
+  const receipt = await (await confirming).json();
+  await page.waitForURL(new RegExp(`/meal/${receipt.mealId}(?:\\?|$)`));
+  await main.getByText(`Restaurant: ${reference.restaurant}`, { exact: true }).waitFor();
+  await main.getByText(updatedDescription, { exact: true }).waitFor();
+  await main.getByRole("link", { name: "Back to history" }).click();
+  await main.getByRole("listitem").filter({ has: page.getByRole("link", { name: title, exact: true }) })
+    .getByText(updatedDescription, { exact: true }).waitFor();
+  assert.equal(watch().filter((entry) => entry.includes("/confirm")).length, 1);
+});
+
+async function addMeal(t) {
+  const control = process.env.W5_FIXTURE_CONTROL;
+  assert.ok(control, "Set W5_FIXTURE_CONTROL to the isolated Ollama fixture");
+  const mode = () => writeFile(join(control, "mode"), "ready");
+  await mode();
+  t.after(mode);
+  const { app, prefix, browser, getCode } = await connectToLocalServices(t, {
+    appVariable: "W5_URL", mailVariable: "W5_MAILPIT_URL", temp: join(control, "browser-scratch"),
+  });
+  const base = `${app.origin}${prefix}`;
+  assert.equal(prefix, "/nomnomcam", "run this gate through the mounted app");
+  const context = await browser.newContext({ viewport: { width: 320, height: 780 }, colorScheme: "light", locale: "en-US", timezoneId: "UTC" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(9_000);
+  const main = page.getByRole("main");
+  const row = (n) => main.getByTestId(`draft-item-${n}`);
+  const button = (name, within = main) => within.getByRole("button", { name, exact: true });
+  const field = (name, within = main) => within.getByLabel(name, { exact: true });
+  await page.goto(`${base}/add-meal?diary=1`);
+  await field("Food name").waitFor();
+  assert.equal(await button("Barcode").count(), 0);
+  assert.equal(await button("Recipe").count(), 0);
+  assert.equal(await button("Restaurant").count(), 0);
+  await main.getByRole("link", { name: "Sign in for meal photos" }).click();
+  const address = `${randomUUID()}@example.test`;
+  await field("Email address").fill(address);
+  await button("Request email code").click();
+  await field("Six-digit code").fill((await getCode(address)).code);
+  await button("Verify and sign in").click();
+  await field("Meal name").waitFor();
+  for (const name of ["Meal photo", "Menu photo or text", "Barcode", "Recipe", "Restaurant", "Manual entry", "Chat about this meal"]) {
+    const bounds = await button(name).boundingBox();
+    assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 320 && bounds.y + bounds.height <= 780 &&
+      bounds.height >= 44, `${name} is a visible touch target at 320 px`);
+  }
+
+  const requests = [];
+  const external = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (/^https?:$/.test(url.protocol) && url.origin !== app.origin) external.push(url.origin);
+    if (url.origin === app.origin && url.pathname.startsWith(`${prefix}/api/v1/`) && !url.pathname.includes("/api/v1/auth/")) {
+      requests.push(`${request.method()} ${url.pathname.slice(`${prefix}/api/v1`.length)}${url.search}`);
+    }
+  });
+  const unchangedDiary = async () => {
+    await main.getByText("Draft saved. No meal has been logged by this draft.", { exact: true }).waitFor();
+    const result = await context.request.get(`${base}/api/v1/meals`);
+    assert.equal(result.status(), 200);
+    assert.deepEqual((await result.json()).meals, []);
+    assert.equal(requests.some((entry) => entry.includes("/confirm")), false);
+    assert.deepEqual(external, [], "no external requests were made");
+  };
+  return { page, main, button, field, row, watch: () => [...requests], unchangedDiary,
+    response: (path, method, status) => apiResponse(page, app, prefix, path, method, status) };
+}
