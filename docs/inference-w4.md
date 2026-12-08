@@ -163,8 +163,9 @@ result fields. On `proposal`:
   with `low` and `high` arrays: `[kcal, carbohydrate g, protein g, fat g]` for
   the entire proposed portion. One mixed row refers to the whole mixture, not
   its main ingredient alone. Old proposals can omit the field. Malformed bounds
-  discard only that estimate (`nutritionEstimateStatus: "invalid"`); missing
-  or unidentified foods can be `"unavailable"`. In both cases an independently
+  discard only that estimate. The response's optional `nutritionEstimateIssues`
+  identifies affected preview rows by `itemId` and `status` (`"invalid"` or
+  `"unavailable"`); the model cannot write these notices. In both cases an independently
   compatible catalog match still wins. The server rejects model meal totals.
 - Compatible sources win over model numbers. Plain cooked mashed potatoes use
   the generic USDA SR Legacy **Potatoes, mashed, ready-to-eat** (FDC 169768):
@@ -191,7 +192,8 @@ result fields. On `proposal`:
   Only exact signed proposals can introduce a basis; unsigned inputs cannot.
 - `nutritionCoverage` returns `subtotal`, `low`, `high`, `coveredCount` and
   `missingNames`. It includes only **complete, included** rows. Exact fields
-  contribute their point value to both bounds; no contributing rows means
+  contribute their point value at the shown quantity to both bounds (not a
+  second estimate from the optional portion-size range); no contributing rows means
   null, not zero. Bounds are a rough envelope, not a statistical confidence
   interval or measured portion. `totals` still propagates missing nutrients.
   Fill in or exclude incomplete included rows before explicitly logging. A

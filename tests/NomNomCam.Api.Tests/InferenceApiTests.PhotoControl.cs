@@ -32,7 +32,7 @@ public sealed partial class InferenceApiTests(ITestOutputHelper report)
         Assert.Equal(1, counter.Count);
         var preview = reply.GetProperty("preview").Deserialize<DiaryDocument>(ProposalContracts.StrictJson)!;
         foreach (var row in preview.Items)
-            report.WriteLine($"{row.Name} | {row.Portion.Quantity} {row.Portion.Unit} | {row.Origins.KcalMilli.Kind} | " +
+            report.WriteLine($"{row.Name} | {row.Portion.Quantity} {row.Portion.Unit} | included={row.Included} | {row.Origins.KcalMilli.Kind} | " +
                 $"kcalMilli/carbsMg/proteinMg/fatMg {row.Nutrition.KcalMilli}/{row.Nutrition.CarbsMg}/{row.Nutrition.ProteinMg}/{row.Nutrition.FatMg}");
         Assert.Contains(preview.Items, row => row.Included && row.EstimateBasis is not null &&
             row.Nutrition is { KcalMilli: > 0, CarbsMg: not null, ProteinMg: not null, FatMg: not null });
