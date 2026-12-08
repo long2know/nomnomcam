@@ -1144,13 +1144,17 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   await screenshot("320-dark", true);
 
   // Choose a hosted Chat model without a real connection. Catalog lookup below must never use it.
-  await page.route(`${api}/account/copilot`, (route) => route.fulfill({ json: { status: "connected", canDisconnect: true } }));
-  await page.route(`${api}/account/copilot/models`, (route) => route.fulfill({ json: { models: [
+  await page.route(`${api}/account/copilot`, async route => {
+    const response = await route.fetch();
+    assert.ok(response.ok());
+    return route.fulfill({ response, json: { ...await response.json(), status: "connected", canDisconnect: true } });
+  });
+  await page.route(`${api}/account/copilot/models`, (route) => route.fulfill({ json: { source: "personal", models: [
     { id: "fixture-text", name: "Synthetic text", supportsVision: false, supportsCompletion: true, reasoningEfforts: [] },
   ] } }));
   const settings = main.getByRole("group", { name: "Chat model settings" });
   await settings.getByRole("button", { name: /^Chat model/ }).click();
-  await button("GitHub Copilot", settings).click();
+  await button("My Copilot", settings).click();
   await field("Chat GitHub model").selectOption("fixture-text");
   await settings.getByRole("button", { name: /^Chat model/ }).click();
   const lookupStart = received.length, phrase = "calculate the nutrition and calories";

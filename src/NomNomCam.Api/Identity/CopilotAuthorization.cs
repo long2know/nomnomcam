@@ -19,6 +19,15 @@ internal sealed class CopilotAuthorization(
         return await ReadStateAsync(owner, session, ct);
     }
 
+    internal Task RequireLiveOwnerAsync(string owner, CancellationToken ct)
+    {
+        var principal = http.HttpContext?.User;
+        if (principal?.Identity?.IsAuthenticated != true || principal.FindFirstValue(ClaimTypes.NameIdentifier) != owner ||
+            principal.FindFirstValue(IdentityClaims.SessionId) is not { } session)
+            throw new DiaryFailure(401, "authentication_required");
+        return EnsureSessionAsync(owner, session, Now(), ct);
+    }
+
     internal async Task<CopilotStatusV1> ConnectAsync(string owner, string session, CancellationToken ct)
     {
         var clientId = ConfiguredClient();
@@ -161,7 +170,7 @@ internal sealed class CopilotAuthorization(
         await transaction.CommitAsync(ct);
     }
 
-    public async Task<string> RequireAccessTokenAsync(string owner, CancellationToken cancellationToken)
+    public async Task<PersonalCopilotGrant> RequireGrantAsync(string owner, CancellationToken cancellationToken)
     {
         var principal = http.HttpContext?.User;
         if (principal?.Identity?.IsAuthenticated != true || principal.FindFirstValue(ClaimTypes.NameIdentifier) != owner ||
@@ -198,15 +207,18 @@ internal sealed class CopilotAuthorization(
         if (verification is not GitHubGrantState.Authorized)
             throw Unavailable();
 
-        var finished = Now();
-        var live = LiveSession(owner, session, finished);
-        if (current.AccessExpiresAt <= finished ||
-            !await Current(current).AnyAsync(row => row.ReconnectReason == null && live.Any(), ct))
-        {
-            throw NotConnected();
-        }
+        var revision = current.Revision;
+        await RequireCurrent(ct);
+        return new(access, RequireCurrent);
 
-        return access;
+        async Task RequireCurrent(CancellationToken cancellation)
+        {
+            var finished = Now();
+            var live = LiveSession(owner, session, finished);
+            if (!await db.CopilotConnections.AnyAsync(row => row.AccountId == owner && row.ClientId == clientId &&
+                row.Revision == revision && row.AccessExpiresAt > finished && row.ReconnectReason == null && live.Any(), cancellation))
+                throw NotConnected();
+        }
     }
 
     private async Task<CopilotConnection> RefreshAsync(CopilotConnection current, CancellationToken ct)
@@ -292,6 +304,13 @@ internal sealed class CopilotAuthorization(
 
     private async Task<CopilotStatusV1> ReadStateAsync(string owner, string session, CancellationToken ct, string? reason = null)
     {
+        if (settings.ClientId is null)
+        {
+            var canClear = await db.CopilotConnections.AnyAsync(row => row.AccountId == owner, ct) ||
+                await db.CopilotDeviceAuthorizations.AnyAsync(row => row.AccountId == owner, ct);
+            await EnsureSessionAsync(owner, session, Now(), ct);
+            return new("disabled", canClear, settings.Enabled ? "configuration_missing" : null);
+        }
         var connection = await ReadConnectionAsync(owner, ct);
         var challenge = await db.CopilotDeviceAuthorizations.AsNoTracking()
             .SingleOrDefaultAsync(row => row.AccountId == owner, ct);
@@ -418,6 +437,12 @@ internal sealed class CopilotSettings
 
 internal sealed record CopilotStatusV1(string Status, bool CanDisconnect,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Reason = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CopilotChallengeV1? Challenge = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CopilotChallengeV1? Challenge = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AccountId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NotebookCopilotStatus? Notebook { get; init; }
+}
 
 internal sealed record CopilotChallengeV1(string VerificationUri, string UserCode, int ExpiresInSeconds, int PollAfterSeconds);

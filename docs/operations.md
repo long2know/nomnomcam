@@ -240,11 +240,13 @@ fails, leave the serving app disabled. Use the narrow
 
 ### GitHub Copilot is a separate opt-in
 
-Set `NomNomCam__Copilot__Enabled` and `NomNomCam__Copilot__ClientId` in the
-app's environment to make the [GitHub Copilot selection](inference-w4.md#optional-github-copilot)
-available to connected owners. Leave `NomNomCam__AI__CloudAllowed=false`.
-The app does not take a Copilot CLI login, PAT, custom model endpoint or
-third-party provider configuration. Do not mount a development home,
+Set `NomNomCam__Copilot__Enabled` and `NomNomCam__Copilot__ClientId` only for
+**My Copilot**. To fund a private operator seat or an organization installation,
+use exactly one [Notebook Copilot overlay](github-copilot-connection.md).
+Allowlisting is the default. The separate organization-wide overlay lets every
+verified account, including future public signups, spend that organization's credits.
+Leave `NomNomCam__AI__CloudAllowed=false`. The app takes no credential
+from the browser, Copilot CLI, ambient token environment or a custom endpoint. Do not mount a development home,
 credential store, or workspace into the app container.
 Leave `/nomnomcam-copilot-workspace`, `/nomnomcam-copilot-session`,
 `/.git`, and the `copilot-empty-home` directory beside the app absent.
@@ -353,8 +355,8 @@ existing DevBox daemon, its networks, and the desktop relay alone.
 
 ## Optional GitHub Copilot connection
 
-The connector is off by default. See [setting up an app-owned GitHub connection](github-copilot-connection.md)
-for the GitHub App settings, outbound endpoints and recovery behavior. It does
+Both sources are off by default. See [Copilot connections](github-copilot-connection.md)
+for the distinct payers, secret mounts, outbound endpoints, rotation and recovery. This does
 not change email sign-in or the existing local Ollama profile.
 
 ## Cold backup, deletion ledger, and restore
@@ -607,7 +609,17 @@ do not rebuild, and clean up even on failure.
   (`409 copilot_not_connected`). A
   successful hosted response **or any local-model request** on those rejected
   paths fails qualification. CI does not initiate a device flow or test a
-  GitHub entitlement.
+  GitHub entitlement. A third, separate status-only scenario layers the real
+  `deploy/compose.copilot-owner.yaml` onto the same egress-isolated candidate.
+  Only this scenario permits one extra read-only file bind: a fresh 0400,
+  deliberately invalid credential sentinel outside `/data`. The verified
+  snapshot's allowlisted owner must see Notebook Copilot available with
+  `operator_personal` billing and My Copilot disabled. The second signed-in
+  account and guest get no access. No allowed model catalog or inference is
+  requested. Neither the fixture identities nor cookies appear in gate output.
+  Production preflight also checks the explicit global organization overlay
+  and its 0400 key bind with a non-key sentinel; it never starts a container
+  with that sentinel or mints a GitHub token.
 - **Offline Copilot runtime gate:** W0 and both release paths also invoke
   `tools/w6/copilot-runtime-probe.sh` with the loaded image ID. It runs the
   candidate's own `--copilot-runtime-probe` as UID/GID 1000 with

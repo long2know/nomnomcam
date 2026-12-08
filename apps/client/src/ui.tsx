@@ -186,15 +186,16 @@ export function Body({ children }: { children: ReactNode }) {
   return <Text style={styles.body}>{children}</Text>;
 }
 
-export function Caption({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "error" }) {
+export function Caption({ children, tone = "neutral", selectable }: { children: ReactNode; tone?: "neutral" | "error"; selectable?: boolean }) {
   const styles = useStyles();
-  return <Text style={[styles.caption, tone === "error" && styles.errorText]}>{children}</Text>;
+  return <Text selectable={selectable} style={[styles.caption, tone === "error" && styles.errorText]}>{children}</Text>;
 }
 
-export function Message({ children, error = false }: { children: ReactNode; error?: boolean }) {
+export function Message({ children, detail, error = false }: { children: ReactNode; detail?: string; error?: boolean }) {
   return (
     <View role={error ? "alert" : "status"}>
       <Caption tone={error ? "error" : "neutral"}>{children}</Caption>
+      {detail && <Caption selectable>{detail}</Caption>}
     </View>
   );
 }

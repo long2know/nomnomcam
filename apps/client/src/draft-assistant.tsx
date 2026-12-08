@@ -15,7 +15,7 @@ import { formatNutrition, formatPortion, portionUnitLabel } from "./nutrition";
 import { PhotoMatches } from "./photo-matches";
 import { PhotoComparison } from "./photo-comparison";
 import { ModelSettings } from "./model-settings";
-import { selectionLabel } from "./inference-selection";
+import { replyLabel, selectionLabel } from "./inference-selection";
 import { PhotoPicker, PhotoPreview, type PhotoAttachment } from "./photo-picker";
 import { ChatProposal, ProposalReview, type ReviewActions } from "./proposal-review";
 import { createThemedStyles, usePalette } from "./appearance";
@@ -218,7 +218,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
             <View style={styles.stack}>
           {tool === "photo" && photoQuestion && (
             <View style={styles.copy}>
-              <Caption>{`Photo response · ${selectionLabel(photoAnswer.selection)}`}</Caption>
+              <Caption>{`Photo response · ${replyLabel(photoAnswer.selection, photoAnswer.reply)}`}</Caption>
               {photoState === "stale" && <Caption>Original photo response · Read-only</Caption>}
               <Question question={photoQuestion} />
             </View>
@@ -226,7 +226,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
           {tool === "photo" && activity}
           {status && !status.available && <Message>{inferenceGuidance(status.code)} Manual entry is below.</Message>}
           {tool === "photo" && status?.available && !inference.working && !notice?.error && <Message>Local Ollama is ready.</Message>}
-          {tool === "photo" && !workflowOpen && notice && <Message error={notice.error}>{notice.text}</Message>}
+          {tool === "photo" && !workflowOpen && notice && <Message error={notice.error} detail={notice.detail}>{notice.text}</Message>}
           {!control.hosted && !inference.working && (!status?.available || notice?.error) &&
             <Action variant="nav" disabled={locked} onPress={() => void inference.check(tool)}>
               {status || notice?.error ? "Check local model again" : "Check local model"}
@@ -302,6 +302,8 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
   const notice = inference.notice?.tool === "chat" || inference.notice?.tool === "all" ? inference.notice : undefined;
   const send = (request: ChatRequest, display = request.message) => {
     if (!visible || !draft || correctionsDisabled || submitting.current || !request.message) return;
+    const food = rows.find(row => row.id === request.context?.selectedItemId);
+    const portion = request.context?.portion;
     inference.models.forOperation("chat").request(() => {
       const sentText = unsent.current;
       submitting.current = true;
@@ -313,7 +315,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
           setSubmittedBasis(undefined);
         }
       }).finally(() => { submitting.current = false; });
-    });
+    }, `Message: “${request.message}”.${food ? ` Selected food: ${food.name}.` : ""}${portion ? ` Entered portion: ${formatPortion(portion.quantity, portion.unit)}.` : ""}`);
   };
   const lookup = inference.lookup;
   const activeLookup = !dirty && !blocked && draft && lookup && lookup.draftId === draft.draftId &&
@@ -449,7 +451,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
         }}>{currentInfo.facts.length ? `${currentInfo.heading} · ${currentInfo.facts[0].amount}` : currentInfo.heading}</Action>
       </View>}
       {answers.photo && !answers.chat &&
-        <Caption>{`Using ${inference.reviews.selected ? "estimate B" : "estimate A"} · ${selectionLabel(answers.photo.selection)} · Not applied`}</Caption>}
+        <Caption>{`Using ${inference.reviews.selected ? "estimate B" : "estimate A"} · ${replyLabel(answers.photo.selection, answers.photo.reply)} · Not applied`}</Caption>}
       <View style={[styles.stack, sideRail && styles.chatWide, floating && styles.grow]}>
       <View style={[styles.conversationPanel, sideRail && styles.chatMain, floating && styles.grow]}>
         <ScrollView ref={log} role="log" aria-label="Recent meal conversation" tabIndex={0} keyboardShouldPersistTaps="handled"

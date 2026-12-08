@@ -40,10 +40,22 @@ export async function verifyChatWorkspace(t, cookies) {
   const requests = [], errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("request", (r) => { if (r.url().startsWith(`${api}/`)) requests.push(r); });
-  await page.route(`${api}/account/copilot`, (r) => r.fulfill({ json: { status: "connected", canDisconnect: true } }));
-  await page.route(`${api}/account/copilot/models`, (r) => r.fulfill({ json: { models: [
-    { id: "fixture-text", name: "Synthetic text", supportsVision: false, supportsCompletion: true, reasoningEfforts: [] },
-  ] } }));
+  const sourceHeader = "x-nomnomcam-copilot-source";
+  const model = "fixture-text", effort = "medium", provenance = `Notebook Copilot · organization plan · ${model} · ${effort} reasoning`;
+  let verifiedOwner;
+  await page.route(`${api}/account/copilot`, async (r) => {
+    const response = await r.fetch();
+    assert.ok(response.ok());
+    const account = await response.json();
+    verifiedOwner = account.accountId;
+    await r.fulfill({ response, json: { ...account, notebook: { available: true, billing: "organization" } } });
+  });
+  await page.route(`${api}/account/copilot/models`, (r) => {
+    assert.equal(r.request().headers()[sourceHeader], "notebook");
+    return r.fulfill({ json: { source: "notebook", models: [
+      { id: model, name: "Synthetic text", supportsVision: false, supportsCompletion: true, reasoningEfforts: [effort] },
+    ] } });
+  });
   await page.goto(`${base}/add-meal?diary=1&draft=${draft.draftId}`);
   await button("Chat about this meal").click();
   const composer = field("Meal message"), log = main.getByRole("log"), pane = main.getByRole("region", { name: "Floating meal chat" });
@@ -59,8 +71,9 @@ export async function verifyChatWorkspace(t, cookies) {
   const settings = main.getByRole("group", { name: "Chat model settings" });
   const disclosure = settings.getByRole("button", { name: /^Chat model/ });
   await disclosure.click();
-  await button("GitHub Copilot", settings).click();
-  await field("Chat GitHub model").selectOption("fixture-text");
+  await button("Notebook Copilot", settings).click();
+  await field("Chat GitHub model").selectOption(model);
+  await field("Chat reasoning effort").selectOption(effort);
   await disclosure.click();
   const before = requests.length, oldInput = await composer.elementHandle(), oldLog = await log.elementHandle();
   const unsent = "100 g";
@@ -131,6 +144,12 @@ export async function verifyChatWorkspace(t, cookies) {
   await log.evaluate((e) => { e.scrollTop = 0; });
   await settled();
   await button("Float chat").press("Enter");
+  await disclosure.press("Enter");
+  assert.deepEqual([await field("Chat GitHub model").inputValue(), await field("Chat reasoning effort").inputValue()], [model, effort]);
+  await field("Chat GitHub model").focus(); await assertVisibleFocus(field("Chat GitHub model"));
+  assert.ok(await settings.evaluate((e) => e.scrollWidth <= e.clientWidth), "the expanded source/model picker fits the floating rail");
+  await disclosure.press("Enter");
+  await settled();
   const initial = await pane.boundingBox(), initialLog = await log.boundingBox();
   assert.ok(await log.evaluate((e) => e.scrollTop < 5), "floating does not jump from an older turn to the latest");
   assert.ok(await main.evaluate((e) => {
@@ -176,13 +195,17 @@ export async function verifyChatWorkspace(t, cookies) {
   await page.mouse.move(textBox.x + 50, textBox.y + 10, { steps: 5 }); await page.mouse.up();
   assert.ok(await page.evaluate(() => getSelection().toString().length > 0), "turn text remains selectable");
   assert.deepEqual(await pane.boundingBox(), initial);
-  await button("Send").click();
+  const sendAction = button("Send");
+  await sendAction.press("Enter");
   const dialog = page.getByRole("dialog"), cancel = dialog.getByRole("button", { name: "Cancel", exact: true });
-  await dialog.getByText(/fixture-text.*Cancel sends nothing/).waitFor();
-  await cancel.click(); // Real hit testing: the float must not cover an approval.
-  assert.equal(requests.length, before, "copy, window operations and canceling a hosted offer send nothing");
+  await dialog.getByText(/Notebook Copilot · organization plan · fixture-text · medium reasoning.*Message: “100 g”\..*Cancel sends nothing/).waitFor();
+  await cancel.focus();
   await page.setViewportSize({ width: 960, height: 630 });
   await settled();
+  await assertVisibleFocus(cancel);
+  await cancel.click(); // Real hit testing: the float must not cover an approval.
+  await page.waitForFunction((e) => e === document.activeElement, await sendAction.elementHandle());
+  assert.equal(requests.length, before, "copy, window operations and canceling a hosted offer send nothing");
   const clamped = await pane.boundingBox();
   assert.ok(clamped.x >= 0 && clamped.y >= 0 && clamped.x + clamped.width <= 960 && clamped.y + clamped.height <= 630);
   await drag(resize, -430, -360);
@@ -211,15 +234,38 @@ export async function verifyChatWorkspace(t, cookies) {
   assert.equal(await composer.inputValue(), unsent);
   assert.equal(await log.getByTestId("meal-chat-assistant").count(), 5);
   assert.ok(await button("Apply to draft").isEnabled());
-  assert.match(await disclosure.innerText(), /fixture-text/);
+  assert.equal(await disclosure.innerText(), `Chat model · ${provenance}`);
   assert.equal(requests.length, before);
-  assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
+  assert.ok(verifiedOwner);
+  assert.deepEqual(await page.evaluate(() => [localStorage.length, Object.entries(sessionStorage).map(([k, v]) => [k, JSON.parse(v)])]), [0, [
+    [`nomnomcam:private-session:${prefix}:model-preferences:v1:${verifiedOwner}`, { "notebook.organization:chat": { id: model, effort } }],
+  ]], "only the verified payer-scoped model preference is stored; never geometry, conversation or approval");
 
-  // A later explicit local continuation proves the original signed basis (not merely its label) survived.
-  await disclosure.click(); await button("Local · Ollama", settings).click();
-  const [next] = await Promise.all([chatReply(), composer.press("Enter")]);
+  // Only for the explicit second send: use actual signed Kestrel output and a synthetic hosted receipt, never GitHub.
+  await page.route(`${api}${path}/chat`, async (route) => {
+    const local = { ...route.request().headers() };
+    const headers = [sourceHeader, "x-nomnomcam-inference-provider", "x-nomnomcam-inference-model", "x-nomnomcam-reasoning-effort"];
+    assert.deepEqual(headers.map((h) => local[h]), ["notebook", "github-copilot", model, effort]);
+    for (const h of headers) delete local[h];
+    const response = await route.fetch({ headers: local, maxRedirects: 0 });
+    assert.ok(response.ok());
+    await route.fulfill({ response, json: { ...await response.json(), hosted: { source: "notebook", model, reasoningEffort: effort } } });
+  }, { times: 1 });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await button("Float chat").press("Enter");
+  await composer.press("Enter");
+  assert.equal(requests.length, before, "the remembered payer/model and canceled offer do not grant the next request");
+  const [next] = await Promise.all([chatReply(), dialog.getByRole("button", { name: "Send once to GitHub" }).press("Enter")]);
   assert.deepEqual(next.request().postDataJSON().sourceProposal, { proposalToken: signed.proposalToken, document: signed.document });
   assert.equal((await next.json()).preview.items[0].portion.quantity, 100);
+  const finalTurn = log.getByTestId("meal-chat-assistant").last();
+  await finalTurn.getByText(provenance, { exact: true }).waitFor();
+  await disclosure.click(); await button("Local · Ollama", settings).click();
+  await button("Copy assistant message", finalTurn).press("Enter");
+  await finalTurn.getByText("Message copied.").waitFor();
+  const plain = await clipboard();
+  assert.ok(plain.includes("100 g") && plain.endsWith(provenance) && !plain.includes(signed.proposalToken),
+    "Copy preserves the reply’s actual provider/payer/model/effort after the current picker changes");
   assert.deepEqual(requests.filter((r) => r.method() !== "GET").map((r) => r.url()), [`${api}${path}/chat`, `${api}${path}/chat`]);
   assert.deepEqual(await (await context.request.get(`${api}${path}`)).json(), draft);
   assert.deepEqual(errors, []);

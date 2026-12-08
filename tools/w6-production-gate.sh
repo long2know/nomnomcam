@@ -40,6 +40,7 @@ export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
 unset NODE_TLS_REJECT_UNAUTHORIZED NODE_OPTIONS W3_SCREENSHOTS W0_BROWSER CHROMIUM_PATH CURL_CA_BUNDLE SSL_CERT_FILE SSL_CERT_DIR
 unset NOMNOMCAM_{PRODUCTION_IMAGE,PULL_POLICY,UID,GID,HOST_PORT,BASE_URL,ACCOUNTS_ENABLED}
 unset NOMNOMCAM_COPILOT_{ENABLED,CLIENT_ID} NomNomCam__Copilot__{Enabled,ClientId}
+unset NOMNOMCAM_COPILOT_NOTEBOOK_{ACCOUNTS,APP_ID,INSTALLATION_ID} NomNomCam__Copilot__Notebook__AccountIds
 unset NOMNOMCAM_SMTP_{ENABLED,HOST,PORT,SECURITY,USERNAME,PASSWORD,FROM}
 unset NomNomCam__Smtp__{Enabled,Host,Port,Security,Username,Password,From}
 base=(docker compose --env-file "$run/fixture.env" -p "$project" -f compose.production.yaml)
@@ -147,6 +148,14 @@ unset smtp_password
 sudo -n chown 1000:1000 -- "$DOCKER_DATA/nomnomcam/secrets/smtp.password"
 preflight -f deploy/compose.production.smtp.yaml
 rm -- "$DOCKER_DATA/nomnomcam/secrets/smtp.password"
+# Render and preflight the explicit global organization overlay only; no running container receives this sentinel.
+org_key="$DOCKER_DATA/nomnomcam/secrets/copilot-app.pem"
+printf '%s\n' 'W6_SYNTHETIC_PREFLIGHT_ONLY_NOT_A_PRIVATE_KEY' > "$org_key"
+chmod 0400 -- "$org_key"
+sudo -n chown 1000:1000 -- "$org_key"
+NOMNOMCAM_COPILOT_NOTEBOOK_APP_ID=123 NOMNOMCAM_COPILOT_NOTEBOOK_INSTALLATION_ID=456 \
+  preflight -f deploy/compose.copilot-org-all.yaml
+rm -- "$org_key"
 rmdir -- "$DOCKER_DATA/nomnomcam/secrets"
 if [[ -f compose.ollama.yaml ]]; then
   preflight -f compose.ollama.yaml --profile local-ai

@@ -1,0 +1,16 @@
+# Opt in for allowlisted notebook accounts. The Copilot-eligible organization pays.
+services:
+  nomnomcam:
+    environment:
+      NomNomCam__Copilot__Notebook__Mode: organization
+      NomNomCam__Copilot__Notebook__AccountIds: "${NOMNOMCAM_COPILOT_NOTEBOOK_ACCOUNTS:?Set verified NomNomCam account IDs}"
+      NomNomCam__Copilot__Notebook__AppId: "${NOMNOMCAM_COPILOT_NOTEBOOK_APP_ID:?Set the numeric GitHub App ID}"
+      NomNomCam__Copilot__Notebook__InstallationId: "${NOMNOMCAM_COPILOT_NOTEBOOK_INSTALLATION_ID:?Set the numeric organization installation ID}"
+      NomNomCam__Copilot__Notebook__PrivateKeyFile: /run/secrets/nomnomcam-copilot-app-key
+    volumes:
+      - type: bind
+        source: ${DOCKER_DATA:?Set DOCKER_DATA}/nomnomcam/secrets/copilot-app.pem
+        target: /run/secrets/nomnomcam-copilot-app-key
+        read_only: true
+        bind:
+          create_host_path: false

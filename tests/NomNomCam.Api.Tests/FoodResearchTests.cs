@@ -53,6 +53,8 @@ public sealed class FoodResearchTests
         await ProblemAsync(browser.SendAsync(HttpMethod.Post, PathName, Body, r => { r.Headers.Remove("Origin"); r.Headers.Add("Origin", "https://elsewhere.test"); }),
             HttpStatusCode.Forbidden, "invalid_origin");
         await ProblemAsync(browser.SendAsync(HttpMethod.Post, PathName + "?copy=true", Body), HttpStatusCode.BadRequest, "invalid_request");
+        await ProblemAsync(browser.SendAsync(HttpMethod.Post, PathName, Body, r => r.Headers.Add("X-NomNomCam-Copilot-Source", "notebook")),
+            HttpStatusCode.BadRequest, "invalid_request");
         foreach (var raw in new[] {
             "{}", """{"query":"rice","query":"beans"}""", """{"query":"tea","photo":"bytes"}""",
             """{"query":"rice","model":"anything"}""", """{"query":"rice","endpoint":"https://elsewhere.test"}""",

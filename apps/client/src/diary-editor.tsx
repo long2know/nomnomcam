@@ -23,6 +23,7 @@ import { MenuIntake } from "./menu-intake";
 import { PublicFoodResearch } from "./public-food-research";
 import { formatPortion, hasAiNutrition, portionUnitLabel } from "./nutrition";
 import { KeepPhotoChoice, supportsPhoto } from "./photo-picker";
+import { isNewPhotoDraft } from "./photo-review-problem";
 import { RecipeIntake } from "./recipe-intake";
 import { RestaurantIntake, RestaurantMetadataFields } from "./restaurant-intake";
 import { useSession } from "./session";
@@ -147,14 +148,15 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   const startPhoto = async (signal: AbortSignal) => {
     if (draft) return draft;
     const body = diaryDocumentInput({ ...fields, title: fields.title.trim() || "Meal from photo", items: [] }, zone, false);
-    const saved = await privateRequest<CreateDiaryDraftResponse>("/api/v1/drafts", { method: "POST", body, signal });
+    const saved = await privateRequest<CreateDiaryDraftResponse>("/api/v1/drafts", { method: "POST", body, signal, validateResponse: isNewPhotoDraft });
     signal.throwIfAborted();
     accept(saved);
     return saved;
   };
   const accept = (updated: DiaryDraftV1) => {
+    const nextFields = editDiaryDraft(updated.document);
     setDraft(updated);
-    setFields(editDiaryDraft(updated.document));
+    setFields(nextFields);
     setDirty(false);
   };
   const save = async (confirming: boolean, signal: AbortSignal) => {

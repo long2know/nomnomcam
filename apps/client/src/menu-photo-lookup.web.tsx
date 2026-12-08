@@ -65,7 +65,7 @@ export function MenuPhotoLookup({ disabled, selected, onSelect, onUseName }: Men
       if (!controller.signal.aborted) setResult(reply);
     } catch (error) {
       if (!controller.signal.aborted) setError(selection.provider === "github-copilot" && error instanceof ApiError
-        ? copilotGuidance(error.code) ?? "GitHub could not read this menu. Your image is still here; you can also search by name." : menuError(error));
+        ? copilotGuidance(error.code, selection.source) ?? "GitHub could not read this menu. Your image is still here; you can also search by name." : menuError(error));
     } finally {
       if (active.current === controller) {
         active.current = null;

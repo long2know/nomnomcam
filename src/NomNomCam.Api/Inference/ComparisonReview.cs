@@ -147,7 +147,9 @@ internal static partial class InferenceEndpoints
                     async (output, ct) =>
                     {
                         await CheckCurrent(ct);
-                        return Results.Ok(ComparisonReview.Read(contracts, candidates, output));
+                        var result = ComparisonReview.Read(contracts, candidates, output);
+                        return selection is null ? Results.Ok(result) :
+                            Results.Ok(new { result.Recommendation, result.Reason, result.Checks, hosted = selection.Provenance });
                     }, cancellation, disconnected);
 
                 async Task CheckCurrent(CancellationToken ct)

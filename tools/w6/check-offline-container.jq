@@ -6,4 +6,4 @@
     .[0].Destination == "/data" and .[0].RW == true) and
   (.Config.Env | index("COPILOT_TELEMETRY_DISABLED=true")) != null and
   all(.Config.Env[]; . == "COPILOT_TELEMETRY_DISABLED=true" or
-    (test("^(GH_|GITHUB_|COPILOT_|ACTIONS_|GIT_|SSH_|HTTPS?_PROXY=|ALL_PROXY=)"; "i") | not))
+    (test("^(GH_|GITHUB_|COPILOT_|ACTIONS_|GIT_|SSH_|HTTPS?_PROXY=|ALL_PROXY=|NomNomCam__Copilot__Notebook__)"; "i") | not))

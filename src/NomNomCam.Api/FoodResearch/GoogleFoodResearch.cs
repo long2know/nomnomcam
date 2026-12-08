@@ -52,7 +52,8 @@ internal static class GoogleFoodResearch
     {
         try
         {
-            if (http.Request.QueryString.HasValue) throw ResearchProblem.Invalid();
+            if (http.Request.QueryString.HasValue || http.Request.Headers.ContainsKey(Inference.InferenceSelection.SourceHeader))
+                throw ResearchProblem.Invalid();
             if (!Utf8Json(http.Request.ContentType) || http.Request.Headers.ContentEncoding.Count != 0)
                 throw new ResearchProblem(415, "unsupported_media_type");
             if (http.Request.ContentLength > RequestLimit) throw new ResearchProblem(413, "request_too_large");
