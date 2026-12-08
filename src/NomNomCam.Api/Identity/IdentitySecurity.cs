@@ -135,6 +135,7 @@ internal static class IdentitySecurity
         });
         services.AddOptions<AntiforgeryOptions>().Configure<IConfiguration>((options, configuration) =>
             options.Cookie.Path = $"{WebBundle.NormalizeBaseUrl(configuration["BASE_URL"]).TrimEnd('/')}/api");
+        services.AddCopilotAuthorization();
     }
 
     internal static void UseConfiguredProxy(this WebApplication app)

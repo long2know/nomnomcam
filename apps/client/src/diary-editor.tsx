@@ -100,7 +100,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   const locked = pending || !!intent || inference.working === "apply";
   const answers = answersForDraft(inference, !dirty && !staleDraft && !staleMeal ? draft : undefined);
   const reviewing = answers.chat ? "chat" : answers.photo ? "photo" : undefined;
-  const suggesting = inference.working === "photo" || inference.working === "chat" || inference.working === "apply";
+  const suggesting = !!inference.working && inference.working !== "availability";
   const intakeDisabled = locked || dialog !== null || !!inference.working;
   const clock = resolveDiaryTime(fields.eatenAt, zone);
   const photoRejected = intent?.outcome === "photoRejected";

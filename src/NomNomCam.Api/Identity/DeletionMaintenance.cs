@@ -131,6 +131,9 @@ internal static class DeletionMaintenance
                 db.Deletions.Add(deletion);
         }
         await db.SaveChangesAsync();
+        // A restored snapshot may predate a local disconnect that has no account deletion tombstone.
+        await db.CopilotDeviceAuthorizations.ExecuteDeleteAsync();
+        await db.CopilotConnections.ExecuteDeleteAsync();
         await AccountPrivacy.PruneAsync(db, TimeProvider.System, CancellationToken.None);
         if (await IdentityStorage.ReadPragmaAsync(db, "PRAGMA foreign_key_check", CancellationToken.None) is not null)
             return Fail(503, "storage_unavailable");

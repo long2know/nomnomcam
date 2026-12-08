@@ -562,7 +562,7 @@ public sealed class IdentityApiTests
         using var db = IdentityTestSite.OpenDatabase(app);
         Assert.Equal(1L, Scalar(db, "PRAGMA foreign_keys"));
         Assert.Equal("wal", Scalar(db, "PRAGMA journal_mode"));
-        Assert.Equal("20261206063000_AccountDeletionTombstones",
+        Assert.Equal("20261208062000_CopilotConnections",
             Scalar(db, "SELECT max(MigrationId) FROM __identity_migrations"));
         Assert.Matches("^[0-9A-F]{64}$", Assert.IsType<string>(Scalar(db, "SELECT email_digest FROM auth_challenges")));
         Assert.Equal(DBNull.Value, Scalar(db, "SELECT code_digest FROM auth_challenges"));
@@ -607,7 +607,7 @@ public sealed class IdentityApiTests
         Assert.Matches("^[A-Za-z0-9_-]{43}$", cookie.Value.Value!);
     }
 
-    private static async Task SignInAsync(BrowserClient browser, TestMailbox mailbox, string address, string? input = null)
+    internal static async Task SignInAsync(BrowserClient browser, TestMailbox mailbox, string address, string? input = null)
     {
         await browser.BootstrapAsync();
         using var reply = await VerifyAsync(browser, await IssueAsync(browser, mailbox, address, input: input));

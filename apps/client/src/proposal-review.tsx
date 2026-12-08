@@ -6,6 +6,7 @@ import { isProposal, type ChatAnswer, type PhotoAnswer } from "./draft-inference
 import type { DiaryDraftV1, DiaryItemV1, PhotoComponentV1 } from "./generated/types.gen";
 import { formatNutrition, formatPortion, nutrients } from "./nutrition";
 import { radius, space } from "./tokens";
+import { selectionLabel } from "./inference-selection";
 import { Action, ActionGroup, Body, Caption, focusInView, Heading, Kicker } from "./ui";
 
 type ReviewActions = {
@@ -43,6 +44,7 @@ export function ProposalReview(props: Props) {
     <View ref={region} role="region" aria-labelledby={titleId} tabIndex={-1} testID="proposal-review" style={[styles.review, wide && styles.roomy]}>
       <View style={styles.copy}>
         <Kicker tone="review">{photo ? "Photo review" : "Edit review"} · {status}</Kicker>
+        <Caption>{selectionLabel(props.answer.selection)}</Caption>
         <Heading level={2} id={titleId}>{photo ? "Check what’s on the plate" : "Review one change"}</Heading>
         <Body>{readOnly ? "These are the original photo estimates, not your current draft. This review can no longer be applied."
           : photo ? "Check these estimates before adding them to your draft. Anything already in the draft stays as it is."

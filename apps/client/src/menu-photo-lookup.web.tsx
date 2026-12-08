@@ -3,6 +3,8 @@ import { StyleSheet, View } from "react-native";
 import { diaryError } from "./diary-requests";
 import type { ReadMenuPhotoData, ReadMenuPhotoResponse } from "./generated/types.gen";
 import type { MenuPhotoLookupProps } from "./menu-photo-lookup";
+import { ModelSettings, useModelSettings } from "./model-settings";
+import { copilotGuidance, selectionLabel, type InferenceSelection } from "./inference-selection";
 import { PhotoPicker, PhotoPreview, type PhotoAttachment } from "./photo-picker";
 import { useSession } from "./session";
 import { space } from "./tokens";
@@ -19,6 +21,16 @@ export function MenuPhotoLookup({ disabled, selected, onSelect, onUseName }: Men
   const [result, setResult] = useState<ReadMenuPhotoResponse>();
   const [error, setError] = useState<string>();
   const [reading, setReading] = useState(false);
+  const [source, setSource] = useState<InferenceSelection>();
+  const models = useModelSettings(() => {
+    if (source?.provider !== "github-copilot") return;
+    active.current?.abort();
+    active.current = null;
+    setReading(false);
+    setResult(undefined);
+    setError("GitHub connection changed. Your menu photo is still here.");
+  });
+  const control = models.forOperation("menu");
   const menuItem = result?.item;
 
   const release = useCallback(() => {
@@ -33,22 +45,27 @@ export function MenuPhotoLookup({ disabled, selected, onSelect, onUseName }: Men
     release();
     attachment.current = next;
     setPhoto(next);
+    if (next) models.clearConsent(); else models.reset();
     setResult(undefined);
     setError(message);
     setReading(false);
   };
   const read = async () => {
     if (!photo || disabled || active.current) return;
+    const selection = control.take();
+    if (!selection) return;
     const controller = new AbortController();
     active.current = controller;
     setReading(true);
     setResult(undefined);
     setError(undefined);
+    setSource(selection);
     try {
-      const reply = await privateRequest<ReadMenuPhotoResponse>(route, { ...photo.imageUpload("POST"), signal: controller.signal });
+      const reply = await privateRequest<ReadMenuPhotoResponse>(route, { ...photo.imageUpload("POST"), inference: selection, signal: controller.signal });
       if (!controller.signal.aborted) setResult(reply);
     } catch (error) {
-      if (!controller.signal.aborted) setError(menuError(error));
+      if (!controller.signal.aborted) setError(selection.provider === "github-copilot" && error instanceof ApiError
+        ? copilotGuidance(error.code) ?? "GitHub could not read this menu. Your image is still here; you can also search by name." : menuError(error));
     } finally {
       if (active.current === controller) {
         active.current = null;
@@ -60,23 +77,26 @@ export function MenuPhotoLookup({ disabled, selected, onSelect, onUseName }: Men
     <View style={styles.group} role="group" accessibilityLabel="Read one printed menu item">
       <Caption>Crop to one readable menu item. Leave out other dishes and anything private.</Caption>
       <Caption>
-        The preview stays in this tab. Only Read menu photo sends it to your private NomNomCam server and its local vision model.
-        There’s no cloud processing. The app doesn’t save the photo or extracted text. Clear or close this lookup to remove the preview and results.
+        The preview stays in this tab. Only Read menu photo sends it to your private NomNomCam server.
+        {control.hosted ? " A hosted request sends a sanitized copy to the selected GitHub model." : " Reading uses the local model. There’s no cloud fallback."}
+        {" "}The app doesn’t save the photo or extracted text. Clear or close this lookup to remove the preview and results.
       </Caption>
       <PhotoPicker purpose="menu" hasPhoto={!!photo} disabled={disabled || reading}
         onClear={() => reset(null)} onChoose={(next, message) => message ? setError(message) : reset(next)} />
+      <ModelSettings control={control} disabled={disabled || reading} />
       {photo && (
         <>
           <PhotoPreview key={photo.previewUrl} purpose="menu" photo={photo} compact={false}
             onError={() => reset(null, "This menu photo could not be previewed. Choose another.")} />
           <ActionGroup>
-            <Action disabled={disabled || reading} onPress={() => void read()}>Read menu photo</Action>
+            <Action disabled={disabled || reading || !control.ready} onPress={() => control.request(() => void read())}>Read menu photo</Action>
             {reading && <Action variant="secondary" disabled={disabled} onPress={() => reset(null)}>Cancel reading and clear photo</Action>}
           </ActionGroup>
         </>
       )}
-      {reading && <Message>Reading menu text locally…</Message>}
+      {reading && <Message>{source?.provider === "github-copilot" ? "Reading menu text with GitHub Copilot…" : "Reading menu text locally…"}</Message>}
       {error && <Message error>{error}</Message>}
+      {result && source && <Caption>{`Menu reading · ${selectionLabel(source)}`}</Caption>}
       {result && (menuItem ? (
         <View style={styles.group}>
           <Message>Read from the menu: {menuItem.name}</Message>

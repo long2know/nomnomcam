@@ -13,7 +13,9 @@ The [photo and chat beta](docs/photo-edit-w5.md) adds **Use a photo** and **Chat
 about this meal** to the signed-in editor. Analyze a selected photo or ask about one
 saved row, review the proposal, and choose whether to apply it to the draft.
 **Log meal** or **Save correction** is separate and explicit. AI is off by
-default; the opt-in provider is local Ollama only, with no cloud fallback.
+default. Configured Ollama remains local by default; a connected account can
+[explicitly select GitHub Copilot](docs/inference-w4.md#optional-github-copilot) when the operator enables it.
+There is no automatic cloud or local fallback.
 The selected photo and its review stay in the open editor tab; analysis is
 transient and chat transcripts are not stored. To revisit a photo, check
 **Keep photo with logged meal** and choose **Log meal**, or attach it from a
@@ -150,8 +152,8 @@ depends on SMTP or inference.
 - Errors under `/api` are `application/problem+json` with `status`, `code`
   and `requestId`; the latter matches the response's `X-Request-ID` header.
   An unknown API route is an HTTP 404, never an HTML shell.
-- `GET /api/v1/inference/availability` reports the two local routes'
-  readiness. `POST /api/v1/drafts/{draftId}/analyze` accepts a photo and
+- `GET /api/v1/inference/availability` reports photo and chat readiness for
+  the requested provider. `POST /api/v1/drafts/{draftId}/analyze` accepts a photo and
   base revision and returns a [photo proposal](contracts/schemas/photo-proposal.v1.schema.json)
   or clarification. `POST /api/v1/drafts/{draftId}/chat` accepts a revision
   and short edit request and returns an [edit proposal](contracts/schemas/edit-proposal.v1.schema.json)

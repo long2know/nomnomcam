@@ -37,7 +37,8 @@ internal static partial class InferenceEndpoints
                 ReadOnlyMemory<byte> photo;
                 using (var upload = await ReadInput(http, limits.Upload, deadline, disconnected, PhotoUpload.ReadSingleImage))
                     photo = upload.Sanitize(deadline);
-                return ((provider, profile, ct) => provider.ReadRecipePhoto(profile, photo, ct), null);
+                return ((provider, profile, ct) => provider.ReadRecipePhoto(profile, photo, ct),
+                    prompts => prompts.ReadRecipePhoto(photo), null);
             });
 
     private static Task<IResult> ReadRecipeText(HttpContext http, InferenceRuntime runtime, InferenceAdmission admission,
@@ -51,41 +52,47 @@ internal static partial class InferenceEndpoints
                     input.Text.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')))
                     throw new DiaryFailure(400, "invalid_request", "Send one recipe as plain text of at most 3,000 characters.");
                 var text = input.Text.Trim();
-                return ((provider, profile, ct) => provider.ReadRecipeText(profile, text, ct), text);
+                return ((provider, profile, ct) => provider.ReadRecipeText(profile, text, ct),
+                    prompts => prompts.ReadRecipeText(text), text);
             });
 
     private static Task<IResult> ForRecipe(HttpContext http, InferenceRoute route, InferenceRuntime runtime,
         InferenceAdmission admission, ProposalContracts contracts, TimeSpan limit,
         Func<CancellationToken, CancellationToken,
-            Task<(Func<IRecipeInference, OllamaProfile, CancellationToken, Task<string>> Generate, string? Text)>> readInput) =>
+            Task<(Func<IRecipeInference, OllamaProfile, CancellationToken, Task<string>> Generate,
+                Func<InferencePrompts, InferencePrompt> Prompt, string? Text)>> readInput) =>
         DiaryEndpoints.Handle(http, async (owner, disconnected) =>
         {
             RejectQuery(http);
+            var selection = InferenceSelection.Read(http.Request.Headers);
             using var deadline = Deadline(disconnected, limit);
             try
             {
-                runtime.RequireConfigured(route);
+                runtime.RequireConfigured(route, selection);
                 using var lease = await admission.Enter(owner, route, deadline.Token);
-                var (generate, text) = await readInput(deadline.Token, disconnected);
-                return await runtime.Run(route, http.TraceIdentifier,
+                var (generate, prompt, text) = await readInput(deadline.Token, disconnected);
+                await using var hosted = await runtime.Open(route, selection, http.RequestServices, owner, deadline.Token);
+                return await runtime.Run(route, http.TraceIdentifier, selection, hosted,
                     (provider, profile, ct) => provider is IRecipeInference recipe
                         ? generate(recipe, profile, ct) : throw new InferenceFailure(InferenceReason.Unavailable),
+                    prompt,
                     (output, ct) => Task.FromResult(Results.Ok(ValidateRecipeExtraction(contracts.Version(route),
                         contracts.Read<RecipeExtractionV1>(route, output), text, ct))),
                     deadline.Token, disconnected);
             }
             catch (InferenceFailure error) when (error.Reason == InferenceReason.InvalidOutput)
             {
-                throw new DiaryFailure(502, "ai_invalid_output",
-                    "The local model did not return usable recipe facts. Try one clear ingredient list or enter the ingredients yourself.");
+                throw new DiaryFailure(502, "ai_invalid_output", selection is null ?
+                    "The local model did not return usable recipe facts. Try one clear ingredient list or enter the ingredients yourself." :
+                    "The selected GitHub Copilot model did not return usable recipe facts. Try one clear ingredient list or enter the ingredients yourself.");
             }
             catch (InferenceFailure error)
             {
-                throw Problem(http, error.Reason);
+                throw Problem(http, error.Reason, hosted: selection is not null);
             }
             catch (OperationCanceledException) when (!disconnected.IsCancellationRequested)
             {
-                throw Problem(http, InferenceReason.Timeout);
+                throw Problem(http, InferenceReason.Timeout, hosted: selection is not null);
             }
         });
 

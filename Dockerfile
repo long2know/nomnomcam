@@ -24,8 +24,14 @@ COPY contracts/ contracts/
 COPY --from=web /src/apps/client/dist/ src/NomNomCam.Api/wwwroot/
 RUN dotnet publish src/NomNomCam.Api/NomNomCam.Api.csproj -c Release --no-restore -o /out /p:UseAppHost=false && \
     case "${TARGETARCH:-amd64}" in amd64) rid=linux-x64 ;; arm64) rid=linux-arm64 ;; *) exit 1 ;; esac && \
-    test -f "/out/runtimes/$rid/native/libSkiaSharp.so" && \
-    test -f "/out/runtimes/$rid/native/libonnxruntime.so" && \
+    native="/out/runtimes/$rid/native" && \
+    test -f "$native/libSkiaSharp.so" && \
+    test -f "$native/libonnxruntime.so" && \
+    test -s "$native/libcopilot_runtime.so" && \
+    test -s "/out/Licenses/Microsoft.Copilot.SDK-LICENSE.txt" && \
+    test -s "/out/Licenses/GitHub.Copilot.Runtime-LICENSE.md" && \
+    test -s "$native/Unicode.LICENSE.txt" && \
+    rm -f "$native/copilot" "$native/copilot-runtime" "$native/copilot-launcher" "$native/runtime.node" && \
     find /out/runtimes -mindepth 1 -maxdepth 1 -type d ! -name "$rid" -exec rm -rf {} +
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.15-noble@sha256:446dbac5f41166b69462c29c109999b5bfc893993c4fe112cfe4a25e953272c5
@@ -38,6 +44,7 @@ LABEL org.opencontainers.image.title="NomNomCam" \
       org.opencontainers.image.revision="${REVISION}"
 ENV BASE_URL="${BASE_URL}" \
     ASPNETCORE_HTTP_PORTS=8080 \
+    COPILOT_TELEMETRY_DISABLED=true \
     NomNomCam__DataDirectory=/data \
     DOTNET_EnableDiagnostics=0
 WORKDIR /app
@@ -45,5 +52,6 @@ RUN install -d -m 0700 -o "$APP_UID" -g "$APP_UID" /data /data/keys
 COPY --from=publish /out/ ./
 USER $APP_UID
 RUN dotnet NomNomCam.Api.dll --photo-encoder-probe
+RUN dotnet NomNomCam.Api.dll --copilot-runtime-probe
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "NomNomCam.Api.dll"]

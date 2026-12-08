@@ -17,32 +17,36 @@ internal static partial class InferenceEndpoints
     {
         const InferenceRoute route = InferenceRoute.ReadMenuPhoto;
         RejectQuery(http);
+        var selection = InferenceSelection.Read(http.Request.Headers);
         using var deadline = Deadline(disconnected, limits.Photo);
         try
         {
-            runtime.RequireConfigured(route);
+            runtime.RequireConfigured(route, selection);
             using var lease = await admission.Enter(owner, route, deadline.Token);
+            await using var hosted = await runtime.Open(route, selection, http.RequestServices, owner, deadline.Token);
             ReadOnlyMemory<byte> photo;
             using (var upload = await ReadInput(http, limits.Upload, deadline.Token, disconnected, PhotoUpload.ReadSingleImage))
                 photo = upload.Sanitize(deadline.Token);
-            return await runtime.Run(route, http.TraceIdentifier,
+            return await runtime.Run(route, http.TraceIdentifier, selection, hosted,
                 (provider, profile, ct) => provider.ReadMenuPhoto(profile, photo, ct),
+                prompts => prompts.ReadMenuPhoto(photo),
                 (output, _) => Task.FromResult(Results.Ok(Lookup(contracts.Version(route),
                     contracts.Read<MenuExtractionV1>(route, output)))),
                 deadline.Token, disconnected);
         }
         catch (InferenceFailure error) when (error.Reason == InferenceReason.InvalidOutput)
         {
-            throw new DiaryFailure(502, "ai_invalid_output",
-                "The local model did not return usable menu text. Try a clear photo of one item, or search for the food by name.");
+            throw new DiaryFailure(502, "ai_invalid_output", selection is null ?
+                "The local model did not return usable menu text. Try a clear photo of one item, or search for the food by name." :
+                "The selected GitHub Copilot model did not return usable menu text. Try a clear photo of one item, or search for the food by name.");
         }
         catch (InferenceFailure error)
         {
-            throw Problem(http, error.Reason);
+            throw Problem(http, error.Reason, hosted: selection is not null);
         }
         catch (OperationCanceledException) when (!disconnected.IsCancellationRequested)
         {
-            throw Problem(http, InferenceReason.Timeout);
+            throw Problem(http, InferenceReason.Timeout, hosted: selection is not null);
         }
     });
 

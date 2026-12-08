@@ -24,6 +24,7 @@ fi
 docker info --format '{{.ServerVersion}}' > /dev/null || fail 'A local Docker Engine is required.'
 [[ $(docker image inspect --format '{{.Id}}' -- "$W6_CANDIDATE_IMAGE") == "$W6_CANDIDATE_ID" ]] ||
   fail 'The loaded image reference is not the qualified OCI configuration.'
+bash tools/w6/copilot-runtime-probe.sh "$W6_CANDIDATE_ID"
 for tool in jq openssl certutil unshare setpriv; do
   command -v "$tool" > /dev/null || fail "Missing runner tool: $tool."
 done
@@ -38,6 +39,7 @@ export TMPDIR="$run/tmp"
 export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
 unset NODE_TLS_REJECT_UNAUTHORIZED NODE_OPTIONS W3_SCREENSHOTS W0_BROWSER CHROMIUM_PATH CURL_CA_BUNDLE SSL_CERT_FILE SSL_CERT_DIR
 unset NOMNOMCAM_{PRODUCTION_IMAGE,PULL_POLICY,UID,GID,HOST_PORT,BASE_URL,ACCOUNTS_ENABLED}
+unset NOMNOMCAM_COPILOT_{ENABLED,CLIENT_ID} NomNomCam__Copilot__{Enabled,ClientId}
 unset NOMNOMCAM_SMTP_{ENABLED,HOST,PORT,SECURITY,USERNAME,PASSWORD,FROM}
 unset NomNomCam__Smtp__{Enabled,Host,Port,Security,Username,Password,From}
 base=(docker compose --env-file "$run/fixture.env" -p "$project" -f compose.production.yaml)
@@ -120,6 +122,7 @@ check_rendered_ports() {
     $app.environment.BASE_URL == "/nomnomcam" and
     $app.environment.NomNomCam__BehindHttpsProxy == "true" and
     $app.environment.NomNomCam__Accounts__Enabled == "true" and
+    $app.environment.NomNomCam__Copilot__Enabled == "false" and $app.environment.NomNomCam__Copilot__ClientId == "" and
     $app.environment.NomNomCam__Smtp__Enabled == "true" and $app.environment.NomNomCam__Smtp__Security == "starttls" and
     ($app.environment.NomNomCam__AI__Enabled // "false") == "false" and
     $app.cap_drop == ["ALL"] and ($app.security_opt | index("no-new-privileges:true")) != null and
@@ -188,6 +191,10 @@ test "$(awk '/^Gid:/ {print $2, $3, $4, $5}' /proc/1/status)" = "1000 1000 1000 
 test "$(awk '/^CapEff:/ {print $2}' /proc/1/status)" = 0000000000000000
 test "$(awk '/^CapBnd:/ {print $2}' /proc/1/status)" = 0000000000000000
 test "$(awk '/^NoNewPrivs:/ {print $2}' /proc/1/status)" = 1
+for wrapper in copilot copilot-runtime copilot-launcher runtime.node; do
+  path="/app/runtimes/linux-x64/native/$wrapper"
+  test ! -e "$path" && test ! -L "$path" || exit 1
+done
 test -d /data
 test ! -L /data
 test -d /data/keys
@@ -302,9 +309,10 @@ for engine in "${engines[@]}"; do
     "$(command -v node)" --test --test-reporter=tap apps/client/test/web.test.mjs apps/client/test/diary.test.mjs \
     > "$run/browser.log" 2>&1 || browser_failure 'guest/private browser suite failed'
   if ! grep -Eq '^ok [0-9]+ - the exported guest notebook is responsive, keyboard-accessible, and read-only$' "$run/browser.log" ||
+     ! grep -Eq '^ok [0-9]+ - the mounted Account shows the private GitHub approval, cancel, connect, and disconnect states$' "$run/browser.log" ||
      ! grep -Eq '^ok [0-9]+ - the private browser diary drafts, logs, corrects and deletes against the real API$' "$run/browser.log" ||
      ! grep -Fxq '# skipped 0' "$run/browser.log"; then
-    browser_failure 'did not complete both live app browser suites'
+    browser_failure 'did not complete the mounted guest, Account and private diary cases'
   fi
   printf 'Mounted guest and private diary passed in %s.\n' "$engine"
   inspect_lookup_key
@@ -339,6 +347,11 @@ stop_app
 # shellcheck disable=SC2024 # Only tar's read needs privilege; the archive belongs to the runner.
 sudo -n tar --create --numeric-owner --file=- --directory="$DOCKER_DATA/nomnomcam" data > "$run/snapshot.tar"
 sudo -n python3 -B tools/w6/storage.py snapshot "$DOCKER_DATA/nomnomcam" "$run" "$W6_MANIFEST_DIGEST" "$W6_CANDIDATE_ID"
+
+node_id=$(docker inspect --format '{{.Image}}' "$("${runtime[@]}" ps -q proxy)")
+mkdir -m 0700 -- "$run/offline-cli"
+env -i PATH="$PATH" HOME="$run/offline-cli" DOCKER_CONFIG="$run/offline-cli" DOCKER_HOST="$endpoint" \
+  W6_CANDIDATE_ID="$W6_CANDIDATE_ID" bash tools/w6/offline-inference.sh "$run" "$node_id"
 
 restart_app 'The original bind did not become healthy for the later deletion.'
 node tools/w6/production-probe.mjs delete-after-backup "$run"

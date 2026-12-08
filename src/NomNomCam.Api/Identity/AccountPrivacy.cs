@@ -23,13 +23,21 @@ internal static class AccountPrivacy
                 .SetProperty(row => row.AccountId, (string?)null)
                 .SetProperty(row => row.SessionId, (string?)null)
                 .SetProperty(row => row.CodeDigest, (byte[]?)null), cancellationToken);
-        await account.ExecuteDeleteAsync(cancellationToken); // Sessions and diary data cascade.
+        await account.ExecuteDeleteAsync(cancellationToken); // Sessions, Copilot authorization and diary data cascade.
     }
 
-    internal static Task<int> PruneAsync(IdentityDbContext db, TimeProvider time, CancellationToken cancellationToken)
+    internal static async Task PruneAsync(IdentityDbContext db, TimeProvider time, CancellationToken cancellationToken)
     {
-        var cutoff = time.GetUtcNow().ToUnixTimeMilliseconds() - Retention;
-        return db.Deletions.Where(row => row.DeletedAtUnixMs <= cutoff).ExecuteDeleteAsync(cancellationToken);
+        var now = time.GetUtcNow().ToUnixTimeMilliseconds();
+        await db.Deletions.Where(row => row.DeletedAtUnixMs <= now - Retention).ExecuteDeleteAsync(cancellationToken);
+        await db.CopilotDeviceAuthorizations.Where(row => row.ExpiresAt <= now).ExecuteDeleteAsync(cancellationToken);
+        await db.CopilotConnections
+            .Where(row => row.ProtectedAccess != null && row.AccessExpiresAt <= now && row.RefreshExpiresAt <= now)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(row => row.ProtectedAccess, (string?)null)
+                .SetProperty(row => row.ProtectedRefresh, (string?)null)
+                .SetProperty(row => row.ReconnectReason, "connection_expired")
+                .SetProperty(row => row.Revision, Guid.NewGuid().ToString("N")), cancellationToken);
     }
 }
 

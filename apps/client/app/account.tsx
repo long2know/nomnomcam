@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { AccountCode, useAccountTask } from "../src/account-code";
+import { CopilotConnectionSettings } from "../src/copilot-connection";
 import { diaryHref, mealPhotoIntent } from "../src/diary-routes";
 import { Field } from "../src/fields";
 import { useSession } from "../src/session";
@@ -105,10 +106,11 @@ function AccountSettings({ timeZone, canSendCode, wantsPhoto }: { timeZone: stri
           </Card>
           <Card>
             <Heading level={2}>Photo and edit privacy</Heading>
-            <Body>Suggestions are optional. Analyze sends the photo to the notebook’s local model without keeping it. There is no cloud fallback.</Body>
+            <Body>Suggestions are optional. By default, Analyze sends the photo to this notebook’s local Ollama model without keeping it. There is no automatic cloud fallback. If you choose and confirm GitHub Copilot, GitHub receives only the data listed for that action.</Body>
             <Body>Photos aren’t kept by default. If you choose Keep photo with logged meal and then Log meal, or save a photo on a confirmed meal, your private server keeps a sanitized copy. You can remove it from meal detail.</Body>
             <Body>Chat shows recent messages only in the open editor. Each request uses your saved draft and new note, not the photo or earlier messages. Only the changes you apply or enter by hand are saved in the draft. Your diary changes only when you log the meal or save a correction.</Body>
           </Card>
+          <CopilotConnectionSettings disabled={pending || deleting} />
           <Card>
             <Heading level={2}>Delete account</Heading>
             <Body>Deletion permanently removes your diary and signs out all devices. A fresh code must verify your account email first.</Body>

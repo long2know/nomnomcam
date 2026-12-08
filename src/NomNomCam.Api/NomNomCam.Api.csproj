@@ -2,6 +2,7 @@
   <ItemGroup>
     <PackageReference Include="JsonSchema.Net" Version="[8.0.5]" />
     <PackageReference Include="MailKit" Version="[4.18.2]" />
+    <PackageReference Include="Microsoft.Copilot.SDK" Version="[2.0.9]" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="[10.0.15]" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="[1.24.4]" GeneratePathProperty="true" />
     <PackageReference Include="SkiaSharp" Version="[4.159.0]" />
@@ -13,6 +14,7 @@
     <Content Include="../../contracts/openapi.v1.json" Link="contracts/openapi.v1.json"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="../../contracts/schemas/photo-proposal.v1.schema.json" LogicalName="photo-proposal.v1" />
+    <EmbeddedResource Include="../../contracts/schemas/comparison-review.v1.schema.json" LogicalName="comparison-review.v1" />
     <EmbeddedResource Include="../../contracts/schemas/edit-proposal.v1.schema.json" LogicalName="edit-proposal.v1" />
     <EmbeddedResource Include="../../contracts/schemas/menu-extraction.v1.schema.json" LogicalName="menu-extraction.v1" />
     <EmbeddedResource Include="../../contracts/schemas/recipe-extraction.v1.schema.json" LogicalName="recipe-extraction.v1" />
@@ -22,7 +24,20 @@
              CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(PkgMicrosoft_ML_OnnxRuntime)/ThirdPartyNotices.txt" Link="Models/ONNXRuntime-ThirdPartyNotices.txt"
              CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Licenses/Microsoft.Copilot.SDK-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="IncludeCopilotRuntimeLicense" AfterTargets="ComputeFilesToPublish">
+    <!-- Microsoft.Copilot.SDK 2.0.9 extracts this license from the verified release but excludes it from publish. -->
+    <PropertyGroup>
+      <CopilotRuntimeLicense>$(IntermediateOutputPath)copilot-cli/$(CopilotCliVersion)/$(_CopilotPlatform)/LICENSE.md</CopilotRuntimeLicense>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(CopilotRuntimeLicense)')" Text="The pinned Copilot runtime's supplied LICENSE.md is missing." />
+    <ItemGroup>
+      <ResolvedFileToPublish Include="$(CopilotRuntimeLicense)"
+                             RelativePath="Licenses/GitHub.Copilot.Runtime-LICENSE.md"
+                             CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
   <Target Name="VerifyPhotoEncoder" BeforeTargets="PrepareForBuild;ComputeFilesToPublish">
     <GetFileHash Files="$(MSBuildProjectDirectory)/Models/dinov2-small-int8.onnx">
       <Output TaskParameter="Hash" PropertyName="PhotoEncoderHash" />

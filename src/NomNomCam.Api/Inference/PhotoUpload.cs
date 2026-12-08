@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.Net.Http.Headers;
@@ -10,34 +11,48 @@ using SkiaSharp;
 
 namespace NomNomCam.Api.Inference;
 
-internal sealed class PhotoUpload(int? baseRevision, string mediaType, MemoryStream data) : IDisposable
+internal sealed class PhotoUpload(int? baseRevision, string mediaType, MemoryStream data,
+    ChatSourceProposal? candidateA = null, ChatSourceProposal? candidateB = null) : IDisposable
 {
     internal const int MaxImageBytes = 10 * 1024 * 1024;
     internal const int MaxRequestBytes = MaxImageBytes + 8 * 1024;
+    internal const int MaxComparisonBytes = MaxRequestBytes + 2 * DiaryEndpoints.MaxBodyBytes;
     internal const int LongEdge = 1600;
     private const long MaxPixels = 24_000_000;
 
     internal int BaseRevision => baseRevision ?? throw new InvalidOperationException("This upload has no draft revision.");
+    internal (ChatSourceProposal A, ChatSourceProposal B) Candidates => candidateA is not null && candidateB is not null
+        ? (candidateA, candidateB) : throw new InvalidOperationException("This upload has no comparison pair.");
 
     internal static Task<PhotoUpload> Read(HttpRequest request, CancellationToken cancellation) =>
-        Read(request, requiresRevision: true, cancellation);
+        Read(request, UploadKind.Draft, cancellation);
 
     internal static Task<PhotoUpload> ReadSingleImage(HttpRequest request, CancellationToken cancellation) =>
-        Read(request, requiresRevision: false, cancellation);
+        Read(request, UploadKind.Image, cancellation);
 
-    private static async Task<PhotoUpload> Read(HttpRequest request, bool requiresRevision, CancellationToken cancellation)
+    internal static Task<PhotoUpload> ReadComparison(HttpRequest request, CancellationToken cancellation) =>
+        Read(request, UploadKind.Comparison, cancellation);
+
+    private enum UploadKind { Draft, Image, Comparison }
+
+    private static async Task<PhotoUpload> Read(HttpRequest request, UploadKind kind, CancellationToken cancellation)
     {
-        BoundBody(request, MaxRequestBytes);
+        var requiresRevision = kind != UploadKind.Image;
+        var comparison = kind == UploadKind.Comparison;
+        BoundBody(request, comparison ? MaxComparisonBytes : MaxRequestBytes);
         if (!MediaTypeHeaderValue.TryParse(request.ContentType, out var type) ||
             !type.MediaType.Equals("multipart/form-data", StringComparison.OrdinalIgnoreCase))
-            throw new DiaryFailure(415, "unsupported_media_type", requiresRevision
+            throw new DiaryFailure(415, "unsupported_media_type", comparison
+                ? "Send image, baseRevision, candidateA and candidateB as multipart/form-data." : requiresRevision
                 ? "Send one image and baseRevision as multipart/form-data." : "Send one image as multipart/form-data.");
         var boundary = HeaderUtilities.RemoveQuotes(type.Boundary).Value;
         if (boundary is not { Length: > 0 and <= 70 } ||
             boundary.Any(c => !char.IsAsciiLetterOrDigit(c) && !"'+_,-./:=?()".Contains(c)))
             throw InvalidMultipart();
 
-        var reader = new MultipartReader(boundary, request.Body)
+        // Also bound chunked comparison bodies (including multipart framing) on hosts without Kestrel's feature.
+        using var limited = comparison && request.ContentLength is null ? new LimitedBody(request.Body, MaxComparisonBytes) : null;
+        var reader = new MultipartReader(boundary, limited ?? request.Body)
         {
             HeadersCountLimit = 3,
             HeadersLengthLimit = 2048
@@ -45,6 +60,7 @@ internal sealed class PhotoUpload(int? baseRevision, string mediaType, MemoryStr
         MemoryStream? data = null;
         string? mediaType = null;
         int? revision = null;
+        ChatSourceProposal? a = null, b = null;
         try
         {
             while (await reader.ReadNextSectionAsync(cancellation) is { } section)
@@ -66,6 +82,10 @@ internal sealed class PhotoUpload(int? baseRevision, string mediaType, MemoryStr
                         throw InvalidMultipart();
                     revision = value;
                 }
+                else if (comparison && !file && name == "candidateA" && a is null)
+                    a = await ReadCandidate(section, cancellation);
+                else if (comparison && !file && name == "candidateB" && b is null)
+                    b = await ReadCandidate(section, cancellation);
                 else if (name == "image" && file && data is null)
                 {
                     if (!MediaTypeHeaderValue.TryParse(section.ContentType, out var imageType) || imageType.Parameters.Count != 0 ||
@@ -80,9 +100,9 @@ internal sealed class PhotoUpload(int? baseRevision, string mediaType, MemoryStr
                     throw InvalidMultipart();
             }
 
-            if (data is null || requiresRevision && revision is null)
+            if (data is null || requiresRevision && revision is null || comparison && (a is null || b is null))
                 throw InvalidMultipart();
-            var result = new PhotoUpload(revision, mediaType!, data);
+            var result = new PhotoUpload(revision, mediaType!, data, a, b);
             data = null;
             return result;
         }
@@ -101,8 +121,61 @@ internal sealed class PhotoUpload(int? baseRevision, string mediaType, MemoryStr
                 DisposeData(data);
         }
 
-        DiaryFailure InvalidMultipart() => new(400, "invalid_multipart", requiresRevision
+        DiaryFailure InvalidMultipart() => new(400, "invalid_multipart", comparison
+            ? "Send one image, one positive baseRevision, and candidateA and candidateB as signed proposal JSON fields." : requiresRevision
             ? "Send exactly one image file and one positive baseRevision." : "Send exactly one image file.");
+    }
+
+    private static async Task<ChatSourceProposal> ReadCandidate(MultipartSection section, CancellationToken cancellation)
+    {
+        static DiaryFailure Invalid() => new(400, "invalid_multipart", "Supply the unchanged document and proposalToken as a UTF-8 JSON text field.");
+        if (section.ContentType is { } type && (!MediaTypeHeaderValue.TryParse(type, out var parsed) ||
+            parsed.MediaType.Value?.ToLowerInvariant() is not ("text/plain" or "application/json") ||
+            parsed.Parameters.Count > 1 || parsed.Parameters.Any(p => !p.Name.Equals("charset", StringComparison.OrdinalIgnoreCase) ||
+                !HeaderUtilities.RemoveQuotes(p.Value).Equals("utf-8", StringComparison.OrdinalIgnoreCase))))
+            throw Invalid();
+        using var bytes = new MemoryStream();
+        try
+        {
+            if (!await BoundedRead.Copy(section.Body, bytes, DiaryEndpoints.MaxBodyBytes, cancellation))
+                throw new DiaryFailure(413, "request_too_large", "Each signed candidate is limited to 256 KiB.");
+            return JsonSerializer.Deserialize<ChatSourceProposal>(
+                bytes.GetBuffer().AsSpan(0, (int)bytes.Length), ProposalContracts.StrictJson) ?? throw Invalid();
+        }
+        catch (JsonException)
+        {
+            throw Invalid();
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(bytes.GetBuffer().AsSpan(0, (int)bytes.Length));
+        }
+    }
+
+    private sealed class LimitedBody(Stream source, int remaining) : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count) => Count(source.Read(buffer, offset, Math.Min(count, remaining + 1)));
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken ct) =>
+            ReadAsync(buffer.AsMemory(offset, count), ct).AsTask();
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default) =>
+            Count(await source.ReadAsync(buffer[..Math.Min(buffer.Length, remaining + 1)], ct));
+
+        private int Count(int read)
+        {
+            if (read > remaining)
+                throw new DiaryFailure(413, "request_too_large", "The comparison exceeds the multipart request limit.");
+            remaining -= read;
+            return read;
+        }
     }
 
     internal ReadOnlyMemory<byte> Sanitize(CancellationToken cancellation) => Sanitize(cancellation, int.MaxValue);

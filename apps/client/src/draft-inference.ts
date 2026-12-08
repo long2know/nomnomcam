@@ -3,20 +3,24 @@ import type { MealSnapshot } from "./draft-chat";
 import { DraftInputError } from "./draft-editor-state";
 import type {
   AnalyzeDiaryDraftPhotoResponse, DiaryDocumentV1, DiaryDraftV1, DraftChatInputV1, GetInferenceAvailabilityResponse,
-  InferenceQuestionV1, ProposeDiaryDraftEditResponse, UpdateDiaryDraftData, UpdateDiaryDraftResponse,
+  InferenceQuestionV1, PhotoComparisonSourceV1, ProposeDiaryDraftEditResponse, ReviewDraftComparisonResponse, UpdateDiaryDraftData, UpdateDiaryDraftResponse,
 } from "./generated/types.gen";
 import type { PhotoAttachment } from "./photo-picker";
+import { comparisonRetryAt, copilotGuidance, localModel, retryMatches, sameModel, type ComparisonAttempt, type InferenceSelection } from "./inference-selection";
+import { useModelSettings } from "./model-settings";
 import { useSession } from "./session";
 import { ApiError } from "./web-api";
 
 export type InferenceTool = "photo" | "chat";
-type RequestKind = InferenceTool | "availability" | "apply";
+type RequestKind = InferenceTool | "second" | "reviewer" | "availability" | "apply";
 type Reply = AnalyzeDiaryDraftPhotoResponse | ProposeDiaryDraftEditResponse;
-export type DraftAnswer<T extends Reply = Reply> = { draftId: string; reply: T };
+export type DraftAnswer<T extends Reply = Reply> = { draftId: string; reply: T; selection: InferenceSelection };
 export type ChatAnswer = DraftAnswer<ProposeDiaryDraftEditResponse> & {
   validUntil: number;
   before: DiaryDocumentV1;
   basis: InferenceTool | "saved";
+  fromPhoto: boolean;
+  fromHosted: boolean;
 };
 export type PhotoAnswer = DraftAnswer<AnalyzeDiaryDraftPhotoResponse> & {
   baseItemCount: number;
@@ -24,10 +28,16 @@ export type PhotoAnswer = DraftAnswer<AnalyzeDiaryDraftPhotoResponse> & {
   state: "pending" | "applied" | "dismissed" | "superseded" | "stale";
 };
 type ChatBasis = ChatAnswer | PhotoAnswer;
-type Notice = { tool: InferenceTool; text: string; error?: boolean };
+type ComparisonSlot = "second" | "reviewer";
+type PhotoReviews = {
+  candidates: PhotoAnswer[]; selected: number; attempts: Partial<Record<ComparisonSlot, ComparisonAttempt>>;
+  advisory?: { selection: InferenceSelection; result: ReviewDraftComparisonResponse };
+};
+const emptyReviews: PhotoReviews = { candidates: [], selected: 0, attempts: {} };
+type Notice = { tool: InferenceTool | "all"; text: string; error?: boolean };
 type ChatMessage = { id: number } & (
   | { speaker: "you"; text: string }
-  | { speaker: "assistant"; text?: string; question?: InferenceQuestionV1; snapshot?: MealSnapshot; breakdown?: boolean }
+  | { speaker: "assistant"; text?: string; selection?: InferenceSelection; question?: InferenceQuestionV1; snapshot?: MealSnapshot; breakdown?: boolean }
 );
 type ChatEntry = Omit<Extract<ChatMessage, { speaker: "you" }>, "id"> | Omit<Extract<ChatMessage, { speaker: "assistant" }>, "id">;
 const recentMessageLimit = 12;
@@ -61,18 +71,43 @@ export function answersForDraft(inference: {
 
 export function useDraftInference() {
   const { privateRequest } = useSession();
-  const active = useRef<{ kind: RequestKind; tool: InferenceTool; controller: AbortController } | null>(null);
+  const active = useRef<{ kind: RequestKind; tool: InferenceTool; controller: AbortController; hosted: boolean; attempt?: ComparisonAttempt } | null>(null);
   const attachment = useRef<PhotoAttachment | null>(null);
   const messageId = useRef(0);
   const [working, setWorking] = useState<RequestKind | null>(null);
   const [availability, setAvailability] = useState<GetInferenceAvailabilityResponse>();
   const [photo, setPhoto] = useState<PhotoAttachment | null>(null);
-  const [photoAnswer, setPhotoAnswer] = useState<PhotoAnswer>();
+  const [reviews, setReviews] = useState<PhotoReviews>(emptyReviews);
+  const photoAnswer = reviews.candidates[reviews.selected];
   const [chatAnswer, setChatAnswer] = useState<ChatAnswer>();
   const [chatQuestion, setChatQuestion] = useState<DraftAnswer<ProposeDiaryDraftEditResponse>>();
   const [conversation, setConversation] = useState<ChatMessage[]>([]);
   const [notice, setNotice] = useState<Notice>();
   const [needsReload, setNeedsReload] = useState(false);
+  const [composerText, setComposerText] = useState("");
+  const hasUnsent = !!composerText.trim();
+
+  const stop = () => {
+    active.current?.controller.abort();
+    active.current = null;
+    setWorking(null);
+  };
+  const models = useModelSettings(() => {
+    const pending = active.current;
+    if (pending?.hosted) stop();
+    const revokeRetry = (a?: ComparisonAttempt) => a && { ...a, retryAt: undefined };
+    setReviews((r) => ({ ...r, advisory: undefined, attempts: { second: revokeRetry(r.attempts.second), reviewer: revokeRetry(r.attempts.reviewer) },
+      candidates: r.candidates.map((c) => c.selection.provider === "github-copilot" && c.state === "pending"
+      ? { ...c, state: "stale" } : c) }));
+    setChatAnswer((c) => c?.fromHosted ? undefined : c);
+    setChatQuestion(undefined);
+    const uncertain = pending?.kind === "apply" && pending.hosted;
+    if (uncertain) setNeedsReload(true);
+    setNotice({ tool: "all", text: uncertain ? "GitHub connection changed during Apply. Reload the draft to check the result." :
+      "GitHub connection changed. Check your model choice or reconnect in Account. Hosted reviews can’t be applied. No request was retried." });
+  });
+  const resetModels = models.reset;
+  const clearConsent = models.clearConsent;
 
   const dispose = useCallback(() => {
     active.current?.controller.abort();
@@ -84,42 +119,45 @@ export function useDraftInference() {
     dispose();
     setWorking(null);
     setPhoto(null);
-    setPhotoAnswer(undefined);
+    setReviews(emptyReviews);
     setChatAnswer(undefined);
     setChatQuestion(undefined);
     setConversation([]);
+    setComposerText("");
     setNotice(undefined);
-  }, [dispose]);
+    resetModels();
+  }, [dispose, resetModels]);
   useEffect(() => dispose, [dispose]);
   useEffect(() => {
-    if (photoAnswer?.state !== "pending" || !photoAnswer.validUntil) return;
+    const deadlines = reviews.candidates.flatMap((c) => c.state === "pending" && c.validUntil ? [c.validUntil] : []);
+    if (!deadlines.length) return;
     const timer = setTimeout(() => {
-      setPhotoAnswer((current) => current === photoAnswer ? { ...current, state: "stale" } : current);
+      setReviews((r) => ({ ...r, advisory: undefined, candidates: r.candidates.map((c) => c.state === "pending" && c.validUntil && c.validUntil <= Date.now()
+        ? { ...c, state: "stale" } : c) }));
+      clearConsent();
       if (!chatAnswer) setChatQuestion(undefined);
-    }, Math.max(0, photoAnswer.validUntil - Date.now()));
+    }, Math.max(0, Math.min(...deadlines) - Date.now()));
     return () => clearTimeout(timer);
-  }, [photoAnswer, chatAnswer]);
+  }, [reviews, chatAnswer, clearConsent]);
   useEffect(() => {
     if (!chatAnswer) return;
     const timer = setTimeout(() => {
       setChatAnswer((current) => current === chatAnswer ? undefined : current);
       setChatQuestion(undefined);
+      clearConsent("chat");
     }, Math.max(0, chatAnswer.validUntil - Date.now()));
     return () => clearTimeout(timer);
-  }, [chatAnswer]);
+  }, [chatAnswer, clearConsent]);
 
-  const stop = () => {
-    active.current?.controller.abort();
-    active.current = null;
-    setWorking(null);
-  };
   const replacePhoto = (next: PhotoAttachment | null) => {
-    if (active.current?.tool === "photo") stop();
+    if (active.current?.tool === "photo" || active.current?.kind === "chat") stop();
     attachment.current?.release();
     attachment.current = next;
     setPhoto(next);
-    setPhotoAnswer(undefined);
-    if (photoAnswer?.state === "pending" && photoAnswer.validUntil) setChatQuestion(undefined);
+    setReviews(emptyReviews);
+    if (next) models.clearConsent(); else models.reset();
+    if (chatAnswer?.fromPhoto) setChatAnswer(undefined);
+    setChatQuestion(undefined);
     setConversation((recent) => recent.filter((entry) => entry.speaker === "you" ||
       entry.snapshot?.source !== "photo" && entry.snapshot?.source !== "original-photo"));
     setNotice((current) => current?.tool === "photo" ? undefined : current);
@@ -129,8 +167,10 @@ export function useDraftInference() {
     setNotice((current) => current?.tool === "chat" ? undefined : current);
   };
   const settlePhoto = (state: Exclude<PhotoAnswer["state"], "pending">) =>
-    setPhotoAnswer((current) => current?.state === "pending" ? { ...current, state } : current);
+    setReviews((r) => ({ ...r, advisory: undefined, candidates: r.candidates.map((c, i) => c.state === "pending"
+      ? { ...c, state: state === "applied" && i !== r.selected ? "stale" : state } : c) }));
   const invalidateAnswers = () => {
+    clearConsent();
     settlePhoto("stale");
     setChatAnswer(undefined);
     setChatQuestion(undefined);
@@ -147,15 +187,25 @@ export function useDraftInference() {
     setChatQuestion(undefined);
     setNotice({ tool, text: "Review dismissed. The draft is unchanged." });
   };
+  const offerRetry = (slot: RequestKind, attempt: ComparisonAttempt | undefined, retryAt: number | undefined) => {
+    if ((slot !== "second" && slot !== "reviewer") || attempt?.count !== 1 || retryAt === undefined) return;
+    setReviews((r) => r.attempts[slot] !== attempt ? r :
+      { ...r, attempts: { ...r.attempts, [slot]: { ...attempt, retryAt } } });
+  };
   const cancel = () => {
     const tool = active.current?.tool;
-    if (!tool) return;
+    if (!tool || !active.current) return;
+    const { kind, attempt } = active.current;
+    offerRetry(kind, attempt, comparisonRetryAt("canceled"));
     stop();
-    setNotice({ tool, text: "Request canceled. No suggestions were applied." });
+    setNotice({ tool, text: kind === "second" ? "Second opinion canceled. Your first review is still here. The request may already have used credits."
+      : kind === "reviewer" ? "Reviewer canceled. Both candidates are still here. A hosted request may already have used credits."
+      : "Request canceled. No suggestions were applied." });
   };
   const invalidateDraft = () => {
+    models.clearConsent();
     const tool = active.current && active.current.kind !== "availability" ? active.current.tool :
-      chatAnswer || chatQuestion ? "chat" : photoAnswer?.state === "pending" ? "photo" : null;
+      chatAnswer || chatQuestion ? "chat" : reviews.candidates.some((c) => c.state === "pending") ? "photo" : null;
     if (!tool) return;
     stop();
     invalidateAnswers();
@@ -170,10 +220,17 @@ export function useDraftInference() {
     addChatMessages({ speaker: "you", text }, { speaker: "assistant", snapshot, breakdown: true });
     return true;
   };
-  const run = async (kind: RequestKind, tool: InferenceTool, work: (signal: AbortSignal) => Promise<void>) => {
+  const run = async (kind: RequestKind, tool: InferenceTool, work: (signal: AbortSignal) => Promise<void>, selection = localModel, hostedBasis = false) => {
     if (active.current) return false;
+    let attempt: ComparisonAttempt | undefined;
+    if (kind === "second" || kind === "reviewer") {
+      const prior = reviews.attempts[kind];
+      if (prior && (!retryMatches(prior, selection) || Date.now() < prior.retryAt)) return false;
+      attempt = { count: prior ? 2 : 1, selection };
+      setReviews((r) => ({ ...r, attempts: { ...r.attempts, [kind]: attempt } }));
+    }
     const controller = new AbortController();
-    active.current = { kind, tool, controller };
+    active.current = { kind, tool, controller, hosted: hostedBasis || selection.provider === "github-copilot", attempt };
     const { signal } = controller;
     setWorking(kind);
     setNotice(undefined);
@@ -183,15 +240,16 @@ export function useDraftInference() {
     } catch (error) {
       if (signal.aborted) return false;
       const needsFreshDraft = error instanceof ApiError && (
-        error.code === "draft_revision_conflict" || kind !== "availability" && error.status === 404 ||
+        error.code === "draft_revision_conflict" || kind !== "availability" && kind !== "reviewer" && error.status === 404 ||
         kind === "apply" && (error.status === 0 || error.status >= 500));
       if (needsFreshDraft) {
         invalidateAnswers();
         setNeedsReload(true);
-      }
+      } else if (kind === "reviewer" && error instanceof ApiError && error.code === "invalid_proposal_token") invalidateAnswers();
+      else if (error instanceof ApiError) offerRetry(kind, attempt, comparisonRetryAt(error));
       setNotice({ tool, text: needsFreshDraft
         ? "Reload the saved draft before trying again. Your manual fields are still here."
-        : inferenceError(error, kind), error: true });
+        : `${kind === "second" ? "No second review was added. " : kind === "reviewer" ? "No advisory was added. " : ""}${inferenceError(error, kind, selection)}`, error: true });
       return false;
     } finally {
       if (active.current?.controller === controller) {
@@ -217,37 +275,91 @@ export function useDraftInference() {
     setAvailability(undefined);
     await readAvailability(signal);
   });
-  const analyze = (prepare: (signal: AbortSignal) => Promise<DiaryDraftV1>) => {
+  const analyze = (basis: ((signal: AbortSignal) => Promise<DiaryDraftV1>) | DiaryDraftV1) => {
+    const secondDraft = typeof basis === "function" ? undefined : basis;
     const selected = attachment.current;
-    if (!selected) return;
-    return run("photo", "photo", async (signal) => {
-      if (!(availability ?? await readAvailability(signal)).analyzePhoto.available) return;
-      const draft = await prepare(signal);
+    const first = reviews.candidates[0];
+    if (active.current || !selected || secondDraft && (needsReload || reviews.candidates.length !== 1 || !first || first.state !== "pending" ||
+        !activeProposal(first, secondDraft) || chatAnswer || !isProposal(first.reply))) return;
+    const selection = models.forOperation(secondDraft ? "second" : "photo", secondDraft ? first.selection : undefined).take();
+    if (!selection || secondDraft && sameModel(first.selection, selection)) return;
+    return run(secondDraft ? "second" : "photo", "photo", async (signal) => {
+      if (selection.provider === "ollama") {
+        const status = (secondDraft && reviews.attempts.second ? await readAvailability(signal) : availability ?? await readAvailability(signal)).analyzePhoto;
+        if (!status.available) {
+          if (secondDraft) throw new ApiError(503, status.code);
+          return;
+        }
+      }
+      const draft = typeof basis === "function" ? await basis(signal) : basis;
       signal.throwIfAborted();
+      if (secondDraft && !activeProposal(first, draft)) throw new ApiError(422, "invalid_proposal_token");
       const validUntil = Date.now() + proofLifetime;
       const reply = await privateRequest<AnalyzeDiaryDraftPhotoResponse>(`/api/v1/drafts/${draft.draftId}/analyze`, {
-        ...selected.upload(draft.revision), signal,
+        ...selected.upload(draft.revision), inference: selection, signal,
       });
       validateReply(draft, reply, signal);
+      if (secondDraft && !activeProposal(first, draft)) throw new ApiError(422, "invalid_proposal_token");
       const proposal = isProposal(reply);
-      setPhotoAnswer({ draftId: draft.draftId, reply, baseItemCount: draft.document.items.length,
-        validUntil: proposal ? validUntil : undefined, state: "pending" });
+      if (secondDraft && !proposal) {
+        setNotice({ tool: "photo", text: `No second proposal: ${reply.question?.message ?? "more detail was needed"}. Your first review is still here.` });
+        return;
+      }
+      const answer: PhotoAnswer = { draftId: draft.draftId, reply, selection, baseItemCount: draft.document.items.length,
+        validUntil: proposal ? validUntil : undefined, state: "pending" };
+      setReviews((r) => secondDraft ? { ...r, candidates: [r.candidates[0], answer] } : { candidates: [answer], selected: 0, attempts: {} });
       setChatQuestion(undefined);
-      if (proposal) setNotice({ tool: "photo", text: "Review ready. Nothing has been applied." });
-    });
+      if (proposal) setNotice({ tool: "photo", text: secondDraft ? "Second opinion ready. Your first review is still selected."
+        : "Review ready. Nothing has been applied." });
+    }, selection, !!secondDraft && first.selection.provider === "github-copilot");
+  };
+  const choosePhoto = (i: number, draft: DiaryDraftV1) => {
+    const candidate = reviews.candidates[i];
+    if (active.current || needsReload || hasUnsent || chatAnswer || chatQuestion || !candidate ||
+        candidate.state !== "pending" || !activeProposal(candidate, draft)) return false;
+    setReviews((r) => ({ ...r, selected: i }));
+    setNotice(undefined);
+    models.clearConsent("chat");
+    return true;
+  };
+  const reviewComparison = (draft: DiaryDraftV1) => {
+    const selected = attachment.current;
+    const [a, b] = reviews.candidates;
+    if (!selected || active.current || reviews.advisory || needsReload || !a || !b ||
+        a.state !== "pending" || b.state !== "pending" || !activeProposal(a, draft) || !activeProposal(b, draft) ||
+        !isProposal(a.reply) || !isProposal(b.reply)) return;
+    const selection = models.forOperation("reviewer").take();
+    if (!selection) return;
+    const upload = selected.upload(draft.revision);
+    for (const [field, source] of [["candidateA", a.reply], ["candidateB", b.reply]] as const) {
+      upload.multipart.append(field, JSON.stringify({ document: source.document, proposalToken: source.proposalToken } satisfies PhotoComparisonSourceV1));
+    }
+    return run("reviewer", "photo", async (signal) => {
+      const result = await privateRequest<ReviewDraftComparisonResponse>(`/api/v1/drafts/${draft.draftId}/review-comparison`,
+        { ...upload, signal, inference: selection });
+      signal.throwIfAborted();
+      if (!activeProposal(a, draft) || !activeProposal(b, draft)) throw new ApiError(422, "invalid_proposal_token");
+      if (!result || !["a", "b", "uncertain"].includes(result.recommendation) || typeof result.reason !== "string" ||
+          !result.reason.trim() || result.reason.length > 160 || !Array.isArray(result.checks) || result.checks.length > 3 ||
+          !result.checks.every((c) => typeof c === "string" && c.length <= 120)) throw new ApiError(502, "ai_invalid_output");
+      setReviews((r) => ({ ...r, advisory: { result, selection } }));
+      setNotice({ tool: "photo", text: "Advisory ready. Your working review has not changed." });
+    }, selection, a.selection.provider === "github-copilot" || b.selection.provider === "github-copilot");
   };
   const invalidateBasis = (source: ChatBasis) => {
     if ("state" in source) {
-      setPhotoAnswer((current) => current === source ? { ...current, state: "stale" } : current);
+      settlePhoto("stale");
     } else {
       setChatAnswer((current) => current === source ? undefined : current);
     }
     setChatQuestion(undefined);
   };
-  const chat = (draft: DiaryDraftV1, request: ChatRequest, display: string, source?: ChatBasis) => run("chat", "chat", async (signal) => {
+  const sendChat = (draft: DiaryDraftV1, request: ChatRequest, display: string, selection: InferenceSelection, source?: ChatBasis) => run("chat", "chat", async (signal) => {
     addChatMessages({ speaker: "you", text: display });
-    const readiness = (availability ?? await readAvailability(signal)).proposeEdit;
-    if (!readiness.available) throw new ApiError(503, readiness.code);
+    if (selection.provider === "ollama") {
+      const readiness = (availability ?? await readAvailability(signal)).proposeEdit;
+      if (!readiness.available) throw new ApiError(503, readiness.code);
+    }
     const sourceReply = source?.reply;
     if (source && (!activeProposal(source, draft) || !sourceReply || !isProposal(sourceReply) ||
         "state" in source && source.state !== "pending")) {
@@ -263,20 +375,23 @@ export function useDraftInference() {
     const validUntil = Date.now() + proofLifetime;
     try {
       const reply = await privateRequest<ProposeDiaryDraftEditResponse>(`/api/v1/drafts/${draft.draftId}/chat`, {
-        method: "POST", body, signal,
+        method: "POST", body, signal, inference: selection,
       });
       validateReply(draft, reply, signal);
+      if (source && !activeProposal(source, draft)) throw new ApiError(422, "invalid_proposal_token");
       if (isProposal(reply)) {
         const basis = source ? "state" in source ? "photo" : "chat" : "saved";
-        setChatAnswer({ draftId: draft.draftId, reply, validUntil, before: sourceReply?.preview ?? draft.document, basis });
+        setChatAnswer({ draftId: draft.draftId, reply, validUntil, before: sourceReply?.preview ?? draft.document, basis, selection,
+          fromPhoto: !!source && ("state" in source || source.fromPhoto),
+          fromHosted: selection.provider === "github-copilot" || !!source && (source.selection.provider === "github-copilot" || "fromHosted" in source && source.fromHosted) });
         setChatQuestion(undefined);
         if (basis === "photo") settlePhoto("superseded");
-        addChatMessages({ speaker: "assistant", text: "Proposed one change for review.", snapshot: {
+        addChatMessages({ speaker: "assistant", selection, text: "Proposed one change for review.", snapshot: {
           source: "chat", title: "Proposed total", description: "Not applied.", document: reply.preview,
         } });
       } else if (reply.question) {
-        if (!source || activeProposal(source, draft)) setChatQuestion({ draftId: draft.draftId, reply });
-        addChatMessages({ speaker: "assistant", text: reply.question.message, question: reply.question });
+        if (!source || activeProposal(source, draft)) setChatQuestion({ draftId: draft.draftId, reply, selection });
+        addChatMessages({ speaker: "assistant", selection, text: reply.question.message, question: reply.question });
       }
     } catch (error) {
       if (!signal.aborted && source && error instanceof ApiError && error.code === "invalid_proposal_token") {
@@ -284,7 +399,12 @@ export function useDraftInference() {
       }
       throw error;
     }
-  });
+  }, selection, !!source && (source.selection.provider === "github-copilot" || "fromHosted" in source && source.fromHosted));
+  const chat = async (draft: DiaryDraftV1, request: ChatRequest, display: string, source?: ChatBasis) => {
+    if (active.current) return false;
+    const selection = models.forOperation("chat").take();
+    return selection ? sendChat(draft, request, display, selection, source) : false;
+  };
   const apply = (tool: InferenceTool, draft: DiaryDraftV1, accept: (draft: DiaryDraftV1) => void) => {
     const answers = answersForDraft({ photoAnswer, chatAnswer }, draft);
     const reply = answers[tool]?.reply;
@@ -311,12 +431,12 @@ export function useDraftInference() {
         }
         throw error;
       }
-    });
+    }, answers[tool]?.selection, tool === "chat" && chatAnswer?.fromHosted);
   };
 
   return {
-    working, availability, photo, photoAnswer, chatAnswer, chatQuestion, conversation, notice, needsReload,
-    replacePhoto, clearChatQuestion, resetWorkspace, dismiss, cancel, refreshDraft, invalidateDraft, check, analyze, answerMeal, chat, apply,
+    working, availability, photo, photoAnswer, chatAnswer, chatQuestion, conversation, notice, needsReload, reviews, models, hasUnsent, composerText, setComposerText, choosePhoto,
+    replacePhoto, clearChatQuestion, resetWorkspace, dismiss, cancel, refreshDraft, invalidateDraft, check, analyze, reviewComparison, answerMeal, chat, apply,
   };
 }
 
@@ -350,9 +470,10 @@ export function inferenceGuidance(code: string) {
   return guidance[code] ?? "This suggestion couldn’t be completed. You can keep editing by hand.";
 }
 
-function inferenceError(error: unknown, kind: RequestKind) {
+function inferenceError(error: unknown, kind: RequestKind, selection: InferenceSelection) {
   if (error instanceof ApiError) {
-    if (kind === "photo" && error.photoHint) return error.photoHint;
+    if (selection.provider === "github-copilot" && copilotGuidance(error.code)) return copilotGuidance(error.code);
+    if ((kind === "photo" || kind === "second") && error.photoHint) return error.photoHint;
     if (kind === "chat" && error.status === 413) return "The note is too long. Send a shorter edit.";
     return inferenceGuidance(error.code);
   }

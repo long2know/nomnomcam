@@ -35,6 +35,7 @@ internal static class IdentityEndpoints
         var account = endpoints.MapGroup("/api/v1/account").RequireAuthorization();
         account.MapPatch("/preferences", PreferencesAsync);
         account.MapDelete("", DeleteAccountAsync);
+        account.MapCopilot();
     }
 
     private static IResult Bootstrap(HttpContext context, IdentityCookies cookies, IAntiforgery antiforgery, IdentityFlow flow)

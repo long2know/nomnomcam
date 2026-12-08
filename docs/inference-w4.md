@@ -1,10 +1,69 @@
-# Optional local photo and edit proposals (W4)
+# Optional photo and edit proposals
 
 The private diary works without AI, including readiness, manual editing and
 confirmation. The [1B browser beta](photo-edit-w5.md) uses these authenticated
-local API routes. This is not an accuracy claim. Ollama must be an
-operator-controlled local service; no fallback,
-automatic download, cloud account, conversation history or tool invocation.
+API routes. This is not an accuracy claim. Ollama must be an
+operator-controlled local service. No route automatically downloads a model,
+switches providers or keeps a conversation history.
+
+## Optional GitHub Copilot
+
+The operator must enable `NomNomCam__Copilot__Enabled=true` and set
+`NomNomCam__Copilot__ClientId` to the operator's GitHub app ID. Each notebook
+owner must connect their own GitHub Copilot in **Account**. This option is
+independent of local inference: keep `NomNomCam__AI__CloudAllowed=false`;
+that setting prevents Ollama's external model paths.
+
+The signed-in `GET /api/v1/account/copilot/models` returns a `models` array
+of up to 100 eligible conversation models. Each model has `id`, `name`,
+`supportsVision`, `supportsCompletion`, and `reasoningEfforts`.
+Selection uses the case-sensitive `id`; input support and reasoning efforts
+come from the official SDK for this account, not hardcoded model names.
+Requirements, entitlement and catalog entries can change. Before opening
+a session, NomNomCam uses the SDK to resolve managed policy without running
+a policy helper. It declines policies requiring capabilities beyond
+read-only inference, such as managed hooks, plugins or MCP servers.
+The session enforces supported managed model rules. If policy cannot be
+verified or conflicts with the selected model or effort, NomNomCam fails
+without sending the prompt or choosing another model.
+
+Send these headers on the individual action to use GitHub Copilot:
+
+| Header | Value |
+|---|---|
+| `X-NomNomCam-Inference-Provider` | `github-copilot` |
+| `X-NomNomCam-Inference-Model` | One exact `id` from the account catalog |
+| `X-NomNomCam-Reasoning-Effort` | Optional: one reported value from `low`, `medium`, `high`, `xhigh`, or `max` |
+
+Omit **all** three headers to use the configured local routes. Selection is
+supported on availability, draft analyze, comparison review and chat, menu photo, recipe photo
+and recipe text. Use a JPEG-capable model for any photo; a text-only model
+can handle chat or pasted recipe text. The same selection headers on
+availability qualify the selected model and effort and distinguish text from
+photo support. Photo and chat can choose independently. A second opinion is
+a second explicit analyze request that counts toward the same quota; neither
+proposal replaces or applies the other.
+
+Each explicit cloud request sends only what that action needs: the
+re-encoded JPEG, pasted recipe, or current correction text and the scoped
+row details. It does not send the full diary, existing notes or an earlier
+transcript. Photos and text go to GitHub Copilot under the connected owner's
+account and are subject to the provider's handling and usage policies. The
+SDK runs in-process, with no tools or persisted session history. NomNomCam
+validates one JSON reply against the same versioned schema and review guards
+as Ollama. A selected provider or model failure never falls back, retries
+an invalid proposal, or changes the draft. The SDK's transport remains
+bounded by the request deadline.
+
+| Status | Example problem codes |
+|---|---|
+| `400` | `invalid_inference_selection` for missing, repeated or malformed selections |
+| `409` | `copilot_not_connected` (connect or reconnect), or existing draft revision conflict |
+| `422` | `copilot_model_unavailable`, `copilot_vision_required`, `copilot_reasoning_effort_unsupported`, `copilot_image_limit` |
+| `429` | `ai_quota` |
+| `502` | `ai_invalid_output` |
+| `503` | `copilot_unavailable` or `ai_busy` |
+| `504` | `ai_timeout` |
 
 ## Editor contract
 
@@ -12,7 +71,8 @@ In **Add Meal → Menu photo or text**, choose a photo of one
 readable printed dish, check the preview, and explicitly select **Read menu
 photo** to send it. The authenticated `POST /api/v1/inference/menu-photo`
 accepts just an `image` part with the same photo limits as plate analysis and
-uses the same private vision profile and photo quota. It returns reviewed
+uses the configured local vision profile or the explicitly selected Copilot
+vision model, with the same photo quota. It returns reviewed
 menu text (`menu-extraction.v1`) and up to six matching catalog references;
 `item: null` asks the client to suggest a tighter crop. Matches are not the
 restaurant's recipe, nutrition or portion. No draft or diary write happens.
@@ -24,13 +84,14 @@ either kind of result, select the reference, set the amount you ate, and
 choose **Use menu reference in draft**.
 
 All paths below are under `/api/v1` on the configured mount. Start with the
-current **saved** draft and its `revision`. The two read-only POSTs still
+current **saved** draft and its `revision`. All three read-only draft POSTs
 require the session, same `Origin` and `X-CSRF-Token`.
 
 | Route | Request |
 |---|---|
 | `GET /inference/availability` | `{ analyzePhoto, proposeEdit }`, each `{ available, code, guidance }`. Poll on demand, not with every diary load. |
 | `POST /drafts/{draftId}/analyze` | `multipart/form-data`: exactly one `baseRevision` decimal integer field and one file part named `image`. Let the browser set the boundary. Still JPEG/PNG/WebP only, 10 MiB and 24 megapixels maximum. |
+| `POST /drafts/{draftId}/review-comparison` | Same `baseRevision` and `image`, plus `candidateA` and `candidateB` as signed proposal JSON text fields. [Review contract and limits](#comparing-two-photo-proposals). |
 | `POST /drafts/{draftId}/chat` | JSON `{ baseRevision, message, context?, sourceProposal? }`. Message ≤600 characters; body ≤8 KiB without a source proposal and ≤256 KiB with one. See below. |
 
 Omit `context` (or `context.intent`) for Auto. The server recognizes narrow,
@@ -194,6 +255,7 @@ rejected by Ollama with `429` or `503` can retry once with the same model,
 private endpoint, and request deadline. The adapter waits 100 ms when
 `Retry-After` is absent, honors valid hints up to two seconds, and does not
 retry memory allocation failures, timeouts, resets, or invalid results.
+The optional [comparison reviewer](#comparing-two-photo-proposals) is never retried.
 Photos are decoded only after size/header checks, oriented and rendered to a
 fresh JPEG (longest edge ≤1600), and never stored. The app records operational
 codes and timings, not photo data, text, OTPs, raw models' responses or endpoint
@@ -213,6 +275,32 @@ the app calculates nutrition from known foods or user-entered values.
 The response still has to pass the same envelope, schema, and semantic
 checks; the app neither extracts JSON from prose or reasoning nor retries
 automatically.
+
+### Comparing two photo proposals
+
+`POST /api/v1/drafts/{draftId}/review-comparison` is a separate, optional user action, not part of Analyze, Chat, Apply or Log.
+Send the same private session, Origin and CSRF header as Analyze. Use multipart fields `baseRevision`, `image` (the same file),
+`candidateA` and `candidateB`. Each candidate is a **text** field containing UTF-8 `JSON.stringify({document, proposalToken})`
+from a different unmodified Analyze reply; do not send a preview, filename for the JSON field, model identity, chats or other fields.
+The cap is 10 MiB for the image, 256 KiB per JSON field, and 8 KiB for framing. Other routes keep their original limits.
+
+The default reviewer is the local Analyze photo profile. Only after the user explicitly agrees to send the photo
+and differing estimates to GitHub for **this review** should the client include the [provider and model headers](#optional-github-copilot).
+The selected model must be JPEG-capable and authorized for this account; a previous Analyze consent, selecting a
+model in settings, or connecting an account is not review consent. A failure never sends the photo to a different model.
+
+The server verifies both 15-minute proofs against the same account, draft, revision, document and sanitized image.
+Only newly issued photo proofs have a comparison basis; old proofs and signed chat edits still work for their original
+PATCH/chat purpose. The basis is inside encrypted proof evidence, scoped to this draft and revision, never stored or logged.
+One photo quota slot covers the review, under the Analyze deadline. At most one generation receives the sanitized JPEG and
+the differing **new** rows (name, included, estimated portion), labelled A and B. Matching rows, saved diary foods, IDs,
+titles, dates, locations, nutrition, original tokens and prior conversations are not sent. If the options agree on these
+fields, the server returns `uncertain` without sending the photo to a model.
+
+An eligible model can recommend `a`, `b` or `uncertain`; `reason` and `checks` are bounded, predefined plain phrases.
+The server rejects unsupported claims or a stated difference absent from the authenticated rows. A suggestion does
+not prove nutrition, amounts or accuracy. **Reviewer suggestion—not applied**: ignore it or choose either original estimate.
+Review never regenerates the estimates, selects one, changes the draft, logs a meal, keeps a photo or stores a comparison.
 
 ### Troubleshoot an unusable suggestion
 

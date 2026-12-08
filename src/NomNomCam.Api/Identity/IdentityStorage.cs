@@ -48,6 +48,8 @@ internal static class IdentityStorage
             await db.Challenges.AsNoTracking().Take(1).ToListAsync(cancellationToken);
             await db.Sessions.AsNoTracking().Take(1).ToListAsync(cancellationToken);
             await db.Deletions.AsNoTracking().Take(1).ToListAsync(cancellationToken);
+            await db.CopilotConnections.AsNoTracking().Take(1).ToListAsync(cancellationToken);
+            await db.CopilotDeviceAuthorizations.AsNoTracking().Take(1).ToListAsync(cancellationToken);
             return true;
         }
         catch (Exception exception) when (exception is SqliteException or IOException or UnauthorizedAccessException)

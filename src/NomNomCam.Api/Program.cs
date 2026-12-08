@@ -11,6 +11,9 @@ using NomNomCam.Core;
 if (args is ["--photo-encoder-probe"])
     return await PhotoEncoderProbe.RunAsync();
 
+if (args is ["--copilot-runtime-probe"])
+    return await CopilotRuntimeProbe.RunAsync();
+
 if (args is ["--health-probe"])
 {
     var baseUrl = WebBundle.NormalizeBaseUrl(Environment.GetEnvironmentVariable("BASE_URL"));
