@@ -84,6 +84,15 @@ public sealed partial class InferenceApiTests
             using var user = JsonDocument.Parse(prompt.User);
             Assert.Equal(new[] { "message", "rows" }, user.RootElement.EnumerateObject().Select(p => p.Name));
             Assert.Equal(new[] { "handle", "label" }, user.RootElement.GetProperty("rows")[0].EnumerateObject().Select(p => p.Name));
+            using var format = JsonDocument.Parse(prompt.AdditionalSchema!);
+            if (Text(user.RootElement, "message") == Assertion)
+            {
+                var operation = format.RootElement.GetProperty("oneOf")[0].GetProperty("properties");
+                Assert.Equal("replaceFood", Text(operation.GetProperty("kind"), "const"));
+                Assert.Equal("ranch", Text(operation.GetProperty("valueText"), "const"));
+            }
+            else
+                Assert.Contains("\"explain\"", format.RootElement.GetRawText());
         }
         Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
         var applied = await Apply(browser, path, correction);

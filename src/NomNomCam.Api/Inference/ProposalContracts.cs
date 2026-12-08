@@ -45,15 +45,42 @@ internal sealed class ProposalContracts
         [InferenceRoute.AnalyzePhoto] = Load("photo-proposal.v1"),
         [InferenceRoute.ReviewComparison] = Load("comparison-review.v1"),
         [InferenceRoute.ProposeEdit] = Load("edit-proposal.v1"),
-        [InferenceRoute.InterpretMeal] = Load("meal-dialogue.v1"),
+        [InferenceRoute.InterpretMeal] = Dialogue,
         [InferenceRoute.ReadMenuPhoto] = Load("menu-extraction.v1"),
         [InferenceRoute.ReadRecipePhoto] = Recipe,
         [InferenceRoute.ReadRecipeText] = Recipe
     };
     private static readonly Contract Recipe = Load("recipe-extraction.v1");
+    private static readonly Contract Dialogue = Load("meal-dialogue.v1");
 
     internal string Version(InferenceRoute route) => schemas[route].Version;
     internal JsonElement Format(InferenceRoute route) => schemas[route].Format;
+    internal JsonElement DialogueFormat(MealTurn turn) => turn.Identification is { } stated
+        ? IdentificationSchema(stated) : Dialogue.Format;
+
+    private static JsonElement IdentificationSchema(StatedIdentification stated)
+    {
+        var schema = Dialogue.Format;
+        var fields = schema.GetProperty("$defs");
+        var evidence = fields.GetProperty("evidence");
+        var required = new[] { "kind", "row", "targetText", "valueText" };
+        return JsonSerializer.SerializeToElement(new
+        {
+            title = schema.GetProperty("title"), oneOf = new object[]
+            {
+                new { type = "object", additionalProperties = false, required, properties = new
+                {
+                    kind = new { @const = "replaceFood" }, row = new { @const = stated.Handle },
+                    targetText = new { @const = stated.Subject }, valueText = new { @const = stated.Food }
+                } },
+                new { type = "object", additionalProperties = false, required, properties = new
+                {
+                    kind = new { @enum = new[] { "askTarget", "askFood", "askChange" } },
+                    row = fields.GetProperty("handle"), targetText = evidence, valueText = new { @const = "" }
+                } }
+            }
+        });
+    }
 
     internal T Read<T>(InferenceRoute route, string output)
     {

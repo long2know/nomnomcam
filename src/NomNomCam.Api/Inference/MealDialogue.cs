@@ -6,7 +6,11 @@ using NomNomCam.Core.Diary;
 namespace NomNomCam.Api.Inference;
 
 // Only this projection crosses the provider boundary. The authenticated basis and handle mapping stay here.
-internal sealed record MealTurn(string Message, MealRowLabel[] Rows);
+internal sealed record MealTurn(string Message, MealRowLabel[] Rows)
+{
+    [JsonIgnore] internal StatedIdentification? Identification { get; init; }
+}
+internal sealed record StatedIdentification(string Handle, string Subject, string Food);
 internal sealed record MealRowLabel(string Handle, string Label);
 internal sealed record MealDialogueV1(string Kind, string Row = "", string TargetText = "", string ValueText = "",
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FollowUp = null,
@@ -38,7 +42,28 @@ internal sealed partial class MealDialogue
         }
         else if (Calculate().IsMatch(input.Message))
             Immediate = MealNutrition();
-        Turn = new(input.Message, candidates.Select((item, index) => new MealRowLabel($"r{index + 1}", Label(item, 120))).ToArray());
+        Turn = new(input.Message, candidates.Select((item, index) => new MealRowLabel($"r{index + 1}", Label(item, 120))).ToArray())
+        {
+            Identification = ReadIdentification(input.Message)
+        };
+    }
+
+    // Narrow the output choices only for an affirmative, single subject/predicate where
+    // the subject grounds a unique row and the predicate names an actual food. This is not
+    // required grammar: all other messages keep the full dialogue model and validator.
+    private StatedIdentification? ReadIdentification(string message)
+    {
+        if (Immediate is not null || candidates.Length == 0 || IsReadOnly(message) || UnsafeEdit().IsMatch(message) ||
+            Compound().IsMatch(message) || Partitive().IsMatch(message) || QuantityWords().IsMatch(message))
+            return null;
+        var assertion = SimpleAssertion().Match(message.Trim());
+        var subject = assertion.Groups["subject"].Value.Trim();
+        var food = assertion.Groups["food"].Value;
+        if (!assertion.Success || subject.Length > 120 || !EditScoping.ValidFood(food) ||
+            GroundedRows(subject) is not [var item] || MealReferenceCatalog.Match(food).Candidates.Length == 0)
+            return null;
+        var index = Array.IndexOf(candidates, item);
+        return index < 0 ? null : new($"r{index + 1}", subject, food);
     }
 
     internal ProposalPlan<EditProposalV1> Read(ProposalContracts contracts, string output)
@@ -46,6 +71,9 @@ internal sealed partial class MealDialogue
         var (kind, handle, targetText, valueText, followUp, explanation, fact) =
             contracts.Read<MealDialogueV1>(InferenceRoute.InterpretMeal, output);
         bool edit = kind is "replaceFood" or "setPortion";
+        if (Turn.Identification is { } stated)
+            Require(kind == "replaceFood" ? handle == stated.Handle && string.Equals(valueText, stated.Food, StringComparison.OrdinalIgnoreCase)
+                : kind is "askTarget" or "askFood" or "askChange");
         Require(edit == (valueText.Length > 0));
         Require(followUp is null || kind.StartsWith("row", StringComparison.Ordinal));
         Require(kind == "explain" ? explanation is not null && (handle != "" || targetText == "") : explanation is null && fact is null);
@@ -293,6 +321,14 @@ internal sealed partial class MealDialogue
     private ProposalPlan<EditProposalV1> Explain(string prose, string? fact, DiaryItem? row)
     {
         var text = MealExplanation.Read(prose, Turn);
+        // A model that supplies only a general explanation has not established that a
+        // row's values really are missing. Check the user's question against the working row.
+        if (fact is null or "rowNutrition" && MissingNutritionTarget() is { } asked && (row is null || row.Id == asked.Id))
+        {
+            if (asked.Nutrition.HasKnownValue() && MissingField().IsMatch(text)) return RowNutrition(asked);
+            row = asked;
+            fact = "rowNutrition";
+        }
         var reference = fact switch
         {
             null => null,
@@ -300,12 +336,20 @@ internal sealed partial class MealDialogue
             "rowPortion" when row is not null => $"Recorded portion of {Label(row, 40)}: {PortionText(row)}.",
             "rowNutrition" when row is not null => Nutrients(row.Nutrition) is { Length: > 0 } values
                 ? $"Recorded for {Label(row, 40)}: {string.Join(", ", values)}.{(!row.Included ? " Excluded from meal totals." : "")}"
-                : $"No nutrient values are recorded for {Label(row, 40)}.",
+                : $"No nutrition reference or nutrient values are recorded for {Label(row, 40)}.",
             _ => throw Invalid()
         };
         if (reference is not null) text = $"{text} {reference}";
         Require(text.Length <= 600);
         return Inform(text, row);
+    }
+
+    private DiaryItem? MissingNutritionTarget()
+    {
+        if (candidates is not [var row] || !IsReadOnly(Turn.Message) || !MissingField().IsMatch(Turn.Message) ||
+            !NutrientField().IsMatch(Turn.Message) || FindReference(row, null) is not { } span)
+            return null;
+        return GroundedRows(Turn.Message[span.Start..span.End]) is [var match] && match.Id == row.Id ? row : null;
     }
 
     private static ProposalPlan<EditProposalV1> RowList(IEnumerable<DiaryItem> rows, string heading, string empty)
@@ -361,6 +405,10 @@ internal sealed partial class MealDialogue
     private static partial Regex NotAFood();
     [GeneratedRegex(@"\A\s*(?:re)?calculate\b.*\b(?:nutrition|nutrients|macros|calories|protein|carbs|fat)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Calculate();
+    [GeneratedRegex(@"\b(?:missing|unknown|incomplete|unavailable|unresolved|not (?:been )?(?:recorded|provided|entered|available)|no (?:nutrient |nutritional )?(?:values?|data|reference|entry))\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex MissingField();
+    [GeneratedRegex(@"\b(?:macros?|nutrition|nutrients?|calories|protein|carbs|fat)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex NutrientField();
     [GeneratedRegex(@"\A(?<subject>[^,;.!?]+?)\s+(?:is|was|are|were)\s+(?:actually\s+)?(?:an?\s+)?(?<food>[^,;.!?]+?)\.?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SimpleAssertion();
 }

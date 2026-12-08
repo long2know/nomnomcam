@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NomNomCam.Api.Inference;
 using NomNomCam.Core.Diary;
+using SkiaSharp;
 using Xunit;
 using static NomNomCam.Api.Tests.DiaryIdentityApiTests;
 
@@ -70,6 +71,25 @@ public sealed partial class InferenceApiTests
     }
 
     [Fact]
+    public async Task ExplanationCannotDeclareRecordedRanchNutritionMissing()
+    {
+        using var site = new IdentityTestSite();
+        const string unsupported = "Ranch nutrition is missing because the recipe is not available.";
+        var fake = new FakeProvider { Interpret = (_, _) => Task.FromResult(Explanation(unsupported)) };
+        using var app = site.StartWith(Services(fake), Config);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var draft = await CreateDraftAsync(browser, Dumplings());
+        var path = PathFor(draft);
+        var answer = AssertAnswer(await JsonAsync(Chat(browser, path, new ChatInput(1, "Why are the ranch macros unknown?"))));
+        Assert.Equal(Text(Row(draft.GetProperty("document"), 1), "id"), Text(answer, "itemId"));
+        Assert.Contains("129 kcal", Text(answer, "message"));
+        Assert.DoesNotContain(unsupported, Text(answer, "message"));
+        Assert.Equal(1, fake.Generations);
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+    }
+
+    [Fact]
     public async Task ExplanationsCanCompareUserNamedFoodsWithoutExportingUnrelatedRows()
     {
         using var site = new IdentityTestSite();
@@ -123,6 +143,55 @@ public sealed partial class InferenceApiTests
     }
 
     [LoopbackDialogueFact]
+    public async Task PrivateLoopbackModelCorrectsTheIncludedSauceInASignedSyntheticPhoto()
+    {
+        using var site = new IdentityTestSite();
+        using var adapter = new OllamaAdapter(OllamaAdapter.CreateClient(), new ProposalContracts());
+        var fixture = new PhotoProposalV1([new("Synthetic lunch",
+            [new("White rice", "cooked", "plate", "component", new(180, "g")),
+             new("White dipping sauce", "unknown", "plate", "component", new(1, "portion")),
+             new("Bread", "unknown", "background", "component", new(1, "piece"))])], [], []);
+        var recording = new RealDialogueRecorder(adapter, JsonSerializer.Serialize(fixture, ProposalContracts.StrictJson));
+        using var app = site.StartWith(services =>
+        {
+            services.RemoveAll<ILocalInference>();
+            services.AddSingleton<ILocalInference>(recording);
+        }, Config.Select(row => row.Item1 == Prefix + "Profiles:test:Model" ? (row.Item1, "qwen3.5:9b-q4_K_M") : row).ToArray());
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var draft = await CreateDraftAsync(browser, Lunch with { Items = [] });
+        var path = PathFor(draft);
+        var photo = await JsonAsync(Photo(browser, path, Encode(12, 12, SKEncodedImageFormat.Jpeg)));
+        var before = photo.GetProperty("preview");
+        var sauce = Row(before, 1);
+        Assert.True(sauce.GetProperty("included").GetBoolean());
+        Assert.False(Row(before, 2).GetProperty("included").GetBoolean());
+        var replies = new List<(HttpStatusCode Status, JsonElement Reply, string Raw)>();
+        foreach (var message in new[] { Assertion, Paraphrase })
+        {
+            using var response = await Chat(browser, path, new ChatInput(1, message, SourceProposal: Source(photo)));
+            replies.Add((response.StatusCode, await JsonAsync(Task.FromResult(response), response.StatusCode), recording.Replies[^1]));
+        }
+        Assert.All(replies, observed =>
+        {
+            Assert.True(observed.Status == HttpStatusCode.OK, $"Rejected synthetic text reply: {observed.Raw}");
+            Assert.True(Text(observed.Reply, "decision") == "proposal", $"Did not preview a correction: {observed.Raw}");
+            var op = Assert.Single(observed.Reply.GetProperty("proposal").GetProperty("operations").EnumerateArray());
+            Assert.Equal("replaceFood", Text(op, "kind"));
+            Assert.Equal(Text(sauce, "id"), Text(op, "itemId"));
+            var preview = observed.Reply.GetProperty("preview");
+            Assert.Equal("ranch", Text(Row(preview, 1), "name"), ignoreCase: true);
+            foreach (var field in new[] { "id", "portion", "included", "groupId", "groupRole" })
+                Assert.Equal(sauce.GetProperty(field).GetRawText(), Row(preview, 1).GetProperty(field).GetRawText());
+            foreach (var index in new[] { 0, 2 })
+                Assert.Equal(Row(before, index).GetRawText(), Row(preview, index).GetRawText());
+        });
+        Assert.Equal(2, recording.Replies.Count);
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+        await AssertNoMeal(browser);
+    }
+
+    [LoopbackDialogueFact]
     public async Task PrivateLoopbackModelWritesQualitativeMealExplanationsInItsOwnWords()
     {
         using var site = new IdentityTestSite();
@@ -164,10 +233,11 @@ public sealed partial class InferenceApiTests
     }
 
     // Record only these explicitly opted-in, synthetic text replies in memory. All IO uses the real private adapter.
-    private sealed class RealDialogueRecorder(OllamaAdapter adapter) : ILocalInference
+    private sealed class RealDialogueRecorder(OllamaAdapter adapter, string? syntheticPhoto = null) : ILocalInference
     {
         internal List<string> Replies { get; } = [];
-        public Task Qualify(OllamaProfile profile, InferenceCapability capability, CancellationToken ct) => adapter.Qualify(profile, capability, ct);
+        public Task Qualify(OllamaProfile profile, InferenceCapability capability, CancellationToken ct) =>
+            syntheticPhoto is not null && capability == InferenceCapability.Vision ? Task.CompletedTask : adapter.Qualify(profile, capability, ct);
         public async Task<string> InterpretMeal(OllamaProfile profile, MealTurn turn, CancellationToken ct)
         {
             var reply = await adapter.InterpretMeal(profile, turn, ct);
@@ -175,7 +245,8 @@ public sealed partial class InferenceApiTests
             return reply;
         }
         public Task<string> ProposeEdit(OllamaProfile profile, DiaryDocument draft, string message, EditScope scope, CancellationToken ct) => throw new NotSupportedException();
-        public Task<string> AnalyzePhoto(OllamaProfile profile, ReadOnlyMemory<byte> image, PhotoContext context, CancellationToken ct) => throw new NotSupportedException();
+        public Task<string> AnalyzePhoto(OllamaProfile profile, ReadOnlyMemory<byte> image, PhotoContext context, CancellationToken ct) =>
+            syntheticPhoto is null ? throw new NotSupportedException() : Task.FromResult(syntheticPhoto);
         public Task<string> ReadMenuPhoto(OllamaProfile profile, ReadOnlyMemory<byte> image, CancellationToken ct) => throw new NotSupportedException();
     }
 }
