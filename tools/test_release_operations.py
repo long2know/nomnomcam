@@ -99,6 +99,7 @@ class ProductionComposeTests(unittest.TestCase):
             "ASPNETCORE_ENVIRONMENT": "Production", "BASE_URL": "/nomnomcam",
             "NomNomCam__DataDirectory": "/data", "NomNomCam__BehindHttpsProxy": "true",
             "NomNomCam__Copilot__Enabled": "false", "NomNomCam__Copilot__ClientId": "",
+            "NomNomCam__CopilotFoodResearch__Enabled": "false", "NomNomCam__CopilotFoodResearch__FdcApiKey": "",
             "NomNomCam__Accounts__Enabled": "false", "NomNomCam__Smtp__Enabled": "false",
             "NomNomCam__Smtp__Host": "mail.gmx.com", "NomNomCam__Smtp__Port": "587",
             "NomNomCam__Smtp__Security": "starttls", "NomNomCam__Smtp__Username": "",
