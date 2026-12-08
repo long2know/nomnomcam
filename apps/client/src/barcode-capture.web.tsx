@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Action, ActionGroup, Message } from "./ui";
 import { barcodeFrame, decodeProductBarcode } from "./barcode-decode.web";
+import { PhotoPicker, type PhotoAttachment } from "./photo-picker";
 
-const formats: Readonly<Record<string, string>> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
-const allowedTypes = new Set(Object.values(formats));
 const unreadable = "No readable UPC or EAN barcode was found. Try one clear barcode photo, or type the digits.";
 type Phase = "opening" | "camera" | "reading";
 
@@ -16,7 +15,6 @@ export function BarcodeCapture({ disabled, onStart, onRead }: {
   onStart: () => void;
   onRead: (code: string) => void;
 }) {
-  const upload = useRef<HTMLInputElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const active = useRef<AbortController | null>(null);
   const stream = useRef<MediaStream | null>(null);
@@ -106,23 +104,18 @@ export function BarcodeCapture({ disabled, onStart, onRead }: {
     }
   };
 
-  const chooseImage = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.currentTarget.files?.[0];
-    event.currentTarget.value = "";
-    if (!file) return;
+  const chooseImage = async (photo: PhotoAttachment | null, error?: string) => {
+    if (disabled || active.current) { photo?.release(); return; }
+    if (!photo) {
+      onStart();
+      setMessage(error);
+      return;
+    }
     const controller = begin("reading");
     try {
-      const suffix = file.name.split(".").at(-1)?.toLowerCase() ?? "";
-      const type = file.type || formats[suffix];
-      if (!allowedTypes.has(type) || file.size === 0 || file.size > 12 * 1024 * 1024) {
-        cancel();
-        setMessage("Choose a non-empty JPEG, PNG or WebP under 12 MiB.");
-        return;
-      }
-      const url = URL.createObjectURL(file.slice(0, file.size, type));
       const image = new Image();
-      releasePhoto.current = () => { image.removeAttribute("src"); URL.revokeObjectURL(url); };
-      image.src = url;
+      releasePhoto.current = () => { image.removeAttribute("src"); photo.release(); };
+      image.src = photo.previewUrl;
       await image.decode();
       if (controller.signal.aborted) return;
       const { naturalWidth, naturalHeight } = image;
@@ -140,12 +133,10 @@ export function BarcodeCapture({ disabled, onStart, onRead }: {
 
   return (
     <>
-      <input ref={upload} type="file" accept="image/jpeg,image/png,image/webp,.jpeg,.jpg,.png,.webp"
-        aria-label="Barcode photo file" hidden disabled={disabled || !!phase} onChange={(event) => void chooseImage(event)} />
-      <ActionGroup>
+      <PhotoPicker purpose="barcode" hasPhoto={false} disabled={disabled || !!phase}
+        onClear={cancel} onChoose={(photo, error) => void chooseImage(photo, error)}>
         <Action variant="secondary" disabled={disabled || !!phase} onPress={() => void openCamera()}>Open barcode camera</Action>
-        <Action variant="secondary" disabled={disabled || !!phase} onPress={() => upload.current?.click()}>Upload barcode photo</Action>
-      </ActionGroup>
+      </PhotoPicker>
       <video ref={video} hidden={phase !== "camera" && phase !== "opening"} aria-label="Live barcode camera" muted playsInline
         style={{ width: "100%", maxHeight: 280, objectFit: "contain" }} />
       {phase === "opening" && <Message>Opening the camera…</Message>}

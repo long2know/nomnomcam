@@ -27,9 +27,19 @@ test("Add Meal barcode decodes local pixels and adds one USDA label serving only
   assert.equal(await button("Use in draft", group).count(), 0);
 
   const pixels = [[...eanBars("0044000032029")].map((bit) => bit === "1")];
+  const barcodePhoto = await uploadPng(page, pixels, "synthetic-upc");
   const chooser = page.waitForEvent("filechooser");
   await button("Upload barcode photo", group).press("Enter");
-  await (await chooser).setFiles(await uploadPng(page, pixels, "synthetic-upc"));
+  await (await chooser).setFiles(barcodePhoto);
+  await group.getByText(/Barcode read on this device/).waitFor();
+  assert.match(await digits.inputValue(), /^0+44000032029$/);
+  await digits.fill("");
+  assert.equal(await field("Meal photo file").count(), 0);
+  assert.equal(await main.evaluate((element, { mimeType, name, data }) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([Uint8Array.from(atob(data), (character) => character.charCodeAt(0))], name, { type: mimeType }));
+    return element.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }));
+  }, { name: barcodePhoto.name, mimeType: barcodePhoto.mimeType, data: barcodePhoto.buffer.toString("base64") }), false);
   await group.getByText(/Barcode read on this device/).waitFor();
   assert.match(await digits.inputValue(), /^0+44000032029$/);
   assert.deepEqual(watch(), ["GET /foods/barcode?code=99999999999997"], "decoding sends no image, code, or model request");

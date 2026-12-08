@@ -1,0 +1,12 @@
+DINOv2-small model weights
+Copyright (c) Meta Platforms, Inc. and affiliates.
+Licensed under Apache License 2.0; see DINOv2-LICENSE.txt.
+
+Original: https://huggingface.co/facebook/dinov2-small/tree/ed25f3a31f01632728cabb09d1542f84ab7b0056
+Upstream code and weights license: https://github.com/facebookresearch/dinov2/blob/81b2b6419385a321287de91e00282ef7cbd26f94/README.md#license
+Paper: DINOv2: Learning Robust Visual Features without Supervision (Oquab et al.), https://arxiv.org/abs/2304.07193
+
+Modified weights: ONNX export and INT8 quantization by Xenova for Transformers.js.
+This copy is byte-for-byte identical to onnx/model_quantized.onnx at
+https://huggingface.co/Xenova/dinov2-small/tree/c2bb04a51fab207c420665f1946016107bffc701
+SHA-256: 3afdc8bc63b50558d6e5770f5b799bb82455c2311183a2de43803f343a29d917

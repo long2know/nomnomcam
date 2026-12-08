@@ -1,10 +1,11 @@
-import type { ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { formatStoredDiaryDate } from "./date-time";
 import { DiaryNotice, MealRow } from "./diary";
 import { diaryError } from "./diary-requests";
 import { type HistoryRange, mealHref } from "./diary-routes";
 import type { DiaryMealSummaryV1 } from "./generated/types.gen";
+import { MealPhotoThumbnail } from "./meal-photo";
 import { useSession } from "./session";
 import { space } from "./tokens";
 import { Action, ActionGroup, Body, Caption, Heading, LedgerSection, Message, Page, accountHref } from "./ui";
@@ -30,13 +31,26 @@ export function PrivateDiary({ title, children }: { title: string; children: (ti
   );
 }
 
+const HistorySearchContext = createContext<{ query: string; setQuery: (query: string) => void } | null>(null);
+
+export function HistorySearchScope({ children }: { children: ReactNode }) {
+  const [query, setQuery] = useState("");
+  return <HistorySearchContext.Provider value={{ query, setQuery }}>{children}</HistorySearchContext.Provider>;
+}
+
+export function useHistorySearch() {
+  const state = useContext(HistorySearchContext);
+  if (!state) throw new Error("Missing History search scope.");
+  return state;
+}
+
 export function DiaryReadNotice({ loading, error, retry }: { loading: boolean; error: unknown; retry: () => void }) {
   if (loading) return <Message>Loading diary…</Message>;
   return <DiaryNotice kind="unavailable" detail={diaryError(error)} action={<Action onPress={retry}>Try again</Action>} />;
 }
 
-export function MealSummaries({ meals, range, groupByDate = false, children }: {
-  meals: readonly DiaryMealSummaryV1[]; range?: HistoryRange; groupByDate?: boolean; children?: ReactNode;
+export function MealSummaries({ meals, range, groupByDate = false, showMealPhotos = false, children }: {
+  meals: readonly DiaryMealSummaryV1[]; range?: HistoryRange; groupByDate?: boolean; showMealPhotos?: boolean; children?: ReactNode;
 }) {
   const groups = new Map<string, DiaryMealSummaryV1[]>();
   for (const meal of meals) {
@@ -56,7 +70,8 @@ export function MealSummaries({ meals, range, groupByDate = false, children }: {
             {entries.map((meal) => (
               <MealRow key={meal.mealId} title={meal.title}
                 detail={`${formatEntryTime(meal.eatenAtUtc, meal.entryTimeZone)} · ${meal.entryTimeZone}`}
-                description={meal.description} nutrition={meal.totals} href={mealHref(meal.mealId, range)} />
+                description={meal.description} nutrition={meal.totals} href={mealHref(meal.mealId, range)}
+                action={showMealPhotos && meal.hasPhoto ? <MealPhotoThumbnail mealId={meal.mealId} title={meal.title} /> : undefined} />
             ))}
           </View>
         </LedgerSection>

@@ -9,12 +9,13 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using NomNomCam.Api.Identity;
 using NomNomCam.Core.Diary;
+using SkiaSharp;
 using Xunit;
 using static NomNomCam.Api.Tests.IdentityApiTests;
 
 namespace NomNomCam.Api.Tests;
 
-public sealed class DiaryIdentityApiTests
+public sealed partial class DiaryIdentityApiTests
 {
     private const string Alice = "alice-diary@example.test";
     private const string Bob = "bob-diary@example.test";
@@ -31,7 +32,7 @@ public sealed class DiaryIdentityApiTests
         using var bob = IdentityTestSite.Browser(app);
         using var guest = IdentityTestSite.Browser(app);
         Assert.False((await guest.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
-        foreach (var path in new[] { "/foods?query=rice", "/diary", "/meals" })
+        foreach (var path in new[] { "/foods?query=rice", "/diary", "/meals?query=beans" })
         {
             await ProblemAsync(guest.SendAsync(HttpMethod.Get, path), HttpStatusCode.Unauthorized, "authentication_required");
         }
@@ -70,17 +71,33 @@ public sealed class DiaryIdentityApiTests
         await ProblemAsync(bob.SendAsync(HttpMethod.Get, $"/meals/{mealId}"), HttpStatusCode.NotFound, "not_found");
         await ProblemAsync(bob.SendAsync(HttpMethod.Post, $"/meals/{mealId}/edit-draft", new { expectedVersion = 1 }),
             HttpStatusCode.NotFound, "not_found");
+        var repeatPath = $"/meals/{mealId}/repeat-draft";
+        var repeatBody = new { expectedVersion = 1 };
+        await ProblemAsync(bob.SendAsync(HttpMethod.Get, $"/meals/{mealId}/similar"), HttpStatusCode.NotFound, "not_found");
+        await ProblemAsync(bob.SendAsync(HttpMethod.Post, repeatPath, repeatBody), HttpStatusCode.NotFound, "not_found");
+        await ProblemAsync(alice.SendAsync(HttpMethod.Post, repeatPath, repeatBody,
+            request => request.Headers.Remove("X-CSRF-Token")), HttpStatusCode.Forbidden, "invalid_csrf");
+        await ProblemAsync(alice.SendAsync(HttpMethod.Post, repeatPath, repeatBody, request =>
+        {
+            request.Headers.Remove("Origin");
+            request.Headers.Add("Origin", "https://unrelated.test");
+        }), HttpStatusCode.Forbidden, "invalid_origin");
         await ProblemAsync(bob.SendAsync(HttpMethod.Delete, $"/meals/{mealId}?expectedVersion=1"),
             HttpStatusCode.NotFound, "not_found");
-        var bobsHistory = await JsonAsync(bob.SendAsync(HttpMethod.Get, "/meals?from=2026-12-04&to=2026-12-05"));
+        var bobsHistory = await JsonAsync(bob.SendAsync(HttpMethod.Get, "/meals?from=2026-12-04&to=2026-12-05&query=beans"));
         Assert.Empty(bobsHistory.GetProperty("meals").EnumerateArray());
         var owned = await JsonAsync(alice.SendAsync(HttpMethod.Get, $"/meals/{mealId}"));
         Assert.Equal("Synthetic lunch", Text(owned.GetProperty("document"), "title"));
         Assert.Equal("America/Los_Angeles", Text(owned.GetProperty("document"), "entryTimeZone"));
+        Assert.False(owned.GetProperty("hasPhoto").GetBoolean());
         Assert.Equal(receipt.GetRawText(), (await ConfirmAsync(alice, draftId, "session-test")).GetRawText());
 
         await JsonAsync(alice.SendAsync(HttpMethod.Patch, "/account/preferences", new { timeZone = "Asia/Tokyo" }));
         Assert.Equal("2026-12-05", Text(await JsonAsync(alice.SendAsync(HttpMethod.Get, "/diary")), "diaryDate"));
+        var repeat = await JsonAsync(alice.SendAsync(HttpMethod.Post, repeatPath, repeatBody), HttpStatusCode.Created);
+        Assert.Equal("Asia/Tokyo", Text(repeat.GetProperty("document"), "entryTimeZone"));
+        Assert.Equal("2026-12-05", Text(repeat.GetProperty("document"), "diaryDate"));
+        Assert.Equal(0L, (await JsonAsync(alice.SendAsync(HttpMethod.Get, "/diary"))).GetProperty("mealCount").GetInt64());
         var selected = await JsonAsync(alice.SendAsync(HttpMethod.Get, "/diary?date=2026-12-04"));
         Assert.Equal("Asia/Tokyo", Text(selected, "timeZone"));
         Assert.Equal(1L, selected.GetProperty("mealCount").GetInt64());
@@ -102,6 +119,10 @@ public sealed class DiaryIdentityApiTests
         var aliceMeal = Text(await ConfirmAsync(alice, aliceDraft, "same-key"), "mealId");
         var bobMeal = Text(await ConfirmAsync(bob, bobDraft, "same-key"), "mealId");
         Assert.NotEqual(aliceMeal, bobMeal);
+        var photo = InferenceApiTests.Encode(16, 16, SKEncodedImageFormat.Jpeg);
+        await AttachPhotoAsync(alice, aliceMeal, photo);
+        await AttachPhotoAsync(bob, bobMeal, photo);
+        var bobPhoto = await FetchPhotoAsync(bob, bobMeal);
         await JsonAsync(alice.SendAsync(HttpMethod.Post, $"/meals/{aliceMeal}/edit-draft",
             new { expectedVersion = 1 }), HttpStatusCode.Created);
         await CreateDraftAsync(bob, Lunch);
@@ -111,10 +132,10 @@ public sealed class DiaryIdentityApiTests
         var bobOwner = Assert.IsType<string>(await ScalarAsync(database, "SELECT owner_id FROM diary_meals WHERE id = $id", bobMeal));
         Assert.Equal("wal", await ScalarAsync(database, "PRAGMA journal_mode"));
         Assert.Equal(1L, await ScalarAsync(database, "PRAGMA foreign_keys"));
-        Assert.Equal(1L, await ScalarAsync(database, "SELECT count(*) FROM __diary_migrations"));
+        Assert.Equal(PhotoEmbeddingsMigration, await ScalarAsync(database, "SELECT max(MigrationId) FROM __diary_migrations"));
         Assert.Equal("20261206063000_AccountDeletionTombstones",
             await ScalarAsync(database, "SELECT max(MigrationId) FROM __identity_migrations"));
-        string[] tables = ["diary_drafts", "diary_meals", "diary_confirmations", "diary_confirmation_receipts"];
+        string[] tables = ["diary_drafts", "diary_meals", "diary_confirmations", "diary_confirmation_receipts", "diary_meal_photos"];
         foreach (var table in tables)
         {
             Assert.Equal(1L, await ScalarAsync(database, $"SELECT count(*) FROM {table} WHERE owner_id = $id", aliceOwner));
@@ -129,6 +150,7 @@ public sealed class DiaryIdentityApiTests
         await ProblemAsync(alice.SendAsync(HttpMethod.Delete, "/account", challenge), HttpStatusCode.InternalServerError, "internal_error");
         Assert.True((await alice.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
         Assert.Equal(1L, await ScalarAsync(database, "SELECT count(*) FROM diary_meals WHERE owner_id = $id", aliceOwner));
+        Assert.Equal(1L, await ScalarAsync(database, "SELECT count(*) FROM diary_meal_photos WHERE owner_id = $id", aliceOwner));
         Assert.Equal(0L, await ScalarAsync(database, "SELECT count(*) FROM account_deletions"));
         await ScalarAsync(database, "DROP TRIGGER reject_test_tombstone");
 
@@ -145,9 +167,15 @@ public sealed class DiaryIdentityApiTests
         }
         Assert.Equal(0L, await ScalarAsync(database, "SELECT count(*) FROM pragma_foreign_key_check"));
         await ProblemAsync(alice.SendAsync(HttpMethod.Get, "/diary"), HttpStatusCode.Unauthorized, "authentication_required");
+        await ProblemAsync(alice.SendAsync(HttpMethod.Get, $"/meals/{aliceMeal}/photo"), HttpStatusCode.Unauthorized,
+            "authentication_required");
+        await ProblemAsync(alice.SendAsync(HttpMethod.Get, "/meals?query=beans"), HttpStatusCode.Unauthorized, "authentication_required");
         Assert.False((await alice.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
+        await ProblemAsync(alice.SendAsync(HttpMethod.Post, $"/meals/{aliceMeal}/repeat-draft", new { expectedVersion = 1 }),
+            HttpStatusCode.Unauthorized, "authentication_required");
         await ProblemAsync(RequestConfirm(alice, aliceDraft, "same-key"), HttpStatusCode.Unauthorized, "authentication_required");
         Assert.Equal(bobMeal, Text(await JsonAsync(bob.SendAsync(HttpMethod.Get, $"/meals/{bobMeal}")), "mealId"));
+        Assert.Equal(bobPhoto, await FetchPhotoAsync(bob, bobMeal));
     }
 
     [Fact]
@@ -256,7 +284,7 @@ public sealed class DiaryIdentityApiTests
             await restored.OpenAsync();
             Assert.Equal("20261206063000_AccountDeletionTombstones",
                 await ScalarAsync(restored, "SELECT max(MigrationId) FROM __identity_migrations"));
-            Assert.Equal(1L, await ScalarAsync(restored, "SELECT count(*) FROM __diary_migrations"));
+            Assert.Equal(PhotoEmbeddingsMigration, await ScalarAsync(restored, "SELECT max(MigrationId) FROM __diary_migrations"));
             Assert.Equal(0L, await ScalarAsync(restored, "SELECT count(*) FROM auth_challenges WHERE email_digest = $id", aliceDigest));
             Assert.Equal(1L, await ScalarAsync(restored, """
                 SELECT count(*) FROM auth_challenges WHERE id = $id AND email_digest IS NULL AND code_digest IS NULL
@@ -309,7 +337,7 @@ public sealed class DiaryIdentityApiTests
         using var app = site.Start();
         using var browser = IdentityTestSite.Browser(app);
         var spec = await JsonAsync(browser.SendAsync(HttpMethod.Get, "/openapi.json"));
-        string[] methods = ["get", "post", "patch", "delete"];
+        string[] methods = ["get", "post", "patch", "put", "delete"];
         var paths = spec.GetProperty("paths");
         var documented = paths.EnumerateObject().SelectMany(path => path.Value.EnumerateObject()
             .Where(operation => methods.Contains(operation.Name)).Select(operation => $"{operation.Name} {path.Name}"));
@@ -327,9 +355,37 @@ public sealed class DiaryIdentityApiTests
         var schema = confirm.GetProperty("responses").GetProperty("200").GetProperty("content")
             .GetProperty("application/json").GetProperty("schema");
         Assert.Equal("#/components/schemas/MealConfirmationV1", Text(schema, "$ref"));
-        var receipt = spec.GetProperty("components").GetProperty("schemas").GetProperty("MealConfirmationV1");
+        var schemas = spec.GetProperty("components").GetProperty("schemas");
+        var receipt = schemas.GetProperty("MealConfirmationV1");
         Assert.Equal(new[] { "mealId", "version" }, receipt.GetProperty("properties").EnumerateObject().Select(p => p.Name).Order());
         Assert.False(receipt.GetProperty("additionalProperties").GetBoolean());
+        var confirmBodies = confirm.GetProperty("requestBody").GetProperty("content");
+        Assert.Equal("#/components/schemas/DiaryDraftRevisionV1",
+            Text(confirmBodies.GetProperty("application/json").GetProperty("schema"), "$ref"));
+        Assert.Equal("#/components/schemas/DiaryDraftPhotoConfirmationV1",
+            Text(confirmBodies.GetProperty("multipart/form-data").GetProperty("schema"), "$ref"));
+        var photoConfirmation = schemas.GetProperty("DiaryDraftPhotoConfirmationV1");
+        Assert.Equal(new[] { "baseRevision", "image" }, photoConfirmation.GetProperty("required").EnumerateArray()
+            .Select(property => property.GetString()));
+        Assert.Equal("binary", Text(photoConfirmation.GetProperty("properties").GetProperty("image"), "format"));
+        var photo = paths.GetProperty("/api/v1/meals/{mealId}/photo");
+        var getPhoto = photo.GetProperty("get").GetProperty("responses").GetProperty("200");
+        Assert.Equal("binary", Text(getPhoto.GetProperty("content").GetProperty("image/jpeg").GetProperty("schema"), "format"));
+        Assert.Equal("nosniff", Text(getPhoto.GetProperty("headers").GetProperty("X-Content-Type-Options").GetProperty("schema"), "const"));
+        var putPhoto = photo.GetProperty("put").GetProperty("requestBody").GetProperty("content")
+            .GetProperty("multipart/form-data").GetProperty("schema");
+        Assert.Equal("image", Assert.Single(putPhoto.GetProperty("required").EnumerateArray()).GetString());
+        var matches = paths.GetProperty("/api/v1/meals/photo-matches").GetProperty("post");
+        var matchUpload = matches.GetProperty("requestBody").GetProperty("content").GetProperty("multipart/form-data")
+            .GetProperty("schema");
+        Assert.Equal("image", Assert.Single(matchUpload.GetProperty("required").EnumerateArray()).GetString());
+        Assert.Equal("binary", Text(matchUpload.GetProperty("properties").GetProperty("image"), "format"));
+        Assert.Contains("photo_matches_unavailable",
+            Text(matches.GetProperty("responses").GetProperty("503"), "description"));
+        Assert.Equal(new[] { "diaryDate", "mealId", "title" },
+            schemas.GetProperty("DiaryPhotoMatchV1").GetProperty("properties").EnumerateObject().Select(p => p.Name).Order());
+        foreach (var type in new[] { "DiaryMealV1", "DiaryMealSummaryV1" })
+            Assert.Equal("boolean", Text(schemas.GetProperty(type).GetProperty("properties").GetProperty("hasPhoto"), "type"));
     }
 
     internal static async Task SignInAsync(BrowserClient browser, TestMailbox mailbox, string address)

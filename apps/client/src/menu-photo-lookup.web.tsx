@@ -45,7 +45,7 @@ export function MenuPhotoLookup({ disabled, selected, onSelect, onUseName }: Men
     setResult(undefined);
     setError(undefined);
     try {
-      const reply = await privateRequest<ReadMenuPhotoResponse>(route, { ...photo.uploadImage(), signal: controller.signal });
+      const reply = await privateRequest<ReadMenuPhotoResponse>(route, { ...photo.imageUpload("POST"), signal: controller.signal });
       if (!controller.signal.aborted) setResult(reply);
     } catch (error) {
       if (!controller.signal.aborted) setError(menuError(error));

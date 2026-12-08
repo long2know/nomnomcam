@@ -99,6 +99,59 @@ namespace NomNomCam.Api.Diary.Migrations
                     b.ToTable("diary_drafts", (string)null);
                 });
 
+            modelBuilder.Entity("NomNomCam.Api.Diary.MealPhotoEmbeddingRow", b =>
+                {
+                    b.Property<string>("OwnerId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("owner_id");
+
+                    b.Property<string>("MealId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("meal_id");
+
+                    b.Property<string>("ModelVersion")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("model_version");
+
+                    b.Property<byte[]>("Vector")
+                        .IsRequired()
+                        .HasColumnType("BLOB")
+                        .HasColumnName("vector");
+
+                    b.HasKey("OwnerId", "MealId");
+
+                    b.HasIndex("OwnerId", "ModelVersion");
+
+                    b.ToTable("diary_meal_photo_embeddings", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_diary_meal_photo_embeddings_vector_size", "length(vector) BETWEEN 4 AND 8192 AND length(vector) % 4 = 0");
+                        });
+                });
+
+            modelBuilder.Entity("NomNomCam.Api.Diary.MealPhotoRow", b =>
+                {
+                    b.Property<string>("OwnerId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("owner_id");
+
+                    b.Property<string>("MealId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("meal_id");
+
+                    b.Property<byte[]>("Jpeg")
+                        .IsRequired()
+                        .HasColumnType("BLOB")
+                        .HasColumnName("jpeg_data");
+
+                    b.HasKey("OwnerId", "MealId");
+
+                    b.ToTable("diary_meal_photos", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_diary_meal_photos_jpeg_size", "length(jpeg_data) BETWEEN 1 AND 2097152");
+                        });
+                });
+
             modelBuilder.Entity("NomNomCam.Api.Diary.MealRow", b =>
                 {
                     b.Property<string>("OwnerId")
@@ -207,6 +260,24 @@ namespace NomNomCam.Api.Diary.Migrations
                         .WithMany()
                         .HasForeignKey("OwnerId", "CorrectionMealId")
                         .OnDelete(DeleteBehavior.Cascade);
+                });
+
+            modelBuilder.Entity("NomNomCam.Api.Diary.MealPhotoEmbeddingRow", b =>
+                {
+                    b.HasOne("NomNomCam.Api.Diary.MealPhotoRow", null)
+                        .WithOne()
+                        .HasForeignKey("NomNomCam.Api.Diary.MealPhotoEmbeddingRow", "OwnerId", "MealId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("NomNomCam.Api.Diary.MealPhotoRow", b =>
+                {
+                    b.HasOne("NomNomCam.Api.Diary.MealRow", null)
+                        .WithOne()
+                        .HasForeignKey("NomNomCam.Api.Diary.MealPhotoRow", "OwnerId", "MealId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("NomNomCam.Api.Diary.MealRow", b =>

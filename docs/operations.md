@@ -165,12 +165,17 @@ mount. Use recent Docker (28+ for loopback publish isolation).
   missing asset or API response into the SPA. The app handles refreshes of
   known routes and distinguishes asset 404s from API problem responses.
 - The example applies a `10248k` body limit (10 MiB image plus 8 KiB multipart
-  framing) and a `130s` upstream read timeout only to plate analysis
-  (`/nomnomcam/api/v1/drafts/<id>/analyze`), menu lookup
-  (`/nomnomcam/api/v1/inference/menu-photo`), and recipe photo reading
-  (`/nomnomcam/api/v1/inference/recipe-photo`). The app still enforces image,
-  request body and 120-second processing bounds. Leave other routes and limits
-  unchanged. If you use an alternate mount, match these routes at that mount.
+  framing) and a `130s` upstream read timeout only to plate analysis and
+  optional-photo confirmation (`/nomnomcam/api/v1/drafts/<id>/analyze` and
+  `/nomnomcam/api/v1/drafts/<id>/confirm`), menu and recipe photo reading
+  (`/nomnomcam/api/v1/inference/menu-photo` and
+  `/nomnomcam/api/v1/inference/recipe-photo`), private photo matching
+  (`/nomnomcam/api/v1/meals/photo-matches`), and
+  the owner-only meal photo route (`/nomnomcam/api/v1/meals/<id>/photo`).
+  The app still enforces JSON and image body limits, the 120-second inference
+  budget, and a 30-second upload and sanitation budget on kept and matching photos.
+  Leave other routes and limits unchanged and match the same paths if using
+  an alternate mount. Keep upload bodies out of proxy logs and captures.
 - Reject unapproved `Host` at the proxy, then pass the original allowlisted
   `Host` (including port if applicable) and the original `Origin` unchanged.
   Do not rewrite `Origin` to match `Host`. Strip incoming forwarding headers.
@@ -199,7 +204,8 @@ Leave inference off for the independent core check.
 
 ## Optional local inference
 
-With only `compose.production.yaml`, the published image is manual-only.
+With only `compose.production.yaml`, model inference is off. Manual logging
+and explicitly kept meal photos still work.
 Choose **one** overlay: reuse an approved installed
 [DevBox model by its private Docker alias](#existing-devbox-daemon-on-a-named-private-bridge)
 if available, or [run dedicated local Ollama](#dedicated-pinned-ollama) with
@@ -329,6 +335,24 @@ Verify that restored files are accessible to the app without exposing them
 to other host users. Store the manifest digest, original app UID/GID,
 version, source revision, and applied identity/diary migration IDs with it.
 Do not include the SMTP password or registry credentials.
+
+Explicitly kept meal photos are sanitized JPEGs inside the same SQLite DB
+(at most 2 MiB each), not files served by the proxy. When the local matcher
+is available, a kept photo also receives a private versioned feature vector.
+Query photos and query features are never saved. The app does not encrypt
+the DB; protect the DB, WAL and backups with encrypted storage and restricted
+access. Removing a photo, meal or account deletes the live photo and its
+features, not bytes in past backups, sidecars or forensic copies. Offline
+account-deletion replay cascades to that account's kept photos and features
+on the staged copy. The ledger does not track individual meal or photo
+removals for active accounts; an older restore can contain them. Apply known
+individual removals before exposing a staged restore, and expire past copies
+under the same backup policy.
+
+The [local photo repeat matcher](photo-matching.md) needs no Ollama or GPU and
+does not affect readiness. To disable it or change its CPU budget, set
+`NomNomCam__PhotoMatch__Enabled`, `NomNomCam__PhotoMatch__CpuThreads` or
+`NomNomCam__PhotoMatch__TimeoutSeconds` in the app process environment and restart.
 
 ### Snapshot before a migration
 
@@ -504,8 +528,10 @@ do not rebuild, and clean up even on failure.
 - **W5 / photo and edit acceptance:** `tools/w5-release-gate.sh` uses the
   loaded candidate and an isolated fake provider to exercise photo proposals,
   chat corrections, explicit confirmation, offline inference and manual
-  fallback in Chromium and WebKit. The release preview uses this exact-image
-  gate, not the standalone W5 PR smoke mode.
+  fallback in Chromium and WebKit. Its kept-photo cases exercise a retry
+  after a lost response and owner-only view, replacement and removal with
+  synthetic accounts. The release preview uses this exact-image gate, not
+  the standalone W5 PR smoke mode.
 - **W6 / Proof:** `tools/w6-production-gate.sh` renders the production Compose
   plans with the candidate manifest and synthetic mounts; it also renders the
   optional Ollama overlay when present without starting it. Its test-only
@@ -528,6 +554,12 @@ do not rebuild, and clean up even on failure.
   account's history. Test data, logs, certificate keys and ledgers are cleaned
   up and never uploaded. The tag job checks the exact tested manifest again
   before publication.
+
+For kept-photo deployment, run W5 on the exact candidate and verify the W6
+TLS mount forwards multipart confirmation, photo matching, and photo `PUT` without the old
+JSON-only body limit, plus owner-only `GET` and `DELETE` with `private,
+no-store`. Use the deployment's real prefix and synthetic data; do not make
+a public or cacheable media location for diary photos.
 
 Daemon-free deployment checks: `python3 -B tools/test_release_operations.py`.
 These render the actual relay, authenticated, and optional local model Compose

@@ -75,7 +75,7 @@ function GuestAddMeal({ entry }: { entry?: MealEntryIntent }) {
   const photoCallout = (
     <Callout heading="Take or upload a meal photo"
       action={<Action href={mealPhotoSignInHref}>Sign in for meal photos</Action>}>
-      Photos and meal chat are available in your private diary when local Ollama is enabled. You can try manual entry without signing in.
+      Sign in to keep photos with logged meals. Photo estimates and meal chat need local Ollama. You can try manual entry without signing in.
     </Callout>
   );
 

@@ -8,6 +8,9 @@ using NomNomCam.Api.Inference;
 using NomNomCam.Api.Storage;
 using NomNomCam.Core;
 
+if (args is ["--photo-encoder-probe"])
+    return await PhotoEncoderProbe.RunAsync();
+
 if (args is ["--health-probe"])
 {
     var baseUrl = WebBundle.NormalizeBaseUrl(Environment.GetEnvironmentVariable("BASE_URL"));
