@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { DraftInputError } from "./draft-editor-state";
 import type {
   AnalyzeDiaryDraftPhotoResponse, DiaryDraftV1, DraftChatInputV1, GetInferenceAvailabilityResponse,
@@ -11,56 +11,120 @@ import { ApiError } from "./web-api";
 export type InferenceTool = "photo" | "chat";
 type RequestKind = InferenceTool | "availability" | "apply";
 type Reply = AnalyzeDiaryDraftPhotoResponse | ProposeDiaryDraftEditResponse;
-export type DraftAnswer = { draftId: string; reply: Reply };
+export type DraftAnswer<T extends Reply = Reply> = { draftId: string; reply: T };
+export type ChatAnswer = DraftAnswer<ProposeDiaryDraftEditResponse>;
+export type PhotoAnswer = DraftAnswer<AnalyzeDiaryDraftPhotoResponse> & {
+  baseItemCount: number;
+  state: "pending" | "applied" | "dismissed" | "stale";
+};
+type Notice = { tool: InferenceTool; text: string; error?: boolean };
+type ChatMessage = { id: number; speaker: "you" | "assistant"; text: string };
+const recentMessageLimit = 12;
 type ProposalShape = { [K in "proposal" | "preview" | "document" | "proposalToken"]: NonNullable<Reply[K]> };
 
 export function isProposal<T extends Reply>(reply: T): reply is T & ProposalShape {
   return reply.decision === "proposal" && !!(reply.proposal && reply.preview && reply.document && reply.proposalToken);
 }
 
+function answerForDraft<T extends DraftAnswer>(answer: T | undefined, draft: DiaryDraftV1 | undefined) {
+  return draft && answer && answer.draftId === draft.draftId && answer.reply.baseRevision === draft.revision ? answer : undefined;
+}
+
+export function answersForDraft(inference: { photoAnswer?: PhotoAnswer; chatAnswer?: ChatAnswer }, draft: DiaryDraftV1 | undefined) {
+  return {
+    photo: inference.photoAnswer?.state === "pending" ? answerForDraft(inference.photoAnswer, draft) : undefined,
+    chat: answerForDraft(inference.chatAnswer, draft),
+  };
+}
+
 export function useDraftInference() {
   const { privateRequest } = useSession();
-  const active = useRef<{ kind: RequestKind; controller: AbortController } | null>(null);
+  const active = useRef<{ kind: RequestKind; tool: InferenceTool; controller: AbortController } | null>(null);
+  const attachment = useRef<PhotoAttachment | null>(null);
+  const messageId = useRef(0);
   const [working, setWorking] = useState<RequestKind | null>(null);
   const [availability, setAvailability] = useState<GetInferenceAvailabilityResponse>();
-  const [answer, setAnswer] = useState<DraftAnswer>();
-  const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
+  const [photo, setPhoto] = useState<PhotoAttachment | null>(null);
+  const [photoAnswer, setPhotoAnswer] = useState<PhotoAnswer>();
+  const [chatAnswer, setChatAnswer] = useState<ChatAnswer>();
+  const [conversation, setConversation] = useState<ChatMessage[]>([]);
+  const [notice, setNotice] = useState<Notice>();
   const [needsReload, setNeedsReload] = useState(false);
 
-  useEffect(() => () => active.current?.controller.abort(), []);
+  const dispose = useCallback(() => {
+    active.current?.controller.abort();
+    active.current = null;
+    attachment.current?.release();
+    attachment.current = null;
+  }, []);
+  const resetWorkspace = useCallback(() => {
+    dispose();
+    setWorking(null);
+    setPhoto(null);
+    setPhotoAnswer(undefined);
+    setChatAnswer(undefined);
+    setConversation([]);
+    setNotice(undefined);
+  }, [dispose]);
+  useEffect(() => dispose, [dispose]);
 
   const stop = () => {
     active.current?.controller.abort();
     active.current = null;
     setWorking(null);
   };
-  const reset = () => {
-    stop();
-    setAnswer(undefined);
-    setNotice(undefined);
+  const replacePhoto = (next: PhotoAttachment | null) => {
+    if (active.current?.tool === "photo") stop();
+    attachment.current?.release();
+    attachment.current = next;
+    setPhoto(next);
+    setPhotoAnswer(undefined);
+    setNotice((current) => current?.tool === "photo" ? undefined : current);
+  };
+  const resetChat = () => {
+    if (active.current?.tool === "chat") stop();
+    setChatAnswer(undefined);
+    setNotice((current) => current?.tool === "chat" ? undefined : current);
+  };
+  const settlePhoto = (state: Exclude<PhotoAnswer["state"], "pending">) =>
+    setPhotoAnswer((current) => current?.state === "pending" ? { ...current, state } : current);
+  const invalidateAnswers = () => {
+    settlePhoto("stale");
+    setChatAnswer(undefined);
   };
   const refreshDraft = () => {
-    reset();
+    stop();
+    invalidateAnswers();
+    setNotice(undefined);
     setNeedsReload(false);
   };
-  const dismiss = () => {
-    reset();
-    setNotice({ text: "Review dismissed. The draft is unchanged." });
+  const dismiss = (tool: InferenceTool) => {
+    if (tool === "photo") settlePhoto("dismissed");
+    else setChatAnswer(undefined);
+    setNotice({ tool, text: "Review dismissed. The draft is unchanged." });
   };
   const cancel = () => {
-    reset();
-    setNotice({ text: "Request canceled. No suggestions were applied." });
+    const tool = active.current?.tool;
+    if (!tool) return;
+    stop();
+    setNotice({ tool, text: "Request canceled. No suggestions were applied." });
   };
   const invalidateDraft = () => {
-    if (!answer && (!active.current || active.current.kind === "availability")) return;
+    const tool = active.current && active.current.kind !== "availability" ? active.current.tool :
+      chatAnswer ? "chat" : photoAnswer?.state === "pending" ? "photo" : null;
+    if (!tool) return;
     stop();
-    setAnswer(undefined);
-    setNotice({ text: "Draft changed. Request a fresh review when you’re ready." });
+    invalidateAnswers();
+    setNotice({ tool, text: "Draft changed. Request a fresh review when you’re ready." });
   };
-  const run = async (kind: RequestKind, work: (signal: AbortSignal) => Promise<void>) => {
+  const addChatMessage = (speaker: ChatMessage["speaker"], text: string) => {
+    const message = { id: ++messageId.current, speaker, text };
+    setConversation((recent) => [...recent, message].slice(-recentMessageLimit));
+  };
+  const run = async (kind: RequestKind, tool: InferenceTool, work: (signal: AbortSignal) => Promise<void>) => {
     if (active.current) return false;
     const controller = new AbortController();
-    active.current = { kind, controller };
+    active.current = { kind, tool, controller };
     const { signal } = controller;
     setWorking(kind);
     setNotice(undefined);
@@ -72,8 +136,11 @@ export function useDraftInference() {
       const needsFreshDraft = error instanceof ApiError && (
         error.code === "draft_revision_conflict" || kind !== "availability" && error.status === 404 ||
         kind === "apply" && (error.status === 0 || error.status >= 500));
-      if (needsFreshDraft) setNeedsReload(true);
-      setNotice({ text: needsFreshDraft
+      if (needsFreshDraft) {
+        invalidateAnswers();
+        setNeedsReload(true);
+      }
+      setNotice({ tool, text: needsFreshDraft
         ? "Reload the saved draft before trying again. Your manual fields are still here."
         : inferenceError(error, kind), error: true });
       return false;
@@ -84,14 +151,12 @@ export function useDraftInference() {
       }
     }
   };
-  const receive = (draft: DiaryDraftV1, reply: Reply, signal: AbortSignal) => {
+  const validateReply = (draft: DiaryDraftV1, reply: Reply, signal: AbortSignal) => {
     signal.throwIfAborted();
     if (reply.baseRevision !== draft.revision) throw new ApiError(409, "draft_revision_conflict");
     if (!isProposal(reply) && !(reply.decision === "clarification" && reply.question)) {
       throw new ApiError(0, "ai_invalid_output");
     }
-    setAnswer({ draftId: draft.draftId, reply });
-    if (isProposal(reply)) setNotice({ text: "Review ready. Nothing has been applied." });
   };
   const readAvailability = async (signal: AbortSignal) => {
     const result = await privateRequest<GetInferenceAvailabilityResponse>("/api/v1/inference/availability", { signal });
@@ -99,52 +164,68 @@ export function useDraftInference() {
     setAvailability(result);
     return result;
   };
-  const check = () => run("availability", async (signal) => {
+  const check = (tool: InferenceTool) => run("availability", tool, async (signal) => {
     setAvailability(undefined);
     await readAvailability(signal);
   });
-  const analyze = (photo: PhotoAttachment, prepare: (signal: AbortSignal) => Promise<DiaryDraftV1>) =>
-    run("photo", async (signal) => {
-      setAnswer(undefined);
+  const analyze = (prepare: (signal: AbortSignal) => Promise<DiaryDraftV1>) => {
+    const selected = attachment.current;
+    if (!selected) return;
+    return run("photo", "photo", async (signal) => {
       if (!(availability ?? await readAvailability(signal)).analyzePhoto.available) return;
       const draft = await prepare(signal);
       signal.throwIfAborted();
       const reply = await privateRequest<AnalyzeDiaryDraftPhotoResponse>(`/api/v1/drafts/${draft.draftId}/analyze`, {
-        ...photo.upload(draft.revision), signal,
+        ...selected.upload(draft.revision), signal,
       });
-      receive(draft, reply, signal);
+      validateReply(draft, reply, signal);
+      setPhotoAnswer({ draftId: draft.draftId, reply, baseItemCount: draft.document.items.length, state: "pending" });
+      if (isProposal(reply)) setNotice({ tool: "photo", text: "Review ready. Nothing has been applied." });
     });
-  const chat = (draft: DiaryDraftV1, request: Omit<DraftChatInputV1, "baseRevision">) => run("chat", async (signal) => {
-    setAnswer(undefined);
+  };
+  const chat = (draft: DiaryDraftV1, request: Omit<DraftChatInputV1, "baseRevision">, display: string) => run("chat", "chat", async (signal) => {
+    setChatAnswer(undefined);
+    addChatMessage("you", display);
     if (!(availability ?? await readAvailability(signal)).proposeEdit.available) return;
     const body: DraftChatInputV1 = { ...request, baseRevision: draft.revision };
     const reply = await privateRequest<ProposeDiaryDraftEditResponse>(`/api/v1/drafts/${draft.draftId}/chat`, {
       method: "POST", body, signal,
     });
-    receive(draft, reply, signal);
+    validateReply(draft, reply, signal);
+    setChatAnswer({ draftId: draft.draftId, reply });
+    addChatMessage("assistant", reply.question?.message ?? "Proposed one change for review.");
   });
-  const apply = (draft: DiaryDraftV1, accept: (draft: DiaryDraftV1) => void) => run("apply", async (signal) => {
-    const reply = answer?.reply;
-    if (!reply || !isProposal(reply) || draft.draftId !== answer?.draftId || draft.revision !== reply.baseRevision) {
-      setAnswer(undefined);
-      throw new ApiError(409, "draft_revision_conflict");
-    }
-    const body: UpdateDiaryDraftData["body"] = {
-      expectedRevision: reply.baseRevision, document: reply.document, proposalToken: reply.proposalToken,
-    };
-    try {
-      const updated = await privateRequest<UpdateDiaryDraftResponse>(`/api/v1/drafts/${draft.draftId}`, {
-        method: "PATCH", body, signal,
-      });
-      signal.throwIfAborted();
-      accept(updated);
-      setNotice({ text: "Applied to the draft. Nothing has been logged." });
-    } finally {
-      if (!signal.aborted) setAnswer(undefined);
-    }
-  });
+  const apply = (tool: InferenceTool, draft: DiaryDraftV1, accept: (draft: DiaryDraftV1) => void) => {
+    const answers = answersForDraft({ photoAnswer, chatAnswer }, draft);
+    const reply = answers[tool]?.reply;
+    if (needsReload || !reply || !isProposal(reply)) return;
+    return run("apply", tool, async (signal) => {
+      const body: UpdateDiaryDraftData["body"] = {
+        expectedRevision: reply.baseRevision, document: reply.document, proposalToken: reply.proposalToken,
+      };
+      try {
+        const updated = await privateRequest<UpdateDiaryDraftResponse>(`/api/v1/drafts/${draft.draftId}`, {
+          method: "PATCH", body, signal,
+        });
+        signal.throwIfAborted();
+        settlePhoto(tool === "photo" ? "applied" : "stale");
+        setChatAnswer(undefined);
+        accept(updated);
+        addChatMessage("assistant", "Applied to the draft. Nothing has been logged.");
+      } catch (error) {
+        if (!signal.aborted) {
+          if (tool === "photo") settlePhoto("stale");
+          else setChatAnswer(undefined);
+        }
+        throw error;
+      }
+    });
+  };
 
-  return { working, availability, answer, notice, needsReload, reset, dismiss, cancel, refreshDraft, invalidateDraft, check, analyze, chat, apply };
+  return {
+    working, availability, photo, photoAnswer, chatAnswer, conversation, notice, needsReload,
+    replacePhoto, resetChat, resetWorkspace, dismiss, cancel, refreshDraft, invalidateDraft, check, analyze, chat, apply,
+  };
 }
 
 export type DraftInference = ReturnType<typeof useDraftInference>;
