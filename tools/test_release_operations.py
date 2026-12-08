@@ -552,6 +552,27 @@ sys.exit(code)
                     self.assertFalse({"GH_TOKEN", "GITHUB_TOKEN", "HTTPS_PROXY"}.intersection(names))
                     self.assertNotIn("private-fixture-diagnostic", result.stdout + result.stderr)
 
+    def test_w5_reports_only_declared_cases_and_requires_the_exact_inventory(self):
+        names = ["synthetic first case", "synthetic second case"]
+        command = [sys.executable, "-B", ROOT / "tools/w5-fixtures/check-tap.py", *names]
+        passed = "ok 1 - synthetic first case\nok 2 - synthetic second case\n# pass 2\n# fail 0\n# skipped 0\n"
+        def verify(tap, success, diagnostics=""):
+            result = subprocess.run(command, input=tap, capture_output=True, text=True)
+            self.assertEqual(result.returncode == 0, success)
+            self.assertEqual(result.stdout, "")
+            self.assertEqual(result.stderr, diagnostics)
+        verify(passed, True)
+        verify(passed.replace("ok 2", "not ok 2") +
+               "  error: private-fixture@example.test\n  stack: /private/test.mjs:5:7\n"
+               "not ok 3 - https://private.invalid/?key=secret\n", False,
+               "W5 failed case: synthetic second case\n")
+        verify(passed.replace("synthetic second case", "synthetic second case # SKIP private-fixture"), False,
+               "W5 required case did not pass: synthetic second case\n")
+        for invalid in [passed + "ok 3 - private-fixture\n", passed + "ok 3 - synthetic first case\n",
+                        passed.replace("# pass 2", "# pass 1"), passed.replace("# skipped 0", "# skipped 1"),
+                        passed.replace("# fail 0\n", "")]:
+            verify(invalid, False)
+
     def test_browser_failure_diagnostics_only_emit_allowlisted_fields(self):
         with tempfile.TemporaryDirectory(prefix="w6-logs-", dir=ROOT) as directory:
             tap, app = (Path(directory) / name for name in ("tap.log", "app.log"))

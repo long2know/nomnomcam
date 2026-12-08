@@ -79,11 +79,6 @@ for browser in chromium webkit; do
   # Independent private accounts per browser, without weakening the notebook's network email-code limit.
   start_fixture
   for spec in inference phone-photo kept-photo menu-photo meal-intake model-selection; do
-    log="$work/$browser-$spec.tap"
-    if ! NOMNOMCAM_TEST_BROWSER="$browser" node --test --test-reporter=tap "apps/client/test/$spec.test.mjs" 2>&1 |
-         grep -E '^ok [0-9]+ - |^# (pass|skipped) [0-9]+$' > "$log"; then
-      die "W5 $spec live acceptance failed on $browser (private diagnostics withheld)."
-    fi
     case "$spec" in
       inference) scenarios=(
         'photo and one-row edit review stay unlogged until one explicit confirmation'
@@ -119,11 +114,11 @@ for browser in chromium webkit; do
         'photo diagnostics distinguish preparing the draft from a gateway timeout without resending the photo'
       );;
     esac
-    grep -qx "# pass ${#scenarios[@]}" "$log" && grep -qx '# skipped 0' "$log" ||
-      die "W5 $spec live acceptance did not execute on $browser."
-    for scenario in "${scenarios[@]}"; do
-      grep -Exq "ok [0-9]+ - $scenario" "$log" || die "W5 case '$scenario' did not pass on $browser."
-    done
+    # Keep pipefail: a worker crash still fails even if it already emitted its receipts.
+    if ! NOMNOMCAM_TEST_BROWSER="$browser" node --test --test-reporter=tap "apps/client/test/$spec.test.mjs" 2>&1 |
+         python3 -B tools/w5-fixtures/check-tap.py "${scenarios[@]}"; then
+      die "W5 $spec live acceptance failed on $browser (private diagnostics withheld)."
+    fi
   done
   printf 'W5 live acceptance passed on %s.\n' "$browser"
   if [[ "$browser" == chromium ]]; then "${compose[@]}" down --volumes --remove-orphans; fi
