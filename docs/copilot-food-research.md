@@ -22,7 +22,7 @@ Checked 2026-12-07:
   A read-only/all toolset is not a search-only API.
 - The pinned [Microsoft.Copilot.SDK 2.0.9](https://www.nuget.org/packages/Microsoft.Copilot.SDK/2.0.9)
   uses the [multi-tenant Empty mode](https://github.com/microsoft/copilot-sdk/blob/main/docs/setup/multi-tenancy.md)
-  and the existing [explicit, per-owner GitHub App authorization](github-copilot-connection.md).
+  and an [explicitly authorized GitHub connection](github-copilot-connection.md).
   Policy, exact-model qualification, no ambient login, all tool exclusions, and
   the isolated in-memory session filesystem are unchanged.
 
@@ -35,8 +35,8 @@ capability is false. No live personal account or Copilot entitlement was tested.
 ## Operators
 
 Off by default. Configure the [account connection](github-copilot-connection.md)
-first. Each participating owner needs an active app connection; model use
-also requires their GitHub entitlement and an eligible model. The recipient of
+first. Each participating owner must either connect My Copilot or be allowed to
+use Notebook Copilot; model use requires an eligible exact model on that source. The recipient of
 the public lookup is **USDA**, not GitHub or Gemini. No Gemini or additional
 paid search key is required.
 
@@ -101,8 +101,11 @@ mass/volume unit can report a serving: `{size,unit,caloriesKcal,proteinG,carbsG,
 Nutrition fields come only from the source's `labelNutrients` for that serving.
 Unknown is null, never zero. No per-100 g conversion or generic dish estimate.
 
+All three routes take the optional `X-NomNomCam-Copilot-Source` header,
+`personal` (legacy default) or `notebook`. Do not send general inference
+headers: `model` remains in the confirmed compare body.
 If records exist, a protected five-minute ticket binds the public query and
-candidate identity fields to this owner **and browser session**. It is not a
+candidate identity fields to this owner, browser session **and billing source**. It is not a
 capability to run tools. The user can read citations without running Copilot.
 Model listing is a separate explicit account metadata read with no food input.
 Before the second POST the user sees the exact model, query, candidate

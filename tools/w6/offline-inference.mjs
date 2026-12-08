@@ -55,6 +55,10 @@ async function rejectHosted(mode, browser, guest, path, analyze, chat, requests)
     { status: 409, reason: 'copilot_not_connected' };
   const before = requests.total;
   await browser.call('/account/copilot/models', denied);
+  const notebook = { 'X-NomNomCam-Copilot-Source': 'notebook' };
+  const unlisted = { status: 403, reason: 'copilot_notebook_unavailable' };
+  await browser.call('/account/copilot/models', { headers: notebook, ...unlisted });
+  await browser.call('/inference/availability', { headers: { ...headers, ...notebook }, ...unlisted });
   await browser.call('/inference/availability', { headers, ...denied });
   for (const [client, problem] of [[guest, { status: 401, reason: 'authentication_required' }], [browser, denied]]) {
     await client.call(`${path}/analyze`, { method: 'POST', headers, body: analyze(), ...problem });
@@ -68,7 +72,10 @@ async function qualify(mode, requests, cookie) {
   await browser.bootstrap(true, 'UTC');
   const { data: account } = await browser.call('/account/copilot');
   require(account.status === (mode === 'default' ? 'disabled' : 'not_connected') &&
-    account.canDisconnect === false && Object.keys(account).length === 2, 'Connector configuration did not match the disconnected fixture');
+    account.canDisconnect === false && Object.keys(account).length === 4 &&
+    uuid.test(account.accountId) &&
+    account.notebook?.available === false && account.notebook?.billing === null &&
+    Object.keys(account.notebook).length === 2, 'Connector configuration did not match the disconnected fixture');
   const guest = privateClient(app, '', origin);
   await guest.bootstrap(false);
   await guest.call('/account/copilot/models', { status: 401, reason: 'authentication_required' });
@@ -97,11 +104,32 @@ export async function checkInference(mode, cookie) {
   }
 }
 
+export async function checkNotebookOwnerStatus(cookies) {
+  require(Array.isArray(cookies) && cookies.length === 2 && cookies[0] !== cookies[1] &&
+    cookies.every(c => typeof c === 'string' && c.length > 0 && c.length <= 8192), 'Expected two distinct synthetic sessions');
+  const [owner, other] = cookies.map(cookie => privateClient(app, cookie, origin));
+  const status = async (browser, allowed) => {
+    const { data } = await browser.call('/account/copilot');
+    require(data.status === 'disabled' && data.canDisconnect === false && uuid.test(data.accountId) &&
+      Object.keys(data).length === 4 && data.notebook?.available === allowed &&
+      data.notebook?.billing === (allowed ? 'operator_personal' : null) && Object.keys(data.notebook).length === 2,
+      'Signed Account status did not match the owner overlay and disabled My Copilot');
+    return data.accountId;
+  };
+  require(await status(owner, true) !== await status(other, false), 'Expected independent verified accounts');
+  await privateClient(app).call('/account/copilot', { status: 401, reason: 'authentication_required' });
+  // Never ask the allowed owner for models. A forged selection by the other owner must stop before credentials.
+  await other.call('/account/copilot/models', { headers: { 'X-NomNomCam-Copilot-Source': 'notebook' },
+    status: 403, reason: 'copilot_notebook_unavailable' });
+}
+
 if (import.meta.main) {
   try {
     require((await readdir('/sys/class/net')).join() === 'lo', 'Refusing to run outside a loopback-only network namespace');
-    await checkInference(process.argv[2], (await text(process.stdin)).trim());
-    console.log(`W6 offline inference (${process.argv[2]}): passed`);
+    const mode = process.argv[2], input = (await text(process.stdin)).trim();
+    if (mode === 'notebook-owner') await checkNotebookOwnerStatus(JSON.parse(input));
+    else await checkInference(mode, input);
+    console.log(`W6 offline inference (${mode}): passed`);
   } catch (error) {
     console.error(`W6 offline inference: ${error instanceof GateError ? error.message : 'synthetic fixture failed (details withheld)'}`);
     process.exitCode = 1;

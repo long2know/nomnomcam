@@ -16,7 +16,7 @@ internal enum InferenceReason
 
 internal enum InferenceOutputStage
 {
-    ResponseLimit, EnvelopeJson, Envelope, Truncated, ProposalLimit, ProposalJson, Schema, Semantic
+    ResponseLimit, EnvelopeJson, Envelope, Truncated, ProposalLimit, ProposalJson, Schema, Semantic, ToolActivity, NoFinalText
 }
 
 internal sealed class InferenceFailure(InferenceReason reason, InferenceOutputStage? outputStage = null) : Exception

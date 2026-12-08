@@ -8,17 +8,18 @@ switches providers or keeps a conversation history.
 
 ## Optional GitHub Copilot
 
-The operator must enable `NomNomCam__Copilot__Enabled=true` and set
-`NomNomCam__Copilot__ClientId` to the operator's GitHub app ID. Each notebook
-owner must connect their own GitHub Copilot in **Account**. This option is
+The operator can provide [Notebook Copilot, My Copilot, or both](github-copilot-connection.md).
+Only My Copilot needs the operator's GitHub App OAuth client ID and the
+user's device approval in **Account**. Hosted inference is
 independent of local inference: keep `NomNomCam__AI__CloudAllowed=false`;
 that setting prevents Ollama's external model paths.
 
-The signed-in `GET /api/v1/account/copilot/models` returns a `models` array
+The signed-in `GET /api/v1/account/copilot/models` takes only
+`X-NomNomCam-Copilot-Source: notebook|personal` and returns a `source` and `models` array
 of up to 100 eligible conversation models. Each model has `id`, `name`,
 `supportsVision`, `supportsCompletion`, and `reasoningEfforts`.
 Selection uses the case-sensitive `id`; input support and reasoning efforts
-come from the official SDK for this account, not hardcoded model names.
+come from the official SDK for this account's selected source, not hardcoded model names.
 Requirements, entitlement and catalog entries can change. Before opening
 a session, NomNomCam uses the SDK to resolve managed policy without running
 a policy helper. It declines policies requiring capabilities beyond
@@ -32,24 +33,30 @@ Send these headers on the individual action to use GitHub Copilot:
 | Header | Value |
 |---|---|
 | `X-NomNomCam-Inference-Provider` | `github-copilot` |
-| `X-NomNomCam-Inference-Model` | One exact `id` from the account catalog |
+| `X-NomNomCam-Copilot-Source` | `personal` (My Copilot; legacy hosted default) or `notebook` |
+| `X-NomNomCam-Inference-Model` | One exact `id` from that source's live catalog |
 | `X-NomNomCam-Reasoning-Effort` | Optional: one reported value from `low`, `medium`, `high`, `xhigh`, or `max` |
 
-Omit **all** three headers to use the configured local routes. Selection is
+Omit **all** hosted headers to use the configured local routes. Selection is
 supported on availability, draft analyze, comparison review and chat, menu photo, recipe photo
-and recipe text. Use a JPEG-capable model for any photo; a text-only model
+recipe text and food-alias suggestions. Use a JPEG-capable model for any photo; a text-only model
 can handle chat or pasted recipe text. The same selection headers on
 availability qualify the selected model and effort and distinguish text from
 photo support. Photo and chat can choose independently. A second opinion is
 a second explicit analyze request that counts toward the same quota; neither
-proposal replaces or applies the other.
+proposal replaces or applies the other. On generated photo/chat/reviewer results,
+`hosted` records the source, exact model and optional reasoning effort.
+Retry only that same selection; changing the payer or model is a new consent.
+An existing signed draft proposal is evidence for its owner's document, not
+billing authority. A reviewer or correction may use a different *explicitly
+authorized* source, never the source of a proposal token by implication.
 
 Each explicit cloud request sends only what that action needs: the
 re-encoded JPEG, pasted recipe, or current chat message. For chat, disclose
 the scoped target details for precise edits, or up to six candidate food
 labels for natural interpretation, **before that turn**. A chat never sends
-the photo, full diary, notes or an earlier transcript. Photos and text go to GitHub Copilot under the connected owner's
-account and are subject to the provider's handling and usage policies. The
+the photo, full diary, notes or an earlier transcript. Photos and text go to GitHub Copilot under the selected
+connection's billing and data-handling policies. The
 SDK runs in-process, with no tools or persisted session history. NomNomCam
 validates one JSON reply against the same versioned schema and review guards
 as Ollama. A selected provider or model failure never falls back, retries
@@ -59,11 +66,13 @@ bounded by the request deadline.
 | Status | Example problem codes |
 |---|---|
 | `400` | `invalid_inference_selection` for missing, repeated or malformed selections |
-| `409` | `copilot_not_connected` (connect or reconnect), or existing draft revision conflict |
-| `422` | `copilot_model_unavailable`, `copilot_vision_required`, `copilot_reasoning_effort_unsupported`, `copilot_image_limit` |
-| `429` | `ai_quota` |
+| `402` | `copilot_quota`: Copilot reported a usage or credit limit, not the notebook’s per-minute limit |
+| `403` | `copilot_access_denied`: Copilot denied access; listing a model does not grant generation permission |
+| `409` | `copilot_not_connected` (notebook connection), `copilot_authentication_failed` (provider authentication), or a draft revision conflict |
+| `422` | `copilot_model_unavailable`, `copilot_selection_conflict` (exact model/effort not confirmed), `copilot_vision_required`, `copilot_reasoning_effort_unsupported`, `copilot_image_limit` |
+| `429` | `ai_quota` (notebook) or `copilot_rate_limited` (provider) |
 | `502` | `ai_invalid_output` |
-| `503` | `copilot_unavailable` or `ai_busy` |
+| `503` | `copilot_unavailable`, `copilot_policy_unverified` (read-only operation not established), or `ai_busy` |
 | `504` | `ai_timeout` |
 
 ## Editor contract
@@ -354,7 +363,8 @@ CPU-affinity-restricted runner.
 
 Inference is capped at two host jobs plus two waiting, at most one outstanding
 job per account, with eight suggestion requests (at most three photos) and
-twelve availability requests per account per minute. Queue wait is at most
+twelve availability requests per account per minute. Notebook-funded actions
+also share a 30-action-per-minute app budget, including catalog checks. Queue wait is at most
 two seconds; sending a photo is capped at 20 seconds. Total budgets are 120
 seconds for photo, 45 for chat. Three transient provider failures open a
 profile's breaker for 30 seconds; the next request can probe it. A generation
@@ -422,24 +432,50 @@ Review never regenerates the estimates, selects one, changes the draft, logs a m
 
 ### Troubleshoot an unusable suggestion
 
-Analyze photo gives a short explanation when the model's reply can't be used.
-The API keeps `502 ai_invalid_output` and distinguishes three problem types
-under `urn:nomnomcam:problem:photo-review-`:
+**First identify which request failed.** Checking GitHub models is a catalog read; it sends no
+photo and tests neither generation access nor billing. After one-time consent, **Analyze photo**
+first prepares an unlogged draft if needed (`POST /drafts`), then submits the image for that draft
+(`POST /drafts/{id}/analyze`). A failure at `create-draft` means the photo was not submitted.
+The selectable **Support:** line identifies the stage, whether the browser received a notebook
+problem (`api`), an HTTP error without that problem (`http`), or an invalid success response
+(`response`). A `browser` failure isn’t an HTTP status. Copy just this line; it can include a
+notebook request ID, but never a draft URL, filename, photo, credentials, or raw provider reply.
+
+**HTML 504 Gateway Time-out is not JSON `504 ai_timeout`.** With an HTML 504, a gateway stopped
+waiting. The browser cannot tell whether the model finished, whether credits were used, or which
+upstream was slow. A bare 502 likewise does not identify a model-output failure. Nothing is retried
+or applied automatically. Keep editing the unlogged draft; any new hosted send requires consent.
+For operators, check which location actually matches the mounted Analyze POST and whether there is
+another proxy in front. The [nginx example](../deploy/nomnomcam.nginx.conf.example) uses a **130s
+upstream read timeout** for that route, so the **120s** server photo deadline can return a problem
+(browser budget **125s**). These are not measurements of the failed request. Check the effective
+route, upstream availability and error interception rather than raising global timeouts.
+
+**A notebook `502 ai_invalid_output` is different.** Its allowlisted photo problem type, under
+`urn:nomnomcam:problem:photo-review-`, narrows the failure:
 
 | Type suffix | Meaning | Next step |
 |---|---|---|
 | `model-response` | The model returned an unexpected reply. | Enter the food by hand, or ask the notebook operator to check model compatibility. |
+| `tool-activity` | The reply requested tools or contained tool metadata the notebook couldn’t verify as empty. | No review was accepted. Tool access must remain disabled. |
+| `no-final-text` | No complete final text was returned. | No review was accepted; keep editing the draft. |
 | `truncated` | The model stopped before it finished the review. | Try a photo of just one plate, or enter the food by hand. |
 | `invalid-proposal` | The suggestions did not pass the app's checks. | Try a clear photo of one plate, or enter the food by hand. No suggestions were applied. |
 
-These messages never expose the model reply or server logs. If asking for
-help, share the message shown by Analyze photo; you do not need to collect
-logs or share the photo.
+On v0.9.0, hosted `model-response` was raised **before** proposal JSON validation: a missing/textless
+final reply, requested/observed tools, or any `serverTools` object. Runtime 1.0.122 can attach
+`{"provider":"openai-responses"}` even to an ordinary final text response with no tool use. The
+pinned schema requires a provider string; it does not enumerate tags that prove tool-free output.
+Only that verified Responses marker is accepted, after checking the original event for tool data.
+Unknown fields and other provider tags fail closed.
+A present but conflicting final model is rejected; if attribution is omitted, the exact managed
+session model, effort and singleton allowlist must still be confirmed. A problem type alone
+cannot establish which shape a particular private reply had.
 
-These are not upload rejections: `413 request_too_large` and
-`415 unsupported_image` happen before model inference. Do not increase the
-upload limit to troubleshoot a `502`. A `504 ai_timeout` is also separate:
-it means that inference did not complete before the request deadline.
+JSON `413 request_too_large` and `415 unsupported_image` reject the input. A bare/HTML `413` may
+instead come from an intermediary; the example’s Analyze location permits `10248k` (10 MiB plus
+multipart framing), while the app still enforces its own image limits. Changing body size will not
+repair a `502` or `504`. JSON `504 ai_timeout` means the notebook reported a deadline/timeout.
 
 ### Dedicated Compose profile (CPU)
 

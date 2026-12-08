@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type {
   AccountPreferencesV1, AuthChallengeV1, AuthSessionV1, AuthVerificationV1,
-  CodeRequestV1, CodeVerificationV1, CsrfToken,
+  CodeRequestV1, CodeVerificationV1, CopilotStatusV1, CsrfToken,
 } from "./generated/types.gen";
 import { ApiError, privateChangeChannel, webApi, type ApiOptions, type ApiPath } from "./web-api";
-import { connectionEvent } from "./inference-selection";
+import { connectionEvent, connectionFor, notifyConnectionChange, sameConnection } from "./inference-selection";
+import { ModelPreferences } from "./model-preferences";
 
 type Session =
   | { kind: "idle" | "loading" | "offline" }
@@ -23,6 +24,8 @@ type SessionContextValue = {
   signOut: () => Promise<void>;
   deleteAccount: (body: CodeVerificationV1) => Promise<void>;
   privateRequest: <T>(path: ApiPath, options?: ApiOptions) => Promise<T>;
+  readCopilotStatus: (signal: AbortSignal) => Promise<CopilotStatusV1>;
+  modelPreferences: ModelPreferences;
 };
 
 const SessionContext = createContext<SessionContextValue | null>(null);
@@ -34,6 +37,8 @@ export function SessionProvider({ connect, children }: { connect: boolean; child
   const current = useRef(session);
   const csrf = useRef<CsrfToken | undefined>(undefined);
   const scope = useRef(new AbortController());
+  const copilotOwner = useRef<string | undefined>(undefined);
+  const [modelPreferences] = useState(() => new ModelPreferences(privateChangeChannel));
   const bootstrap = useRef<Promise<Session> | null>(null);
   const changes = useRef<BroadcastChannel | null>(null);
 
@@ -44,10 +49,12 @@ export function SessionProvider({ connect, children }: { connect: boolean; child
 
   const purge = useCallback(() => {
     csrf.current = undefined;
+    copilotOwner.current = undefined;
+    modelPreferences.purge();
     scope.current.abort();
     scope.current = new AbortController();
     setPrivateEpoch((epoch) => epoch + 1);
-  }, []);
+  }, [modelPreferences]);
 
   const refresh = useCallback((indicateLoading = true): Promise<Session> => {
     if (bootstrap.current) return bootstrap.current;
@@ -64,6 +71,7 @@ export function SessionProvider({ connect, children }: { connect: boolean; child
           ? { kind: "signedIn", timeZone: data.timeZone, available: data.available }
           : { kind: "guest", available: data.available && !!data.csrfToken };
         csrf.current = data.csrfToken ?? undefined;
+        if (next.kind === "guest") modelPreferences.purge();
         if (next.kind === "signedIn") setNotice(null);
         publish(next);
         return next;
@@ -77,28 +85,32 @@ export function SessionProvider({ connect, children }: { connect: boolean; child
     })();
     bootstrap.current = task;
     return task;
-  }, [publish, purge]);
+  }, [publish, purge, modelPreferences]);
 
   useEffect(() => {
     if (connect && (current.current.kind === "idle" || current.current.kind === "offline")) void refresh();
   }, [connect, refresh]);
 
   useEffect(() => {
-    if (!privateChangeChannel || typeof window === "undefined" || typeof BroadcastChannel === "undefined") return;
-    let channel: BroadcastChannel;
-    try { channel = new BroadcastChannel(privateChangeChannel); } catch { return; }
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+    let channel: BroadcastChannel | null = null;
+    try { if (privateChangeChannel && typeof BroadcastChannel !== "undefined") channel = new BroadcastChannel(privateChangeChannel); } catch { /* Keep tab-local invalidation. */ }
     changes.current = channel;
     let receiving = false;
-    const relay = () => { if (!receiving) channel.postMessage("connection"); };
-    channel.onmessage = ({ data }) => {
+    const relay = (event: Event) => {
+      const source = typeof CustomEvent === "function" && event instanceof CustomEvent && (event.detail === "personal" || event.detail === "notebook") ? event.detail : undefined;
+      modelPreferences.connectionChanged(source);
+      if (!receiving) channel?.postMessage(source ? `connection:${source}` : "connection");
+    };
+    if (channel) channel.onmessage = ({ data }) => {
       if (data === "identity" && current.current.kind === "signedIn") void refresh();
-      if (data !== "connection") return;
+      if (data !== "connection" && data !== "connection:personal" && data !== "connection:notebook") return;
       receiving = true;
-      try { window.dispatchEvent(new Event(connectionEvent)); } finally { receiving = false; }
+      try { notifyConnectionChange(data === "connection:personal" ? "personal" : data === "connection:notebook" ? "notebook" : undefined); } finally { receiving = false; }
     };
     window.addEventListener(connectionEvent, relay);
-    return () => { window.removeEventListener(connectionEvent, relay); changes.current = null; channel.close(); };
-  }, [refresh]);
+    return () => { window.removeEventListener(connectionEvent, relay); changes.current = null; channel?.close(); };
+  }, [refresh, modelPreferences]);
 
   const identityRequest = useCallback(async <T,>(path: ApiPath, options: ApiOptions): Promise<T> => {
     try {
@@ -111,13 +123,44 @@ export function SessionProvider({ connect, children }: { connect: boolean; child
     }
   }, [refresh]);
 
-  const privateRequest = useCallback(async <T,>(path: ApiPath, options: ApiOptions = {}): Promise<T> => {
+  const signedRequest = useCallback(async <T,>(path: ApiPath, options: ApiOptions = {}): Promise<T> => {
     if (current.current.kind !== "signedIn") throw new ApiError(401, "authentication_required");
     const signal = options.signal ? AbortSignal.any([options.signal, scope.current.signal]) : scope.current.signal;
     const result = await identityRequest<T>(path, { ...options, signal });
     signal.throwIfAborted();
     return result;
   }, [identityRequest]);
+
+  const readCopilotStatus = useCallback(async (signal: AbortSignal) => {
+    const status = await signedRequest<CopilotStatusV1>("/api/v1/account/copilot", { signal });
+    const id = typeof status.accountId === "string" && /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(status.accountId)
+      ? status.accountId : undefined;
+    if (copilotOwner.current && copilotOwner.current !== id) {
+      changes.current?.postMessage("identity");
+      await refresh();
+      throw new ApiError(409, "account_changed");
+    }
+    copilotOwner.current = id;
+    modelPreferences.bind(id);
+    if (status.status !== "connected") modelPreferences.forget("personal");
+    modelPreferences.forget("notebook", connectionFor(status, "notebook"));
+    return { ...status, accountId: id };
+  }, [signedRequest, refresh, modelPreferences]);
+
+  const privateRequest = useCallback(async <T,>(path: ApiPath, options: ApiOptions = {}): Promise<T> => {
+    const connection = options.inference?.provider === "github-copilot" ? options.inference : options.copilotConnection;
+    if (options.method !== "POST" || !connection) return signedRequest<T>(path, options);
+    // A server restart can change notebook funding while the browser is showing consent.
+    // Check signed local status, never GitHub, before releasing the approved inputs.
+    const signal = options.signal ? AbortSignal.any([options.signal, scope.current.signal]) : scope.current.signal;
+    const status = await readCopilotStatus(signal);
+    signal.throwIfAborted();
+    if (!sameConnection(connection, connectionFor(status, connection.source))) {
+      notifyConnectionChange(connection.source);
+      throw new ApiError(409, connection.source === "notebook" ? "copilot_notebook_unavailable" : "copilot_not_connected");
+    }
+    return signedRequest<T>(path, { ...options, signal });
+  }, [readCopilotStatus, signedRequest]);
 
   const verifyCode = async (body: CodeVerificationV1) => {
     await identityRequest<AuthVerificationV1>("/api/v1/auth/verify", { method: "POST", body });
@@ -146,7 +189,7 @@ export function SessionProvider({ connect, children }: { connect: boolean; child
 
   return (
     <SessionContext.Provider value={{
-      session, privateEpoch, privateSignal: scope.current.signal, notice, refresh, privateRequest, verifyCode, savePreferences,
+      session, privateEpoch, privateSignal: scope.current.signal, notice, refresh, privateRequest, readCopilotStatus, modelPreferences, verifyCode, savePreferences,
       requestCode: (body) => body.purpose === "delete_account"
         ? privateRequest<AuthChallengeV1>("/api/v1/auth/code", { method: "POST", body })
         : identityRequest<AuthChallengeV1>("/api/v1/auth/code", { method: "POST", body }),

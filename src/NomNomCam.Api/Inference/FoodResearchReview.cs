@@ -21,16 +21,22 @@ internal sealed partial class FoodResearchReview(IDataProtectionProvider protect
     [GeneratedRegex(@"\p{N}{5}", RegexOptions.CultureInvariant)]
     private static partial Regex LongDigits();
 
-    internal string Issue(string owner, string session, string query, FoodReference[] refs) =>
-        tickets.CreateProtector(owner, session).Protect(JsonSerializer.Serialize(new Evidence(clock.GetUtcNow().AddMinutes(5),
+    private IDataProtector Scope(string owner, string session, string? notebook)
+    {
+        var personal = tickets.CreateProtector(owner, session);
+        return notebook is null ? personal : personal.CreateProtector(notebook);
+    }
+
+    internal string Issue(string owner, string session, string query, FoodReference[] refs, string? notebook = null) =>
+        Scope(owner, session, notebook).Protect(JsonSerializer.Serialize(new Evidence(clock.GetUtcNow().AddMinutes(5),
             new(query, refs.Select(r => new Candidate(r.Id, r.Name, r.Kind, r.Brand)).ToArray())), ProposalContracts.StrictJson));
 
-    internal Material Verify(string owner, string session, string ticket)
+    internal Material Verify(string owner, string session, string ticket, string? notebook = null)
     {
         if (ticket.Length is 0 or > 8192) throw InvalidTicket();
         try
         {
-            var evidence = JsonSerializer.Deserialize<Evidence>(tickets.CreateProtector(owner, session).Unprotect(ticket), ProposalContracts.StrictJson);
+            var evidence = JsonSerializer.Deserialize<Evidence>(Scope(owner, session, notebook).Unprotect(ticket), ProposalContracts.StrictJson);
             return evidence is not null && evidence.ExpiresAt > clock.GetUtcNow() ? evidence.Material : throw InvalidTicket();
         }
         catch (Exception e) when (e is CryptographicException or JsonException or FormatException) { throw InvalidTicket(); }

@@ -1,0 +1,18 @@
+# Explicit global billing opt-in. Every verified signed-in user, including future public signups,
+# can spend the installation organization's Copilot credits. Do not combine with another Copilot overlay.
+services:
+  nomnomcam:
+    environment:
+      NomNomCam__Copilot__Notebook__Mode: organization
+      # Refuse even a stale/empty allowlist variable rather than silently ignoring a proposed restriction.
+      NomNomCam__Copilot__Notebook__Audience: "all_verified_accounts${NOMNOMCAM_COPILOT_NOTEBOOK_ACCOUNTS+_conflicting_list}${NomNomCam__Copilot__Notebook__AccountIds+_conflicting_list}"
+      NomNomCam__Copilot__Notebook__AppId: "${NOMNOMCAM_COPILOT_NOTEBOOK_APP_ID:?Set the numeric GitHub App ID}"
+      NomNomCam__Copilot__Notebook__InstallationId: "${NOMNOMCAM_COPILOT_NOTEBOOK_INSTALLATION_ID:?Set the numeric organization installation ID}"
+      NomNomCam__Copilot__Notebook__PrivateKeyFile: /run/secrets/nomnomcam-copilot-app-key
+    volumes:
+      - type: bind
+        source: ${DOCKER_DATA:?Set DOCKER_DATA}/nomnomcam/secrets/copilot-app.pem
+        target: /run/secrets/nomnomcam-copilot-app-key
+        read_only: true
+        bind:
+          create_host_path: false

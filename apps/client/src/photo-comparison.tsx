@@ -3,7 +3,7 @@ import { StyleSheet, View } from "react-native";
 import { isProposal, type DraftInference, type PhotoAnswer } from "./draft-inference";
 import { DraftNutritionSummary, DraftRowNutrition } from "./draft-nutrition";
 import type { DiaryDraftV1, DiaryItemV1 } from "./generated/types.gen";
-import { retryMatches, sameModel, selectionLabel, type ComparisonAttempt } from "./inference-selection";
+import { replyLabel, retryMatches, sameModel, selectionLabel, type ComparisonAttempt } from "./inference-selection";
 import { HostedConfirmation, ModelSettings, type ModelControl } from "./model-settings";
 import { formatPortion } from "./nutrition";
 import { space } from "./tokens";
@@ -71,7 +71,7 @@ function Differences({ a, b, region }: { a: PhotoAnswer; b: PhotoAnswer; region:
         <CandidateRows label="Second opinion" rows={second.get(name)} />
       </View>)}
     {([a, b] as const).map(({ reply, selection }, i) => <View key={i} style={styles.copy}>
-      <Kicker>{`${i ? "Second opinion" : "First review"} · ${selectionLabel(selection)}`}</Kicker>
+      <Kicker>{`${i ? "Second opinion" : "First review"} · ${replyLabel(selection, reply)}`}</Kicker>
       <DraftNutritionSummary document={reply.preview!} title="Projected draft total" />
       <Caption>{`Assumptions: ${reply.proposal!.assumptions.join(" • ") || "None reported"}`}</Caption>
       <Caption>{`Things to check: ${reply.proposal!.questions.join(" • ") || "None reported"}`}</Caption>
@@ -112,7 +112,7 @@ export function PhotoComparison({ inference, draft, disabled, blocked, onChat, i
     }}>{open ? "Close comparison" : second ? "Compare photo reviews" : "Compare with another model"}</Action>}
     {(inline || open) && <>
       <Heading level={3}>{second ? "Two opinions · Same photo" : "One optional second opinion"}</Heading>
-      <Body>{`Estimate A · First review · ${selectionLabel(first.selection)}`}</Body>
+      <Body>{`Estimate A · First review · ${replyLabel(first.selection, first.reply)}`}</Body>
       {!second ? <>
         <Caption>The first review stays here. Send the same photo to a different model; the first model won’t run again.</Caption>
         {!attempts.second && <ModelSettings control={control} disabled={busy} expanded />}
@@ -123,7 +123,7 @@ export function PhotoComparison({ inference, draft, disabled, blocked, onChat, i
         {attempts.second && !comparing && <RetryAction attempt={attempts.second} control={control} expires={first.validUntil ?? 0}
           disabled={busy || !eligible(first) || !!duplicate} submit={() => void inference.analyze(draft)} />}
       </> : <>
-        <Body>{`Estimate B · Second opinion · ${selectionLabel(second.selection)}`}</Body>
+        <Body>{`Estimate B · Second opinion · ${replyLabel(second.selection, second.reply)}`}</Body>
         <Differences a={first} b={second} region={region} />
         <Heading level={3}>Working review</Heading>
         <Caption>{`Selected: ${selected ? "Second opinion" : "First review"}. Choosing a review doesn’t apply it or send anything.`}</Caption>
@@ -154,7 +154,7 @@ export function PhotoComparison({ inference, draft, disabled, blocked, onChat, i
           <RetryAction reviewer attempt={attempts.reviewer} control={reviewer} expires={Math.min(first.validUntil ?? 0, second.validUntil ?? 0)}
             disabled={busy} submit={() => void inference.reviewComparison(draft)} />}
         {advisory && <View style={styles.copy} role="status" testID="comparison-advisory">
-          <Kicker>{`Advisory only · ${selectionLabel(advisory.selection)}`}</Kicker>
+          <Kicker>{`Advisory only · ${replyLabel(advisory.selection, advisory.result)}`}</Kicker>
           <Body>{advisory.result.recommendation === "uncertain" ? "Reviewer is uncertain" :
             `Reviewer leans toward the ${advisory.result.recommendation === "a" ? "first review" : "second opinion"}`}</Body>
           <Caption>{advisory.result.reason}</Caption>

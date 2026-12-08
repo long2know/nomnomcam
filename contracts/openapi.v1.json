@@ -322,7 +322,8 @@
           { "$ref": "#/components/parameters/CsrfToken" },
           { "$ref": "#/components/parameters/InferenceProvider" },
           { "$ref": "#/components/parameters/InferenceModel" },
-          { "$ref": "#/components/parameters/InferenceReasoningEffort" }
+          { "$ref": "#/components/parameters/InferenceReasoningEffort" },
+          { "$ref": "#/components/parameters/CopilotSource" }
         ],
         "requestBody": { "required": true, "content": { "application/json": { "schema": {
           "type": "object", "additionalProperties": false, "required": ["query"],
@@ -528,6 +529,7 @@
     "/api/v1/food-research/copilot": {
       "get": {
         "operationId": "getCopilotFoodResearch",
+        "parameters": [{ "$ref": "#/components/parameters/CopilotSource" }],
         "summary": "Check the local configuration and signed-in owner's connection without contacting any provider",
         "security": [{ "nomNomCamSession": [] }],
         "responses": {
@@ -545,7 +547,7 @@
         "operationId": "findPublicFoodReferences",
         "summary": "Search USDA FoodData Central for one explicitly reviewed public food name; no Copilot inference or diary write",
         "security": [{ "nomNomCamSession": [] }],
-        "parameters": [{ "$ref": "#/components/parameters/SameOrigin" }, { "$ref": "#/components/parameters/CsrfToken" }],
+        "parameters": [{ "$ref": "#/components/parameters/SameOrigin" }, { "$ref": "#/components/parameters/CsrfToken" }, { "$ref": "#/components/parameters/CopilotSource" }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": {
           "type": "object", "additionalProperties": false, "required": ["publicQuery", "confirmed"],
           "properties": {
@@ -570,7 +572,7 @@
         "operationId": "comparePublicFoodReferences",
         "summary": "Use the selected connected Copilot model to match the reviewed query to the retrieved candidates; no tools, fetch or write",
         "security": [{ "nomNomCamSession": [] }],
-        "parameters": [{ "$ref": "#/components/parameters/SameOrigin" }, { "$ref": "#/components/parameters/CsrfToken" }],
+        "parameters": [{ "$ref": "#/components/parameters/SameOrigin" }, { "$ref": "#/components/parameters/CsrfToken" }, { "$ref": "#/components/parameters/CopilotSource" }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": {
           "type": "object", "additionalProperties": false, "required": ["reviewTicket", "model", "confirmed"],
           "properties": {
@@ -598,8 +600,9 @@
     "/api/v1/account/copilot/models": {
       "get": {
         "operationId": "getCopilotModels",
-        "summary": "List eligible GitHub Copilot models for this connected account",
-        "description": "Authenticated and operator-enabled only. Returns up to 100 exact conversation model IDs and the capabilities reported for this account; no model is selected automatically. No inference input is sent.",
+        "summary": "List live eligible models for one authorized Copilot source",
+        "description": "Explicit discovery; not run on account open. Uses only this signed-in account's selected source. No inference input, automatic selection or fallback.",
+        "parameters": [{ "$ref": "#/components/parameters/CopilotSource" }],
         "security": [{ "nomNomCamSession": [] }],
         "responses": {
           "200": {
@@ -629,7 +632,8 @@
         "parameters": [
           { "$ref": "#/components/parameters/InferenceProvider" },
           { "$ref": "#/components/parameters/InferenceModel" },
-          { "$ref": "#/components/parameters/InferenceReasoningEffort" }
+          { "$ref": "#/components/parameters/InferenceReasoningEffort" },
+          { "$ref": "#/components/parameters/CopilotSource" }
         ],
         "responses": {
           "200": {
@@ -662,7 +666,8 @@
           { "$ref": "#/components/parameters/CsrfToken" },
           { "$ref": "#/components/parameters/InferenceProvider" },
           { "$ref": "#/components/parameters/InferenceModel" },
-          { "$ref": "#/components/parameters/InferenceReasoningEffort" }
+          { "$ref": "#/components/parameters/InferenceReasoningEffort" },
+          { "$ref": "#/components/parameters/CopilotSource" }
         ],
         "requestBody": {
           "required": true,
@@ -714,7 +719,8 @@
           { "$ref": "#/components/parameters/CsrfToken" },
           { "$ref": "#/components/parameters/InferenceProvider" },
           { "$ref": "#/components/parameters/InferenceModel" },
-          { "$ref": "#/components/parameters/InferenceReasoningEffort" }
+          { "$ref": "#/components/parameters/InferenceReasoningEffort" },
+          { "$ref": "#/components/parameters/CopilotSource" }
         ],
         "requestBody": {
           "required": true,
@@ -759,7 +765,8 @@
           { "$ref": "#/components/parameters/CsrfToken" },
           { "$ref": "#/components/parameters/InferenceProvider" },
           { "$ref": "#/components/parameters/InferenceModel" },
-          { "$ref": "#/components/parameters/InferenceReasoningEffort" }
+          { "$ref": "#/components/parameters/InferenceReasoningEffort" },
+          { "$ref": "#/components/parameters/CopilotSource" }
         ],
         "requestBody": {
           "required": true,
@@ -851,7 +858,8 @@
           { "$ref": "#/components/parameters/CsrfToken" },
           { "$ref": "#/components/parameters/InferenceProvider" },
           { "$ref": "#/components/parameters/InferenceModel" },
-          { "$ref": "#/components/parameters/InferenceReasoningEffort" }
+          { "$ref": "#/components/parameters/InferenceReasoningEffort" },
+          { "$ref": "#/components/parameters/CopilotSource" }
         ],
         "requestBody": {
           "required": true,
@@ -879,6 +887,7 @@
           },
           "400": { "$ref": "#/components/responses/ApiProblem" },
           "401": { "$ref": "#/components/responses/ApiProblem" },
+          "402": { "$ref": "#/components/responses/ApiProblem", "description": "GitHub Copilot reported a usage or credit limit (copilot_quota)." },
           "403": { "$ref": "#/components/responses/ApiProblem" },
           "404": { "$ref": "#/components/responses/DiaryNotFound" },
           "408": { "$ref": "#/components/responses/ApiProblem" },
@@ -908,7 +917,8 @@
           { "$ref": "#/components/parameters/CsrfToken" },
           { "$ref": "#/components/parameters/InferenceProvider" },
           { "$ref": "#/components/parameters/InferenceModel" },
-          { "$ref": "#/components/parameters/InferenceReasoningEffort" }
+          { "$ref": "#/components/parameters/InferenceReasoningEffort" },
+          { "$ref": "#/components/parameters/CopilotSource" }
         ],
         "requestBody": {
           "required": true,
@@ -1007,7 +1017,8 @@
           { "$ref": "#/components/parameters/CsrfToken" },
           { "$ref": "#/components/parameters/InferenceProvider" },
           { "$ref": "#/components/parameters/InferenceModel" },
-          { "$ref": "#/components/parameters/InferenceReasoningEffort" }
+          { "$ref": "#/components/parameters/InferenceReasoningEffort" },
+          { "$ref": "#/components/parameters/CopilotSource" }
         ],
         "requestBody": {
           "required": true,
@@ -1447,7 +1458,7 @@
       },
       "InferenceModel": {
         "in": "header", "name": "X-NomNomCam-Inference-Model",
-        "description": "Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.",
+        "description": "Required with github-copilot: exact case-sensitive ID from the selected source's live catalog. Otherwise omit.",
         "schema": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
       },
       "ExpectedLocalModel": {
@@ -1459,6 +1470,11 @@
         "in": "header", "name": "X-NomNomCam-Reasoning-Effort",
         "description": "Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.",
         "schema": { "$ref": "#/components/schemas/CopilotReasoningEffortV1" }
+      },
+      "CopilotSource": {
+        "in": "header", "name": "X-NomNomCam-Copilot-Source",
+        "description": "One exact billing source. Absent on a Copilot request means personal (My Copilot), never notebook. On general inference routes only valid alongside provider github-copilot and its exact model. On Copilot catalog and USDA/Copilot routes this is the only selection header; USDA compare still takes model in its confirmed body. Do not mix with local selection. Retry only with the same source, model and reasoning effort.",
+        "schema": { "$ref": "#/components/schemas/CopilotSourceV1" }
       },
       "DraftId": {
         "in": "path", "name": "draftId", "required": true,
@@ -1475,15 +1491,15 @@
     },
     "responses": {
       "CopilotNotConnected": {
-        "description": "GitHub Copilot must be connected or reconnected; code is copilot_not_connected.",
+        "description": "The notebook has no usable connection (copilot_not_connected) or Copilot could not authenticate this request (copilot_authentication_failed).",
         "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ApiProblemV1" } } }
       },
       "InferenceDraftConflict": {
-        "description": "Draft revision or signed proposal is stale, or GitHub Copilot must be connected or reconnected (copilot_not_connected).",
+        "description": "Draft revision or signed proposal is stale, or Copilot connection/authentication failed (copilot_not_connected or copilot_authentication_failed).",
         "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ApiProblemV1" } } }
       },
       "CopilotModelSelection": {
-        "description": "The selected model or modality cannot be used: copilot_model_unavailable, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.",
+        "description": "The selected model, exact session choice or modality cannot be used: copilot_model_unavailable, copilot_selection_conflict, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.",
         "content": { "application/problem+json": { "schema": { "$ref": "#/components/schemas/ApiProblemV1" } } }
       },
       "InferenceChatInvalid": {
@@ -1556,7 +1572,7 @@
         "description": "draft_revision_conflict, meal_version_conflict, or idempotency_conflict"
       },
       "InferenceRetry": {
-        "description": "Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.",
+        "description": "Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.",
         "headers": {
           "Retry-After": { "description": "Seconds to wait when busy or rate limited.", "schema": { "type": "integer", "minimum": 1 } },
           "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
@@ -1647,11 +1663,29 @@
         "type": "object", "additionalProperties": false, "required": ["references", "reviewTicket"],
         "properties": {
           "references": { "type": "array", "maxItems": 3, "items": { "$ref": "#/components/schemas/PublicFoodReferenceV1" } },
-          "reviewTicket": { "type": ["string", "null"], "maxLength": 8192, "description": "Expiring opaque proof, bound to this owner and session; contains the already reviewed public query and candidate IDs/names/types/brand fields only." }
+          "reviewTicket": { "type": ["string", "null"], "maxLength": 8192, "description": "Expiring opaque proof bound to this owner, session and selected Copilot source; contains only reviewed public query and candidate fields. Review references again if the source changes." }
         }
       },
       "CopilotReasoningEffortV1": {
         "type": "string", "enum": ["low", "medium", "high", "xhigh", "max"]
+      },
+      "CopilotSourceV1": { "type": "string", "enum": ["personal", "notebook"] },
+      "NotebookCopilotV1": {
+        "type": "object", "additionalProperties": false, "required": ["available", "billing"],
+        "description": "Local configuration and current account authorization only, not a credential, model or entitlement probe. Unavailable does not distinguish unlisted accounts from disabled/malformed setup.",
+        "properties": {
+          "available": { "type": "boolean" },
+          "billing": { "oneOf": [{ "type": "string", "enum": ["operator_personal", "organization"] }, { "type": "null" }] }
+        }
+      },
+      "CopilotProvenanceV1": {
+        "type": "object", "additionalProperties": false, "required": ["source", "model"],
+        "description": "Present only when a hosted generation actually contributed. Not a credential or permission to replay.",
+        "properties": {
+          "source": { "$ref": "#/components/schemas/CopilotSourceV1" },
+          "model": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "reasoningEffort": { "$ref": "#/components/schemas/CopilotReasoningEffortV1" }
+        }
       },
       "CopilotModelV1": {
         "type": "object", "additionalProperties": false,
@@ -1670,6 +1704,7 @@
       "CopilotModelCatalogV1": {
         "type": "object", "additionalProperties": false, "required": ["models"],
         "properties": {
+          "source": { "$ref": "#/components/schemas/CopilotSourceV1" },
           "models": { "type": "array", "maxItems": 100, "items": { "$ref": "#/components/schemas/CopilotModelV1" } }
         }
       },
@@ -1810,6 +1845,7 @@
         "type": "object", "additionalProperties": false, "required": ["recommendation", "reason", "checks"],
         "description": "Reviewer suggestion, not a selection or an accuracy claim. Plain, bounded phrases only.",
         "properties": {
+          "hosted": { "$ref": "#/components/schemas/CopilotProvenanceV1" },
           "recommendation": { "enum": ["a", "b", "uncertain"] },
           "reason": {
             "type": "string", "maxLength": 160,
@@ -1839,6 +1875,7 @@
         "required": ["schemaVersion", "baseRevision", "decision", "proposal", "preview", "document", "proposalToken", "question"],
         "properties": {
           "schemaVersion": { "const": "photo-proposal.v1" },
+          "hosted": { "$ref": "#/components/schemas/CopilotProvenanceV1" },
           "nutritionEstimateIssues": {
             "type": "array", "maxItems": 24, "description": "Per-preview-row notice when the optional photo bounds were unusable. Catalog matches remain authoritative.",
             "items": { "type": "object", "additionalProperties": false, "required": ["itemId", "status"], "properties": {
@@ -1859,6 +1896,7 @@
         "required": ["schemaVersion", "baseRevision", "decision", "proposal", "preview", "document", "proposalToken", "question"],
         "properties": {
           "schemaVersion": { "const": "edit-proposal.v1" },
+          "hosted": { "$ref": "#/components/schemas/CopilotProvenanceV1" },
           "baseRevision": { "type": "integer", "minimum": 1 },
           "decision": { "enum": ["proposal", "clarification", "answer"] },
           "proposal": { "oneOf": [{ "$ref": "#/components/schemas/EditProposalV1" }, { "type": "null" }] },
@@ -2030,6 +2068,8 @@
         "additionalProperties": false,
         "required": ["status", "canDisconnect"],
         "properties": {
+          "accountId": { "type": "string", "format": "uuid", "description": "GET only: your own non-secret verified NomNomCam account ID, for operator setup; never an input or proof of authorization." },
+          "notebook": { "$ref": "#/components/schemas/NotebookCopilotV1", "description": "GET only. Other status fields and all connect/disconnect actions refer exclusively to My Copilot." },
           "status": { "type": "string", "enum": ["disabled", "not_connected", "pending", "connected", "reconnect_required"] },
           "canDisconnect": { "type": "boolean" },
           "reason": {

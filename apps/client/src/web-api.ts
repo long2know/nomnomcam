@@ -1,18 +1,22 @@
 import Constants from "expo-constants";
 import { getBrowserOrigin } from "./browser-origin";
 import type { ApiProblemV1, CsrfToken } from "./generated/types.gen";
-import { connectionEvent, inferenceHeaders, type InferenceSelection } from "./inference-selection";
-import { photoReviewHint } from "./photo-review-problem";
+import { inferenceHeaders, notifyConnectionChange, type Connection, type CopilotSource, type InferenceSelection } from "./inference-selection";
+import { notebookRequestId, photoReviewKind, type FailureSource, type PhotoProblemKind } from "./photo-review-problem";
 
 export type ApiPath = `/api/v1/${string}`;
-export type ApiOptions = { signal?: AbortSignal; inference?: InferenceSelection } & (
+type SelectionOptions = { inference?: InferenceSelection; copilotSource?: never; copilotConnection?: never } |
+  { method?: "GET"; inference?: never; copilotSource: CopilotSource; copilotConnection?: never } |
+  { method: "POST"; inference?: never; copilotSource?: never; copilotConnection: Connection };
+export type ApiOptions = { signal?: AbortSignal; validateResponse?: (value: unknown) => boolean } & SelectionOptions & (
   | { method?: "GET"; response?: "jpeg"; body?: never; multipart?: never; idempotencyKey?: never }
   | { method: "POST" | "PATCH" | "DELETE"; response?: never; body?: unknown; multipart?: never; idempotencyKey?: string }
   | { method: "POST" | "PUT"; response?: never; body?: never; multipart: FormData; idempotencyKey?: string }
 );
 
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly code: string, readonly retryAt?: number, readonly photoHint?: string) {
+  constructor(readonly status: number, readonly code: string, readonly retryAt?: number, readonly photoKind?: PhotoProblemKind,
+    readonly source: FailureSource = "browser", readonly requestId?: string) {
     super(code);
   }
 }
@@ -32,7 +36,7 @@ export async function webApi<T>(path: ApiPath, options: ApiOptions = {}, csrf?: 
   const { method = "GET", signal, body, multipart, idempotencyKey } = options;
   const headers = new Headers({ Accept: options.response === "jpeg" ? "image/jpeg, application/problem+json" : "application/json, application/problem+json" });
   try {
-    for (const [key, value] of Object.entries(inferenceHeaders(path, method, options.inference) ?? {})) headers.set(key, value);
+    for (const [key, value] of Object.entries(inferenceHeaders(path, method, options.inference, options.copilotSource ?? options.copilotConnection?.source) ?? {})) headers.set(key, value);
   } catch {
     throw new ApiError(400, "invalid_inference_selection");
   }
@@ -53,20 +57,31 @@ export async function webApi<T>(path: ApiPath, options: ApiOptions = {}, csrf?: 
       mode: "same-origin", credentials: "same-origin", redirect: "error", cache: "no-store",
     });
     requestSignal.throwIfAborted();
+    const type = response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
     if (!response.ok) {
-      const problem: Partial<ApiProblemV1> | null = await response.json().catch(() => null);
+      const problem: Partial<ApiProblemV1> | null = type === "application/problem+json" || type === "application/json"
+        ? await response.json().catch(() => null) : null;
       requestSignal.throwIfAborted();
-      if (problem?.code === "copilot_not_connected" && typeof window !== "undefined") window.dispatchEvent(new Event(connectionEvent));
-      throw new ApiError(response.status, typeof problem?.code === "string" ? problem.code : "request_failed",
-        retryDeadline(response.headers.get("Retry-After")), photoReviewHint(response.status, problem?.code, problem?.type));
+      const code = typeof problem?.code === "string" && problem.code.length <= 64 && /^[a-z][a-z0-9_]*$/.test(problem.code) ? problem.code : undefined;
+      const payer = options.inference?.provider === "github-copilot" ? options.inference.source : options.copilotConnection?.source;
+      if (method !== "GET" && (payer === "personal" && response.status === 409 && code === "copilot_not_connected" ||
+          payer === "notebook" && response.status === 403 && code === "copilot_notebook_unavailable"))
+        notifyConnectionChange(payer);
+      throw new ApiError(response.status, code ?? "request_failed", retryDeadline(response.headers.get("Retry-After")),
+        photoReviewKind(response.status, code, problem?.type), code ? "api" : "http", notebookRequestId(problem?.requestId));
     }
     if (options.response === "jpeg") return await readKeptPhoto(response, requestSignal) as T;
-    if (response.status === 204) return undefined as T;
-    if (!response.headers.get("Content-Type")?.toLowerCase().startsWith("application/json")) {
-      throw new ApiError(response.status, "invalid_response");
-    }
-    const result = await response.json();
+    const invalid = () => new ApiError(response.status, "invalid_response", undefined, undefined, "response",
+      notebookRequestId(response.headers.get("X-Request-ID")));
+    if (response.status === 204 && !options.validateResponse) return undefined as T;
+    if (type !== "application/json") throw invalid();
+    const result = await response.json().catch(error => {
+      // WebKit reports JSON parse failures as a DOMException named SyntaxError.
+      if (error?.name === "SyntaxError") throw invalid();
+      throw error;
+    });
     requestSignal.throwIfAborted();
+    if (options.validateResponse && !options.validateResponse(result)) throw invalid();
     return result;
   } catch (error) {
     if (signal?.aborted) throw error;

@@ -1,0 +1,14 @@
+# Opt in for one verified notebook account. Do not combine with the organization overlay.
+services:
+  nomnomcam:
+    environment:
+      NomNomCam__Copilot__Notebook__Mode: operator_personal
+      NomNomCam__Copilot__Notebook__AccountIds: "${NOMNOMCAM_COPILOT_NOTEBOOK_ACCOUNTS:?Set one verified NomNomCam account ID}"
+      NomNomCam__Copilot__Notebook__TokenFile: /run/secrets/nomnomcam-copilot-token
+    volumes:
+      - type: bind
+        source: ${DOCKER_DATA:?Set DOCKER_DATA}/nomnomcam/secrets/copilot.token
+        target: /run/secrets/nomnomcam-copilot-token
+        read_only: true
+        bind:
+          create_host_path: false

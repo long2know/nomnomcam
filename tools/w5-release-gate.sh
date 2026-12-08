@@ -79,15 +79,11 @@ for browser in chromium webkit; do
   # Independent private accounts per browser, without weakening the notebook's network email-code limit.
   start_fixture
   for spec in inference phone-photo kept-photo menu-photo meal-intake model-selection; do
-    log="$work/$browser-$spec.tap"
-    if ! NOMNOMCAM_TEST_BROWSER="$browser" node --test --test-reporter=tap "apps/client/test/$spec.test.mjs" 2>&1 |
-         grep -E '^ok [0-9]+ - |^# (pass|skipped) [0-9]+$' > "$log"; then
-      die "W5 $spec live acceptance failed on $browser (private diagnostics withheld)."
-    fi
     case "$spec" in
       inference) scenarios=(
         'photo and one-row edit review stay unlogged until one explicit confirmation'
         'meal chat answers from and revises an unapplied photo without writing'
+        'floating meal chat moves and resizes without changing the signed conversation'
         'meal conversation copies turns and reviews sourced ranch calories without writing'
         'initial photo macros distinguish estimated and catalog nutrition from an unresolved sauce'
       );;
@@ -105,6 +101,8 @@ for browser in chromium webkit; do
         'Add Meal name searches offer sourced alternatives and scale only explicitly selected label pieces'
       );;
       model-selection) scenarios=(
+        'the local default restores only a verified account’s eligible model and effort for the chosen task and payer'
+        'switching Copilot sources isolates model lists, payer consent and signed sessions'
         'one reviewed workflow runs A then B then one signed advisory and hands only B to independently chosen Chat'
         'declining or replacing a workflow photo sends nothing and a local-only run never checks GitHub'
         'a reused A survives a denied workflow B without replay, fallback or advisory'
@@ -113,13 +111,14 @@ for browser in chromium webkit; do
         'canceling an in-flight comparison and disconnecting never replace the photo or revive an old proof'
         'menu and recipe inference require one confirmation while catalog and portion operations stay private'
         'hosted photo comparison excludes duplicate models and retains the signed first review on quota failure'
+        'photo diagnostics distinguish preparing the draft from a gateway timeout without resending the photo'
       );;
     esac
-    grep -qx "# pass ${#scenarios[@]}" "$log" && grep -qx '# skipped 0' "$log" ||
-      die "W5 $spec live acceptance did not execute on $browser."
-    for scenario in "${scenarios[@]}"; do
-      grep -Exq "ok [0-9]+ - $scenario" "$log" || die "W5 case '$scenario' did not pass on $browser."
-    done
+    # Keep pipefail: a worker crash still fails even if it already emitted its receipts.
+    if ! NOMNOMCAM_TEST_BROWSER="$browser" node --test --test-reporter=tap "apps/client/test/$spec.test.mjs" 2>&1 |
+         python3 -B tools/w5-fixtures/check-tap.py "${scenarios[@]}"; then
+      die "W5 $spec live acceptance failed on $browser (private diagnostics withheld)."
+    fi
   done
   printf 'W5 live acceptance passed on %s.\n' "$browser"
   if [[ "$browser" == chromium ]]; then "${compose[@]}" down --volumes --remove-orphans; fi

@@ -1,8 +1,9 @@
-import { Fragment, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from "react";
+import { Component, Fragment, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from "react";
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions, type TextInput } from "react-native";
 import { AnalysisWorkflow } from "./analysis-workflow";
 import { incomplete } from "./chat-breakdown";
 import { MealChatMessage } from "./chat-message";
+import { ChatWindow } from "./chat-window";
 import { DraftNutritionSummary, draftSummaryReadout } from "./draft-nutrition";
 import { ChoiceField } from "./choice-field";
 import type { HistoryRange } from "./diary-routes";
@@ -14,7 +15,7 @@ import { formatNutrition, formatPortion, portionUnitLabel } from "./nutrition";
 import { PhotoMatches } from "./photo-matches";
 import { PhotoComparison } from "./photo-comparison";
 import { ModelSettings } from "./model-settings";
-import { selectionLabel } from "./inference-selection";
+import { replyLabel, selectionLabel } from "./inference-selection";
 import { PhotoPicker, PhotoPreview, type PhotoAttachment } from "./photo-picker";
 import { ChatProposal, ProposalReview, type ReviewActions } from "./proposal-review";
 import { createThemedStyles, usePalette } from "./appearance";
@@ -136,20 +137,23 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
         }}>Cancel request</Action>}
     </View>);
 
-  return (
-    <View ref={workspace} testID="draft-tools" style={tool ? styles.workspace : styles.hidden}>
+  const renderWorkspace = (floating: boolean, windowControls: ReactNode) => (
+    <View ref={workspace} testID="draft-tools" style={[tool ? styles.workspace : styles.hidden, floating && styles.floatingWorkspace]}>
       {tool && (
-        <View ref={toolIntro} tabIndex={-1} aria-labelledby={toolTitle} style={[styles.intro, wide && styles.introWide]}>
+        <View ref={toolIntro} tabIndex={-1} aria-labelledby={toolTitle} style={[styles.intro, wide && !floating && styles.introWide]}>
           {tool === "photo" && <Kicker>{`Optional · ${control.selection ? selectionLabel(control.selection) : "Configure GitHub Copilot"}`}</Kicker>}
           <View style={styles.header}>
             <Heading level={2} id={toolTitle}>{tool === "chat" ? "Meal chat" : "Add from a photo"}</Heading>
-            {tool === "chat" && inference.conversation.length > 0 &&
-              <Action variant="nav" disabled={switchingDisabled} onPress={() => { focusChat.current = "composer"; inference.newChat(); }}>New chat</Action>}
+            {tool === "chat" && <View style={styles.headerActions}>
+              {inference.conversation.length > 0 && <Action variant="nav" disabled={switchingDisabled}
+                onPress={() => { focusChat.current = "composer"; inference.newChat(); }}>New chat</Action>}
+              {windowControls}
+            </View>}
           </View>
           {tool === "chat" && <Caption>Private to this tab · Not logged</Caption>}
         </View>
       )}
-      <View style={tool === "chat" ? styles.chatBench : styles.bench}>
+      <View style={[tool === "chat" ? styles.chatBench : styles.bench, floating && styles.floatingBench]}>
           {tool === "photo" && (
             <View style={[styles.photoLayout, wide && !!photo && styles.photoLayoutWide]}>
               <View style={[styles.stack, wide && !!photo && styles.left]}>
@@ -209,12 +213,12 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
           )}
           <ChatEditor key={`${draft?.draftId}:${draft?.revision}:${dirty}:${blocked}:${inference.thread}`} draft={draft} answers={answers}
             visible={tool === "chat"} modelUnavailable={status?.available === false || !control.ready} fieldsLocked={locked}
-            dirty={dirty} blocked={blocked} wide={wide} inference={inference} composer={composer} reviewActions={reviewActions} activity={activity} />
+            dirty={dirty} blocked={blocked} wide={wide} floating={floating} inference={inference} composer={composer} reviewActions={reviewActions} activity={activity} />
           {tool && (
             <View style={styles.stack}>
           {tool === "photo" && photoQuestion && (
             <View style={styles.copy}>
-              <Caption>{`Photo response · ${selectionLabel(photoAnswer.selection)}`}</Caption>
+              <Caption>{`Photo response · ${replyLabel(photoAnswer.selection, photoAnswer.reply)}`}</Caption>
               {photoState === "stale" && <Caption>Original photo response · Read-only</Caption>}
               <Question question={photoQuestion} />
             </View>
@@ -222,7 +226,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
           {tool === "photo" && activity}
           {status && !status.available && <Message>{inferenceGuidance(status.code)} Manual entry is below.</Message>}
           {tool === "photo" && status?.available && !inference.working && !notice?.error && <Message>Local Ollama is ready.</Message>}
-          {tool === "photo" && !workflowOpen && notice && <Message error={notice.error}>{notice.text}</Message>}
+          {tool === "photo" && !workflowOpen && notice && <Message error={notice.error} detail={notice.detail}>{notice.text}</Message>}
           {!control.hosted && !inference.working && (!status?.available || notice?.error) &&
             <Action variant="nav" disabled={locked} onPress={() => void inference.check(tool)}>
               {status || notice?.error ? "Check local model again" : "Check local model"}
@@ -237,6 +241,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
       </View>
     </View>
   );
+  return <ChatWindow active={tool === "chat"}>{renderWorkspace}</ChatWindow>;
 }
 
 type Intent = NonNullable<DraftChatContextV1["intent"]>;
@@ -250,13 +255,32 @@ const choices: { value: Intent | "auto"; label: string }[] = [
   { value: "addItem", label: "Add food" }, { value: "removeItem", label: "Remove food" },
 ];
 
-function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, dirty, blocked, wide, inference, composer, reviewActions, activity }: {
+type TranscriptSnapshotProps = {
+  latest?: number; log: RefObject<ComponentRef<typeof ScrollView> | null>; follow: RefObject<boolean>; children: ReactNode;
+};
+
+// A queued scroll event can see the new reply's height. Snapshot the *old* bottom before React
+// changes the DOM, so the layout effect follows a reader who just returned, but not one who left.
+class TranscriptSnapshot extends Component<TranscriptSnapshotProps> {
+  getSnapshotBeforeUpdate(previous: TranscriptSnapshotProps) {
+    const node = this.props.log.current;
+    if (previous.latest === this.props.latest || Platform.OS !== "web" || !(node instanceof HTMLElement)) return null;
+    return node.scrollHeight - node.clientHeight - node.scrollTop <= 24;
+  }
+  componentDidUpdate(_previous: TranscriptSnapshotProps, _state: unknown, wasAtBottom: boolean | null) {
+    if (wasAtBottom !== null) this.props.follow.current = wasAtBottom;
+  }
+  render() { return this.props.children; }
+}
+
+function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, dirty, blocked, wide, floating, inference, composer, reviewActions, activity }: {
   draft?: DiaryDraftV1; answers: Props["answers"]; visible: boolean; modelUnavailable: boolean; fieldsLocked: boolean;
-  dirty: boolean; blocked: Props["blocked"]; wide: boolean;
+  dirty: boolean; blocked: Props["blocked"]; wide: boolean; floating: boolean;
   inference: DraftInference; composer: RefObject<ComponentRef<typeof TextInput> | null>; reviewActions?: ReviewActions; activity: ReactNode;
 }) {
   const styles = useStyles();
   const [advanced, setAdvanced] = useState(false);
+  const [sideRail, setSideRail] = useState(false);
   const [selectedId, setSelectedId] = useState<string>();
   const [intent, setIntent] = useState<Intent>();
   const message = inference.composerText;
@@ -269,7 +293,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
   const log = useRef<ComponentRef<typeof ScrollView>>(null);
   const atBottom = useRef(true);
   const lastOffset = useRef(0);
-  const { width, height } = useWindowDimensions();
+  const { height } = useWindowDimensions();
   const { question } = answers;
   const basis = answers.chat ?? answers.photo;
   const [submittedBasis, setSubmittedBasis] = useState<{ basis: typeof basis }>();
@@ -296,6 +320,8 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
   const notice = inference.notice?.tool === "chat" || inference.notice?.tool === "all" ? inference.notice : undefined;
   const send = (request: ChatRequest, display = request.message) => {
     if (!visible || !draft || correctionsDisabled || submitting.current || !request.message) return;
+    const food = rows.find(row => row.id === request.context?.selectedItemId);
+    const portion = request.context?.portion;
     inference.models.forOperation("chat").request(() => {
       const sentText = unsent.current;
       submitting.current = true;
@@ -307,7 +333,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
           setSubmittedBasis(undefined);
         }
       }).finally(() => { submitting.current = false; });
-    });
+    }, `Message: “${request.message}”.${food ? ` Selected food: ${food.name}.` : ""}${portion ? ` Entered portion: ${formatPortion(portion.quantity, portion.unit)}.` : ""}`);
   };
   const lookup = inference.lookup;
   const activeLookup = !dirty && !blocked && draft && lookup && lookup.draftId === draft.draftId &&
@@ -385,13 +411,27 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
       input.removeEventListener("beforeinput", beforeInput);
     };
   }, [composer, visible]);
-  useEffect(() => {
-    if (Platform.OS !== "web" || !visible) return;
+  useLayoutEffect(() => {
+    if (Platform.OS !== "web" || !visible || globalThis.CSS?.supports("field-sizing", "content")) return;
     const input = composer.current;
     if (!(input instanceof HTMLTextAreaElement)) return;
-    input.style.height = "auto";
-    input.style.height = `${Math.min(140, input.scrollHeight + 4)}px`;
-  }, [composer, visible, message, width]);
+    const fit = () => {
+      input.style.height = "auto";
+      input.style.height = `${Math.min(140, input.scrollHeight + 4)}px`;
+    };
+    fit();
+    if (typeof ResizeObserver === "undefined") return;
+    let width = input.clientWidth;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      if (width === input.clientWidth) return;
+      width = input.clientWidth;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    });
+    observer.observe(input);
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
+  }, [composer, visible, message]);
   const lastMessageId = inference.conversation.at(-1)?.id;
   useLayoutEffect(() => {
     if (visible && lastMessageId && atBottom.current) log.current?.scrollToEnd({ animated: false });
@@ -399,6 +439,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
 
   if (!visible) return null;
   const { conversation } = inference;
+  const followLatest = () => { if (conversation.length && atBottom.current) log.current?.scrollToEnd({ animated: false }); };
   const reviewEntry = answers.chat && conversation.findLast((entry) => entry.speaker === "assistant" && entry.proposed &&
     entry.snapshot?.document === answers.chat?.reply.preview);
   const review = answers.chat && reviewActions ? <ChatProposal answer={answers.chat} actions={reviewActions} expanded={!reviewEntry} /> : null;
@@ -416,7 +457,8 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
         }, target ? formatPortion(quantity, unit) : `${message.trim()} · ${formatPortion(quantity, unit)}`)} />
     </View>);
   return (
-    <View style={styles.stack} testID="meal-chat-workspace">
+    <View style={[styles.stack, floating && styles.grow]} testID="meal-chat-workspace" onLayout={Platform.OS === "web" ?
+      (e) => setSideRail(e.nativeEvent.layout.width >= 800) : undefined}>
       {current.document && !detailedContext && <View style={styles.context} testID="chat-draft-totals">
         <Text role="heading" aria-level={3} style={styles.contextTitle}>{current.title}</Text>
         <Caption>{current.document.items.length ? formatNutrition(current.document.totals.kcalMilli, "kcal") : "No foods in this preview"}</Caption>
@@ -427,10 +469,13 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
         }}>{currentInfo.facts.length ? `${currentInfo.heading} · ${currentInfo.facts[0].amount}` : currentInfo.heading}</Action>
       </View>}
       {answers.photo && !answers.chat &&
-        <Caption>{`Using ${inference.reviews.selected ? "estimate B" : "estimate A"} · ${selectionLabel(answers.photo.selection)} · Not applied`}</Caption>}
-      <View style={styles.conversationPanel}>
+        <Caption>{`Using ${inference.reviews.selected ? "estimate B" : "estimate A"} · ${replyLabel(answers.photo.selection, answers.photo.reply)} · Not applied`}</Caption>}
+      <View style={[styles.stack, sideRail && styles.chatWide, floating && styles.grow]}>
+      <View style={[styles.conversationPanel, sideRail && styles.chatMain, floating && styles.grow]}>
+        <TranscriptSnapshot latest={lastMessageId} log={log} follow={atBottom}>
         <ScrollView ref={log} role="log" aria-label="Recent meal conversation" tabIndex={0} keyboardShouldPersistTaps="handled"
-          style={[styles.chatLog, { maxHeight: Math.max(140, Math.min(460, height * (wide ? 0.5 : 0.42))) }]} contentContainerStyle={styles.thread}
+          style={[styles.chatLog, floating ? styles.floatingLog :
+            { maxHeight: wide && Platform.OS === "web" ? height * 0.62 : Math.max(140, Math.min(460, height * (wide ? 0.5 : 0.42))) }]} contentContainerStyle={styles.thread}
           scrollEventThrottle={16}
           onScroll={({ nativeEvent: e }) => {
             const y = e.contentOffset.y;
@@ -440,7 +485,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
             else if (y < lastOffset.current) atBottom.current = false;
             lastOffset.current = y;
           }}
-          onContentSizeChange={() => { if (conversation.length && atBottom.current) log.current?.scrollToEnd({ animated: false }); }}>
+          onContentSizeChange={followLatest} onLayout={Platform.OS === "web" ? followLatest : undefined}>
           {detailedContext && current.document && <DraftNutritionSummary document={current.document} title={current.title} info={currentInfo}
             testID="chat-draft-totals" readOnly={current.source === "original-photo"} />}
           {!conversation.length && <View style={styles.welcome}>
@@ -458,6 +503,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
           {review && !reviewEntry && review}
           {measure && !conversation.some((entry) => entry.speaker === "assistant" && entry.question === portionQuestion) && measuredControls}
         </ScrollView>
+        </TranscriptSnapshot>
         <View style={styles.composer} testID="meal-chat-composer">
           {activity}
           {notice && <Message error={notice.error}>{notice.text}</Message>}
@@ -477,6 +523,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
           {correctionBlock && <Caption>{correctionBlock}</Caption>}
         </View>
       </View>
+      <View style={[styles.stack, sideRail && styles.chatRail]}>
       <ActionGroup>
         <Action variant="nav" selected={advanced} disabled={controlsLocked}
           onPress={() => {
@@ -489,8 +536,8 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
           }}>Choose action or food</Action>
       </ActionGroup>
       {advanced && (
-        <View style={[styles.stack, wide && styles.split]}>
-          <View style={[styles.stack, wide && styles.right]}>
+        <View style={[styles.stack, wide && !sideRail && styles.split]}>
+          <View style={[styles.stack, wide && !sideRail && styles.right]}>
             <ChoiceField label="Action" options={choices} value={intent ?? "auto"} disabled={correctionsDisabled}
               onChange={(value) => {
                 if (value !== (intent ?? "auto")) inference.clearChatQuestion();
@@ -499,7 +546,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
               }} />
           </View>
           {intent !== "addItem" && (
-            <View style={[styles.stack, wide && styles.left]}>
+            <View style={[styles.stack, wide && !sideRail && styles.left]}>
               <ChoiceField label={basis ? "Preview food" : "Saved food"} value={selected?.id} placeholder="Choose a food"
                 disabled={correctionsDisabled || !rows.length}
                 options={rows.map((row, index) => ({
@@ -516,6 +563,8 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
       )}
       <ModelSettings control={model} disabled={controlsLocked} />
       <Caption>Chat uses the current meal and your new message, not the photo or transcript. Calculate nutrition never contacts a model.</Caption>
+      </View>
+      </View>
     </View>
   );
 }
@@ -563,12 +612,20 @@ function MeasuredPortion({ question, disabled, submitDisabled, wide, onSubmit }:
 
 const useStyles = createThemedStyles((color) => StyleSheet.create({
   workspace: { borderWidth: 1, borderColor: color.subtleStroke, borderRadius: radius.large, backgroundColor: color.neutralBackground1 },
+  floatingWorkspace: { flex: 1, minHeight: 0, borderWidth: 0 },
   intro: { minWidth: 0, flexShrink: 1, gap: space.xs, padding: space.l },
   introWide: { padding: space.xl },
   bench: { gap: space.l, padding: space.l, borderTopWidth: 1, borderColor: color.subtleStroke,
     borderBottomLeftRadius: radius.large, borderBottomRightRadius: radius.large },
   chatBench: { gap: space.m, paddingHorizontal: space.m, paddingBottom: space.m },
+  floatingBench: { flex: 1, minHeight: 0, ...(Platform.OS === "web" && { overflowX: "hidden", overflowY: "auto" }) },
+  grow: { flexGrow: 1 },
+  chatWide: { flexDirection: "row" },
+  chatMain: { flex: 1 },
+  chatRail: { width: 240, alignSelf: "flex-start" },
+  floatingLog: { flexBasis: 96, height: 96, flexGrow: 1 },
   header: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space.s },
+  headerActions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.s },
   attachment: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.s },
   attachmentText: { flex: 1, minWidth: 125, gap: 2, alignItems: "flex-start" },
   copy: { gap: space.xs, minWidth: 0 },
