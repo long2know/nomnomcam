@@ -9,6 +9,12 @@ correction, or delete a meal after confirmation. See the
 [browser identity guide](docs/identity-w1.md) and
 [diary API contract](src/NomNomCam.Api/Diary/README.md).
 
+Can't find a dish? [Public food research](docs/food-research.md) offers a
+reviewed **Open Google Search** link without an app key or API charge.
+Google decides whether to show an AI Overview. Eligible operators may separately
+enable **Gemini with Google Search** for consented, source-linked viewing;
+its API usage is not the same as a browser search. Neither option logs food.
+
 The [photo and chat beta](docs/photo-edit-w5.md) adds **Use a photo** and **Chat
 about this meal** to the signed-in editor. Analyze a selected photo or ask about one
 saved row, review the proposal, and choose whether to apply it to the draft.

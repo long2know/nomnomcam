@@ -4,6 +4,40 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}/nomnomcam` | (string & {});
 };
 
+export type FoodResearchAvailabilityV1 = {
+    configured: boolean;
+};
+
+export type FoodResearchInputV1 = {
+    /**
+     * Public food, brand or restaurant name only; up to ten space-separated words; letters, marks, digits, apostrophes, hyphens, parentheses and ampersands.
+     */
+    query: string;
+};
+
+export type FoodResearchLinkV1 = {
+    title: string;
+    href: string;
+};
+
+export type GroundedFoodV1 = {
+    text: string;
+    sources: Array<FoodResearchLinkV1>;
+    citations: Array<{
+        start: number;
+        end: number;
+        text: string;
+        sources: Array<number>;
+    }>;
+    suggestions: {
+        /**
+         * Empty presentation skeleton; must exactly match client's audited SHA-256 before use. Never insert an unknown template.
+         */
+        template: string;
+        links: Array<FoodResearchLinkV1>;
+    };
+};
+
 export type CopilotReasoningEffortV1 = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 export type CopilotModelV1 = {
@@ -1227,6 +1261,86 @@ export type LookupBarcodeResponses = {
 };
 
 export type LookupBarcodeResponse = LookupBarcodeResponses[keyof LookupBarcodeResponses];
+
+export type GetFoodResearchAvailabilityData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/food-research/google';
+};
+
+export type GetFoodResearchAvailabilityErrors = {
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type GetFoodResearchAvailabilityError = GetFoodResearchAvailabilityErrors[keyof GetFoodResearchAvailabilityErrors];
+
+export type GetFoodResearchAvailabilityResponses = {
+    /**
+     * Configuration, not a provider availability guarantee
+     */
+    200: FoodResearchAvailabilityV1;
+};
+
+export type GetFoodResearchAvailabilityResponse = GetFoodResearchAvailabilityResponses[keyof GetFoodResearchAvailabilityResponses];
+
+export type ResearchPublicFoodNameData = {
+    body: FoodResearchInputV1;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/food-research/google';
+};
+
+export type ResearchPublicFoodNameErrors = {
+    /**
+     * Typed request failure
+     */
+    422: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    429: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    502: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    504: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type ResearchPublicFoodNameError = ResearchPublicFoodNameErrors[keyof ResearchPublicFoodNameErrors];
+
+export type ResearchPublicFoodNameResponses = {
+    /**
+     * Ephemeral display only, not a verified food or nutrition reference
+     */
+    200: GroundedFoodV1;
+};
+
+export type ResearchPublicFoodNameResponse = ResearchPublicFoodNameResponses[keyof ResearchPublicFoodNameResponses];
 
 export type LookupRestaurantDishData = {
     body: RestaurantLookupInputV1;

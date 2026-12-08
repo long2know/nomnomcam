@@ -315,6 +315,38 @@
         }
       }
     },
+    "/api/v1/food-research/google": {
+      "get": {
+        "operationId": "getFoodResearchAvailability",
+        "summary": "Check local operator configuration only; never probes Google",
+        "security": [{ "nomNomCamSession": [] }],
+        "responses": {
+          "200": { "description": "Configuration, not a provider availability guarantee",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FoodResearchAvailabilityV1" } } } },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      },
+      "post": {
+        "operationId": "researchPublicFoodName",
+        "summary": "One explicit, read-only Gemini request with Google Search for a reviewed public food name",
+        "description": "No query parameters, identifiers, private meal context, persistence, or result import. One generation may incur multiple searches. Only the requesting browser may display the grounded text with all of its citations and search suggestions.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/SameOrigin" }, { "$ref": "#/components/parameters/CsrfToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FoodResearchInputV1" } } } },
+        "responses": {
+          "200": { "description": "Ephemeral display only, not a verified food or nutrition reference",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GroundedFoodV1" } } } },
+          "422": { "$ref": "#/components/responses/ApiProblem" },
+          "429": { "$ref": "#/components/responses/ApiProblem" },
+          "502": { "$ref": "#/components/responses/ApiProblem" },
+          "503": { "$ref": "#/components/responses/ApiProblem" },
+          "504": { "$ref": "#/components/responses/ApiProblem" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
     "/api/v1/restaurants/lookup": {
       "post": {
         "operationId": "lookupRestaurantDish",
@@ -1378,6 +1410,40 @@
       }
     },
     "schemas": {
+      "FoodResearchAvailabilityV1": {
+        "type": "object", "additionalProperties": false, "required": ["configured"],
+        "properties": { "configured": { "type": "boolean" } }
+      },
+      "FoodResearchInputV1": {
+        "type": "object", "additionalProperties": false, "required": ["query"],
+        "properties": { "query": { "type": "string", "minLength": 2, "maxLength": 80,
+          "description": "Public food, brand or restaurant name only; up to ten space-separated words; letters, marks, digits, apostrophes, hyphens, parentheses and ampersands." } }
+      },
+      "FoodResearchLinkV1": {
+        "type": "object", "additionalProperties": false, "required": ["title", "href"],
+        "properties": { "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+          "href": { "type": "string", "format": "uri", "maxLength": 4096 } }
+      },
+      "GroundedFoodV1": {
+        "type": "object", "additionalProperties": false, "required": ["text", "sources", "citations", "suggestions"],
+        "properties": {
+          "text": { "type": "string", "minLength": 1, "maxLength": 12000 },
+          "sources": { "type": "array", "minItems": 1, "maxItems": 32, "items": { "$ref": "#/components/schemas/FoodResearchLinkV1" } },
+          "citations": { "type": "array", "minItems": 1, "maxItems": 64, "items": {
+            "type": "object", "additionalProperties": false, "required": ["start", "end", "text", "sources"],
+            "description": "Half-open, validated UTF-16 offsets into the original text; sources are zero-based.",
+            "properties": { "start": { "type": "integer", "minimum": 0 }, "end": { "type": "integer", "minimum": 1 },
+              "text": { "type": "string", "minLength": 1, "maxLength": 12000 },
+              "sources": { "type": "array", "minItems": 1, "maxItems": 32, "items": { "type": "integer", "minimum": 0, "maximum": 31 } } }
+          } },
+          "suggestions": { "type": "object", "additionalProperties": false, "required": ["template", "links"],
+            "properties": {
+              "template": { "type": "string", "maxLength": 32000, "description": "Empty presentation skeleton; must exactly match client's audited SHA-256 before use. Never insert an unknown template." },
+              "links": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "$ref": "#/components/schemas/FoodResearchLinkV1" } }
+            }
+          }
+        }
+      },
       "CopilotReasoningEffortV1": {
         "type": "string", "enum": ["low", "medium", "high", "xhigh", "max"]
       },

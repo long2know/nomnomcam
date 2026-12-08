@@ -9,6 +9,8 @@ from pathlib import Path
 IMAGE = r"ghcr\.io/long2know/nomnomcam(?::(?:latest|v[0-9]+\.[0-9]+\.[0-9]+|sha-[0-9a-f]{40})|@sha256:[0-9a-f]{64})"
 SMTP = "NomNomCam__Smtp__"
 PASSWORD_FILE = "/run/nomnomcam/smtp.password"
+RESEARCH = "NomNomCam__FoodResearch__Google__"
+RESEARCH_KEY = "/run/nomnomcam/google-food.key"
 
 
 def require(condition, message):
@@ -74,7 +76,10 @@ def check(config):
         require(re.fullmatch(r"[^<>()\"@,;:\s]+@[a-zA-Z0-9.-]+", env[SMTP + "From"]), "Use a bare SMTP sender address.")
         require(bool(username) == bool(password or password_file), "Authenticated SMTP requires a username and password.")
     require(env["NomNomCam__DataDirectory"] == "/data", "Use the production data bind.")
-    require(len(service["volumes"]) == (2 if password_file else 1), "Use one private data bind, plus only the optional SMTP password file.")
+    research = env.get(RESEARCH + "Enabled", "false").casefold()
+    require(research in {"true", "false"}, "Google food research enablement must be a boolean.")
+    require(len(service["volumes"]) == 1 + bool(password_file) + (research == "true"),
+            "Use one private data bind, plus only the specifically enabled secret files.")
     data = host_mount(service, "/data", False)
     require(data.parts[-2:] == ("nomnomcam", "data"), "Use ${DOCKER_DATA}/nomnomcam/data.")
     # Only the app running as the configured container user can verify effective access.
@@ -88,6 +93,14 @@ def check(config):
         require(path == data.parent / "secrets" / "smtp.password", "Use the installation's separate SMTP password file.")
         check_permissions(path, stat.S_ISREG, {0o400, 0o600}, PASSWORD_FILE, owner)
         require(bool(path.read_text(encoding="utf-8").rstrip("\r\n")), "The SMTP password file is empty.")
+    if research == "true":
+        require(env.get(RESEARCH + "Model") in {"gemini-3.1-flash-lite", "gemini-2.5-flash-lite"} and
+                env.get(RESEARCH + "ApiKeyFile") == RESEARCH_KEY and RESEARCH + "ApiKey" not in env,
+                "Choose a supported food research model and a mounted key file, not an environment credential.")
+        path = host_mount(service, RESEARCH_KEY, True)
+        require(path == data.parent / "secrets" / "google-food.key", "Keep the food research key separate from diary backups.")
+        check_permissions(path, stat.S_ISREG, {0o400, 0o600}, RESEARCH_KEY, owner)
+        require(16 <= path.stat().st_size <= 256, "The food research key file has an invalid size.")
 
 
 if __name__ == "__main__":
