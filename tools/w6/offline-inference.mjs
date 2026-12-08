@@ -28,10 +28,15 @@ async function localProposals(browser, requests) {
   const before = requests.generations;
   const { data: photo } = await browser.call(`${path}/analyze`, { method: 'POST', body: analyze() });
   const rice = photo.preview?.items?.find(item => /\brice\b/i.test(item.name) && item.food?.foodId);
+  const coverage = photo.preview?.nutritionCoverage;
   require(requests.generations === before + 1 && photo.schemaVersion === 'photo-proposal.v1' &&
     photo.decision === 'proposal' && photo.baseRevision === draft.revision && uuid.test(rice?.id) &&
     rice.portion.quantity === 1 && rice.portion.unit === 'cup_cooked' && typeof photo.proposalToken === 'string',
     'Expected a real, local photo proposal');
+  require(rice.origins.kcalMilli.kind === 'catalog' && coverage?.coveredCount === 1 &&
+    coverage.subtotal?.kcalMilli === 205400 && coverage.missingNames.includes('Vegetable curry') &&
+    coverage.missingNames.includes('Mango chutney') && photo.preview.totals.kcalMilli === null,
+    'Expected the sourced rice subtotal, not a complete meal or zero for unidentified nutrition');
 
   const chat = { baseRevision: draft.revision, message: 'Set rice to half a cup.',
     sourceProposal: { document: photo.document, proposalToken: photo.proposalToken } };
