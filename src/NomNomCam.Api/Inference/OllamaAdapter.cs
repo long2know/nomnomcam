@@ -105,7 +105,7 @@ internal sealed partial class OllamaAdapter(HttpClient http, ProposalContracts c
                 num_predict = prompt.MaxTokens, num_thread = profile.Threads }
         };
         using var reply = await Send(profile, HttpMethod.Post, "chat", payload, 96 * 1024, cancellation,
-            retryRejectedChat: route is not (InferenceRoute.ProposeEdit or InferenceRoute.InterpretMeal or InferenceRoute.ReviewComparison));
+            retryRejectedChat: route is not (InferenceRoute.ProposeEdit or InferenceRoute.InterpretMeal or InferenceRoute.ReviewComparison or InferenceRoute.SuggestFoodAliases));
         var envelope = reply.RootElement;
         if (Remote(envelope))
             throw Failure(InferenceReason.ModelNotLocal);

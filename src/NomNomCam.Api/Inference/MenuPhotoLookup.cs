@@ -62,7 +62,7 @@ internal static partial class InferenceEndpoints
             throw InferenceFailure.InvalidOutput(InferenceOutputStage.Semantic);
 
         name = name.Trim();
-        return new(version, new(name, description.Trim()), FoodCatalog.Search(name, 6));
+        return new(version, new(name, description.Trim()), FoodReferenceSearch.Search(name, 6).Select(hit => hit.Food).ToArray());
     }
 
     private static bool MenuText(string text) => !text.Any(c => char.IsControl(c) || c is '<' or '>' or '\u2028' or '\u2029') &&

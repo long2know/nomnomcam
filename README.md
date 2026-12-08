@@ -3,11 +3,18 @@
 NomNomCam 1B is a private meal diary for the web. Sign in with an email code in
 **Account**, then choose **Open diary**. **Today** shows confirmed meals
 and server-calculated totals in your account’s time zone. **Add Meal** accepts
-manual nutrition or catalog foods and portions. Saving a draft does not log it.
+manual nutrition or [local food references by dish, filling or brand](docs/food-reference-search.md) and portions.
+Saving a draft does not log it.
 **History** lets you filter confirmed meals by date, open details, save a
 correction, or delete a meal after confirmation. See the
 [browser identity guide](docs/identity-w1.md) and
 [diary API contract](src/NomNomCam.Api/Diary/README.md).
+
+Can't find a dish? [Public food research](docs/food-research.md) offers a
+reviewed **Open Google Search** link without an app key or API charge.
+Google decides whether to show an AI Overview. Eligible operators may separately
+enable **Gemini with Google Search** for consented, source-linked viewing;
+its API usage is not the same as a browser search. Neither option logs food.
 
 The [photo and chat beta](docs/photo-edit-w5.md) adds **Use a photo** and **Chat
 about this meal** to the signed-in editor. Analyze a selected photo or ask about one
@@ -149,6 +156,10 @@ depends on SMTP or inference.
   for an alternate build.
 - The signed-in diary uses `/api/v1/foods`, `/api/v1/drafts`, `/api/v1/diary`,
   and `/api/v1/meals`. Drafts do not change intake until confirmed.
+- [Optional public food research](docs/copilot-food-research.md) retrieves
+  USDA records only after reviewing a public query. A separate approval lets
+  a connected Copilot model compare those names. This is not general web
+  search and does not send photos or change the diary.
 - Errors under `/api` are `application/problem+json` with `status`, `code`
   and `requestId`; the latter matches the response's `X-Request-ID` header.
   An unknown API route is an HTTP 404, never an HTML shell.

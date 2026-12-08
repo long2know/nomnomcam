@@ -17,6 +17,7 @@
     "test:models": "node --test test/model-selection.test.mjs",
     "test:web": "node --test test/web.test.mjs",
     "test:barcode": "node --test test/barcode.test.mjs",
+    "test:food-research": "node --test --test-concurrency=1 test/food-research.test.mjs test/copilot-food-research.test.mjs",
     "test:e2e": "node --test test/account.test.mjs test/diary.test.mjs",
     "test:w5": "node --test --test-concurrency=1 test/inference.test.mjs test/kept-photo.test.mjs test/menu-photo.test.mjs test/meal-intake.test.mjs"
   },

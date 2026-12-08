@@ -108,8 +108,10 @@ async function readKeptPhoto(response: Response, signal: AbortSignal) {
 function requestBudget(path: string, method: string, multipart: boolean) {
   // Give W4's 120s photo / 45s chat server deadlines time to return their problem response.
   if (method === "POST") {
+    if (path.endsWith("/api/v1/food-research/google")) return 25_000;
+    if (path.endsWith("/api/v1/food-research/copilot/compare")) return 50_000;
     if (/\/api\/v1\/(?:drafts\/[^/]+\/(?:analyze|review-comparison)|inference\/(?:menu|recipe)-photo)$/.test(path)) return 125_000;
-    if (/\/api\/v1\/(?:drafts\/[^/]+\/chat|inference\/recipe-text)$/.test(path)) return 50_000;
+    if (/\/api\/v1\/(?:drafts\/[^/]+\/chat|inference\/(?:recipe-text|food-aliases))$/.test(path)) return 50_000;
   }
   if (multipart && (method === "PUT" || /\/(?:confirm|photo-matches)$/.test(path))) return 50_000;
   return 15_000;

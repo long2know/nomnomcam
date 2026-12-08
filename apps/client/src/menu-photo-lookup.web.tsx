@@ -111,6 +111,7 @@ export function MenuPhotoLookup({ disabled, selected, onSelect, onUseName }: Men
                     selected={food.foodId === selected?.foodId && food.version === selected.version}>
                     {`Select ${food.name}`}
                   </Action>
+                  {food.preparation ? <Caption>{food.preparation}</Caption> : null}
                   <Caption>{food.source.publisher} · {food.source.dataset} · {food.foodId} · Version {food.version}</Caption>
                 </View>
               ))}

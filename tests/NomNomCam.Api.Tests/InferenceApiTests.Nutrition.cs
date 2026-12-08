@@ -265,6 +265,7 @@ public sealed partial class InferenceApiTests
         DraftNutritionChoiceV1[][] invalid =
         [
             [choice with { FoodId = "fdc-169065" }], [choice with { FoodId = "fdc-2500691" }], [choice with { FoodVersion = 2 }],
+            [choice with { FoodId = "label-mila-classic-pork-xlb", Portion = new(1, "piece") }],
             [choice with { Portion = new(1, "tsp") }], [choice with { Portion = new(0, "tbsp") }],
             [choice with { Portion = new(1.0001m, "tbsp") }], [choice, choice], [choice with { ItemId = Guid.NewGuid().ToString("D") }],
             .. Enumerable.Range(1, 3).Select(i => new[] { choice with { ItemId = Text(Row(draft.GetProperty("document"), i), "id") } })

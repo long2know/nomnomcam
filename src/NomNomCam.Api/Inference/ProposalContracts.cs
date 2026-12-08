@@ -47,6 +47,7 @@ internal sealed class ProposalContracts
         [InferenceRoute.ProposeEdit] = Load("edit-proposal.v1"),
         [InferenceRoute.InterpretMeal] = Dialogue,
         [InferenceRoute.ReadMenuPhoto] = Load("menu-extraction.v1"),
+        [InferenceRoute.SuggestFoodAliases] = Load("food-aliases.v1"),
         [InferenceRoute.ReadRecipePhoto] = Recipe,
         [InferenceRoute.ReadRecipeText] = Recipe
     };
@@ -88,6 +89,7 @@ internal sealed class ProposalContracts
         {
             InferenceRoute.ReviewComparison or InferenceRoute.InterpretMeal => 2 * 1024,
             InferenceRoute.ReadMenuPhoto => 4 * 1024,
+            InferenceRoute.SuggestFoodAliases => 1024,
             InferenceRoute.ReadRecipePhoto or InferenceRoute.ReadRecipeText => 12 * 1024,
             _ => MaxProposalBytes
         };

@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { comparisonRetryAt, inferenceHeaders, localModel, retryMatches, sameModel } from "../src/inference-selection.ts";
+import { searchTerms } from "../src/food-search-terms.ts";
+
+test("Auto bounds distinct search terms and does not change an explicitly stated filling", () => {
+  assert.deepEqual(searchTerms(["broth dumplings", "Pork broth dumplings", "steamed dumplings", "more"],
+    "pork rareword", "pork rareword"), ["pork broth dumplings", "pork steamed dumplings"]);
+  assert.deepEqual(searchTerms(["chicken dumplings"], "pork rareword", "chicken rareword"), []);
+  assert.deepEqual(searchTerms(["pork rareword", "beef dumplings"], "pork rareword", "rareword"), []);
+});
 
 test("selection is explicit and cannot decorate private reads, writes or lookalike paths", () => {
   const hosted = { provider: "github-copilot", model: "fixture-vision", reasoningEffort: "high" };
@@ -15,6 +23,7 @@ test("selection is explicit and cannot decorate private reads, writes or lookali
     ["/api/v1/drafts/d-1/confirm", "POST"], ["/api/v1/drafts/d-1", "PATCH"], ["/api/v1/foods/barcode", "GET"],
     ["/api/v1/drafts/d-1/nutrition-review", "POST"],
     ["/api/v1/meals/photo-matches", "POST"], ["/api/v1/meals/search", "GET"], ["/api/v1/recipes/review", "POST"],
+    ["/api/v1/foods/references", "GET"], ["/api/v1/inference/food-aliases", "GET"],
     ["/api/v1/drafts/../chat", "POST"], ["/api/v1/drafts/%2e%2e/chat", "POST"], ["/api/v1/account/copilot/models", "GET"],
   ]) assert.throws(() => inferenceHeaders(path, method, hosted), /invalid_inference_selection/, path);
   assert.throws(() => inferenceHeaders("/api/v1/drafts/d-1/chat", "POST", { ...hosted, model: "fixture\nother" }));

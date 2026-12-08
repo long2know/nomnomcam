@@ -6,3 +6,6 @@
 .squad/rai/audit-trail.md merge=union
 .squad/fact-checker/audit-trail.md merge=union
 .squad/casting/*.json text eol=lf
+
+# The public empty suggestion template is verified byte-for-byte before rendering.
+tests/NomNomCam.Api.Tests/Fixtures/google-empty-widget.html text eol=lf

@@ -13,6 +13,7 @@ internal static partial class InferenceEndpoints
 
     internal static void AddLocalInference(this IServiceCollection services)
     {
+        AddFoodResearch(services);
         services.AddSingleton(sp => new InferenceProfiles(sp.GetRequiredService<IConfiguration>()));
         services.AddSingleton<ProposalContracts>();
         services.AddSingleton<InferencePrompts>();
@@ -28,10 +29,12 @@ internal static partial class InferenceEndpoints
 
     internal static void MapLocalInference(this RouteGroupBuilder api)
     {
+        MapFoodResearch(api);
         api.MapGet("/inference/availability", Availability);
         api.MapGet("/account/copilot/models", CopilotModels);
         api.MapPost("/inference/menu-photo", ReadMenuPhoto);
         MapRecipeIntake(api);
+        api.MapPost("/inference/food-aliases", SuggestFoodAliases);
         api.MapPost("/drafts/{draftId}/analyze", Analyze);
         api.MapPost("/drafts/{draftId}/review-comparison", ReviewComparison);
         api.MapPost("/drafts/{draftId}/nutrition-review", ReviewNutrition);
