@@ -1035,6 +1035,12 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   const originalHeight = (await composer.boundingBox()).height;
   await composer.fill("A first line\nSecond line\nThird line\nFourth line");
   await page.waitForFunction(([e, h]) => e.offsetHeight > h, [await composer.elementHandle(), originalHeight]);
+  await page.setViewportSize({ width: 320, height: 420 });
+  await main.getByTestId("meal-chat-composer").scrollIntoViewIfNeeded();
+  const [shortInput, shortSend] = await Promise.all([composer.boundingBox(), button("Send").boundingBox()]);
+  assert.ok(shortInput.y >= 0 && shortSend.y + shortSend.height <= 420 && await composer.evaluate((e) => e === document.activeElement),
+    "the focused multiline composer and Send remain reachable in a keyboard-sized viewport");
+  await page.setViewportSize({ width: 320, height: 760 });
   const correction = "The white sipping sauce is ranch.";
   await composer.fill(correction);
   const [correctionReply] = await Promise.all([result("/chat"), composer.press("Enter")]);
@@ -1064,9 +1070,10 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   } else assert.equal(await paste(composer, { text: correction }), false);
   const writes = await page.evaluateHandle(() => {
     const state = { texts: [], deny: true };
-    Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+    state.clipboard = {
       writeText: async (s) => { if (state.deny) throw new DOMException("Denied", "NotAllowedError"); state.texts.push(s); },
-    } });
+    };
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: state.clipboard });
     return state;
   });
   await copyUser.click();
@@ -1075,6 +1082,11 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   await writes.evaluate((s) => { s.deny = false; });
   await copyUser.click();
   assert.deepEqual(await writes.evaluate((s) => s.texts), [correction]);
+  await page.evaluate(() => { Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined }); });
+  await copyUser.click();
+  await userTurn.getByText(/Couldn’t copy.*Select the message text/).waitFor();
+  assert.deepEqual(await writes.evaluate((s) => s.texts), [correction], "missing clipboard is not reported as a successful copy");
+  await writes.evaluate((s) => { Object.defineProperty(navigator, "clipboard", { configurable: true, value: s.clipboard }); });
   const why = "Why are the ranch macros unknown?";
   const gate = Promise.withResolvers(), arrived = Promise.withResolvers();
   t.after(gate.resolve);
@@ -1145,6 +1157,10 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   await ask.getByText(/Known subtotal from 1 food.*234 kcal/).waitFor();
   await page.waitForFunction((e) => e.scrollHeight - e.scrollTop - e.clientHeight < 26, await log.elementHandle());
   const reference = ask.getByLabel(`Reference for ${ranch.name}`, { exact: true });
+  const alternative = options.candidates.find((c) => c.food.foodId !== regular.food.foodId);
+  await reference.selectOption(alternative.food.foodId);
+  await ask.getByText(`${alternative.food.source.publisher} · ${alternative.food.source.dataset} · ${alternative.food.foodId} v${alternative.food.version}`, { exact: true }).waitFor();
+  assert.ok((await ask.innerText()).includes(`Calories: ${alternative.standardNutrition.kcalMilli / 1000} kcal`), "an alternative has its own real reference values");
   await reference.selectOption(regular.food.foodId);
   await ask.getByText(/Reference only: 1 .*15 g.*Not an eaten amount/).waitFor();
   await ask.getByText(/64.5 kcal.*Carbs:.*Protein:.*Fat:/).waitFor();
