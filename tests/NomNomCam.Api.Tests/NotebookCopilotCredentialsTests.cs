@@ -35,10 +35,16 @@ internal sealed class NotebookSecretFixture : INotebookSecretFiles
         return Task.FromResult(Encoding.ASCII.GetBytes(value ?? throw new IOException("private-file-error")));
     }
 
-    internal static (string, string)[] Config(string mode, string ids) => mode == NotebookCopilotSettings.Personal
-        ? [(Prefix + "Mode", mode), (Prefix + "AccountIds", ids), (Prefix + "TokenFile", NotebookCopilotSettings.TokenFile)]
-        : [(Prefix + "Mode", mode), (Prefix + "AccountIds", ids), (Prefix + "AppId", "123"),
-            (Prefix + "InstallationId", "456"), (Prefix + "PrivateKeyFile", NotebookCopilotSettings.KeyFile)];
+    internal static (string, string)[] Config(string mode, string? ids, string? audience = null)
+    {
+        List<(string, string)> fields = mode == NotebookCopilotSettings.Personal
+            ? [(Prefix + "TokenFile", NotebookCopilotSettings.TokenFile)]
+            : [(Prefix + "AppId", "123"), (Prefix + "InstallationId", "456"), (Prefix + "PrivateKeyFile", NotebookCopilotSettings.KeyFile)];
+        fields.Add((Prefix + "Mode", mode));
+        if (ids is not null) fields.Add((Prefix + "AccountIds", ids));
+        if (audience is not null) fields.Add((Prefix + "Audience", audience));
+        return [.. fields];
+    }
 }
 
 internal sealed class NotebookMintFixture(RSA signingKey, TimeProvider clock) : HttpMessageHandler, IHttpClientFactory
@@ -140,6 +146,26 @@ public sealed class NotebookCopilotCredentialsTests
     }
 
     [Fact]
+    public async Task GlobalAudienceRequiresExplicitOrganizationFundingAndCannotCoexistWithAnyList()
+    {
+        foreach (var (mode, list, audience) in new (string, string?, string?)[]
+        {
+            ("organization", null, null), ("organization", null, "allowlist"), ("organization", "*", null),
+            ("organization", null, "*"), ("organization", A, "everyone"), ("organization", A, ""),
+            ("organization", "", "all_verified_accounts"), ("organization", A, "all_verified_accounts"),
+            ("operator_personal", null, "all_verified_accounts"), ("operator_personal", A, "all_verified_accounts")
+        })
+        {
+            var settings = Settings(mode, list, audience: audience);
+            var files = new NotebookSecretFixture();
+            using var broker = new NotebookCopilotCredentials(settings, files, null!, new TestClock());
+            Assert.Equal(new(false, null), settings.Describe(A));
+            Assert.Equal(403, (await Assert.ThrowsAsync<DiaryFailure>(() => broker.Acquire(A, default, Live))).Status);
+            Assert.Equal(0, files.Reads);
+        }
+    }
+
+    [Fact]
     public async Task InstallationGrantSingleFlightRefreshCannotResurrectAnExpiredOrRejectedGrant()
     {
         var clock = new TestClock();
@@ -227,9 +253,9 @@ public sealed class NotebookCopilotCredentialsTests
         broker.Admit(A);
     }
 
-    private static NotebookCopilotSettings Settings(string mode, string ids, string? field = null, string? value = null)
+    private static NotebookCopilotSettings Settings(string mode, string? ids, string? field = null, string? value = null, string? audience = null)
     {
-        var data = NotebookSecretFixture.Config(mode, ids).ToDictionary(row => row.Item1, row => (string?)row.Item2);
+        var data = NotebookSecretFixture.Config(mode, ids, audience).ToDictionary(row => row.Item1, row => (string?)row.Item2);
         if (field is not null) data[NotebookSecretFixture.Prefix + field] = value;
         return new(new ConfigurationBuilder().AddInMemoryCollection(data).Build());
     }

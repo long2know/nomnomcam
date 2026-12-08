@@ -24,6 +24,60 @@ public sealed partial class InferenceApiTests
     };
 
     [Fact]
+    public async Task GlobalOrganizationFundsNewVerifiedAccountsButNeverGuestsAndBothBudgetsStillApply()
+    {
+        using var site = new IdentityTestSite();
+        using var rsa = RSA.Create(2048);
+        using var mint = new NotebookMintFixture(rsa, site.Clock);
+        var files = new NotebookSecretFixture { Key = rsa.ExportPkcs8PrivateKeyPem() };
+        var personal = new CredentialsSpy();
+        var sdk = new CopilotSpy { Generate = (_, _, _) => Task.FromResult("""{"terms":[]}""") };
+        using var app = site.StartWith(services =>
+        {
+            HostedServices(new(), sdk, personal)(services);
+            services.AddSingleton<INotebookSecretFiles>(files);
+            services.AddHttpClient(NotebookCopilotCredentials.ClientName).ConfigurePrimaryHttpMessageHandler(() => mint);
+        }, [.. Config, .. NotebookSecretFixture.Config("organization", ids: null, audience: "all_verified_accounts")]);
+        using var alice = IdentityTestSite.Browser(app);
+        using var bob = IdentityTestSite.Browser(app);
+        using var guest = IdentityTestSite.Browser(app);
+        Assert.False((await guest.BootstrapAsync()).GetProperty("authenticated").GetBoolean()); // A valid guest CSRF token is not billing authority.
+        await ProblemAsync(guest.SendAsync(HttpMethod.Get, "/account/copilot"), HttpStatusCode.Unauthorized, "authentication_required");
+        await ProblemAsync(Catalog(guest), HttpStatusCode.Unauthorized, "authentication_required");
+        await ProblemAsync(guest.SendAsync(HttpMethod.Post, "/inference/food-aliases", new { query = "rice" }, Funded("chat-text")),
+            HttpStatusCode.Unauthorized, "authentication_required");
+        Assert.Equal(0, files.Reads);
+        var accounts = new HashSet<string>();
+        foreach (var (browser, address, food) in new[] { (alice, Alice, "rice"), (bob, Bob, "lentils") })
+        {
+            await SignInAsync(browser, site.Mail, address); // Neither account existed when funding was configured.
+            var status = await JsonAsync(browser.SendAsync(HttpMethod.Get, "/account/copilot"));
+            Assert.True(accounts.Add(Text(status, "accountId")));
+            Assert.Equal("disabled", Text(status, "status"));
+            Assert.Equal("""{"available":true,"billing":"organization"}""", status.GetProperty("notebook").GetRawText());
+            await ProblemAsync(browser.SendAsync(HttpMethod.Get, Models), HttpStatusCode.ServiceUnavailable, "copilot_unavailable");
+            Task<HttpResponseMessage> Suggest() => browser.SendAsync(HttpMethod.Post, "/inference/food-aliases",
+                new { query = food }, Funded("chat-text"));
+            for (var i = 0; i < 8; i++) await JsonAsync(Suggest());
+            await ProblemAsync(Suggest(), HttpStatusCode.TooManyRequests, "ai_quota");
+            Assert.Equal(food, sdk.Turns.Last().Prompt.User);
+        }
+        for (var i = 0; i < 12; i++) await JsonAsync(Catalog(alice));
+        for (var i = 0; i < 2; i++) await JsonAsync(Catalog(bob));
+        await ProblemAsync(Catalog(bob), HttpStatusCode.TooManyRequests, "ai_quota"); // Only two of Bob's 12 probes, but 30 shared actions.
+        Assert.Equal(30, sdk.Opened.Count);
+        Assert.All(sdk.Opened, open => Assert.Equal(((string?)null, "ghs_synthetic_install_1"), open));
+        Assert.Equal(1, mint.Calls);
+        Assert.Equal(1, files.Reads);
+        Assert.Empty(personal.Owners);
+        using var signout = await bob.SendAsync(HttpMethod.Post, "/auth/sign-out", keepCookies: false);
+        Assert.Equal(HttpStatusCode.NoContent, signout.StatusCode);
+        await ProblemAsync(Catalog(bob), HttpStatusCode.Unauthorized, "authentication_required");
+
+        static Task<HttpResponseMessage> Catalog(BrowserClient browser) => browser.SendAsync(HttpMethod.Get, Models, change: Notebook);
+    }
+
+    [Fact]
     public async Task OrganizationCatalogAndIndependentOwnersUseOnlyTheAllowlistedInstallationWithoutSharingModelSessions()
     {
         using var site = new IdentityTestSite();

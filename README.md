@@ -21,7 +21,8 @@ about this meal** to the signed-in editor. Analyze a selected photo or ask about
 saved row, review the proposal, and choose whether to apply it to the draft.
 **Log meal** or **Save correction** is separate and explicit. AI is off by
 default. Configured Ollama remains local by default. Operators may separately enable
-[Notebook Copilot for allowlisted accounts, My Copilot for personal connections, or both](docs/github-copilot-connection.md).
+[Notebook Copilot, My Copilot for personal connections, or both](docs/github-copilot-connection.md).
+Notebook access normally uses an allowlist. An organization can instead explicitly fund every verified signed-in user, including future signups.
 Hosted requests require an explicitly selected connection and model.
 There is no automatic cloud or local fallback.
 The selected photo and its review stay in the open editor tab; analysis is
