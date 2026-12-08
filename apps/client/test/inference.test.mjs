@@ -593,7 +593,7 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   assert.equal(lateProposal.baseRevision, saved.revision, "the late proposal is for the still-current saved revision");
   assert.deepEqual(lateProposal.preview.items[0].portion, { quantity: 0.5, unit: "cup_cooked" });
   assert.ok(lateProposal.proposalToken);
-  await main.getByRole("status").getByText("Checking the requested edit…").waitFor();
+  await main.getByRole("status").getByText("Checking your meal…").waitFor();
   assert.ok(await originalPhoto.isDisabled(), "switching to a reference waits until the in-flight chat request is canceled or finishes");
   assert.ok(await field("Meal name").isEditable(), "manual fields stay usable during a model request");
   assert.ok(await button("Log meal").isDisabled(), "a pending model request cannot log a meal");
@@ -1109,6 +1109,7 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   assert.equal(regular.standardNutrition.kcalMilli, 64500);
   const ask = answers.last();
   await ask.getByText(/Known subtotal from 1 food.*208 kcal/).waitFor();
+  await page.waitForFunction((e) => e.scrollHeight - e.scrollTop - e.clientHeight < 26, await log.elementHandle());
   const reference = ask.getByLabel(`Reference for ${ranch.name}`, { exact: true });
   await reference.selectOption(regular.food.foodId);
   await ask.getByText(/Reference only: 1 .*15 g.*Not an eaten amount/).waitFor();

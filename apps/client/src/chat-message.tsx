@@ -73,6 +73,7 @@ export function MealChatMessage({ entry, canChoose, disabled, onUse, children }:
     ...groups.flatMap(({ row, ref, lines }) => [row.name, ref.note, ...lines]), meta,
   ].filter(Boolean).join("\n");
   const copy = async () => {
+    setFeedback("Copying…");
     try {
       if (Platform.OS !== "web" || !globalThis.isSecureContext || !navigator.clipboard?.writeText) throw new Error();
       await navigator.clipboard.writeText(text);
@@ -81,7 +82,7 @@ export function MealChatMessage({ entry, canChoose, disabled, onUse, children }:
       setFeedback("Couldn’t copy. Select the message text and use your device’s Copy command.");
     }
   };
-  return <View testID={`meal-chat-${entry.speaker}`} style={[styles.turn, !assistant && styles.right]}>
+  return <View testID={`meal-chat-${entry.speaker}`} role="group" accessibilityLabel={`${author}, ${time.format(entry.time)}`} style={[styles.turn, !assistant && styles.right]}>
     <View style={[styles.byline, !assistant && styles.end]}>
       <View style={[styles.avatar, !assistant && styles.youAvatar]} aria-hidden accessibilityElementsHidden>
         <Text style={styles.initial}>{assistant ? "N" : "Y"}</Text>
@@ -109,7 +110,7 @@ export function MealChatMessage({ entry, canChoose, disabled, onUse, children }:
           {canChoose && ref.candidates.length > 1 ?
             <ChoiceField label={`Reference for ${row.name}`} disabled={disabled} value={candidate.food.foodId}
               options={ref.candidates.map(({ food }) => ({ value: food.foodId, label: food.name }))}
-              onChange={(value) => value && setSelection((prior) => ({ ...prior, [row.id]: value }))} /> : <Body>{lines[0]}</Body>}
+              onChange={(value) => { if (value) { setFeedback(""); setSelection((prior) => ({ ...prior, [row.id]: value })); } }} /> : <Body>{lines[0]}</Body>}
           {lines.slice(1).map((line, i) => <Text key={i} selectable style={styles.small}>{line}</Text>)}
           {canChoose && <ReferencePortion key={candidate.food.foodId} row={row} candidate={candidate} disabled={disabled} onUse={onUse} />}
         </>}

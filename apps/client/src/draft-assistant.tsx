@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useEffectEvent, useId, useRef, useState, type ComponentRef, type RefObject } from "react";
+import { Fragment, useEffect, useEffectEvent, useId, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from "react";
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions, type TextInput } from "react-native";
 import { incomplete } from "./chat-breakdown";
 import { MealChatMessage } from "./chat-message";
@@ -40,7 +40,7 @@ const progress = {
   photo: "Looking at your photo. This can take up to two minutes.",
   second: "Getting one second opinion. Your first review stays here.",
   reviewer: "Asking for an advisory. Your working review won’t change.",
-  chat: "Checking the requested edit…",
+  chat: "Checking your meal…",
   nutrition: "Checking private food references…",
   apply: "Applying to the draft, not logging…",
 };
@@ -106,6 +106,16 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
     onDismiss: () => { focusChat.current = reviewing === "chat" ? "composer" : null; inference.dismiss(reviewing); },
   } : undefined;
   const previewError = () => setPhotoError("This browser couldn’t preview the photo. Try a different still image.");
+  const activity = inference.working && (
+    <View style={styles.progress} role="status" aria-live="polite">
+      <ActivityIndicator size="small" color={color.brandForeground} accessibilityElementsHidden aria-hidden />
+      <View style={styles.flex}><Caption>{progress[inference.working]}</Caption></View>
+      {inference.working !== "apply" && inference.working !== "availability" &&
+        <Action variant="nav" onPress={() => {
+          focusChat.current = tool === "chat" ? "composer" : null;
+          inference.cancel();
+        }}>Cancel request</Action>}
+    </View>);
 
   return (
     <View testID="draft-tools" style={tool ? styles.workspace : styles.hidden}>
@@ -173,7 +183,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
           )}
           <ChatEditor key={`${draft?.draftId}:${draft?.revision}:${dirty}:${blocked}:${inference.thread}`} draft={draft} answers={answers}
             visible={tool === "chat"} modelUnavailable={status?.available === false || !control.ready} fieldsLocked={locked}
-            dirty={dirty} blocked={blocked} wide={wide} inference={inference} composer={composer} reviewActions={reviewActions} />
+            dirty={dirty} blocked={blocked} wide={wide} inference={inference} composer={composer} reviewActions={reviewActions} activity={activity} />
           {tool && (
             <View style={styles.stack}>
           {tool === "photo" && photoQuestion && (
@@ -183,17 +193,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
               <Question question={photoQuestion} />
             </View>
           )}
-          {inference.working && (
-            <View style={styles.progress} role="status" aria-live="polite">
-              <ActivityIndicator size="small" color={color.brandForeground} accessibilityElementsHidden aria-hidden />
-              <View style={styles.flex}><Caption>{progress[inference.working]}</Caption></View>
-              {(inference.working === "photo" || inference.working === "second" || inference.working === "reviewer" || inference.working === "chat" || inference.working === "nutrition") &&
-                <Action variant="secondary" onPress={() => {
-                  focusChat.current = tool === "chat" ? "composer" : null;
-                  inference.cancel();
-                }}>Cancel request</Action>}
-            </View>
-          )}
+          {tool === "photo" && activity}
           {status && !status.available && <Message>{inferenceGuidance(status.code)} Manual entry is below.</Message>}
           {tool === "photo" && status?.available && !inference.working && !notice?.error && <Message>Local Ollama is ready.</Message>}
           {tool === "photo" && notice && <Message error={notice.error}>{notice.text}</Message>}
@@ -224,10 +224,10 @@ const choices: { value: Intent | "auto"; label: string }[] = [
   { value: "addItem", label: "Add food" }, { value: "removeItem", label: "Remove food" },
 ];
 
-function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, dirty, blocked, wide, inference, composer, reviewActions }: {
+function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, dirty, blocked, wide, inference, composer, reviewActions, activity }: {
   draft?: DiaryDraftV1; answers: Props["answers"]; visible: boolean; modelUnavailable: boolean; fieldsLocked: boolean;
   dirty: boolean; blocked: Props["blocked"]; wide: boolean;
-  inference: DraftInference; composer: RefObject<ComponentRef<typeof TextInput> | null>; reviewActions?: ReviewActions;
+  inference: DraftInference; composer: RefObject<ComponentRef<typeof TextInput> | null>; reviewActions?: ReviewActions; activity: ReactNode;
 }) {
   const styles = useStyles();
   const [advanced, setAdvanced] = useState(false);
@@ -311,7 +311,8 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
     }
     const previousOperation = answers.chat?.kind === "edit" ? answers.chat.reply.proposal?.operations[0] : undefined;
     const changed = answers.chat?.kind === "nutrition" ? nutritionChanges(answers.chat) : [];
-    const prevTarget = previousOperation?.kind === "setPortion" ? previousOperation.itemId : changed.length === 1 ? changed[0].id : undefined;
+    const prevTarget = previousOperation?.kind === "setPortion" || previousOperation?.kind === "replaceFood" ?
+      previousOperation.itemId : changed.length === 1 ? changed[0].id : undefined;
     const followUpTarget = portionReply.test(text.replace(portionReference, "")) ? target?.id ?? prevTarget : undefined;
     const selectedItemId = intent === "addItem" ? undefined : selected?.id ?? followUpTarget;
     send({ message: text, ...(intent || selectedItemId ? { context: { intent, selectedItemId } } : {}) });
@@ -412,6 +413,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
           {measure && !conversation.some((entry) => entry.speaker === "assistant" && entry.question === portionQuestion) && measuredControls}
         </ScrollView>
         <View style={styles.composer} testID="meal-chat-composer">
+          {activity}
           {notice && <Message error={notice.error}>{notice.text}</Message>}
           {notice?.error && submittedBasis && !correctionBlock && message.trim() &&
             <Caption>Your message is still here. Send again when you’re ready.</Caption>}
