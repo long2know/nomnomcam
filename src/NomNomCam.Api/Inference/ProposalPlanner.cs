@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 using NomNomCam.Core.Diary;
 
 namespace NomNomCam.Api.Inference;
@@ -13,7 +12,7 @@ internal sealed record ProposalPlan<T>(T? Proposal, DiaryDocumentInput? Document
     internal static ProposalPlan<T> Clarify(InferenceQuestion question) => new(null, null, [], question);
 }
 
-internal static partial class ProposalPlanner
+internal static class ProposalPlanner
 {
     internal static ProposalPlan<PhotoProposalV1> Photo(DiaryDocument before, PhotoProposalV1 proposal)
     {
@@ -77,10 +76,21 @@ internal static partial class ProposalPlanner
                 items.Add(Candidate(action.Food!, scope.Portion!, true));
                 break;
             case "setPortion":
-                items[index] = items[index] with { Portion = scope.Portion! };
+                var resized = items[index] with { Portion = scope.Portion! };
+                if (resized.Name is { } unlinked && resized.ManualPerUnit?.HasKnownValue() != true &&
+                    MealReferenceCatalog.Match(unlinked, resized.Preparation).Preferred is { } reference &&
+                    reference.Servings.Any(serving => serving.Unit == resized.Portion.Unit))
+                {
+                    resized = Link(resized, reference);
+                    estimates.Add(index, EstimateFields.Name);
+                }
+                items[index] = resized;
                 break;
             case "replaceFood":
                 var prior = items[index];
+                if (prior.ManualPerUnit?.HasKnownValue() == true)
+                    return ProposalPlan<EditProposalV1>.Clarify(new("manual_nutrition_pinned",
+                        "Replace this food manually to review its pinned nutrition.", prior.Id));
                 items[index] = Candidate(action.Food!, prior.Portion, prior.Included) with
                 {
                     Id = prior.Id,
@@ -109,19 +119,23 @@ internal static partial class ProposalPlanner
         return new(proposal, Document(before, items), estimates, null);
     }
 
-    private static DiaryDocumentInput Document(DiaryDocument before, List<DiaryItemInput> items) => new(before.Title,
+    internal static DiaryDocumentInput Document(DiaryDocument before, IReadOnlyList<DiaryItemInput> items) => new(before.Title,
         before.EatenAtUtc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture), before.DiaryDate, items,
         before.Assumptions, before.Questions, before.Metadata);
 
-    private static DiaryItemInput Editable(DiaryItem item) => new(item.Included, item.Portion, item.Id,
-        item.Food is null ? item.Name : null, item.Food?.FoodId, item.Food?.Version, item.ManualPerUnit, item.GroupId, item.GroupRole);
+    internal static DiaryItemInput Editable(DiaryItem item) => new(item.Included, item.Portion, item.Id,
+        item.Food is null ? item.Name : null, item.Food?.FoodId, item.Food?.Version, item.ManualPerUnit, item.GroupId,
+        item.GroupRole, item.Preparation);
+
+    internal static DiaryItemInput Link(DiaryItemInput item, FoodSnapshot food) =>
+        item with { Name = null, Preparation = null, ManualPerUnit = null, FoodId = food.FoodId, FoodVersion = food.Version };
 
     private static DiaryItemInput Candidate(CandidateFood food, Portion portion, bool included, bool photoPlate = false)
     {
         Require(IsPlain(food.Name, 120) && IsPlain(food.Preparation, 80));
         var name = food.Name.Trim();
         var preparation = food.Preparation.Trim();
-        var match = MatchCatalog(name, preparation);
+        var match = MealReferenceCatalog.Match(name, preparation).Preferred;
         if (match is not null)
         {
             var serving = match.Servings.FirstOrDefault(candidate => candidate.Unit == portion.Unit);
@@ -130,41 +144,9 @@ internal static partial class ProposalPlanner
             if (serving is not null)
                 return new(included, portion with { Unit = serving.Unit }, FoodId: match.FoodId, FoodVersion: match.Version);
         }
-        return new(included, portion, Name: name);
+        return new(included, portion, Name: name,
+            Preparation: preparation.Equals("unknown", StringComparison.OrdinalIgnoreCase) ? null : preparation);
     }
-
-    private static FoodSnapshot? MatchCatalog(string name, string preparation)
-    {
-        var exact = FoodCatalog.Search(name, 2).SingleOrDefault(food =>
-            name.Equals(food.Name, StringComparison.OrdinalIgnoreCase) &&
-            preparation.Equals(food.Preparation, StringComparison.OrdinalIgnoreCase));
-        if (exact is not null)
-            return exact;
-        var rice = PlainRiceName().Match(name);
-        var cooked = PlainCookedRicePreparation().Match(preparation);
-        if (rice.Success && cooked.Success && (rice.Groups["variety"].Success || cooked.Groups["variety"].Success))
-            return FoodCatalog.Find("fdc-168878", 1);
-
-        var id = (name.ToLowerInvariant(), preparation.ToLowerInvariant()) switch
-        {
-            ("lentils", "cooked without salt" or "boiled without salt") => "fdc-172421",
-            ("chickpeas" or "garbanzo beans", "cooked without salt" or "boiled without salt") => "fdc-173757",
-            _ => null
-        };
-        return id is null ? null : FoodCatalog.Find(id, 1);
-    }
-
-    private const string WhiteRiceVariety = @"white(?: +(?:jasmine|long[- ]grain))?|(?:jasmine|long[- ]grain)(?: +white)?";
-
-    [GeneratedRegex(@"\A(?:plain +)?(?:(?:cooked|steamed|boiled) +)?(?:(?<variety>" + WhiteRiceVariety + @") +)?rice(?: +grains)?\z",
-        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
-    private static partial Regex PlainRiceName();
-
-    // A variety note may qualify plain cooked rice, but not change the cooking method or add an ingredient.
-    [GeneratedRegex(@"\A(?:plain +)?(?:cooked|steamed|boiled)(?: +(?:(?<variety>" + WhiteRiceVariety +
-        @") +)?rice(?: +grains)?)?(?:, +plain)?(?:, +(?:likely +)?(?:jasmine|long[- ]grain)(?: +or +(?:jasmine|long[- ]grain))?(?: +variety)?)?\.?\z",
-        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
-    private static partial Regex PlainCookedRicePreparation();
 
     internal static bool IsPlain(string? value, int max) => value is { Length: > 0 } && value.Length <= max &&
         !string.IsNullOrWhiteSpace(value) && !value.Contains("://", StringComparison.Ordinal) &&

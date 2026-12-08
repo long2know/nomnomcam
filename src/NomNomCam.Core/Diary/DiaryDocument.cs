@@ -1,5 +1,4 @@
 using System.Text.Json.Serialization;
-using NomNomCam.Core.Recipes;
 
 namespace NomNomCam.Core.Diary;
 
@@ -8,6 +7,8 @@ public sealed record Portion(decimal Quantity, string Unit);
 public sealed record NutritionFields(
     long? KcalMilli = null, long? CarbsMg = null, long? ProteinMg = null, long? FatMg = null)
 {
+    public bool HasKnownValue() => KcalMilli.HasValue || CarbsMg.HasValue || ProteinMg.HasValue || FatMg.HasValue;
+
     public static NutritionFields From(Nutrition value) =>
         new(value.KcalMilli, value.CarbsMg, value.ProteinMg, value.FatMg);
 
@@ -31,7 +32,8 @@ public sealed record NutritionFields(
 public sealed record DiaryItemInput(
     bool Included, Portion Portion,
     string? Id = null, string? Name = null, string? FoodId = null, int? FoodVersion = null,
-    NutritionFields? ManualPerUnit = null, string? GroupId = null, string? GroupRole = null);
+    NutritionFields? ManualPerUnit = null, string? GroupId = null, string? GroupRole = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Preparation = null);
 
 public sealed record MealMetadata(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DishName = null,
@@ -58,7 +60,8 @@ public sealed record ItemOrigins(
 public sealed record DiaryItem(
     string Id, string Name, bool Included, Portion Portion, long? WeightMg,
     string? GroupId, string? GroupRole, FoodSnapshot? Food, NutritionFields? ManualPerUnit,
-    NutritionFields Nutrition, ItemOrigins Origins);
+    NutritionFields Nutrition, ItemOrigins Origins,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Preparation = null);
 
 public sealed record DiaryDocument(
     string Title, DateTimeOffset EatenAtUtc, string EntryTimeZone, DateOnly DiaryDate,
@@ -170,10 +173,11 @@ public static class DiaryEditor
         long? weight = null;
         NutritionFields nutrition;
         string name;
+        string? preparation = null;
         if (item.FoodId is not null || item.FoodVersion is not null)
         {
             if (item.FoodId is not { Length: > 0 and <= 64 } foodId || item.FoodVersion is not > 0 ||
-                item.ManualPerUnit is not null || item.Name is not null)
+                item.ManualPerUnit is not null || item.Name is not null || item.Preparation is not null)
             {
                 throw new DiaryValidationException("Catalog items require foodId and foodVersion, without manual nutrition or name.");
             }
@@ -183,7 +187,7 @@ public static class DiaryEditor
                 ? saved
                 : foodId.StartsWith(RestaurantCatalog.IdPrefix, StringComparison.Ordinal)
                     ? RestaurantCatalog.Find(foodId, version)
-                    : FoodCatalog.Find(foodId, version) ?? RecipeIngredientCatalog.Find(foodId, version);
+                    : FoodCatalog.Find(foodId, version);
             if (food is null || food.Servings.FirstOrDefault(serving => serving.Unit == unit) is not { } serving)
             {
                 throw new DiaryValidationException("Select a known catalog food version and one of its documented units.");
@@ -208,6 +212,8 @@ public static class DiaryEditor
         else
         {
             name = RequiredText(item.Name, 160);
+            preparation = item.Preparation is not null ? RequiredText(item.Preparation, 80) :
+                before?.Name == name ? before.Preparation : null;
             manual = item.ManualPerUnit ?? new NutritionFields();
             if (!manual.IsBounded())
             {
@@ -227,7 +233,7 @@ public static class DiaryEditor
             Origin(nutrition.KcalMilli, food), Origin(nutrition.CarbsMg, food),
             Origin(nutrition.ProteinMg, food), Origin(nutrition.FatMg, food));
         return new DiaryItem(before?.Id ?? Guid.NewGuid().ToString("D"), name, item.Included, new(portion.Quantity, unit),
-            weight, item.GroupId, item.GroupRole, food, manual, nutrition, origins);
+            weight, item.GroupId, item.GroupRole, food, manual, nutrition, origins, preparation);
     }
 
     private static FieldOrigin KeepEstimate(FieldOrigin? before, bool unchanged, FieldOrigin next) =>
