@@ -5,7 +5,44 @@ import { join } from "node:path";
 import { assertReadable, assertVisibleFocus } from "./browser-helpers.mjs";
 import { apiResponse, connectToLocalServices } from "./e2e-helpers.mjs";
 
+async function verifyDockedSizes(t, page, canvas, thread, engine) {
+  const frame = await canvas.elementHandle();
+  let first, previous;
+  for (const [width, height] of [[1440, 900], [1920, 1080], [2560, 1440]]) {
+    await page.setViewportSize({ width, height });
+    const receipt = await page.waitForFunction(({ frame, thread, width, height, previous }) => {
+      const canvas = frame.getBoundingClientRect().width, box = thread.getBoundingClientRect();
+      return canvas > width * 0.88 && box.height > height * 0.55 &&
+        (!previous || box.width > previous.width + 350 && box.height > previous.height + 80) &&
+        { canvas, width: box.width, height: box.height };
+    }, { frame, thread, width, height, previous });
+    previous = await receipt.jsonValue();
+    await receipt.dispose();
+    first ??= previous;
+    t.diagnostic(`${engine} ${width}×${height}: canvas ${previous.canvas}, transcript ${previous.width}×${Math.round(previous.height)}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForFunction(({ frame, thread, first }) => {
+    const box = thread.getBoundingClientRect();
+    return frame.getBoundingClientRect().width === first.canvas && box.width === first.width && box.height === first.height;
+  }, { frame, thread, first });
+}
+
+async function verifyTailResize(page, pane, log, handle, windowHeight) {
+  const thread = await log.elementHandle(), surface = await pane.elementHandle();
+  await log.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+  await page.waitForFunction((e) => e.scrollHeight - e.scrollTop - e.clientHeight < 4, thread);
+  const logHeight = await log.evaluate((e) => e.clientHeight);
+  await handle.focus(); await assertVisibleFocus(handle); await handle.press("ArrowUp");
+  // The pane can resize before RN Web delivers the log's onLayout and follows the newest turn.
+  await page.waitForFunction(({ surface, thread, windowHeight, logHeight }) =>
+    surface.getBoundingClientRect().height === windowHeight - 24 && thread.clientHeight < logHeight &&
+    thread.scrollHeight - thread.scrollTop - thread.clientHeight < 4, { surface, thread, windowHeight, logHeight });
+}
+
 export async function verifyChatWorkspace(t, cookies) {
+  let stage = "fixture";
+  t.after(() => t.diagnostic(`W5 workspace checkpoint: ${stage}`));
   const control = process.env.W5_FIXTURE_CONTROL;
   assert.ok(control, "Use only the disposable loopback W5 fixture");
   await writeFile(join(control, "mode"), "meal-chat");
@@ -57,6 +94,7 @@ export async function verifyChatWorkspace(t, cookies) {
     ] } });
   });
   await page.goto(`${base}/add-meal?diary=1&draft=${draft.draftId}`);
+  stage = "signed-preview";
   await button("Chat about this meal").click();
   const composer = field("Meal message"), log = main.getByRole("log"), pane = main.getByRole("region", { name: "Floating meal chat" });
   const canvas = main.getByTestId("draft-tools"), you = log.getByTestId("meal-chat-you");
@@ -68,6 +106,7 @@ export async function verifyChatWorkspace(t, cookies) {
   assert.ok(signed.proposalToken && signed.preview.items[0].portion.quantity === 120);
   for (let i = 0; i < 4; i++) await button("Calculate nutrition").click();
   await log.getByTestId("meal-chat-assistant").nth(4).waitFor();
+  stage = "payer-picker";
   const settings = main.getByRole("group", { name: "Chat model settings" });
   const disclosure = settings.getByRole("button", { name: /^Chat model/ });
   await disclosure.click();
@@ -78,18 +117,10 @@ export async function verifyChatWorkspace(t, cookies) {
   const before = requests.length, oldInput = await composer.elementHandle(), oldLog = await log.elementHandle();
   const unsent = "100 g";
   await composer.fill(unsent);
-  let prev;
+  stage = "docked-sizes";
   const settled = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  for (const [width, height] of [[1440, 900], [1920, 1080], [2560, 1440]]) {
-    await page.setViewportSize({ width, height });
-    await settled();
-    const [frame, thread] = await Promise.all([canvas.boundingBox(), log.boundingBox()]);
-    assert.ok(frame.width > width * 0.88 && thread.height > height * 0.55, `docked transcript uses the ${width}×${height} display`);
-    if (prev) assert.ok(thread.width > prev.width + 350 && thread.height > prev.height + 80);
-    prev = thread;
-    t.diagnostic(`${engine} ${width}×${height}: canvas ${frame.width}, transcript ${thread.width}×${Math.round(thread.height)}`);
-  }
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await verifyDockedSizes(t, page, canvas, oldLog, engine);
+  stage = "turn-icon";
   const first = you.first(), copy = button("Copy your message", first), glyph = copy.locator("svg");
   const [clock, iconButton, bubble] = await Promise.all([first.getByTestId("meal-chat-time"), copy, first.getByTestId("meal-chat-bubble")].map((e) => e.boundingBox()));
   assert.ok(bubble.height < 50 && iconButton.width >= 44 && iconButton.height >= 44 && clock.y >= iconButton.y && clock.y + clock.height <= iconButton.y + iconButton.height,
@@ -100,6 +131,7 @@ export async function verifyChatWorkspace(t, cookies) {
     await page.waitForFunction((s) => getComputedStyle(document.documentElement).colorScheme === s, scheme);
     await assertReadable(glyph, scheme);
   }
+  stage = "copy-drag-off";
   // WebKit does not expose a test clipboard-read grant. Capture its write, not a document read.
   if (engine === "chromium") await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: app.origin });
   else await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
@@ -117,6 +149,7 @@ export async function verifyChatWorkspace(t, cookies) {
   const hit = await pressCopy();
   await page.mouse.move(hit.x - 60, hit.y + hit.height / 2); await page.mouse.up();
   assert.equal(await clipboard(), "Synthetic untouched clipboard", "dragging off Copy cancels the press");
+  stage = "copy-page-pan";
   await pressCopy();
   // Reproduce WebKit panning a focused textarea back into view between a stationary down/up.
   assert.ok(await page.locator("#notebook-viewport").evaluate((e) => {
@@ -126,6 +159,7 @@ export async function verifyChatWorkspace(t, cookies) {
   const copied = first.getByRole("status").getByText("Message copied.");
   await copied.waitFor();
   assert.equal(await clipboard(), correction);
+  stage = "copy-keyboard";
   await copy.focus(); await assertVisibleFocus(copy);
   await first.getByText("Copy message", { exact: true }).waitFor();
   // The keyboard activation needs its own completed clipboard write, not the pointer click's receipt.
@@ -145,6 +179,7 @@ export async function verifyChatWorkspace(t, cookies) {
     await page.mouse.move(x + dx, y + dy, { steps: 7 }); await page.mouse.up();
     await settled();
   };
+  stage = "float-picker";
   await log.evaluate((e) => { e.scrollTop = 0; });
   await settled();
   await button("Float chat").press("Enter");
@@ -155,6 +190,7 @@ export async function verifyChatWorkspace(t, cookies) {
   await disclosure.press("Enter");
   await settled();
   const initial = await pane.boundingBox(), initialLog = await log.boundingBox();
+  stage = "notebook-scroll";
   assert.ok(await log.evaluate((e) => e.scrollTop < 5), "floating does not jump from an older turn to the latest");
   assert.ok(await main.evaluate((e) => {
     for (let parent = e.parentElement; parent; parent = parent.parentElement) {
@@ -166,11 +202,13 @@ export async function verifyChatWorkspace(t, cookies) {
   }));
   await settled();
   assert.deepEqual(await pane.boundingBox(), initial, "scrolling the notebook does not move the floating window");
+  stage = "move-handle";
   await composer.focus();
   await composer.evaluate((e) => e.setSelectionRange(1, 3));
   await drag(move, -180, 24);
   const moved = await pane.boundingBox();
   assert.deepEqual(moved, { ...initial, x: initial.x - 180, y: initial.y + 24 });
+  stage = "resize-handle";
   await drag(resize, 90, 40);
   const resized = await pane.boundingBox(), tallerLog = await log.boundingBox();
   assert.deepEqual(resized, { ...moved, width: moved.width + 90, height: moved.height + 40 });
@@ -180,12 +218,9 @@ export async function verifyChatWorkspace(t, cookies) {
   const input = await composer.boundingBox(), send = await button("Send").boundingBox();
   assert.ok(input.y > tallerLog.y && send.y + send.height <= resized.y + resized.height, "the resized composer stays in the window");
   t.diagnostic(`${engine} float [x,y,w,h]: ${[initial, moved, resized].map((b) => Object.values(b).join(",")).join(" → ")}; user bubble ${bubble.height}px`);
-  await log.evaluate((e) => { e.scrollTop = e.scrollHeight; });
-  await settled();
-  await resize.focus(); await assertVisibleFocus(resize); await resize.press("ArrowUp");
-  await settled();
-  assert.equal((await pane.boundingBox()).height, resized.height - 24);
-  assert.ok(await log.evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight < 4), "the latest turn stays in view on a height-only resize");
+  stage = "tail-resize";
+  await verifyTailResize(page, pane, log, resize, resized.height);
+  stage = "step-and-reset";
   await move.press("ArrowLeft");
   assert.equal((await pane.boundingBox()).x, moved.x - 24);
   await move.click(); await button("Right", pane).click();
@@ -193,12 +228,14 @@ export async function verifyChatWorkspace(t, cookies) {
   await reset.click();
   assert.deepEqual(await pane.boundingBox(), initial);
 
+  stage = "select-text";
   await copy.scrollIntoViewIfNeeded();
   const textBox = await first.getByText(correction, { exact: true }).boundingBox();
   await page.mouse.move(textBox.x + 1, textBox.y + 10); await page.mouse.down();
   await page.mouse.move(textBox.x + 50, textBox.y + 10, { steps: 5 }); await page.mouse.up();
   assert.ok(await page.evaluate(() => getSelection().toString().length > 0), "turn text remains selectable");
   assert.deepEqual(await pane.boundingBox(), initial);
+  stage = "cancel-consent";
   const sendAction = button("Send");
   await sendAction.press("Enter");
   const dialog = page.getByRole("dialog"), cancel = dialog.getByRole("button", { name: "Cancel", exact: true });
@@ -210,6 +247,7 @@ export async function verifyChatWorkspace(t, cookies) {
   await cancel.click(); // Real hit testing: the float must not cover an approval.
   await page.waitForFunction((e) => e === document.activeElement, await sendAction.elementHandle());
   assert.equal(requests.length, before, "copy, window operations and canceling a hosted offer send nothing");
+  stage = "clamp-and-minimum";
   const clamped = await pane.boundingBox();
   assert.ok(clamped.x >= 0 && clamped.y >= 0 && clamped.x + clamped.width <= 960 && clamped.y + clamped.height <= 630);
   await drag(resize, -430, -360);
@@ -220,6 +258,7 @@ export async function verifyChatWorkspace(t, cookies) {
   assert.ok(minInput.y >= minimum.y && minSend.y + minSend.height <= minimum.y + minimum.height,
     "the minimum-size window can still show the active composer and Send");
   t.diagnostic(`${engine} 960×630 clamp ${Object.values(clamped).join(",")}; minimum ${minimum.width}×${minimum.height}`);
+  stage = "mobile-dock";
   await button("Dock chat").press("Enter");
   await pane.waitFor({ state: "hidden" });
   await button("Float chat").press("Enter");
@@ -233,6 +272,7 @@ export async function verifyChatWorkspace(t, cookies) {
     const [c, s] = await Promise.all([composer.boundingBox(), button("Send").boundingBox()]);
     assert.ok(c.y >= 0 && s.y + s.height <= height && await composer.evaluate((e) => e === document.activeElement));
   }
+  stage = "retained-state";
   assert.ok(await composer.evaluate((e, old) => e === old, oldInput) && await log.evaluate((e, old) => e === old, oldLog),
     "float, reset, dock and breakpoint changes keep the same mounted textarea and log");
   assert.equal(await composer.inputValue(), unsent);
@@ -245,6 +285,7 @@ export async function verifyChatWorkspace(t, cookies) {
     [`nomnomcam:private-session:${prefix}:model-preferences:v1:${verifiedOwner}`, { "notebook.organization:chat": { id: model, effort } }],
   ]], "only the verified payer-scoped model preference is stored; never geometry, conversation or approval");
 
+  stage = "signed-continuation";
   // Only for the explicit second send: use actual signed Kestrel output and a synthetic hosted receipt, never GitHub.
   await page.route(`${api}${path}/chat`, async (route) => {
     const local = { ...route.request().headers() };
@@ -262,6 +303,7 @@ export async function verifyChatWorkspace(t, cookies) {
   const [next] = await Promise.all([chatReply(), dialog.getByRole("button", { name: "Send once to GitHub" }).press("Enter")]);
   assert.deepEqual(next.request().postDataJSON().sourceProposal, { proposalToken: signed.proposalToken, document: signed.document });
   assert.equal((await next.json()).preview.items[0].portion.quantity, 100);
+  stage = "copy-provenance";
   const finalTurn = log.getByTestId("meal-chat-assistant").last();
   await finalTurn.getByText(provenance, { exact: true }).waitFor();
   await disclosure.click(); await button("Local · Ollama", settings).click();
