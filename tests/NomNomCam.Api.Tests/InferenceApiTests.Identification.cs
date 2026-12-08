@@ -40,12 +40,14 @@ public sealed partial class InferenceApiTests
         { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = PhotoUpload.MaxImageBytes };
         publicFiles.DefaultRequestHeaders.UserAgent.ParseAdd("NomNomCam-public-fixture-qualification/1.0");
         var failures = new List<string>();
+        var evaluated = 0;
         var only = Environment.GetEnvironmentVariable("NOMNOMCAM_PHOTO_ID_CASE");
         Assert.True(only is null or "A" or "B" or "C");
         foreach (var fixture in fixtures)
         {
             var id = Text(fixture, "id");
             if (only is not null && id != only || arm == "diagnostic" && id == "A") continue;
+            evaluated++;
             // Only download these pinned public files. Neither their titles nor URLs enter the app request.
             var url = new Uri(Text(fixture, "url"));
             Assert.Equal(("https", id == "C" ? "storage.googleapis.com" : "upload.wikimedia.org"), (url.Scheme, url.Host));
@@ -114,6 +116,9 @@ public sealed partial class InferenceApiTests
                 generation = relay.Generation, format = relay.Format,
                 coverage = preview.GetProperty("nutritionCoverage") }, ProposalContracts.StrictJson));
         }
+        Assert.True(evaluated > 0, "Select a fixture available in this arm.");
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+        await AssertNoMeal(browser);
         Assert.Empty(failures);
     }
 
@@ -166,12 +171,19 @@ public sealed partial class InferenceApiTests
             {
                 // Observe field presence only on these hash-pinned public controls. Do not store the raw response.
                 await response.Content.LoadIntoBufferAsync(96 * 1024, ct);
-                var envelope = JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsByteArrayAsync(ct));
-                var raw = JsonSerializer.Deserialize<JsonElement>(Text(envelope.GetProperty("message"), "content"));
-                RawEstimates = raw.GetProperty("groups").EnumerateArray().SelectMany(group =>
-                    group.GetProperty("components").EnumerateArray().Select(row =>
-                        !row.TryGetProperty("nutritionEstimate", out var value) ? "omitted" :
-                        value.ValueKind == JsonValueKind.Null ? "null" : value.ValueKind == JsonValueKind.Object ? "object" : "other")).ToArray();
+                try
+                {
+                    var envelope = JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsByteArrayAsync(ct));
+                    var raw = JsonSerializer.Deserialize<JsonElement>(Text(envelope.GetProperty("message"), "content"));
+                    RawEstimates = raw.GetProperty("groups").EnumerateArray().SelectMany(group =>
+                        group.GetProperty("components").EnumerateArray().Select(row =>
+                            !row.TryGetProperty("nutritionEstimate", out var value) ? "omitted" :
+                            value.ValueKind == JsonValueKind.Null ? "null" : value.ValueKind == JsonValueKind.Object ? "object" : "other")).ToArray();
+                }
+                catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException)
+                {
+                    RawEstimates = []; // Let the real adapter/validator classify an invalid envelope or proposal.
+                }
             }
             return response;
         }
