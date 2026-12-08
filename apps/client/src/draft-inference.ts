@@ -6,7 +6,7 @@ import type {
   InferenceQuestionV1, PhotoComparisonSourceV1, ProposeDiaryDraftEditResponse, ReviewDraftComparisonResponse, UpdateDiaryDraftData, UpdateDiaryDraftResponse,
 } from "./generated/types.gen";
 import type { PhotoAttachment } from "./photo-picker";
-import { copilotGuidance, localModel, sameModel, type InferenceSelection } from "./inference-selection";
+import { comparisonRetryAt, copilotGuidance, localModel, retryMatches, sameModel, type ComparisonAttempt, type InferenceSelection } from "./inference-selection";
 import { useModelSettings } from "./model-settings";
 import { useSession } from "./session";
 import { ApiError } from "./web-api";
@@ -28,11 +28,12 @@ export type PhotoAnswer = DraftAnswer<AnalyzeDiaryDraftPhotoResponse> & {
   state: "pending" | "applied" | "dismissed" | "superseded" | "stale";
 };
 type ChatBasis = ChatAnswer | PhotoAnswer;
+type ComparisonSlot = "second" | "reviewer";
 type PhotoReviews = {
-  candidates: PhotoAnswer[]; selected: number; attempted: boolean;
-  reviewerAttempted?: boolean; advisory?: { selection: InferenceSelection; result: ReviewDraftComparisonResponse };
+  candidates: PhotoAnswer[]; selected: number; attempts: Partial<Record<ComparisonSlot, ComparisonAttempt>>;
+  advisory?: { selection: InferenceSelection; result: ReviewDraftComparisonResponse };
 };
-const emptyReviews: PhotoReviews = { candidates: [], selected: 0, attempted: false };
+const emptyReviews: PhotoReviews = { candidates: [], selected: 0, attempts: {} };
 type Notice = { tool: InferenceTool | "all"; text: string; error?: boolean };
 type ChatMessage = { id: number } & (
   | { speaker: "you"; text: string }
@@ -70,7 +71,7 @@ export function answersForDraft(inference: {
 
 export function useDraftInference() {
   const { privateRequest } = useSession();
-  const active = useRef<{ kind: RequestKind; tool: InferenceTool; controller: AbortController; hosted: boolean } | null>(null);
+  const active = useRef<{ kind: RequestKind; tool: InferenceTool; controller: AbortController; hosted: boolean; attempt?: ComparisonAttempt } | null>(null);
   const attachment = useRef<PhotoAttachment | null>(null);
   const messageId = useRef(0);
   const [working, setWorking] = useState<RequestKind | null>(null);
@@ -94,7 +95,9 @@ export function useDraftInference() {
   const models = useModelSettings(() => {
     const pending = active.current;
     if (pending?.hosted) stop();
-    setReviews((r) => ({ ...r, advisory: undefined, candidates: r.candidates.map((c) => c.selection.provider === "github-copilot" && c.state === "pending"
+    const revokeRetry = (a?: ComparisonAttempt) => a && { ...a, retryAt: undefined };
+    setReviews((r) => ({ ...r, advisory: undefined, attempts: { second: revokeRetry(r.attempts.second), reviewer: revokeRetry(r.attempts.reviewer) },
+      candidates: r.candidates.map((c) => c.selection.provider === "github-copilot" && c.state === "pending"
       ? { ...c, state: "stale" } : c) }));
     setChatAnswer((c) => c?.fromHosted ? undefined : c);
     setChatQuestion(undefined);
@@ -184,10 +187,16 @@ export function useDraftInference() {
     setChatQuestion(undefined);
     setNotice({ tool, text: "Review dismissed. The draft is unchanged." });
   };
+  const offerRetry = (slot: RequestKind, attempt: ComparisonAttempt | undefined, retryAt: number | undefined) => {
+    if ((slot !== "second" && slot !== "reviewer") || attempt?.count !== 1 || retryAt === undefined) return;
+    setReviews((r) => r.attempts[slot] !== attempt ? r :
+      { ...r, attempts: { ...r.attempts, [slot]: { ...attempt, retryAt } } });
+  };
   const cancel = () => {
     const tool = active.current?.tool;
-    if (!tool) return;
-    const kind = active.current?.kind;
+    if (!tool || !active.current) return;
+    const { kind, attempt } = active.current;
+    offerRetry(kind, attempt, comparisonRetryAt("canceled"));
     stop();
     setNotice({ tool, text: kind === "second" ? "Second opinion canceled. Your first review is still here. The request may already have used credits."
       : kind === "reviewer" ? "Reviewer canceled. Both candidates are still here. A hosted request may already have used credits."
@@ -213,8 +222,15 @@ export function useDraftInference() {
   };
   const run = async (kind: RequestKind, tool: InferenceTool, work: (signal: AbortSignal) => Promise<void>, selection = localModel, hostedBasis = false) => {
     if (active.current) return false;
+    let attempt: ComparisonAttempt | undefined;
+    if (kind === "second" || kind === "reviewer") {
+      const prior = reviews.attempts[kind];
+      if (prior && (!retryMatches(prior, selection) || Date.now() < prior.retryAt)) return false;
+      attempt = { count: prior ? 2 : 1, selection };
+      setReviews((r) => ({ ...r, attempts: { ...r.attempts, [kind]: attempt } }));
+    }
     const controller = new AbortController();
-    active.current = { kind, tool, controller, hosted: hostedBasis || selection.provider === "github-copilot" };
+    active.current = { kind, tool, controller, hosted: hostedBasis || selection.provider === "github-copilot", attempt };
     const { signal } = controller;
     setWorking(kind);
     setNotice(undefined);
@@ -230,6 +246,7 @@ export function useDraftInference() {
         invalidateAnswers();
         setNeedsReload(true);
       } else if (kind === "reviewer" && error instanceof ApiError && error.code === "invalid_proposal_token") invalidateAnswers();
+      else if (error instanceof ApiError) offerRetry(kind, attempt, comparisonRetryAt(error));
       setNotice({ tool, text: needsFreshDraft
         ? "Reload the saved draft before trying again. Your manual fields are still here."
         : `${kind === "second" ? "No second review was added. " : kind === "reviewer" ? "No advisory was added. " : ""}${inferenceError(error, kind, selection)}`, error: true });
@@ -262,13 +279,13 @@ export function useDraftInference() {
     const secondDraft = typeof basis === "function" ? undefined : basis;
     const selected = attachment.current;
     const first = reviews.candidates[0];
-    if (active.current || !selected || secondDraft && (reviews.attempted || !first || first.state !== "pending" ||
+    if (active.current || !selected || secondDraft && (needsReload || reviews.candidates.length !== 1 || !first || first.state !== "pending" ||
         !activeProposal(first, secondDraft) || chatAnswer || !isProposal(first.reply))) return;
     const selection = models.forOperation(secondDraft ? "second" : "photo", secondDraft ? first.selection : undefined).take();
     if (!selection || secondDraft && sameModel(first.selection, selection)) return;
     return run(secondDraft ? "second" : "photo", "photo", async (signal) => {
       if (selection.provider === "ollama") {
-        const status = (availability ?? await readAvailability(signal)).analyzePhoto;
+        const status = (secondDraft && reviews.attempts.second ? await readAvailability(signal) : availability ?? await readAvailability(signal)).analyzePhoto;
         if (!status.available) {
           if (secondDraft) throw new ApiError(503, status.code);
           return;
@@ -276,10 +293,7 @@ export function useDraftInference() {
       }
       const draft = typeof basis === "function" ? await basis(signal) : basis;
       signal.throwIfAborted();
-      if (secondDraft) {
-        if (!activeProposal(first, draft)) throw new ApiError(422, "invalid_proposal_token");
-        setReviews((r) => ({ ...r, attempted: true }));
-      }
+      if (secondDraft && !activeProposal(first, draft)) throw new ApiError(422, "invalid_proposal_token");
       const validUntil = Date.now() + proofLifetime;
       const reply = await privateRequest<AnalyzeDiaryDraftPhotoResponse>(`/api/v1/drafts/${draft.draftId}/analyze`, {
         ...selected.upload(draft.revision), inference: selection, signal,
@@ -293,7 +307,7 @@ export function useDraftInference() {
       }
       const answer: PhotoAnswer = { draftId: draft.draftId, reply, selection, baseItemCount: draft.document.items.length,
         validUntil: proposal ? validUntil : undefined, state: "pending" };
-      setReviews((r) => secondDraft ? { ...r, candidates: [r.candidates[0], answer] } : { candidates: [answer], selected: 0, attempted: false });
+      setReviews((r) => secondDraft ? { ...r, candidates: [r.candidates[0], answer] } : { candidates: [answer], selected: 0, attempts: {} });
       setChatQuestion(undefined);
       if (proposal) setNotice({ tool: "photo", text: secondDraft ? "Second opinion ready. Your first review is still selected."
         : "Review ready. Nothing has been applied." });
@@ -311,7 +325,7 @@ export function useDraftInference() {
   const reviewComparison = (draft: DiaryDraftV1) => {
     const selected = attachment.current;
     const [a, b] = reviews.candidates;
-    if (!selected || active.current || reviews.reviewerAttempted || needsReload || !a || !b ||
+    if (!selected || active.current || reviews.advisory || needsReload || !a || !b ||
         a.state !== "pending" || b.state !== "pending" || !activeProposal(a, draft) || !activeProposal(b, draft) ||
         !isProposal(a.reply) || !isProposal(b.reply)) return;
     const selection = models.forOperation("reviewer").take();
@@ -321,7 +335,6 @@ export function useDraftInference() {
       upload.multipart.append(field, JSON.stringify({ document: source.document, proposalToken: source.proposalToken } satisfies PhotoComparisonSourceV1));
     }
     return run("reviewer", "photo", async (signal) => {
-      setReviews((r) => ({ ...r, reviewerAttempted: true }));
       const result = await privateRequest<ReviewDraftComparisonResponse>(`/api/v1/drafts/${draft.draftId}/review-comparison`,
         { ...upload, signal, inference: selection });
       signal.throwIfAborted();

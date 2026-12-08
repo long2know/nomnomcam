@@ -2,8 +2,8 @@ import { useEffect, useId, useRef, useState, type ComponentRef, type RefObject }
 import { StyleSheet, View } from "react-native";
 import { isProposal, type DraftInference, type PhotoAnswer } from "./draft-inference";
 import type { DiaryDraftV1, DiaryItemV1 } from "./generated/types.gen";
-import { sameModel, selectionLabel } from "./inference-selection";
-import { ModelSettings } from "./model-settings";
+import { retryMatches, sameModel, selectionLabel, type ComparisonAttempt } from "./inference-selection";
+import { HostedConfirmation, ModelSettings, type ModelControl } from "./model-settings";
 import { formatNutrition, formatPortion, nutrients, type DisplayNutrition } from "./nutrition";
 import { space } from "./tokens";
 import { Action, ActionGroup, Body, Caption, focusInView, Heading, Kicker } from "./ui";
@@ -26,6 +26,33 @@ function CandidateRows({ label, rows }: { label: string; rows?: DiaryItemV1[] })
       <Body>{`${formatPortion(row.portion.quantity, row.portion.unit)} · ${row.included ? "Included" : "Excluded"}`}</Body>
       <Caption>{nutrition(row.nutrition)}</Caption>
     </View>)}
+  </View>;
+}
+
+function RetryAction({ attempt, control, expires, reviewer = false, disabled, submit }: {
+  attempt: ComparisonAttempt; control: ModelControl; expires: number; reviewer?: boolean; disabled: boolean; submit: () => void;
+}) {
+  const [, wake] = useState(0);
+  const at = attempt.retryAt;
+  useEffect(() => {
+    if (at === undefined || at >= expires) return;
+    const timer = setTimeout(() => wake((i) => i + 1), Math.max(0, at - Date.now()) + 1);
+    return () => clearTimeout(timer);
+  }, [at, expires]);
+  const name = reviewer ? "Advisory" : "Estimate B";
+  const retain = reviewer ? "You can still choose either estimate." : "Your first review is still here.";
+  if (attempt.count === 2 || !retryMatches(attempt, control.selection) || at === undefined || at >= expires) {
+    return <Caption>{`${name} · ${attempt.count === 2 ? "Both attempts used." : at !== undefined && at >= expires
+      ? "The wait ends after the signed review expires." : "No retry is available for this result."} ${retain}`}</Caption>;
+  }
+  const waiting = Date.now() < at;
+  return <View style={styles.copy}>
+    <Caption>{`${name} · First attempt didn’t finish with a review. ${retain} One manual retry remains with ${selectionLabel(attempt.selection)}. It won’t rerun ${reviewer ? "either estimate" : "A"}.`}</Caption>
+    <Caption>{`Retry sends ${control.input}.${control.hosted ? " The first attempt may already have used credits; another request may cost more." : " No GitHub credits."}`}</Caption>
+    {waiting && <Caption>{`Retry available after ${new Date(at).toLocaleTimeString()}. Nothing is sent automatically.`}</Caption>}
+    <Action disabled={disabled || waiting || !control.ready || Date.now() >= expires}
+      onPress={() => control.request(submit)}>{reviewer ? "Retry advisory" : "Retry estimate B"}</Action>
+    <HostedConfirmation control={control} retry />
   </View>;
 }
 
@@ -56,7 +83,7 @@ function Differences({ a, b, region }: { a: PhotoAnswer; b: PhotoAnswer; region:
 export function PhotoComparison({ inference, draft, disabled, blocked, onChat }: Props) {
   const [open, setOpen] = useState(inference.reviews.candidates.length === 2);
   const [askReviewer, setAskReviewer] = useState(false);
-  const { candidates: [first, second], selected, attempted } = inference.reviews;
+  const { candidates: [first, second], selected, attempts, advisory } = inference.reviews;
   const region = useRef<ComponentRef<typeof View>>(null);
   const previous = useRef(second?.reply);
   useEffect(() => {
@@ -73,7 +100,6 @@ export function PhotoComparison({ inference, draft, disabled, blocked, onChat }:
   const duplicate = control.selection && sameModel(first.selection, control.selection);
   const guarded = !!(inference.hasUnsent || inference.chatAnswer || inference.chatQuestion);
   const reviewer = inference.models.forOperation("reviewer");
-  const { advisory, reviewerAttempted } = inference.reviews;
   return <View style={styles.group} role="group" accessibilityLabel="Photo opinions">
     <Action variant="secondary" disabled={disabled || !!inference.working && !comparing} selected={open} onPress={() => {
       if (open && comparing) inference.cancel();
@@ -88,13 +114,14 @@ export function PhotoComparison({ inference, draft, disabled, blocked, onChat }:
       <Heading level={3}>{second ? "Two opinions · Same photo" : "One optional second opinion"}</Heading>
       <Body>{`Estimate A · First review · ${selectionLabel(first.selection)}`}</Body>
       {!second ? <>
-        <Caption>The first review stays here. Send the same photo once to a different model; the first model won’t run again.</Caption>
-        {!attempted && <ModelSettings control={control} disabled={busy} expanded />}
-        {duplicate && !attempted && <Caption>Choose a different provider or model, not just another reasoning effort.</Caption>}
-        {!control.hosted && !attempted && !duplicate && <Caption>The local model receives the same sanitized photo, not the first review. No GitHub credits.</Caption>}
-        {!attempted && <Action disabled={busy || !eligible(first) || !control.ready || !!duplicate}
+        <Caption>The first review stays here. Send the same photo to a different model; the first model won’t run again.</Caption>
+        {!attempts.second && <ModelSettings control={control} disabled={busy} expanded />}
+        {duplicate && !attempts.second && <Caption>Choose a different provider or model, not just another reasoning effort.</Caption>}
+        {!control.hosted && !attempts.second && !duplicate && <Caption>The local model receives the same sanitized photo, not the first review. No GitHub credits.</Caption>}
+        {!attempts.second && <Action disabled={busy || !eligible(first) || !control.ready || !!duplicate}
           onPress={() => control.request(() => void inference.analyze(draft))}>Get a second opinion</Action>}
-        {attempted && !comparing && <Caption>The extra request for this review has been used. You can continue with the first review.</Caption>}
+        {attempts.second && !comparing && <RetryAction attempt={attempts.second} control={control} expires={first.validUntil ?? 0}
+          disabled={busy || !eligible(first) || !!duplicate} submit={() => void inference.analyze(draft)} />}
       </> : <>
         <Body>{`Estimate B · Second opinion · ${selectionLabel(second.selection)}`}</Body>
         <Differences a={first} b={second} region={region} />
@@ -112,7 +139,7 @@ export function PhotoComparison({ inference, draft, disabled, blocked, onChat }:
           {[first, second].map((c, i) => <Action key={i} variant="secondary" disabled={busy || !eligible(c) || guarded && i !== selected}
             onPress={() => { if (i === selected || inference.choosePhoto(i, draft)) onChat(); }}>{i ? "Use B in chat" : "Use A in chat"}</Action>)}
         </ActionGroup>
-        {eligible(first) && eligible(second) && !reviewerAttempted && <>
+        {eligible(first) && eligible(second) && !attempts.reviewer && <>
           <Action variant="nav" selected={askReviewer} disabled={busy} onPress={() => {
             if (askReviewer) inference.models.clearConsent("reviewer");
             setAskReviewer(!askReviewer);
@@ -123,6 +150,9 @@ export function PhotoComparison({ inference, draft, disabled, blocked, onChat }:
             <Action disabled={busy || !reviewer.ready} onPress={() => reviewer.request(() => void inference.reviewComparison(draft))}>Request one advisory</Action>
           </>}
         </>}
+        {eligible(first) && eligible(second) && attempts.reviewer && !advisory && !comparing &&
+          <RetryAction reviewer attempt={attempts.reviewer} control={reviewer} expires={Math.min(first.validUntil ?? 0, second.validUntil ?? 0)}
+            disabled={busy} submit={() => void inference.reviewComparison(draft)} />}
         {advisory && <View style={styles.copy} role="status" testID="comparison-advisory">
           <Kicker>{`Advisory only · ${selectionLabel(advisory.selection)}`}</Kicker>
           <Body>{advisory.result.recommendation === "uncertain" ? "Reviewer is uncertain" :

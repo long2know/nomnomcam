@@ -54,7 +54,8 @@ async function editor(t, shareAccount = false) {
         await fixture.hold;
         return route.fulfill({ status: 503, json: { code: "ai_busy" } }).catch(() => undefined);
       }
-      if (fixture.failure) return route.fulfill({ status: 429, json: { code: "ai_quota" } });
+      if (fixture.failure) return route.fulfill({ status: fixture.failure.status, headers: { "Retry-After": fixture.failure.wait },
+        json: { code: fixture.failure.code } });
       // Only this loopback harness substitutes an Ollama fixture for the hosted model.
       // Preserve same-origin authentication and get actual signed proofs from Kestrel.
       if (req.method() !== "POST" || !/^\/drafts\/[^/]+\/(?:analyze|chat|review-comparison)$/.test(path) &&
@@ -168,14 +169,27 @@ test("one second photo, optional advisory and independently consented text chat 
   assert.ok(await review.getByRole("button", { name: "Apply to draft" }).isEnabled());
   await button("Compare with another model").click();
   await mode("meal-chat");
-  const response = result("/analyze");
+  fixture.failure = { status: 504, code: "ai_timeout", wait: "1" };
+  const timeout = result("/analyze", 504);
   await extra.click();
   assert.equal(posted().length, 1, "changing model, closing, re-opening or requesting confirmation never sends the photo");
   await consent();
+  await timeout;
+  await main.getByRole("alert").getByText(/No second review was added/).waitFor();
+  fixture.failure = false;
+  await button("Back to chat").click();
+  await field("Meal message").fill("Keep this note while retrying B");
+  await button("Review original photo").click();
+  await button("Compare with another model").click();
+  await button("Retry estimate B").click();
+  await page.getByRole("dialog").getByText(/Last manual retry.*additional Copilot credits/).waitFor();
+  assert.equal(posted().length, 2, "expiry of cooldown and opening a retry prompt send nothing");
+  const response = result("/analyze");
+  await consent();
   const secondResponse = await response, second = await secondResponse.json();
-  assert.equal(posted().length, 2);
-  assert.equal(posted()[1].model, "fixture-vision-b");
-  assert.equal(posted()[1].effort, "max");
+  assert.deepEqual(posted().map(({ model, effort }) => [model, effort]), [
+    [undefined, undefined], ["fixture-vision-b", "max"], ["fixture-vision-b", "max"],
+  ], "only B was retried, with its exact model and reasoning effort");
   assert.deepEqual((await form(secondResponse)).bytes, original.bytes, "both analyze requests carry exactly the same selected image");
   assert.notEqual(first.proposalToken, second.proposalToken);
   const diff = main.getByTestId("candidate-differences");
@@ -187,14 +201,28 @@ test("one second photo, optional advisory and independently consented text chat 
   assert.match(await diff.innerText(), /Things to check: Was there added oil/);
   assert.equal(await button("Use first review").getAttribute("aria-pressed"), "true");
   assert.ok(await main.evaluate((e) => e.scrollWidth <= 320), "comparison fits a phone width");
+  assert.ok(await button("Use B in chat").isDisabled(), "retrying B doesn't discard the deliberate Chat edit");
+  await button("Use A in chat").click();
+  assert.equal(await field("Meal message").inputValue(), "Keep this note while retrying B");
+  await field("Meal message").fill("");
+  await button("Review original photo").click();
 
   await button("Ask a reviewer about differences").click();
   await hosted("Reviewer", "fixture-vision-a");
   const advisory = button("Request one advisory");
   assert.equal(count("/review-comparison"), 0);
-  const judged = result("/review-comparison");
+  fixture.failure = { status: 503, code: "ai_busy", wait: "1" };
+  const busy = result("/review-comparison", 503);
   await advisory.click();
   await page.getByRole("dialog").getByText(/structured food estimates from both candidates/).waitFor();
+  await consent();
+  await busy;
+  await main.getByRole("alert").getByText(/No advisory was added/).waitFor();
+  fixture.failure = false;
+  await button("Retry advisory").click();
+  await page.getByRole("dialog").getByText(/Last manual retry.*both candidates.*additional Copilot credits/).waitFor();
+  assert.equal(count("/review-comparison"), 1);
+  const judged = result("/review-comparison");
   await consent();
   const third = await form(await judged);
   assert.deepEqual(third.bytes, original.bytes);
@@ -204,7 +232,8 @@ test("one second photo, optional advisory and independently consented text chat 
   }
   await main.getByTestId("comparison-advisory").getByText("Reviewer is uncertain").waitFor();
   assert.equal(await button("Use first review").getAttribute("aria-pressed"), "true", "a reviewer cannot pick or apply a candidate");
-  assert.equal(count("/review-comparison"), 1);
+  assert.equal(count("/review-comparison"), 2);
+  assert.equal(await button("Retry advisory").count(), 0);
   await button("Use second opinion").click();
   await review.getByRole("heading", { name: "Rice plate" }).waitFor();
   await button("Use B in chat").press("Enter");
@@ -237,7 +266,7 @@ test("one second photo, optional advisory and independently consented text chat 
     baseRevision: second.baseRevision, message: "I only ate 120 g of the rice.",
     sourceProposal: { document: second.document, proposalToken: second.proposalToken },
   }, "only the selected signed document and new correction go to the server, no prior turn or photo");
-  assert.deepEqual(posted().map(({ model }) => model), [undefined, "fixture-vision-b", "fixture-vision-a", "fixture-text"]);
+  assert.deepEqual(posted().map(({ model }) => model), [undefined, "fixture-vision-b", "fixture-vision-b", "fixture-vision-a", "fixture-vision-a", "fixture-text"]);
   await review.getByText("GitHub-hosted · fixture-text").waitFor();
   const applied = page.waitForResponse((r) => r.request().method() === "PATCH");
   await button("Apply to draft").click();
@@ -276,6 +305,10 @@ test("canceling an in-flight comparison and disconnecting never replace the phot
   assert.equal(await img.getAttribute("src"), url);
   assert.ok(await button("Apply to draft").isEnabled(), "the original stays usable after canceling the extra call");
   assert.equal(await main.getByTestId("candidate-differences").count(), 0);
+  await button("Compare with another model").click();
+  await button("Retry estimate B").waitFor();
+  await button("Close comparison").click();
+  assert.equal(count("/analyze"), 2, "canceling an in-flight call offers but never starts a retry");
 
   await button("Back to chat").click();
   const note = field("Meal message");
@@ -295,6 +328,7 @@ test("canceling an in-flight comparison and disconnecting never replace the phot
   await button("Review original photo").click();
   const review = main.getByTestId("proposal-review");
   await review.getByText(/Out of date · Read-only/).waitFor();
+  assert.equal(await button("Retry estimate B").count(), 0, "disconnect revokes the outstanding retry");
   assert.equal(await button("Apply to draft").count(), 0);
   assert.equal(await img.getAttribute("src"), url, "disconnect revokes consent/proofs, not the user’s input");
   assert.equal(count("/chat"), 0);
@@ -359,7 +393,7 @@ test("menu and recipe inference require one confirmation while catalog and porti
 });
 
 test("hosted photo comparison excludes duplicate models and retains the signed first review on quota failure", { timeout: 60_000 }, async (t) => {
-  const { main, button, field, group, result, count, posted, fixture, pick, hosted, consent, analyze } = await editor(t, true);
+  const { page, main, button, field, group, result, count, posted, fixture, pick, hosted, consent, analyze } = await editor(t, true);
   await pick();
   await hosted("Photo", "fixture-vision-a");
   await button("Analyze photo").click();
@@ -372,20 +406,36 @@ test("hosted photo comparison excludes duplicate models and retains the signed f
   const next = field("Second opinion GitHub model");
   assert.equal(await next.locator('option[value="fixture-vision-a"]').count(), 0);
   await next.selectOption("fixture-vision-b");
-  fixture.failure = true;
+  fixture.failure = { status: 429, code: "ai_quota", wait: "2" };
   const refused = result("/analyze", 429);
   await button("Get a second opinion").click();
   await consent();
   await refused;
   await main.getByRole("alert").getByText(/No second review was added.*limit/).waitFor();
+  const retry = button("Retry estimate B");
+  assert.ok(await retry.isDisabled(), "Retry-After is enforced");
+  await main.getByText(/Retry available after/).waitFor();
   await button("Close comparison").click();
   const review = main.getByTestId("proposal-review");
   await review.getByText("GitHub-hosted · fixture-vision-a").waitFor();
+  await button("Compare with another model").click();
+  await retry.click();
+  await page.getByRole("dialog").getByText(/Last manual retry.*additional Copilot credits/).waitFor();
+  await consent(false);
+  assert.equal(count("/analyze"), 2, "a cooldown or canceled confirmation does not spend the retry");
+  const refusedAgain = result("/analyze", 429);
+  await retry.click();
+  await consent();
+  await refusedAgain;
+  await main.getByText(/Both attempts used.*first review/).waitFor();
+  assert.equal(await retry.count(), 0, "no third attempt after two failures");
+  await button("Close comparison").click();
   const saved = result(posted()[0].path.replace(/\/analyze$/, ""));
   await button("Apply to draft").click();
   assert.deepEqual((await saved).request().postDataJSON(), {
     expectedRevision: first.baseRevision, document: first.document, proposalToken: first.proposalToken,
   });
-  assert.equal(posted().length, 2, "one failed extra request, no retries or fallback");
+  assert.deepEqual(posted().map(({ model }) => model), ["fixture-vision-a", "fixture-vision-b", "fixture-vision-b"],
+    "one approved retry, no rerun of A or fallback");
   assert.equal(count("/confirm"), 0);
 });

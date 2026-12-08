@@ -90,9 +90,11 @@ default** sends no effort override. Changing a model never runs it.
   meal remains a separate, local choice.
 - **Compare:** Under a fresh first review, **Compare with another model** keeps
   estimate A. Pick a different model and choose **Get a second opinion** for
-  estimate B on the *same* image and draft revision. Only one extra photo
-  submission is available per first review, even on timeout or cancellation
-  after sending. It never reruns A or automatically chooses B. Compare foods by
+  estimate B on the *same* image and draft revision. A timeout, cancellation
+  after sending, quota or temporary failure can offer **Retry estimate B** once.
+  Wait for any cooldown, then explicitly retry the same model and reasoning
+  effort. A hosted retry needs fresh consent and may cost additional credits.
+  It never reruns A or automatically chooses B. Compare foods by
   name, portions, counted/excluded foods, unknown nutrition, assumptions and
   projected totals. Agreement isn’t proof of accuracy.
 - **Optional reviewer:** After two valid candidates, **Ask a reviewer about
@@ -100,8 +102,9 @@ default** sends no effort override. Changing a model never runs it.
   them yourself. The notebook checks both signed sources and sends one sanitized
   image and bounded structured candidate estimates. A hosted reviewer needs
   its own confirmation and may use additional credits. Its lean or uncertainty
-  never chooses, edits, applies or logs a candidate. If it fails, you can still
-  choose yourself.
+  never chooses, edits, applies or logs a candidate. **Retry advisory** can be
+  used once after a temporary failure while both signed sources are current.
+  There is no automatic retry. You can still choose yourself if retries run out.
 - **Working review:** Select A or B to review/apply it, or use **Use A in chat**
   or **Use B in chat**. Chat has its own model selection. An informational
   breakdown is a **Notebook calculation** with no model request. A hosted

@@ -17,6 +17,23 @@ export function sameModel(a: InferenceSelection, b: InferenceSelection) {
   return a.provider === b.provider && (a.provider === "ollama" || b.provider === "github-copilot" && a.model === b.model);
 }
 
+export type ComparisonAttempt = { count: 1 | 2; selection: InferenceSelection; retryAt?: number };
+
+export function retryMatches(attempt: ComparisonAttempt, current?: InferenceSelection): attempt is ComparisonAttempt & { count: 1; retryAt: number } {
+  const prior = attempt.selection;
+  return attempt.count === 1 && attempt.retryAt !== undefined && !!current && sameModel(prior, current) &&
+    (prior.provider === "ollama" || current.provider === "github-copilot" && current.reasoningEffort === prior.reasoningEffort);
+}
+
+export function comparisonRetryAt(failure: { status: number; code: string; retryAt?: number } | "canceled", now = Date.now()) {
+  if (failure === "canceled") return now + 2_000;
+  const { status, code, retryAt } = failure;
+  const quota = status === 429 || code === "ai_quota";
+  if (!quota && !["offline", "request_timeout", "ai_busy", "ai_unavailable", "ai_timeout", "ai_input_timeout", "copilot_unavailable"].includes(code) &&
+      !(code === "request_failed" && [408, 500, 502, 503, 504].includes(status))) return;
+  return Math.max(now, retryAt ?? now + (quota ? 60_000 : 2_000));
+}
+
 export function inferenceHeaders(path: string, method: string, selection?: InferenceSelection) {
   if (!selection || selection.provider === "ollama") return;
   const allowed = method === "GET" && path === "/api/v1/inference/availability" || method === "POST" && (

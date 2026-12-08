@@ -148,6 +148,13 @@ export function useModelSettings(onConnectionChange?: () => void) {
 }
 
 export type ModelControl = ReturnType<ReturnType<typeof useModelSettings>["forOperation"]>;
+export function HostedConfirmation({ control: c, retry = false }: { control: ModelControl; retry?: boolean }) {
+  if (!c.confirming || !c.selection || c.selection.provider !== "github-copilot") return null;
+  return <ConfirmationDialog open title="Send once to GitHub?" confirmLabel="Send once to GitHub" confirmVariant="primary"
+    description={`${retry ? "Last manual retry. " : ""}Send ${c.input} to ${selectionLabel(c.selection)}. ${retry
+      ? "This is another request and may use additional Copilot credits." : "This single request may use Copilot credits."} Cancel sends nothing.`}
+    onCancel={c.cancel} onConfirm={c.confirm} />;
+}
 export function ModelSettings({ control: c, disabled, expanded = false }: { control: ModelControl; disabled: boolean; expanded?: boolean }) {
   const [open, setOpen] = useState(expanded);
   const label = c.selection ? selectionLabel(c.selection) : "GitHub-hosted · Choose a model";
@@ -177,9 +184,7 @@ export function ModelSettings({ control: c, disabled, expanded = false }: { cont
       </>}
       {c.hosted && c.model && <>
         <Caption>{`GitHub-hosted: sends ${c.input} to ${c.model.name}. This may use Copilot credits. No automatic retry or fallback.`}</Caption>
-        <ConfirmationDialog open={c.confirming} title="Send once to GitHub?" confirmLabel="Send once to GitHub" confirmVariant="primary"
-          description={`Send ${c.input} to ${label}. This single request may use Copilot credits. Cancel sends nothing.`}
-          onCancel={c.cancel} onConfirm={c.confirm} />
+        <HostedConfirmation control={c} />
       </>}
     </View>
   );
