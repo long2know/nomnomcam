@@ -247,3 +247,34 @@ state ordinals and retains measured numbers, public reference IDs and
 allowlisted failure codes. Shut down only the disposable services and remove
 their scratch and the image cache. Do not copy the inbox, database, payloads,
 tokens, transcripts or cached weights into evidence.
+
+### Single-call photo nutrition control
+
+The opt-in `AuthorizedLoopbackAnalyzesOneAuthoredPlateWithoutWritingTheDraftOrMeal`
+test runs the real authenticated Analyze route, image sanitizer, vision adapter,
+validator, catalog, and signed preview. Its input is an original, unlabeled
+drawing (egg on toast, peas, tomato halves), generated in memory. It never uses
+a user photo, account credential, or hosted model:
+
+```sh
+NOMNOMCAM_TEST_PHOTO_NUTRITION_OLLAMA=1 dotnet test tests/NomNomCam.Api.Tests -c Release \
+  --filter FullyQualifiedName~AuthorizedLoopbackAnalyzesOneAuthored --logger 'console;verbosity=detailed'
+```
+
+DevBox private relay `127.0.0.1:11434`, installed `qwen3.5:9b-q4_K_M`, tag
+digest `56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90`
+(Ollama `/api/tags`, Q4_K_M). One `/api/chat`, 19.84 s, 4,096 context,
+1,400 output-token limit, thinking off. All four included rows had estimated
+nutrient origins; the saved synthetic draft was unchanged and there was no meal:
+
+| Model row | Portion | kcal | Carbs g | Protein g | Fat g |
+|---|---:|---:|---:|---:|---:|
+| Toast | 30 g | 140 | 17.5 | 5 | 3 |
+| Fried egg | 50 g | 80 | 1.5 | 7 | 5.5 |
+| Green peas | 80 g | 70 | 13.5 | 4.5 | 1.5 |
+| Cherry tomatoes | 30 g | 17.5 | 2.5 | 1 | 0 |
+
+This checks one complete accepted generation, **not nutritional accuracy**.
+The items were recognizable, but no scale, food weights, tomato variety or
+cooking fats were supplied. The quantities, composition and even zero fat
+for the tomatoes are approximations, not measured facts.

@@ -548,7 +548,7 @@
       "post": {
         "operationId": "readRecipePhoto",
         "summary": "Read the title, stated serving count and ingredients from one recipe photo",
-        "description": "Stateless. Re-encodes one still image and uses local vision by default or an explicitly selected GitHub Copilot vision model. No nutrition is generated and no diary data is changed.",
+        "description": "Stateless. Re-encodes one still image for the selected local or explicitly chosen GitHub Copilot vision model. The same generation can propose rough nutrition bounds for a visible portion. The server prefers compatible catalog references and computes all projected totals. No diary data is changed.",
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/SameOrigin" },
@@ -1650,6 +1650,17 @@
           "preparation": { "type": "string", "minLength": 1, "maxLength": 80 },
           "placement": { "enum": ["plate", "background"] },
           "role": { "enum": ["whole", "component"] },
+          "nutritionEstimate": {
+            "type": ["object", "null"], "additionalProperties": false, "required": ["low", "high"],
+            "properties": {
+              "low": { "$ref": "#/components/schemas/PhotoNutrientVectorV1" },
+              "high": { "$ref": "#/components/schemas/PhotoNutrientVectorV1" }
+            }
+          },
+          "nutritionEstimateStatus": {
+            "enum": ["invalid", "unavailable"], "readOnly": true,
+            "description": "Server assessment when optional model nutrition is discarded or unavailable. Use preview rows for authoritative values."
+          },
           "portion": {
             "type": "object", "additionalProperties": false, "required": ["quantity", "unit"],
             "properties": {
@@ -1665,6 +1676,11 @@
             }
           }
         }
+      },
+      "PhotoNutrientVectorV1": {
+        "type": "array", "minItems": 4, "maxItems": 4,
+        "description": "For the proposed portion: [energy kcal, carbohydrate g, protein g, fat g].",
+        "items": { "type": "number", "minimum": 0, "maximum": 10000, "multipleOf": 0.001 }
       },
       "EditProposalV1": {
         "type": "object", "additionalProperties": false, "required": ["operations"],
@@ -2137,6 +2153,32 @@
       "DiaryNoteV1": {
         "type": "string", "minLength": 1, "maxLength": 200
       },
+      "PhotoEstimateBasisV1": {
+        "type": "object", "additionalProperties": false, "required": ["quantityMilli", "unit", "low", "high"],
+        "description": "Server-authored bounds at the original portion. Only an authenticated proposal can introduce these values; ordinary writes use only the saved same-row basis.",
+        "properties": {
+          "quantityMilli": { "type": "integer", "minimum": 1, "maximum": 10000000 },
+          "unit": { "type": "string" },
+          "low": { "$ref": "#/components/schemas/Nutrition" },
+          "high": { "$ref": "#/components/schemas/Nutrition" }
+        }
+      },
+      "DiaryNutritionRangeV1": {
+        "type": "object", "additionalProperties": false, "required": ["low", "high"],
+        "description": "Rough bounds projected to the displayed portion. An entered nutrient overrides both its bounds.",
+        "properties": { "low": { "$ref": "#/components/schemas/Nutrition" }, "high": { "$ref": "#/components/schemas/Nutrition" } }
+      },
+      "DiaryNutritionCoverageV1": {
+        "type": "object", "additionalProperties": false, "required": ["subtotal", "low", "high", "coveredCount", "missingNames"],
+        "description": "Sums only included rows with all four nutrients. Point and bounds are null if no row contributes; missingNames lists the other included rows.",
+        "properties": {
+          "subtotal": { "oneOf": [{ "$ref": "#/components/schemas/Nutrition" }, { "type": "null" }] },
+          "low": { "oneOf": [{ "$ref": "#/components/schemas/Nutrition" }, { "type": "null" }] },
+          "high": { "oneOf": [{ "$ref": "#/components/schemas/Nutrition" }, { "type": "null" }] },
+          "coveredCount": { "type": "integer", "minimum": 0, "maximum": 100 },
+          "missingNames": { "type": "array", "maxItems": 100, "items": { "type": "string" } }
+        }
+      },
       "DiaryItemInputV1": {
         "type": "object",
         "description": "A manual item uses name and optional manualPerUnit. A catalog item uses both foodId and foodVersion, never name or manual nutrition. Provide groupId and groupRole together, or omit both.",
@@ -2151,6 +2193,7 @@
           "foodId": { "type": ["string", "null"], "minLength": 1, "maxLength": 64 },
           "foodVersion": { "type": ["integer", "null"], "minimum": 1 },
           "manualPerUnit": { "oneOf": [{ "$ref": "#/components/schemas/DiaryManualNutritionInputV1" }, { "type": "null" }] },
+          "estimateBasis": { "$ref": "#/components/schemas/PhotoEstimateBasisV1" },
           "groupId": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9._-]{1,64}$" },
           "groupRole": { "oneOf": [{ "type": "string", "enum": ["whole", "component"] }, { "type": "null" }] }
         },
@@ -2238,6 +2281,8 @@
           "food": { "oneOf": [{ "$ref": "#/components/schemas/FoodV1" }, { "type": "null" }] },
           "manualPerUnit": { "oneOf": [{ "$ref": "#/components/schemas/DiaryNutritionFieldsV1" }, { "type": "null" }] },
           "nutrition": { "$ref": "#/components/schemas/DiaryNutritionFieldsV1" },
+          "estimateBasis": { "$ref": "#/components/schemas/PhotoEstimateBasisV1" },
+          "nutritionEstimate": { "$ref": "#/components/schemas/DiaryNutritionRangeV1" },
           "origins": { "$ref": "#/components/schemas/DiaryItemOriginsV1" }
         }
       },
@@ -2254,6 +2299,7 @@
           "assumptions": { "type": "array", "maxItems": 12, "items": { "$ref": "#/components/schemas/DiaryNoteV1" } },
           "questions": { "type": "array", "maxItems": 12, "items": { "$ref": "#/components/schemas/DiaryNoteV1" } },
           "totals": { "$ref": "#/components/schemas/DiaryNutritionFieldsV1" },
+          "nutritionCoverage": { "$ref": "#/components/schemas/DiaryNutritionCoverageV1" },
           "metadata": { "$ref": "#/components/schemas/MealMetadataV1" }
         }
       },
