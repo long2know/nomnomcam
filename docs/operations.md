@@ -242,7 +242,9 @@ fails, leave the serving app disabled. Use the narrow
 
 Set `NomNomCam__Copilot__Enabled` and `NomNomCam__Copilot__ClientId` only for
 **My Copilot**. To fund a private operator seat or an organization installation,
-use exactly one [Notebook Copilot overlay and its verified-account allowlist](github-copilot-connection.md).
+use exactly one [Notebook Copilot overlay](github-copilot-connection.md).
+Allowlisting is the default. The separate organization-wide overlay lets every
+verified account, including future public signups, spend that organization's credits.
 Leave `NomNomCam__AI__CloudAllowed=false`. The app takes no credential
 from the browser, Copilot CLI, ambient token environment or a custom endpoint. Do not mount a development home,
 credential store, or workspace into the app container.
@@ -615,6 +617,9 @@ do not rebuild, and clean up even on failure.
   `operator_personal` billing and My Copilot disabled. The second signed-in
   account and guest get no access. No allowed model catalog or inference is
   requested. Neither the fixture identities nor cookies appear in gate output.
+  Production preflight also checks the explicit global organization overlay
+  and its 0400 key bind with a non-key sentinel; it never starts a container
+  with that sentinel or mints a GitHub token.
 - **Offline Copilot runtime gate:** W0 and both release paths also invoke
   `tools/w6/copilot-runtime-probe.sh` with the loaded image ID. It runs the
   candidate's own `--copilot-runtime-probe` as UID/GID 1000 with

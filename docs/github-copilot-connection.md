@@ -10,21 +10,23 @@ unverifiable managed policy stop the request; they never change its payer.
 |---|---|---|
 | **My Copilot** | The verified account that completed device approval, on any of its signed-in devices | That user's GitHub entitlement |
 | **Notebook Copilot: operator personal** | Exactly one explicitly configured verified NomNomCam account | The operator's dedicated personal credential |
-| **Notebook Copilot: organization** | Only specifically allowlisted verified NomNomCam accounts | The organization owning the GitHub App installation |
+| **Notebook Copilot: organization** | Allowlisted verified accounts by default; optionally **every verified signed-in account** | The organization owning the GitHub App installation |
 
-Both sources are off by default. Enable either, both, or neither. An email
-signup, a valid draft, a CSRF token or knowing an account ID **does not**
-authorize notebook spending. Turning off My Copilot does not disable a
-configured notebook source.
+Both sources are off by default. Enable either, both, or neither. Knowing an
+account ID, holding a draft, or having a CSRF token never grants spending
+authority. A new signup receives no notebook funding unless the operator
+explicitly funds every verified account. Turning off My Copilot does not
+disable a configured notebook source.
 
 ## Set up Notebook Copilot
 
 1. Sign in to this instance. In that signed-in browser, visit
    `/nomnomcam/api/v1/account/copilot` (adjust the base path for your install).
-   `accountId` is **your own** non-secret NomNomCam UUID. For organization mode
+   `accountId` is **your own** non-secret NomNomCam UUID. For an organization allowlist
    obtain each intended person's ID privately and verify you intend to fund
    that account. Do not publish IDs, email addresses, or a full allowlist.
-   Deleting and recreating an account does not inherit its old ID.
+   Deleting and recreating an account does not inherit its old ID. The
+   organization-wide option below needs no account IDs.
 2. Choose **one** mode below. Start from the regular production Compose file;
    add only its named overlay using `-f`. Without an overlay the base service
    mounts no Copilot secret. Do not put credentials in the environment file,
@@ -60,11 +62,33 @@ Provision that app's RSA private key (PEM, 2048–8192 bits) in
 `${DOCKER_DATA}/nomnomcam/secrets/copilot-app.pem`, with the same private
 ownership and **0400** permissions. Set:
 
-- `NOMNOMCAM_COPILOT_NOTEBOOK_ACCOUNTS`: 1–128 distinct NomNomCam UUIDs, comma-separated.
 - `NOMNOMCAM_COPILOT_NOTEBOOK_APP_ID`: the app's numeric **App ID** (not its OAuth client ID).
 - `NOMNOMCAM_COPILOT_NOTEBOOK_INSTALLATION_ID`: numeric **installation ID** for the paying organization.
 
-Add `-f deploy/compose.copilot-org.yaml`. The server signs a short-lived
+Choose **one organization audience**:
+
+- **Allowlist (default):** add `-f deploy/compose.copilot-org.yaml` and set
+  `NOMNOMCAM_COPILOT_NOTEBOOK_ACCOUNTS` to 1–128 distinct verified NomNomCam
+  UUIDs, comma-separated. An omitted or empty list, or `*`, never means everyone.
+- **Every verified signed-in account:** add `-f deploy/compose.copilot-org-all.yaml`
+  **instead of** the allowlist overlay. It sets
+  `NomNomCam__Copilot__Notebook__Audience=all_verified_accounts`. Omit the
+  `AccountIds` setting entirely. Unset `NOMNOMCAM_COPILOT_NOTEBOOK_ACCOUNTS` and
+  `NomNomCam__Copilot__Notebook__AccountIds` in Compose's environment and env file;
+  even an empty list conflicts with this mode.
+  Guests and unverified signups cannot spend. This choice is **never supported
+  for an operator's personal credential** or a user's My Copilot login.
+
+**Billing warning:** organization-wide access lets every current **and future**
+verified NomNomCam user spend the installation organization's Copilot credits.
+On a public signup instance this includes strangers who verify their email;
+NomNomCam verification is **not** a check for GitHub organization membership.
+The per-account limits and 30-action/minute notebook limit still apply, but are
+not a monetary cap. Use an allowlist if the organization does not intend to fund
+future signups. Recreating an account does not restore its diary or My Copilot;
+a newly verified account can nevertheless use organization-wide funding.
+
+For either organization audience the server signs a short-lived
 [RS256 app JWT](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-json-web-token-jwt-for-a-github-app)
 and posts **only** `{"permissions":{"organization_copilot_requests":"read"}}`
 to `https://api.github.com/app/installations/{installation_id}/access_tokens`.
@@ -75,7 +99,7 @@ policy conflicts, and cancellation do not replay inference or try a user token.
 
 ### Deployment, rotation, and limits
 
-For either overlay, run the usual preflight **with the same Compose files**
+For your chosen overlay, run the usual preflight **with the same Compose files**
 before recreating the app. For example, from the project directory:
 
 ```sh
@@ -87,7 +111,8 @@ Pipe directly; do not print or save rendered Compose configuration (it can
 include other service secrets). Without Compose, configure the same
 `NomNomCam:Copilot:Notebook` settings (`__` instead of `:` for process
 configuration). `Mode` is `disabled` (default), `operator_personal`, or
-`organization`. Both enabled modes require `AccountIds`. Personal requires
+`organization`. The default `Audience` is `allowlist` and requires `AccountIds`.
+Only `organization` also accepts `Audience=all_verified_accounts`, without `AccountIds`. Personal requires
 `TokenFile=/run/secrets/nomnomcam-copilot-token`. Organization instead requires
 `AppId`, `InstallationId`, and `PrivateKeyFile=/run/secrets/nomnomcam-copilot-app-key`.
 Use the fixed paths as **single read-only file mounts** separate from the
@@ -97,6 +122,8 @@ For rotation, stage a fresh dedicated credential for the **same payer**,
 replace its file, recreate the app (single-file binds can retain the old inode),
 and revoke the old credential at GitHub. Removing an account from the allowlist,
 changing modes, or removing an overlay also requires recreating the app.
+To exclude particular accounts from organization-wide funding, switch back to
+the allowlist overlay and enumerate only the accounts the organization funds.
 Disable the connector and revoke the PAT or suspend/uninstall the GitHub App
 to stop new upstream use; an already-sent request cannot be recalled.
 Disconnect in Account removes **only My Copilot**, never an operator credential.

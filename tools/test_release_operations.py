@@ -227,6 +227,40 @@ class ProductionComposeTests(unittest.TestCase):
             self.check_fixture(self.rendered())
         self.assertFalse((self.install / "data").exists())
 
+    def test_global_organization_overlay_requires_explicit_audience_and_warns_about_future_signups(self):
+        prefix = CONFIG["NOTEBOOK"]
+        allowed, global_org = "deploy/compose.copilot-org.yaml", "deploy/compose.copilot-org-all.yaml"
+        self.env.update(NOMNOMCAM_COPILOT_NOTEBOOK_APP_ID="123", NOMNOMCAM_COPILOT_NOTEBOOK_INSTALLATION_ID="456")
+        key = self.install / "secrets/copilot-app.pem"
+        key.write_text("synthetic-nonworking-key")
+        self.assertNotEqual(self.compose(override=allowed).returncode, 0)  # No list never widens the usual overlay.
+        config = self.rendered(override=global_org)
+        app = config["services"]["nomnomcam"]
+        env = app["environment"]
+        self.assertEqual({k: v for k, v in env.items() if k.startswith(prefix)}, {
+            prefix + "Mode": "organization", prefix + "Audience": "all_verified_accounts", prefix + "AppId": "123",
+            prefix + "InstallationId": "456", prefix + "PrivateKeyFile": CONFIG["NOTEBOOK_KEY"]})
+        self.assertEqual(env["NomNomCam__Copilot__Enabled"], "false")
+        self.assertEqual({"/data", CONFIG["NOTEBOOK_KEY"]}, {m["target"] for m in app["volumes"]})
+        mount = next(m for m in app["volumes"] if m["target"] == CONFIG["NOTEBOOK_KEY"])
+        self.assertTrue(mount["read_only"])
+        self.assertEqual(mount["source"], str(key))
+        with patch("sys.stderr", new_callable=io.StringIO) as warning:
+            self.check_fixture(config, **{key.name: 0o400})
+        self.assertIn("including future public signups", warning.getvalue())
+        self.assertIn("organization's Copilot credits", warning.getvalue())
+        for field, value in [("AccountIds", ""), ("AccountIds", "*"), ("Mode", "operator_personal"), ("Audience", "*"),
+                             ("AppId", ""), ("InstallationId", ""), ("TokenFile", CONFIG["NOTEBOOK_TOKEN"])]:
+            with self.subTest(field=field), patch.dict(env, {prefix + field: value}), self.assertRaises(ValueError):
+                self.check_fixture(config, **{key.name: 0o400})
+        for name in ["NOMNOMCAM_COPILOT_NOTEBOOK_ACCOUNTS", prefix + "AccountIds"]:
+            with self.subTest(name=name), patch.dict(self.env, {name: ""}), self.assertRaisesRegex(ValueError, "no AccountIds"):
+                self.check_fixture(self.rendered(override=global_org), **{key.name: 0o400})
+        self.env["NOMNOMCAM_COPILOT_NOTEBOOK_ACCOUNTS"] = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        combined = self.rendered(override=[allowed, global_org])
+        with self.assertRaisesRegex(ValueError, "no AccountIds"):
+            self.check_fixture(combined, **{key.name: 0o400})
+
     def test_preflight_leaves_restored_storage_access_to_the_container_user(self):
         config = self.rendered()
         data = self.install / "data"

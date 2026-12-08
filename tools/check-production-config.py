@@ -15,6 +15,7 @@ RESEARCH_KEY = "/run/nomnomcam/google-food.key"
 NOTEBOOK = "NomNomCam__Copilot__Notebook__"
 NOTEBOOK_TOKEN = "/run/secrets/nomnomcam-copilot-token"
 NOTEBOOK_KEY = "/run/secrets/nomnomcam-copilot-app-key"
+ALL_VERIFIED = "all_verified_accounts"
 
 
 def require(condition, message):
@@ -58,7 +59,9 @@ def check_type(path, kind, target, *, optional=False):
 
 
 def notebook_mount(env):
-    settings = {name[len(NOTEBOOK):]: value for name, value in env.items() if name.casefold().startswith(NOTEBOOK.casefold())}
+    names = [name for name in env if name.casefold().startswith(NOTEBOOK.casefold())]
+    require(len({name.casefold() for name in names}) == len(names), "Remove ambiguous duplicate Notebook Copilot settings.")
+    settings = {name[len(NOTEBOOK):]: env[name] for name in names}
     mode = settings.pop("Mode", "disabled")
     require(not any(name.upper().startswith(("GH_", "GITHUB_", "COPILOT_")) and
                     (name != "COPILOT_TELEMETRY_DISABLED" or env[name] != "true") for name in env),
@@ -67,18 +70,27 @@ def notebook_mount(env):
         require(not settings, "Remove unused Notebook Copilot settings and mounts when disabled.")
         return None
     require(mode in {"operator_personal", "organization"}, "Unknown Notebook Copilot mode.")
-    ids = [part.strip().lower() for part in settings.pop("AccountIds", "").split(",")]
-    require(1 <= len(ids) <= 128 and len(set(ids)) == len(ids) and
-            all(re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", member) and uuid.UUID(member).int for member in ids),
-            "Notebook Copilot requires a nonempty allowlist of distinct verified account IDs.")
+    audience = settings.pop("Audience", "allowlist")
+    if audience == ALL_VERIFIED:
+        require(mode == "organization" and "AccountIds" not in settings,
+                "The all-verified audience requires organization funding and no AccountIds setting.")
+    else:
+        require(audience == "allowlist", "Unknown or conflicting Notebook Copilot audience. Global funding requires no AccountIds setting or list variable.")
+        raw_ids = settings.pop("AccountIds", "")
+        require(isinstance(raw_ids, str) and 0 < len(raw_ids) <= 5000,
+                "The default Notebook Copilot audience requires a nonempty allowlist.")
+        ids = [part.strip().lower() for part in raw_ids.split(",")]
+        require(1 <= len(ids) <= 128 and len(set(ids)) == len(ids) and
+                all(re.fullmatch(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", member) and uuid.UUID(member).int for member in ids),
+                "Notebook Copilot requires a nonempty allowlist of distinct verified account IDs.")
     if mode == "operator_personal":
         require(len(ids) == 1 and settings == {"TokenFile": NOTEBOOK_TOKEN},
                 "Operator personal credentials require exactly one account and only the dedicated token mount.")
-        return NOTEBOOK_TOKEN, "copilot.token"
+        return NOTEBOOK_TOKEN, "copilot.token", audience
     require(set(settings) == {"PrivateKeyFile", "AppId", "InstallationId"} and settings["PrivateKeyFile"] == NOTEBOOK_KEY and
             all(re.fullmatch(r"[1-9][0-9]{0,18}", settings[k]) and int(settings[k]) <= 2**63 - 1
                 for k in ("AppId", "InstallationId")), "Use only the organization app key mount and valid app/installation IDs.")
-    return NOTEBOOK_KEY, "copilot-app.pem"
+    return NOTEBOOK_KEY, "copilot-app.pem", audience
 
 
 def check(config):
@@ -117,7 +129,7 @@ def check(config):
     check_type(data / "keys", stat.S_ISDIR, "/data/keys", optional=True)
     check_type(data / "identity.lookup.v1", stat.S_ISREG, "/data/identity.lookup.v1", optional=True)
     if notebook:
-        target, filename = notebook
+        target, filename, audience = notebook
         path = host_mount(service, target, True, "Notebook Copilot secret")
         require(path == data.parent / "secrets" / filename, "Keep Notebook Copilot secrets separate from diary backups.")
         check_permissions(path, stat.S_ISREG, {0o400}, "Notebook Copilot secret", owner)
@@ -137,6 +149,9 @@ def check(config):
         require(path == data.parent / "secrets" / "google-food.key", "Keep the food research key separate from diary backups.")
         check_permissions(path, stat.S_ISREG, {0o400, 0o600}, RESEARCH_KEY, owner)
         require(16 <= path.stat().st_size <= 256, "The food research key file has an invalid size.")
+    if notebook and audience == ALL_VERIFIED:
+        print("Billing warning: every verified signed-in account, including future public signups, can spend the organization's Copilot credits.",
+              file=sys.stderr)
 
 
 if __name__ == "__main__":
