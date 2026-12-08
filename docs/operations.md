@@ -575,8 +575,10 @@ do not rebuild, and clean up even on failure.
   after a lost response and owner-only view, replacement and removal with
   synthetic accounts. Model-selection cases use synthetic same-origin browser
   fixtures to check consent and signed review selection, not GitHub authorization.
-  The release preview uses this exact-image gate, not
-  the standalone W5 PR smoke mode.
+  The release preview uses this exact-image gate, not the standalone W5 PR
+  smoke mode. Failure output identifies declared scenarios that failed or
+  were missing; private TAP, exception details, and unknown case names are
+  not printed or retained by the gate.
 - **W6 / Proof:** `tools/w6-production-gate.sh` renders the production Compose
   plans with the candidate manifest and synthetic mounts; it also renders the
   optional Ollama overlay when present without starting it. Its test-only

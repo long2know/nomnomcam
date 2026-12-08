@@ -1117,7 +1117,7 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   await arrived.promise;
   await copyUser.focus();
   await log.evaluate((e) => { e.scrollTop = 0; });
-  await page.waitForTimeout(80);
+  assert.ok(await log.evaluate((e) => e.scrollHeight > e.clientHeight && e.scrollTop < 10));
   gate.resolve();
   const discussed = await pending, info = await discussed.json();
   assert.deepEqual(discussed.request().postDataJSON(), { baseRevision: draft.revision, message: hypothetical, sourceProposal: source(edit) });
@@ -1126,9 +1126,12 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   await answers.last().getByText(info.answer.message, { exact: true }).waitFor();
   assert.ok(await copyUser.evaluate((e) => e === document.activeElement), "async responses do not steal focus");
   assert.ok(await log.evaluate((e) => e.scrollHeight > e.clientHeight && e.scrollTop < 10), "reading older turns is not interrupted");
-  await log.evaluate((e) => { e.scrollTop = e.scrollHeight; });
   const comparison = "Why might ranch add more calories than soy sauce to this rice?";
+  const atTail = (thread) => thread.scrollHeight - thread.scrollTop - thread.clientHeight < 26;
   await composer.fill(comparison);
+  // Reach the current tail immediately before Enter appends a turn, without waiting for a scroll event.
+  await composer.evaluate((input, thread) => input.addEventListener("keydown", () => { thread.scrollTop = thread.scrollHeight; },
+    { capture: true, once: true }), await log.elementHandle());
   const [explained] = await Promise.all([result("/chat"), composer.press("Enter")]);
   const explanation = await explained.json();
   assert.deepEqual(explained.request().postDataJSON(), { baseRevision: draft.revision, message: comparison, sourceProposal: source(edit) });
@@ -1137,6 +1140,7 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   assert.equal(explanation.decision, "answer");
   assert.ok([explanation.proposalToken, explanation.document, explanation.preview, explanation.proposal].every((v) => v === null));
   await answers.last().getByText(explanation.answer.message, { exact: true }).waitFor();
+  await page.waitForFunction(atTail, await log.elementHandle());
   await noOverflow(main);
   await main.getByTestId("draft-tools").evaluate((e) => e.scrollIntoView({ block: "start" }));
   const sendAtPhone = await button("Send").boundingBox();
@@ -1174,7 +1178,7 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   const known = ask.getByTestId("reply-nutrition-summary");
   await known.getByRole("heading", { name: "Estimated subtotal · 1 of 2 foods" }).waitFor();
   await known.getByTestId("summary-kcalMilli").getByText("234 kcal", { exact: true }).waitFor();
-  await page.waitForFunction((e) => e.scrollHeight - e.scrollTop - e.clientHeight < 26, await log.elementHandle());
+  await page.waitForFunction(atTail, await log.elementHandle());
   const reference = ask.getByLabel(`Reference for ${ranch.name}`, { exact: true });
   const alternative = options.candidates.find((c) => c.food.foodId !== regular.food.foodId);
   await reference.selectOption(alternative.food.foodId);

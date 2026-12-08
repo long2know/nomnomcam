@@ -123,14 +123,18 @@ export async function verifyChatWorkspace(t, cookies) {
     const y = e.scrollTop; e.scrollTop += y > 80 ? -72 : 72; return Math.abs(e.scrollTop - y) > 44;
   }));
   await page.mouse.up();
-  await first.getByRole("status").getByText("Message copied.").waitFor();
+  const copied = first.getByRole("status").getByText("Message copied.");
+  await copied.waitFor();
   assert.equal(await clipboard(), correction);
   await copy.focus(); await assertVisibleFocus(copy);
   await first.getByText("Copy message", { exact: true }).waitFor();
+  // The keyboard activation needs its own completed clipboard write, not the pointer click's receipt.
+  await copied.waitFor({ state: "hidden" });
   await page.evaluate(() => navigator.clipboard.writeText("Synthetic keyboard check"));
   await copy.press("Enter");
+  await copied.waitFor();
   assert.equal(await clipboard(), correction);
-  await first.getByText("Message copied.").waitFor({ state: "hidden" });
+  await copied.waitFor({ state: "hidden" });
 
   const move = button("Move chat window"), resize = button("Resize chat window"), reset = button("Reset", pane);
   const drag = async (target, dx, dy) => {

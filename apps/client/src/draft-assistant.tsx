@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from "react";
+import { Component, Fragment, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from "react";
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions, type TextInput } from "react-native";
 import { AnalysisWorkflow } from "./analysis-workflow";
 import { incomplete } from "./chat-breakdown";
@@ -255,6 +255,24 @@ const choices: { value: Intent | "auto"; label: string }[] = [
   { value: "addItem", label: "Add food" }, { value: "removeItem", label: "Remove food" },
 ];
 
+type TranscriptSnapshotProps = {
+  latest?: number; log: RefObject<ComponentRef<typeof ScrollView> | null>; follow: RefObject<boolean>; children: ReactNode;
+};
+
+// A queued scroll event can see the new reply's height. Snapshot the *old* bottom before React
+// changes the DOM, so the layout effect follows a reader who just returned, but not one who left.
+class TranscriptSnapshot extends Component<TranscriptSnapshotProps> {
+  getSnapshotBeforeUpdate(previous: TranscriptSnapshotProps) {
+    const node = this.props.log.current;
+    if (previous.latest === this.props.latest || Platform.OS !== "web" || !(node instanceof HTMLElement)) return null;
+    return node.scrollHeight - node.clientHeight - node.scrollTop <= 24;
+  }
+  componentDidUpdate(_previous: TranscriptSnapshotProps, _state: unknown, wasAtBottom: boolean | null) {
+    if (wasAtBottom !== null) this.props.follow.current = wasAtBottom;
+  }
+  render() { return this.props.children; }
+}
+
 function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, dirty, blocked, wide, floating, inference, composer, reviewActions, activity }: {
   draft?: DiaryDraftV1; answers: Props["answers"]; visible: boolean; modelUnavailable: boolean; fieldsLocked: boolean;
   dirty: boolean; blocked: Props["blocked"]; wide: boolean; floating: boolean;
@@ -454,6 +472,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
         <Caption>{`Using ${inference.reviews.selected ? "estimate B" : "estimate A"} · ${replyLabel(answers.photo.selection, answers.photo.reply)} · Not applied`}</Caption>}
       <View style={[styles.stack, sideRail && styles.chatWide, floating && styles.grow]}>
       <View style={[styles.conversationPanel, sideRail && styles.chatMain, floating && styles.grow]}>
+        <TranscriptSnapshot latest={lastMessageId} log={log} follow={atBottom}>
         <ScrollView ref={log} role="log" aria-label="Recent meal conversation" tabIndex={0} keyboardShouldPersistTaps="handled"
           style={[styles.chatLog, floating ? styles.floatingLog :
             { maxHeight: wide && Platform.OS === "web" ? height * 0.62 : Math.max(140, Math.min(460, height * (wide ? 0.5 : 0.42))) }]} contentContainerStyle={styles.thread}
@@ -484,6 +503,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
           {review && !reviewEntry && review}
           {measure && !conversation.some((entry) => entry.speaker === "assistant" && entry.question === portionQuestion) && measuredControls}
         </ScrollView>
+        </TranscriptSnapshot>
         <View style={styles.composer} testID="meal-chat-composer">
           {activity}
           {notice && <Message error={notice.error}>{notice.text}</Message>}
