@@ -73,8 +73,10 @@ curl --silent --show-error --fail --max-time 5 --retry 8 --retry-connrefused "$W
 printf 'Testing candidate %s with isolated W5 fixtures.\n' "$W6_CANDIDATE_ID"
 
 for browser in chromium webkit; do
-  NOMNOMCAM_TEST_BROWSER="$browser" node --test --test-reporter=tap apps/client/test/inference.test.mjs | tee "$work/$browser.tap"
-  grep -qx '# pass 1' "$work/$browser.tap" && grep -qx '# skipped 0' "$work/$browser.tap" ||
-    die "W5 live acceptance did not execute on $browser."
+  for spec in inference menu-photo; do
+    NOMNOMCAM_TEST_BROWSER="$browser" node --test --test-reporter=tap "apps/client/test/$spec.test.mjs" | tee "$work/$browser-$spec.tap"
+    grep -qx '# pass 1' "$work/$browser-$spec.tap" && grep -qx '# skipped 0' "$work/$browser-$spec.tap" ||
+      die "W5 $spec live acceptance did not execute on $browser."
+  done
   printf 'W5 live acceptance passed on %s.\n' "$browser"
 done

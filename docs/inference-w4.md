@@ -8,6 +8,18 @@ automatic download, cloud account, conversation history or tool invocation.
 
 ## Editor contract
 
+In **Add Meal → Food lookup → Menu photo lookup**, choose a photo of one
+readable printed dish, check the preview, and explicitly select **Read menu
+photo** to send it. The authenticated `POST /api/v1/inference/menu-photo`
+accepts just an `image` part with the same photo limits as plate analysis and
+uses the same private vision profile and photo quota. It returns reviewed
+menu text (`menu-extraction.v1`) and up to six matching catalog references;
+`item: null` asks the client to suggest a tighter crop. Matches are not the
+restaurant's recipe, nutrition or portion. No draft or diary write happens.
+Photos and extracted text are not saved; the preview and results only stay
+in the tab until cleared or closed. A chosen reference fills the current
+unlogged row, where the user sets the quantity.
+
 All paths below are under `/api/v1` on the configured mount. Start with the
 current **saved** draft, including its `revision` and item `id`s. The two
 read-only POSTs still require the session, same `Origin` and `X-CSRF-Token`.

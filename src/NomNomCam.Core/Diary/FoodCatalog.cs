@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace NomNomCam.Core.Diary;
 
 public sealed record FoodServing(string Unit, string Label, long MilligramsPerUnit);
@@ -10,8 +12,10 @@ public sealed record FoodSnapshot(
 
 public static class FoodCatalog
 {
+    private const int MaxResults = 30;
+
     // Per-100 g values and preparation-specific portion weights from the linked USDA records.
-    private static readonly (FoodSnapshot Food, string Aliases)[] Foods =
+    private static readonly (FoodSnapshot Food, string Aliases)[] LegacyFoods =
     [
         (Usda(172097, "Chili con carne with beans, canned entree", "Canned, ready to serve",
             new(107000, 13100, 5800, 3470), new FoodServing("cup", "Cup of canned chili", 242000)),
@@ -31,22 +35,74 @@ public static class FoodCatalog
             new FoodServing("cup", "Cup of ready-to-serve soup", 245000)), "mixed dish")
     ];
 
+    private static readonly Regex WordSeparator = new(@"[^\p{L}\p{M}\p{Nd}]+", RegexOptions.CultureInvariant);
+    private static readonly SearchEntry[] Catalog =
+        [.. LegacyFoods.Select(entry => Index(entry.Food, entry.Aliases)), .. FnddsCatalog.Read().Select(food => Index(food))];
+    private static readonly Dictionary<(string Id, int Version), FoodSnapshot> Versions =
+        Catalog.ToDictionary(entry => (entry.Food.FoodId, entry.Food.Version), entry => entry.Food);
+    private static readonly SearchEntry[] Latest = Catalog.GroupBy(entry => entry.Food.FoodId, StringComparer.Ordinal)
+        .Select(versions => versions.MaxBy(entry => entry.Food.Version)!).ToArray();
+
     public static FoodSnapshot[] Search(string query, int limit)
     {
-        var terms = query.Split([' ', '\t', ',', '-', '(', ')'], StringSplitOptions.RemoveEmptyEntries);
-        return Foods.GroupBy(entry => entry.Food.FoodId, StringComparer.Ordinal)
-            .Select(versions => versions.MaxBy(entry => entry.Food.Version))
-            .Where(entry => terms.All(term =>
-                $"{entry.Food.FoodId} {entry.Food.Name} {entry.Food.Preparation} {entry.Aliases}"
-                    .Contains(term, StringComparison.OrdinalIgnoreCase)))
-            .OrderBy(entry => entry.Food.Name, StringComparer.Ordinal)
+        limit = Math.Min(limit, MaxResults);
+        if (limit <= 0)
+            return [];
+        if (string.IsNullOrWhiteSpace(query))
+            return LegacyFoods.Select(entry => entry.Food).OrderBy(food => food.Name, StringComparer.Ordinal).Take(limit).ToArray();
+
+        var words = Words(query);
+        if (words.Length == 0)
+            return [];
+
+        var text = query.Trim();
+        var phrase = string.Join(' ', words);
+        var terms = words.Distinct(StringComparer.Ordinal).ToArray();
+        return Latest.Select(entry => (entry.Food, Rank: entry.Rank(text, phrase, terms)))
+            .Where(match => match.Rank.Match < int.MaxValue)
+            .OrderBy(match => match.Rank)
+            .ThenBy(match => match.Food.Name, StringComparer.Ordinal)
+            .ThenBy(match => match.Food.FoodId, StringComparer.Ordinal)
             .Take(limit)
-            .Select(entry => entry.Food)
-            .ToArray();
+            .Select(match => match.Food).ToArray();
     }
 
     public static FoodSnapshot? Find(string foodId, int version) =>
-        Foods.FirstOrDefault(entry => entry.Food.FoodId == foodId && entry.Food.Version == version).Food;
+        Versions.GetValueOrDefault((foodId, version));
+
+    private static SearchEntry Index(FoodSnapshot food, string? aliases = null)
+    {
+        var words = Words(food.Name);
+        var legacyText = aliases is null ? null : $"{food.FoodId} {food.Name} {food.Preparation} {aliases}";
+        return new(food, string.Join(' ', words), words, legacyText, legacyText is null ? [] : Words(legacyText));
+    }
+
+    private static string[] Words(string value) =>
+        WordSeparator.Split(value.ToLowerInvariant()).Where(word => word.Length > 0)
+            .Select(word => word == "fried" ? "fry" : word).ToArray();
+
+    private sealed record SearchEntry(FoodSnapshot Food, string NamePhrase, string[] NameWords,
+        string? LegacyText, string[] LegacyWords)
+    {
+        internal (int Match, int ExtraWords) Rank(string text, string phrase, string[] terms)
+        {
+            if (Food.FoodId.Equals(text, StringComparison.OrdinalIgnoreCase) || NamePhrase == phrase)
+                return (0, 0);
+
+            var matchesName = terms.All(term => NameWords.Contains(term, StringComparer.Ordinal));
+            if (matchesName && NameWords.Length == terms.Length)
+                return (1, 0);
+            if (LegacyText is not null && terms.All(term => LegacyWords.Contains(term, StringComparer.Ordinal)))
+                return (2, 0);
+            if (matchesName)
+                return (3, NameWords.Length - terms.Length);
+            if (LegacyText is not null && terms.All(term => LegacyText.Contains(term, StringComparison.OrdinalIgnoreCase)))
+                return (4, 0);
+            return terms.All(term => NameWords.Any(word => word == term ||
+                term.Length >= 3 && word.StartsWith(term, StringComparison.Ordinal)))
+                ? (5, NameWords.Length) : (int.MaxValue, 0);
+        }
+    }
 
     private static FoodSnapshot Usda(int fdcId, string name, string preparation, Nutrition nutrition,
         params FoodServing[] servings) =>

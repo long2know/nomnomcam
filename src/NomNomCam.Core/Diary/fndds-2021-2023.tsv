@@ -1,0 +1,1598 @@
+2705787	Topping from cheese pizza	230000	7620	16900	14700
+2705788	Topping from vegetable pizza	247000	12200	15600	15600
+2705789	Topping from meat pizza	321000	5650	19200	24500
+2705790	Topping from meat and vegetable pizza	299000	7660	17600	22000
+2705794	Cheese sandwich, NFS	297000	31900	12500	13300
+2705795	Cheese sandwich, American cheese, on white bread	297000	31900	12500	13300
+2705796	Cheese sandwich, American cheese, on wheat bread	295000	29700	13600	13500
+2705797	Cheese sandwich, cheddar cheese, on white bread	325000	30000	15100	16100
+2705798	Cheese sandwich, cheddar cheese, on wheat bread	323000	27700	16300	16300
+2705799	Cheese sandwich, reduced fat cheese, on white bread	256000	33300	12800	7920
+2705800	Cheese sandwich, reduced fat cheese, on wheat bread	254000	31100	14000	8140
+2705801	Grilled cheese sandwich, NFS	343000	28100	11000	20800
+2705802	Grilled cheese sandwich, American cheese, on white bread	343000	28100	11000	20800
+2705803	Grilled cheese sandwich, American cheese, on wheat bread	341000	26100	12000	21000
+2705804	Grilled cheese sandwich, cheddar cheese, on white bread	368000	26400	13400	23300
+2705805	Grilled cheese sandwich, cheddar cheese, on wheat bread	366000	24400	14400	23500
+2705806	Grilled cheese sandwich, reduced fat cheese, on white bread	307000	29300	11300	16000
+2705807	Grilled cheese sandwich, reduced fat cheese, on wheat bread	305000	27400	12300	16200
+2705872	Pork, chop, stuffed	190000	7820	18400	9040
+2706369	Barbecue meat, NFS	226000	12200	18100	11200
+2706370	Beef with tomato-based sauce	149000	1580	21700	6360
+2706371	Beef burgundy	148000	4190	18500	6000
+2706372	Guisada, beef	115000	2520	10800	6620
+2706373	Chili, NFS	118000	10200	9800	4330
+2706374	Chili with meat, from restaurant	160000	6680	12000	9350
+2706375	Chili with meat and beans	118000	10200	9800	4330
+2706376	Chili with meat, canned	106000	10800	8500	3380
+2706377	Chili with meat	139000	2410	13300	8220
+2706378	Sloppy joe, no bun	140000	5480	12100	7630
+2706379	Beef with gravy	156000	1580	21600	7050
+2706380	Salisbury steak with gravy	149000	6780	6980	10500
+2706381	Beef with cream or white sauce	185000	2750	22500	9310
+2706382	Beef stroganoff	150000	6210	10100	9330
+2706383	Creamed chipped or dried beef	133000	7570	7650	8050
+2706384	Swedish meatballs with cream or white sauce	170000	6290	12500	10300
+2706385	Beef with mushroom sauce	163000	1830	22000	7540
+2706386	Beef with soy-based sauce	187000	3350	15900	12400
+2706387	Steak teriyaki	198000	1940	28900	8250
+2706388	Beef curry	113000	6530	7570	6570
+2706389	Beef curry with rice	119000	15100	5610	4050
+2706390	Barbecue beef, with sauce	228000	12200	19800	10800
+2706392	Beef with sweet and sour sauce	211000	14200	9290	12800
+2706393	Stewed seasoned ground beef, Mexican style	169000	1280	14300	11400
+2706394	Steak tartare	216000	340	17400	15600
+2706395	Meatballs, Puerto Rican style	225000	6900	14300	15300
+2706396	Stewed seasoned ground beef, Puerto Rican style	278000	3830	13800	22800
+2706397	Stewed dried beef, Puerto Rican style	258000	3910	17700	19100
+2706398	Ham or pork with gravy	160000	1580	20200	7490
+2706399	Barbecue pork, with sauce	226000	12200	17600	11300
+2706401	Sweet and sour pork	260000	25500	8880	13600
+2706402	Ham stroganoff	131000	5190	7620	8850
+2706403	Ham or pork with mushroom sauce	167000	1840	20600	7980
+2706404	Ham or pork with tomato-based sauce	153000	1590	20300	6800
+2706405	Sausage with tomato-based sauce	234000	2580	13300	19100
+2706406	Sausage gravy	180000	7650	6780	13600
+2706407	Guisada, pork	118000	2520	10300	7090
+2706408	Pork or ham with soy-based sauce	190000	3350	14900	12700
+2706409	Chili hot dog, no bun	202000	7090	10000	15000
+2706410	Frankfurters or hot dogs with tomato-based sauce	223000	3600	8520	19600
+2706411	Pork with chili and tomatoes	95000	2680	11600	3990
+2706412	Stewed pork, Puerto Rican style	200000	2750	17900	12700
+2706413	Lamb or mutton with gravy	219000	1580	17300	15400
+2706414	Stewed goat, Puerto Rican style	265000	1980	22300	18100
+2706415	Veal scallopini	241000	1470	18700	17500
+2706416	Veal Marsala	175000	6740	17800	8540
+2706417	Veal parmigiana	204000	8330	15300	11900
+2706418	Veal cordon bleu	219000	9340	23700	9690
+2706419	Venison or deer with tomato-based sauce	140000	1590	25600	2840
+2706420	Venison or deer with gravy	147000	1580	25500	3530
+2706421	Chicken or turkey cacciatore	174000	6920	13200	10600
+2706424	Stewed chicken with tomato-based sauce, Mexican style	120000	2480	12000	7060
+2706425	Chili with chicken and beans	99000	10200	10200	2080
+2706426	Chili with chicken	100000	2410	14100	3710
+2706427	Chili, white	95000	9680	9920	1910
+2706428	Chicken with gravy	129000	1580	18900	5210
+2706429	Chicken or turkey fricassee	121000	3540	10700	7160
+2706430	Turkey with gravy	125000	1580	20500	3460
+2706431	Chicken or turkey with cream sauce	157000	2750	19800	7480
+2706432	Chicken or turkey with mushroom sauce	136000	1840	19300	5700
+2706433	Chicken or turkey with teriyaki	163000	1620	25700	5960
+2706434	Barbecue chicken	167000	12200	19000	4640
+2706435	Sweet and sour chicken or turkey	250000	23900	10100	12600
+2706436	Sweet and sour chicken or turkey, without vegetables	250000	23900	10100	12600
+2706437	Chicken curry	107000	6540	6480	6480
+2706438	Chicken curry with rice	116000	15100	4960	4000
+2706439	Chicken with mole sauce	137000	3220	19000	5580
+2706440	Chicken or turkey with cheese sauce	173000	1640	21800	8900
+2706441	Chicken or turkey cordon bleu	210000	9290	22600	9170
+2706442	Chicken or turkey parmigiana	174000	8300	16200	8340
+2706443	Orange chicken	262000	22500	14500	12700
+2706444	Sesame chicken	293000	26900	14300	14200
+2706445	Chicken kiev	280000	5450	21300	19200
+2706446	Stuffed chicken, drumstick or breast, Puerto Rican style	236000	6510	28400	10500
+2706447	Fish with cream or white sauce, not tuna or lobster	116000	2750	17000	3640
+2706448	Fish timbale or mousse	149000	1960	10100	11000
+2706450	Tuna with cream or white sauce	102000	2810	14400	3710
+2706451	Seafood thermidor	251000	4660	10600	21200
+2706455	Shrimp with lobster sauce	151000	2160	16800	7850
+2706456	Sweet and sour shrimp	172000	16200	5920	9220
+2706459	Fish with tomato-based sauce	80000	1590	16300	690
+2706460	Fish curry	93000	6650	4940	5420
+2706461	Fish curry with rice	107000	15200	4030	3360
+2706462	Shrimp teriyaki	120000	3340	21600	1560
+2706463	Ceviche	63000	3580	10500	760
+2706464	Crabs in tomato-based sauce, Puerto Rican style	144000	2920	12500	8900
+2706465	Shrimp in garlic sauce, Puerto Rican style	281000	2450	11600	25000
+2706466	Stew, fish	46000	2750	7630	420
+2706467	Meatballs, NS as to type of meat, with sauce	186000	150	18000	12000
+2706468	Meat loaf, Puerto Rican style	325000	10700	19800	22000
+2706469	Meat with tomato-based sauce	149000	1580	21700	6360
+2706472	Stewed, seasoned, ground beef and pork, Mexican style	139000	1450	16700	6980
+2706473	Meat with gravy, NS as to type of meat,	156000	1580	21600	7050
+2706474	Beef and potatoes, no sauce	133000	14500	7920	4930
+2706475	Beef and potatoes with cream sauce, white sauce or mushroom sauce	100000	8660	8040	3790
+2706476	Beef, roast, hash	140000	10700	13200	5100
+2706477	Corned beef hash	164000	9270	8730	10200
+2706478	Beef and potatoes with cheese sauce	126000	11100	8150	5600
+2706479	Stewed, seasoned, ground beef with potatoes, Mexican style	137000	5600	10400	7880
+2706480	Beef and noodles, no sauce	189000	16200	11400	8410
+2706481	Beef and macaroni with cheese sauce	137000	12300	9120	5420
+2706482	Beef and noodles with tomato-based sauce	115000	10700	8740	3930
+2706483	Chili with macaroni	126000	14400	8990	3650
+2706484	Beef and noodles with gravy	139000	15400	7700	5070
+2706485	Beef and noodles with cream or white sauce	140000	15000	7860	5330
+2706486	Beef stroganoff with noodles	129000	8990	7760	6800
+2706487	Beef and noodles with mushroom sauce	136000	15000	7540	5140
+2706488	Beef and noodles with soy-based sauce	173000	7540	13200	10000
+2706489	Beef and rice, no sauce	146000	17200	7270	5000
+2706490	Biryani with meat	145000	12200	8500	6790
+2706491	Beef and rice with tomato-based sauce	136000	15900	6390	5150
+2706492	Porcupine balls with tomato-based sauce	153000	13400	10400	6210
+2706493	Beef and rice with gravy	137000	16000	6280	5120
+2706494	Beef and rice with cream sauce	139000	15900	6700	5240
+2706495	Beef and rice with mushroom sauce	135000	15500	6250	5180
+2706496	Porcupine balls with mushroom sauce	157000	10700	10300	7760
+2706497	Beef and rice with soy-based sauce	178000	7960	13600	10300
+2706498	Beef and rice with cheese sauce	142000	14700	8080	5350
+2706499	Meat loaf made with beef	199000	7200	17500	10700
+2706500	Meat loaf made with beef, with tomato-based sauce	159000	6770	13800	8350
+2706501	Beef wellington	368000	10200	19200	27400
+2706502	Corned beef patty	164000	9270	8730	10200
+2706503	Beef stew with potatoes, Puerto Rican style	220000	6530	14600	14800
+2706504	Meat loaf made with ham	179000	6160	20600	7520
+2706505	Ham and noodles with cream or white sauce	139000	15300	6810	5440
+2706506	Ham and rice with mushroom sauce	136000	16300	5370	5190
+2706507	Ham or pork with stuffing	143000	10400	6260	8270
+2706508	Ham croquette	273000	2600	18000	20700
+2706509	Pork and rice with tomato-based sauce	140000	16800	6420	5000
+2706510	Sausage and rice with tomato-based sauce	134000	16400	4630	5490
+2706511	Sausage and rice with mushroom sauce	142000	16800	4860	6020
+2706512	Sausage and rice with cheese sauce	151000	13900	6320	7610
+2706513	Sausage and noodles with cream or white sauce	153000	14800	5910	7800
+2706514	Ham and noodles, no sauce	144000	15900	7150	5540
+2706515	Ham or pork and rice, no sauce	143000	16800	6730	4990
+2706516	Ham or pork and potatoes with gravy	126000	11700	5400	6330
+2706517	Ham or pork and potatoes with cheese sauce	127000	11100	7860	5690
+2706518	Stewed pig's feet, Puerto Rican style	136000	4130	9990	8700
+2706519	Stew, pork	109000	6290	8350	5420
+2706520	Stew, pork, with pasta	133000	10800	9350	5580
+2706521	Lamb or mutton loaf	192000	7440	14000	11600
+2706522	Lamb or mutton and potatoes with gravy	129000	12500	5130	6460
+2706523	Lamb or mutton and potatoes with tomato-based sauce	126000	12500	5260	6220
+2706524	Lamb or mutton and noodles with gravy	141000	15600	6800	5480
+2706525	Meat loaf made with venison/deer	166000	6310	19000	6730
+2706526	Venison or deer and noodles with cream or white sauce	141000	14500	8370	5370
+2706527	Chicken or turkey hash	110000	8270	9570	4100
+2706528	Chicken or turkey and potatoes with gravy	122000	9040	7470	6350
+2706529	Chicken or turkey and noodles, no sauce	148000	15500	7730	6140
+2706530	Chicken or turkey and noodles with gravy	140000	15200	6990	5670
+2706531	Chicken or turkey and noodles with mushroom sauce	136000	14900	6920	5460
+2706532	Chicken or turkey and noodles with cream or white sauce	140000	15200	7390	5510
+2706533	Chicken or turkey and noodles with cheese sauce	146000	13600	8950	6160
+2706534	Chicken or turkey tetrazzini	119000	6960	12000	4790
+2706535	Chicken or turkey and noodles with tomato-based sauce	137000	15200	7120	5440
+2706536	Chicken or turkey and noodles with soy-based sauce	157000	7600	11600	9020
+2706537	Chicken or turkey and rice, no sauce	149000	17000	6460	5840
+2706538	Biryani with chicken	104000	13600	7150	2380
+2706539	Chicken or turkey and rice with cream sauce	136000	12800	8130	5860
+2706540	Chicken or turkey and rice with mushroom sauce	135000	15400	5670	5480
+2706541	Chicken or turkey and rice with tomato-based sauce	142000	15700	5720	6180
+2706542	Chicken or turkey and rice with soy-based sauce	162000	8010	12000	9210
+2706543	Chicken or turkey with dumplings	144000	8040	15700	5550
+2706544	Chicken or turkey with stuffing	172000	11700	20000	4880
+2706545	Chicken or turkey cake, patty, or croquette	262000	2590	20800	18800
+2706546	Chicken or turkey souffle	171000	5590	11700	11300
+2706547	Meat loaf made with chicken or turkey	172000	8080	18800	7270
+2706548	Meat loaf made with chicken or turkey, with tomato-based sauce	145000	7290	15500	6200
+2706549	Crab, cake	214000	4480	14400	15000
+2706550	Fish, cake or patty	212000	10400	13600	12600
+2706551	Gefilte fish	82000	8740	10400	410
+2706552	Fish, salmon cake or patty	285000	4460	16100	22100
+2706553	Shrimp and noodles, no sauce	146000	16400	7300	5500
+2706554	Shrimp and noodles with gravy	131000	14700	6020	5180
+2706555	Shrimp and noodles with mushroom sauce	133000	15000	6310	5240
+2706556	Shrimp and noodles with cream or white sauce	143000	16200	7140	5320
+2706557	Shrimp and noodles with soy-based sauce	141000	8170	10200	7250
+2706558	Shrimp and noodles with cheese sauce	136000	13400	8180	5370
+2706559	Shrimp and noodles with tomato sauce	134000	15400	6460	5220
+2706560	Tuna cake or patty	206000	2650	15300	14900
+2706561	Clam cake or patty	246000	6790	19000	15400
+2706562	Flounder with crab stuffing	136000	5730	15100	5520
+2706563	Lobster with bread stuffing, baked	177000	9830	15000	8260
+2706564	Clams Casino	162000	10300	11800	7900
+2706565	Shrimp, cake or patty	218000	5260	13900	15300
+2706566	Shrimp with crab stuffing	174000	6160	16400	9010
+2706567	Shrimp toast	222000	12000	8460	15400
+2706569	Seafood souffle	153000	5560	9940	9980
+2706570	Tuna noodle casserole with cream or white sauce	168000	15400	10100	7300
+2706571	Tuna noodle casserole with mushroom sauce	139000	13900	9020	5180
+2706572	Tuna and rice with mushroom sauce	128000	15400	4570	5170
+2706573	Fish and rice with tomato-based sauce	135000	16500	5410	5120
+2706574	Fish and rice with cream sauce	133000	15800	5540	4980
+2706575	Fish and rice with mushroom sauce	135000	16100	5340	5160
+2706576	Fish and noodles with mushroom sauce	131000	14800	6300	5110
+2706577	Shellfish and noodles with tomato-based sauce	135000	15700	6580	5040
+2706578	Stewed salmon, Puerto Rican style	146000	8470	12000	7020
+2706579	Meat loaf, NS as to type of meat	202000	7200	17500	11000
+2706580	Meatballs, with breading, NS as to type of meat, with gravy	143000	6280	12200	7510
+2706581	Meat loaf made with beef and pork	196000	7180	17300	10500
+2706582	Meat loaf made with beef, veal and pork	196000	7180	17300	10500
+2706583	Meat loaf made with beef and pork, with tomato-based sauce	157000	6750	13600	8180
+2706584	Hash, NS as to type of meat	164000	9270	8730	10200
+2706585	Vienna sausages stewed with potatoes, Puerto Rican style	219000	13100	5080	16400
+2706586	Stewed, seasoned, ground beef and pork with potatoes, Mexican style	143000	4160	12800	8020
+2706587	Beef, potatoes, and vegetables including carrots, broccoli, and/or dark-green leafy; no sauce	126000	13500	6930	5150
+2706588	Beef, potatoes, and vegetables, excluding carrots, broccoli, and dark-green leafy; no sauce	131000	15000	6970	5100
+2706589	Corned beef, potatoes, and vegetables including carrots, broccoli, and/or dark-green leafy; no sauce	127000	13700	4760	6000
+2706590	Corned beef, potatoes, and vegetables excluding carrots, broccoli, and dark-green leafy; no sauce	127000	15400	4840	5380
+2706591	Stew, beef, canned	100000	6540	5000	5960
+2706592	Stew, beef	107000	6290	8760	5070
+2706593	Stew, beef, with pasta	132000	10800	9760	5230
+2706594	Shepherd's pie	123000	8720	7640	6300
+2706595	Beef, potatoes, and vegetables including carrots, broccoli, and/or dark-green leafy; gravy	129000	11200	5230	7160
+2706596	Beef, potatoes, and vegetables excluding carrots, broccoli, and dark-green leafy; gravy	126000	12400	5300	6340
+2706597	Beef, potatoes, and vegetables including carrots, broccoli, and/or dark-green leafy; cream sauce, white sauce, or mushroom sauce	127000	11100	5280	7060
+2706598	Beef, potatoes, and vegetables excluding carrots, broccoli, and dark-green leafy; cream sauce, white sauce, or mushroom sauce	128000	12200	5330	6690
+2706599	Beef, potatoes, and vegetables including carrots, broccoli, and/or dark-green leafy; tomato-based sauce	126000	11100	5330	6960
+2706600	Beef, potatoes, and vegetables excluding carrots, broccoli, and dark-green leafy; tomato-based sauce	126000	12300	5390	6560
+2706601	Beef, potatoes, and vegetables including carrots, broccoli, and/or dark-green leafy; cheese sauce	127000	11800	8140	5430
+2706602	Beef, potatoes, and vegetables excluding carrots, broccoli, and dark-green leafy; cheese sauce	131000	13000	8170	5430
+2706603	Beef, potatoes, and vegetables including carrots, broccoli, and/or dark-green leafy; soy-based sauce	149000	5960	11800	8820
+2706604	Beef, potatoes, and vegetables excluding carrots, broccoli, and dark-green leafy; soy-based sauce	148000	5800	11800	8810
+2706605	Beef, noodles, and vegetables including carrots, broccoli, and/or dark-green leafy; no sauce	148000	16700	8710	5190
+2706606	Beef, noodles, and vegetables excluding carrots, broccoli, and dark-green leafy; no sauce	151000	18300	8780	4910
+2706607	Beef chow mein or chop suey with noodles	129000	11200	10800	4890
+2706608	Beef, noodles, and vegetables including carrots, broccoli, and/or dark-green leafy; soy-based sauce	139000	7600	10300	7580
+2706609	Beef, noodles, and vegetables excluding carrots, broccoli, and dark-green leafy; soy-based sauce	139000	7440	10400	7640
+2706610	Beef, noodles, and vegetables including carrots, broccoli, and/or dark-green leafy; tomato-based sauce	126000	13700	6740	5060
+2706611	Beef, noodles, and vegetables excluding carrots, broccoli, and dark-green leafy; tomato-based sauce	130000	14900	6770	5070
+2706612	Beef, noodles, and vegetables including carrots, broccoli, and/or dark-green leafy; mushroom sauce	125000	13600	6600	5060
+2706613	Beef, noodles, and vegetables excluding carrots, broccoli, and dark-green leafy; mushroom sauce	129000	14600	6630	5030
+2706614	Beef, noodles, and vegetables including carrots, broccoli, and/or dark-green leafy; gravy	127000	13800	6650	5040
+2706615	Beef, noodles, and vegetables excluding carrots, broccoli, and dark-green leafy; gravy	131000	14900	6680	5050
+2706616	Beef, rice, and vegetables including carrots, broccoli, and/or dark-green leafy; no sauce	149000	18400	7540	4860
+2706617	Beef, rice, and vegetables excluding carrots, broccoli, and dark-green leafy; no sauce	149000	20000	7620	4290
+2706618	Beef, rice, and vegetables including carrots, broccoli, and/or dark-green leafy; tomato-based sauce	131000	14900	5850	5400
+2706619	Beef, rice, and vegetables excluding carrots, broccoli, and/or dark-green leafy; tomato-based sauce	132000	16100	5910	4990
+2706620	Stuffed cabbage rolls with beef and rice	114000	8830	8300	5060
+2706621	Stuffed grape leaves with beef and rice	228000	11300	8150	17000
+2706622	Beef, rice, and vegetables including carrots, broccoli, and/or dark-green leafy; mushroom sauce	130000	14700	5780	5230
+2706623	Beef, rice, and vegetables excluding carrots, broccoli, and dark-green leafy; mushroom sauce	133000	15700	5810	5230
+2706624	Beef, rice, and vegetables including carrots, broccoli, and/or dark-green leafy; cheese sauce	147000	15500	8580	5510
+2706625	Beef, rice, and vegetables excluding carrots, broccoli, and dark-green leafy; cheese sauce	143000	15800	8180	5240
+2706626	Beef, rice, and vegetables including carrots, broccoli, and/or dark-green leafy; gravy	131000	15000	5770	5180
+2706627	Beef, rice, and vegetables excluding carrots, broccoli, and dark-green leafy; gravy	135000	16100	5800	5180
+2706628	Beef, rice, and vegetables including carrots, broccoli, and/or dark-green leafy; soy-based sauce	143000	7900	10600	7700
+2706629	Beef, rice, and vegetables excluding carrots, broccoli, and dark-green leafy; soy-based sauce	145000	7750	10900	7960
+2706630	Pot pie, beef	271000	24000	8920	15400
+2706631	Beef, dumplings, and vegetables including carrots, broccoli, and/or dark-green leafy; gravy	127000	11700	6150	6360
+2706632	Beef, dumplings, and vegetables excluding carrots, broccoli, and dark-green leafy; gravy	130000	12800	6190	6160
+2706633	Stuffed green pepper, Puerto Rican style	152000	15600	8890	5840
+2706634	Ham or pork, noodles and vegetables excluding carrots, broccoli, and dark-green leafy; no sauce	151000	18300	8420	4910
+2706635	Ham or pork, noodles, and vegetables including carrots, broccoli, and/or dark-green leafy; no sauce	148000	16700	8350	5190
+2706636	Ham or pork, noodles and vegetables excluding carrots, broccoli, and dark-green leafy; cheese sauce	155000	15300	9180	6420
+2706637	Pork, potatoes, and vegetables including carrots, broccoli, and/or dark-green leafy; no sauce	128000	13400	6550	5430
+2706638	Ham or pork, noodles, and vegetables including carrots, broccoli, and/or dark-green leafy; tomato-based sauce	125000	13800	6480	5020
+2706639	Sausage, noodles, and vegetables excluding carrots, broccoli, and dark-green leafy; tomato-based sauce	131000	15300	5260	5690
+2706640	Sausage, noodles, and vegetables including carrots, broccoli, and/or dark-green leafy; tomato-based sauce	127000	14200	5220	5690
+2706641	Pork, potatoes, and vegetables including carrots, broccoli, and/or dark-green leafy; tomato-based sauce	128000	11200	5030	7060
+2706642	Pork, potatoes, and vegetables excluding carrots, broccoli, and dark-green leafy; tomato-based sauce	127000	12300	5120	6640
+2706643	Sausage, potatoes, and vegetables including carrots, broccoli, and/or dark-green leafy; gravy	128000	11600	3730	7530
+2706644	Sausage, potatoes, and vegetables excluding carrots, broccoli, and dark-green leafy; gravy	128000	12800	3780	7120
+2706645	Pork, potatoes, and vegetables including carrots, broccoli, and/or dark-green leafy; gravy	126000	11200	4980	6840
+2706646	Pork, potatoes, and vegetables excluding carrots, broccoli, and dark-green leafy; gravy	126000	12400	5030	6430
+2706647	Pork, potatoes, and vegetables excluding carrots, broccoli, and dark-green leafy; no sauce	133000	14900	6590	5440
+2706648	Pork chow mein or chop suey with noodles	143000	11200	10400	6380
+2706649	Pork, rice, and vegetables including carrots, broccoli, and/or dark-green leafy; soy-based sauce	144000	7900	9960	7890
+2706650	Pork, rice, and vegetables excluding carrots, broccoli, and dark-green leafy; soy-based sauce	147000	7750	10200	8150
+2706651	Pork, rice, and vegetables including carrots, broccoli, and/or dark-green leafy; tomato-based sauce	129000	15000	5610	5070
+2706652	Pork, rice, and vegetables excluding carrots, broccoli, and dark-green leafy; tomato-based sauce	133000	16100	5640	5070
+2706653	Ham, potatoes, and vegetables excluding carrots, broccoli, and dark-green leafy; no sauce	126000	15000	5560	5060
+2706654	Ham, potatoes, and vegetables including carrots, broccoli, and/or dark-green leafy; no sauce	128000	13400	5470	5900
+2706655	Sweet and sour pork with rice	187000	16500	9810	8830
+2706656	Lamb or mutton, rice, and vegetables excluding carrots, broccoli, and dark-green leafy; gravy	136000	16300	5050	5510
+2706657	Lamb or mutton, rice, and vegetables including carrots, broccoli, and/or dark-green leafy; tomato-based sauce	130000	15200	5130	5310
+2706658	Lamb or mutton, rice, and vegetables  including carrots, broccoli, and/or dark-green leafy; gravy	133000	15200	5020	5500
+2706659	Stuffed grape leaves with lamb and rice	271000	11900	8170	21500
+2706660	Stew, lamb	117000	6290	8190	6390
+2706661	Stewed rabbit, Puerto Rican style,	214000	6830	17100	12700
+2706662	Venison or deer, potatoes, and vegetables including carrots, broccoli, and/or dark-green leafy; gravy	127000	11200	5950	6500
+2706663	Venison or deer, potatoes, and vegetables excluding carrots, broccoli, and dark-green leafy; gravy	127000	12300	6010	6100
+2706664	Venison or deer, noodles, and vegetables including carrots, broccoli, and/or dark-green leafy; tomato-based sauce	130000	13600	7430	5110
+2706665	Venison or deer, noodles, and vegetables excluding carrots, broccoli, and dark-green leafy; tomato-based sauce	134000	14800	7470	5110
+2706666	Chicken or turkey, potatoes, corn, and cheese, with gravy	123000	13300	4510	6110
+2706667	Chicken or turkey, potatoes, and vegetables including carrots, broccoli, and/or dark-green leafy; no sauce	129000	13300	6160	5970
+2706668	Chicken or turkey, potatoes, and vegetables excluding carrots, broccoli, and dark-green leafy; no sauce	132000	14800	6210	5700
+2706669	Chicken or turkey, potatoes, and vegetables including carrots, broccoli, and/or dark-green leafy; gravy	123000	11200	4720	6820
+2706670	Chicken or turkey, potatoes, and vegetables excluding carrots, broccoli, and dark-green leafy; gravy	127000	12300	4750	6820
+2706671	Chicken or turkey, potatoes, and vegetables including carrots, broccoli, and/or dark-green leafy; cream sauce, white sauce, or mushroom sauce	126000	11100	4790	7120
+2706672	Chicken or turkey, potatoes, and vegetables excluding carrots, broccoli, and dark-green leafy; cream sauce, white sauce, or mushroom sauce	126000	12100	4840	6750
+2706673	Chicken or turkey, potatoes, and vegetables including carrots, broccoli, and/or dark-green leafy; cheese sauce	129000	11700	7540	5930
+2706674	Chicken or turkey, potatoes, and vegetables excluding carrots, broccoli, and dark-green leafy; cheese sauce	133000	12900	7570	5930
+2706675	Chicken or turkey, potatoes, and vegetables including carrots, broccoli, and/or dark-green leafy; tomato-based sauce	124000	11100	4810	7020
+2706676	Chicken or turkey, potatoes, and vegetables excluding carrots, broccoli, and dark-green leafy; tomato-based sauce	128000	12200	4840	7030
+2706677	Stew, chicken, with pasta	108000	10800	10200	2490
+2706678	Stew, chicken	84000	6290	9240	2340
+2706679	Chicken or turkey, noodles, and vegetables including carrots, broccoli, and/or dark-green leafy; no sauce	147000	16600	7950	5460
+2706680	Chicken or turkey, noodles, and vegetables excluding carrots, broccoli, and dark-green leafy; no sauce	151000	18100	8000	5410
+2706681	Chicken or turkey, noodles, and vegetables including carrots, broccoli, and/or dark-green leafy; gravy	129000	13700	6080	5620
+2706682	Chicken or turkey, noodles, and vegetables excluding carrots, broccoli, and dark-green leafy; gravy	130000	14900	6130	5200
+2706683	Chicken or turkey, noodles, and vegetables including carrots, broccoli, and/or dark-green leafy; cream sauce, white sauce, or mushroom sauce	128000	13500	6060	5640
+2706684	Chicken or turkey, noodles, and vegetables excluding carrots, broccoli, and/or dark-green leafy; cream sauce, white sauce, or mushroom sauce	132000	14500	6090	5640
+2706685	Chicken or turkey, noodles, and vegetables including carrots, broccoli, and/or dark-green leafy; tomato-based sauce	130000	13600	6160	5840
+2706686	Chicken or turkey, noodles, and vegetables excluding carrots, broccoli, and dark-green leafy; tomato-based sauce	134000	14700	6190	5840
+2706687	Chicken or turkey chow mein or chop suey with noodles	131000	11200	9910	5430
+2706688	Chicken or turkey, noodles, and vegetables including carrots, broccoli, and/or dark-green leafy; cheese sauce	145000	14200	8900	5970
+2706689	Chicken or turkey, noodles, and vegetables excluding carrots, broccoli, and dark-green leafy; cheese sauce	149000	15300	8930	5970
+2706690	Chicken or turkey, rice, and vegetables including carrots, broccoli, and/or dark-green leafy; no sauce	150000	18200	6780	5470
+2706691	Chicken or turkey, rice, and vegetables excluding carrots, broccoli, and dark-green leafy; no sauce	151000	19800	6850	4960
+2706692	Chicken or turkey, rice, and vegetables including carrots, broccoli, and/or dark-green leafy; gravy	132000	14900	5210	5660
+2706693	Chicken or turkey, rice, and vegetables excluding carrots, broccoli, and dark-green leafy; gravy	135000	16000	5250	5460
+2706694	Chicken or turkey, rice, corn, and cheese, with gravy	149000	14400	5620	7850
+2706695	Chicken or turkey, rice, and vegetables including carrots, broccoli, and/or dark-green leafy; soy-based sauce	131000	7950	9360	6920
+2706696	Chicken or turkey, rice, and vegetables excluding carrots, broccoli, and dark-green leafy; soy-based sauce	133000	7790	9640	7150
+2706697	Chicken or turkey, rice, and vegetables including carrots, broccoli, and/or dark-green leafy; cream sauce, white sauce, or mushroom sauce	131000	14600	5260	5680
+2706698	Chicken or turkey, rice, and vegetables excluding carrots, broccoli, and dark-green leafy; cream sauce, white sauce, or mushroom sauce	131000	15700	5310	5290
+2706699	Chicken or turkey, rice, and vegetables including carrots, broccoli, and/or dark-green leafy; cheese sauce	142000	15500	8050	5150
+2706700	Chicken or turkey, rice, and vegetables excluding carrots, broccoli, and dark-green leafy; cheese sauce	146000	16700	8090	5160
+2706701	Chicken or turkey, rice, and vegetables including carrots, broccoli, and/or dark-green leafy; tomato-based sauce	130000	14800	5320	5470
+2706702	Chicken or turkey, rice, and vegetables excluding carrots, broccoli, and dark-green leafy; tomato-based sauce	133000	15900	5350	5480
+2706703	Pot pie, chicken	255000	24000	9240	13500
+2706704	Chicken or turkey, stuffing, and vegetables including carrots, broccoli, and/or dark-green leafy; no sauce	159000	13300	7120	8740
+2706705	Chicken or turkey,stuffing, and vegetables excluding carrots, broccoli, and dark green leafy; no sauce	165000	14800	7170	8750
+2706706	Chicken or turkey, stuffing, and vegetables including carrots, broccoli, and/or dark-green leafy; gravy	131000	11300	5460	7180
+2706707	Chicken or turkey, stuffing, and vegetables excluding carrots, broccoli, and dark-green leafy; gravy	128000	11800	5220	6820
+2706708	Chicken or turkey, dumplings, and vegetables including carrots, broccoli, and/or dark green leafy; gravy	127000	11600	5590	6640
+2706709	Chicken or turkey, dumplings, and vegetables excluding carrots, broccoli, and dark green leafy; gravy	128000	12800	5650	6220
+2706710	Chicken fricassee, Puerto Rican style	172000	7170	12100	10600
+2706711	Paella with seafood	143000	16400	8030	4760
+2706712	Shrimp chow mein or chop suey with noodles	117000	11400	9050	4030
+2706713	Shrimp creole, with rice	123000	11900	10100	3640
+2706714	Tuna noodle casserole with vegetables, cream or white sauce	149000	14200	8990	6220
+2706715	Fish, noodles, and vegetables including carrots, broccoli, and/or dark green leafy; cheese sauce	137000	14200	8350	5220
+2706716	Fish, noodles, and vegetables excluding carrots, broccoli, and dark-green leafy; cheese sauce	141000	15300	8390	5220
+2706717	Soup, bouillabaisse	67000	1590	8250	3050
+2706718	Tuna noodle casserole with vegetables and mushroom sauce	124000	13000	8110	4460
+2706719	Codfish with starchy vegetables, Puerto Rican style	135000	18500	3530	5430
+2706720	Biscayne codfish, Puerto Rican style	190000	11100	9200	12200
+2706721	Stew, NFS	99000	6290	8930	4110
+2706722	Chow mein or chop suey, NS as to type of meat, with noodles	131000	11200	9910	5430
+2706723	Paella, NFS	169000	15800	9530	7170
+2706724	Chow mein or chop suey, various types of meat, with noodles	134000	11200	10400	5570
+2706725	Stewed tripe, with potatoes, Puerto Rican style	109000	9490	8560	4050
+2706726	Gumbo with rice	89000	6550	8160	3430
+2706727	Jambalaya with meat and rice	161000	8650	13800	7970
+2706728	Beef and vegetables including carrots, broccoli, and/or dark-green leafy; no potatoes, no sauce	116000	3000	11400	6730
+2706729	Beef and vegetables excluding carrots, broccoli, and dark-green leafy; no potatoes, no sauce	121000	5160	10000	7090
+2706730	Beef shish kabob with vegetables, excluding potatoes	122000	5060	14800	4880
+2706731	Beef with vegetables including carrots, broccoli, and/or dark-green leafy; no potatoes, tomato-based sauce	110000	4480	8240	6990
+2706732	Swiss steak	115000	3670	15500	4420
+2706733	Beef rolls, stuffed with vegetables or meat mixture, tomato-based sauce	195000	6610	20600	9080
+2706734	Beef with vegetables excluding carrots, broccoli, and dark-green leafy; no potatoes, tomato-based sauce	115000	5960	7670	7180
+2706735	Beef with vegetables including carrots, broccoli, and/or dark-green leafy; no potatoes, mushroom sauce	115000	5240	7800	7160
+2706736	Beef with vegetables excluding carrots, broccoli, and dark-green leafy; no potatoes, mushroom sauce	121000	6970	7850	7160
+2706737	Beef and vegetables including carrots, broccoli, and/or dark-green leafy; no potatoes, soy-based sauce	144000	4650	11700	8810
+2706738	Beef and broccoli	160000	5090	10400	10600
+2706739	Beef, tofu, and vegetables including carrots, broccoli, and/or dark-green leafy; no potatoes, soy-based sauce	115000	4750	7300	7680
+2706740	Szechuan beef	105000	7290	7080	5300
+2706741	Hunan beef	105000	7290	7080	5300
+2706742	Beef chow mein or chop suey, no noodles	82000	3850	10800	2610
+2706743	Kung Pao beef	216000	4550	17900	14400
+2706744	Beef and vegetables excluding carrots, broccoli, and dark-green leafy; no potatoes, soy-based sauce	147000	4340	12100	9150
+2706745	Beef, tofu, and vegetables excluding carrots, broccoli,  and dark-green leafy; no potatoes, soy-based sauce	117000	4450	7520	7960
+2706746	Beef and vegetables, Hawaiian style	93000	14200	4790	2240
+2706747	Pepper steak	145000	4340	11900	9120
+2706748	Beef, ground, with egg and onion	228000	1050	21900	14500
+2706749	Beef salad	261000	2900	17800	19300
+2706750	Beef taco filling: beef, cheese, tomato, taco sauce	181000	6370	13000	11300
+2706751	Stir fried beef and vegetables in soy sauce	102000	4440	10700	4810
+2706752	Beef and vegetables including carrots, broccoli, and/or dark-green leafy; no potatoes, gravy	115000	4500	8060	7340
+2706753	Beef and vegetables excluding carrots, broccoli, and dark-green leafy; no potatoes, gravy	122000	6470	8110	7340
+2706754	Beef steak with onions, Puerto Rican style	321000	3890	20900	24100
+2706755	Cabbage with ham hocks	75000	4900	7750	2580
+2706756	Ham or pork salad	230000	2830	13300	18100
+2706757	Frankfurters or hot dogs and sauerkraut	198000	3420	7560	17300
+2706758	Pork and vegetables including carrots, broccoli, and/or dark-green leafy; no potatoes, no sauce	123000	3140	11200	7270
+2706760	Pork, tofu, and vegetables including carrots, broccoli, and/or dark-green leafy; no potatoes, soy-base sauce	116000	4750	7000	7770
+2706761	Pork and vegetables, Hawaiian style	89000	6970	7430	3640
+2706762	Pork and watercress with soy-based sauce	190000	3350	14900	12700
+2706763	Kung Pao pork	219000	4550	16900	14800
+2706764	Moo Shu pork, without Chinese pancake	153000	4010	10400	10700
+2706765	Pork and onions with soy-based sauce	149000	5430	11100	9140
+2706766	Pork hash	186000	1960	12900	13700
+2706767	Ham and vegetables including carrots broccoli, and/or dark- green leafy; no potatoes, no sauce	115000	2590	7450	8280
+2706768	Ham and vegetables excluding carrots, broccoli, and dark-green leafy; no potatoes, no sauce	120000	5120	7560	7830
+2706769	Pork and vegetables excluding carrots, broccoli, and dark-green leafy; no potatoes, no sauce	124000	5520	10100	7030
+2706770	Pork, tofu, and vegetables, excluding carrots, broccoli, and dark-green leafy; no potatoes, soy-based sauce	118000	4450	7210	8050
+2706771	Pork chow mein or chop suey, no noodles	98000	3850	10300	4300
+2706772	Pork and vegetables including carrots, broccoli, and/or dark-green leafy; no potatoes, tomato-based sauce	111000	4480	7760	7130
+2706773	Pork and vegetables excluding  carrots, broccoli, and dark-green leafy; no potatoes, tomato-based sauce	118000	6440	7810	7140
+2706774	Sausage and vegetables including  carrots, broccoli, and/or dark-green leafy; no potatoes, tomato-based sauce	113000	4940	5560	8340
+2706775	Sausage and vegetables, excluding carrots, broccoli, and dark-green leafy; no potatoes, tomato-based sauce	120000	6940	5620	8340
+2706776	Sausage and peppers, no sauce	247000	3260	14000	19900
+2706777	Pork and vegetables including carrots, broccoli, and/or dark-green leafy; no potatoes, soy-based sauce	145000	4650	11000	9030
+2706778	Pork and vegetables excluding carrots, broccoli, and dark- green leafy; no potatoes, soy-based sauce	149000	4340	11400	9370
+2706779	Pork shish kabob with vegetables, excluding potatoes	124000	5060	13900	5170
+2706780	Lamb shish kabob with vegetables, excluding potatoes	162000	5060	12000	10300
+2706781	Chicken or turkey and vegetables including carrots, broccoli, and/or dark-green leafy; no potatoes, no sauce	118000	2880	9660	7780
+2706782	Chicken or turkey and vegetables excluding carrots, broccoli, and dark-green leafy; no potatoes, no sauce	123000	5080	8720	7960
+2706783	Chicken or turkey shish kabob with vegetables, excluding potatoes	104000	5060	13000	3690
+2706784	Chicken or turkey creole, without rice	103000	2990	13800	4220
+2706785	Chicken or turkey and vegetables including carrots, broccoli, and/or dark-green leafy; no potatoes, gravy	112000	4470	7100	7440
+2706786	Chicken or turkey and vegetables excluding carrots, broccoli, and dark-green leafy; no potatoes, gravy	119000	6430	7160	7450
+2706787	Chicken or turkey a la king with vegetables including carrots, broccoli, and/or dark-green leafy; no potatoes, cream, white, or soup-based sauce	187000	6760	9410	13800
+2706788	Chicken or turkey a la king with vegetables excluding carrorts, broccoli, and dark-green leafy; no potatoes, cream, white, or soup-based sauce	181000	6310	9570	13300
+2706789	Chicken or turkey divan	140000	4010	15500	7260
+2706790	Chicken or turkey and vegetables including carrots, broccoli, and/or dark-green leafy; no potatoes, soy-based sauce	95000	5380	8180	4560
+2706791	Chicken or turkey and vegetables excluding carrots, broccoli, and dark-green leafy; no potatoes, soy-based sauce	133000	4390	10700	8220
+2706792	Chicken or turkey and vegetables including carrots, broccoli, and/or dark-green leafy; no potatoes, tomato-based sauce	113000	4420	7230	7800
+2706793	Chicken or turkey and vegetables excluding carrots, broccoli, and dark-green leafy; no potatoes, tomato-based sauce	120000	6350	7280	7810
+2706794	General Tso chicken	295000	24000	12900	16400
+2706795	Moo Goo Gai Pan	69000	4870	7110	2440
+2706796	Kung pao chicken	129000	6870	9760	6980
+2706797	Almond chicken	195000	4460	15700	13200
+2706798	Chicken or turkey chow mein or chop suey, no noodles	83000	3840	9780	3230
+2706799	Chicken or turkey salad, made with mayonnaise	235000	2880	13900	18800
+2706800	Chicken or turkey salad with nuts and/or fruits	235000	6110	12500	17900
+2706801	Chicken or turkey salad with egg	228000	2730	13800	18100
+2706802	Chicken or turkey salad, made with light mayonnaise	146000	4760	13600	8150
+2706803	Chicken or turkey salad, made with mayonnaise-type salad dressing	148000	5950	13700	7950
+2706804	Chicken or turkey salad, made with light mayonnaise-type salad dressing	146000	4760	13600	8150
+2706805	Chicken or turkey salad, made with creamy dressing	188000	4020	13800	13100
+2706806	Chicken or turkey salad, made with light creamy dressing	128000	4280	13800	6360
+2706807	Chicken or turkey salad, made with Italian dressing	146000	5370	13600	7840
+2706808	Chicken or turkey salad, made with light Italian dressing	116000	4930	13600	4710
+2706809	Chicken or turkey salad, made with any type of fat free dressing	111000	6280	13300	3810
+2706810	Chicken or turkey garden salad, chicken and/or turkey, tomato and/or carrots, other vegetables, no dressing	64000	3040	10100	1330
+2706811	Chicken or turkey garden salad, chicken and/or turkey, other vegetables excluding tomato and carrots, no dressing	66000	2620	10800	1410
+2706812	Chicken or turkey garden salad with bacon and cheese, chicken and/or turkey, bacon, cheese, lettuce and/or greens, tomato and/or carrots, other vegetables, no dressing	106000	3000	11000	5610
+2706813	Chicken or turkey, breaded, fried, garden salad with bacon and cheese, chicken and/or turkey, bacon, cheese, lettuce and/or greens, tomato and/or carrots, other vegetables, no dressing	122000	6360	6780	7720
+2706814	Chicken or turkey garden salad with cheese, chicken and/or turkey, cheese, lettuce and/or greens, tomato and/or carrots, other vegetables, no dressing	93000	3020	10300	4520
+2706815	Chicken or turkey, breaded, fried, garden salad with cheese, chicken and/or turkey, cheese, lettuce and/or greens, tomato and/or carrots, other vegetables, no dressing	123000	6470	6500	7900
+2706816	Asian chicken or turkey garden salad, chicken and/or turkey, lettuce, fruit, nuts, no dressing	130000	9500	11400	5460
+2706817	Asian chicken or turkey garden salad with crispy noodles, chicken and/or turkey, lettuce, fruit, nuts, crispy noodles, no dressing	116000	8110	10200	5260
+2706818	Chicken or turkey caesar garden salad, chicken and/or turkey, lettuce, tomato, cheese, no dressing	63000	2990	8520	1940
+2706819	Chicken or turkey, breaded, fried, caesar garden salad, chicken and/or turkey, lettuce, tomatoes, cheese, no dressing	115000	7080	6310	6850
+2706820	Chicken or turkey and vegetables including carrots, broccoli, and/or dark-green leafy; no potatoes, cheese sauce	119000	3880	9830	7240
+2706821	Chicken or turkey and vegetables excluding carrots, broccoli, and dark-green leafy; no potatoes, cheese sauce	124000	5540	9870	7240
+2706822	Chicken or turkey fricassee, with sauce, no potatoes, potatoes reported separately, Puerto Rican style	183000	2540	14000	13100
+2706823	Chicken or turkey fricassee, no sauce, no potatoes, Puerto Rican style	200000	0	25200	11000
+2706824	Crab salad	188000	1270	9400	15900
+2706825	Lobster salad	187000	1220	10300	15400
+2706826	Salmon salad	213000	2730	10800	17400
+2706827	Shrimp chow mein or chop suey, no noodles	69000	4270	8800	1690
+2706828	Tuna salad, made with mayonnaise	194000	2890	10100	15800
+2706829	Tuna salad, made with light mayonnaise	106000	4750	9780	5400
+2706830	Tuna salad, made with mayonnaise-type salad dressing	108000	5920	9880	5190
+2706831	Tuna salad, made with light mayonnaise-type salad dressing	106000	4750	9780	5400
+2706832	Tuna salad, made with creamy dressing	148000	4020	9980	10300
+2706833	Tuna salad, made with light creamy dressing	78000	7380	9820	1160
+2706834	Tuna salad, made with Italian dressing	106000	5350	9830	5080
+2706835	Tuna salad, made with light Italian dressing	76000	4910	9780	2000
+2706836	Tuna salad, made with any type of fat free dressing	72000	6250	9600	1150
+2706837	Shrimp salad	196000	1270	10700	16200
+2706838	Seafood salad	190000	1250	10100	15800
+2706839	Tuna salad with cheese	214000	2850	11300	17600
+2706840	Tuna salad with egg	190000	2740	10300	15400
+2706841	Shrimp garden salad, shrimp, lettuce, eggs, tomato and/or carrots, other vegetables, no dressing	65000	2770	8280	2040
+2706842	Shrimp garden salad, shrimp, lettuce, eggs, vegetables excluding tomato and carrots, no dressing	67000	2390	8800	2140
+2706843	Crab salad made with imitation crab	197000	8660	4070	16300
+2706844	Fish, tofu, and vegetables, tempura	177000	4530	4010	16000
+2706845	Seafood garden salad with seafood, lettuce, vegetables excluding tomato and carrots, no dressing	47000	2620	7660	500
+2706846	Seafood garden salad with seafood, lettuce, tomato and/or carrots, other vegetables, no dressing	47000	3040	7120	490
+2706847	Seafood garden salad with seafood, lettuce, eggs, vegetables excluding tomato and carrots, no dressing	64000	2390	8410	2050
+2706848	Seafood garden salad with seafood, lettuce, eggs, tomato and/or carrots, other vegetables, no dressing	62000	2770	7910	1950
+2706849	Oysters Rockefeller	134000	9380	7640	7530
+2706850	Lomi salmon	60000	3310	7550	1860
+2706851	Shrimp and vegetables including carrots, broccoli, and/or dark-green leafy; no potatoes, no sauce	118000	3800	9350	7250
+2706852	Shrimp and vegetables excluding carrots, broccoli, and dark-green leafy; no potatoes, no sauce	124000	6780	9250	6870
+2706853	Shrimp and vegetables including carrots, broccoli, and/or dark-green leafy; no potatoes, soy-based sauce	116000	5150	9160	6400
+2706854	Shrimp and vegetables excluding carrots, broccoli, and dark-green leafy; no potatoes, soy-based sauce	118000	4860	9470	6640
+2706855	Shrimp shish kabob with vegetables, excluding potatoes	83000	5740	11200	1590
+2706856	Shrimp creole, no rice	124000	4510	14300	5160
+2706857	Kung Pao shrimp	173000	5320	13900	10700
+2706858	Tuna casserole with vegetables and mushroom sauce, no noodles	115000	8390	9040	5120
+2706859	Shellfish mixture and vegetables including carrots, broccoli, and/or dark-green leafy; no potatoes, soy-based sauce	120000	5890	9410	6380
+2706860	Shellfish mixture and vegetables excluding carrots, broccoli, and dark-green leafy; no potatoes, soy-based sauce	122000	5630	9730	6620
+2706861	Shellfish mixture and vegetables including carrots, broccoli, and/or dark-green leafy; no potatoes, mushroom sauce	111000	5920	6250	6920
+2706862	Shellfish mixture and vegetables excluding carrots, broccoli, and dark-green leafy; no potatoes, mushroom sauce	117000	7630	6300	6930
+2706863	Fish and vegetables including carrots, broccoli, and/or dark-green leafy; no potatoes, tomato-based sauce	106000	4390	6280	7260
+2706864	Fish and vegetables excluding carrots, broccoli, and dark- green leafy; no potatoes, tomato-based sauce	112000	6300	6330	7260
+2706865	Fish and vegetables including carrots, broccoli, and/or dark-green leafy; no potatoes, soy-based sauce	104000	4640	7790	5990
+2706866	Fish and vegetables excluding  carrots, broccoli, and dark-green leafy; no potatoes, soy-based sauce	106000	4330	8040	6220
+2706867	Fish shish kabob with vegetables, excluding potatoes	68000	5060	9410	1050
+2706868	Fried fish with sauce, Puerto Rican style	155000	3420	11800	10300
+2706869	Lobster with sauce, Puerto Rican style	154000	3940	10800	10600
+2706870	Octopus salad, Puerto Rican style	170000	5560	9670	12000
+2706871	Codfish salad, Puerto Rican style, Serenata	183000	2810	6610	15900
+2706872	Chow mein or chop suey, NS as to type of meat, no noodles	83000	3840	9780	3230
+2706873	Lau lau	140000	0	15200	8320
+2706874	Antipasto with ham, fish, cheese, vegetables	158000	3750	11600	10700
+2706875	Livers, chicken, chopped, with eggs and onion	226000	2870	12900	17700
+2706876	Liver, beef or calves, and onions	129000	6970	16700	3600
+2706877	Stewed chitterlings, Puerto Rican style	214000	3830	8380	18500
+2706878	Stewed gizzards, Puerto Rican style	179000	4410	20300	8690
+2706879	Gumbo, no rice	83000	4030	8540	3680
+2706880	Sandwich, NFS	287000	33800	12800	12000
+2706881	Sandwich wrap, NFS	232000	23300	12800	9400
+2706882	Barbecue sandwich, NFS	238000	24900	15300	8120
+2706883	Sloppy joe sandwich, on white bun	185000	20000	11300	6420
+2706884	Sloppy joe sandwich, on wheat bun	180000	18400	11800	6440
+2706885	Barbecue beef sandwich, on white bun	245000	24900	16500	8500
+2706886	Barbecue beef sandwich, on wheat bun	240000	23300	17000	8520
+2706887	Cheeseburger slider, from fast food	298000	25000	16200	14300
+2706888	Cheeseburger, NFS	296000	18700	17900	16200
+2706889	Cheeseburger, from fast food, 1 small patty	299000	24000	16400	14800
+2706890	Cheeseburger (Burger King)	265000	23700	14000	12300
+2706891	Whopper Jr with cheese (Burger King)	235000	19000	12000	12100
+2706892	Cheeseburger (McDonalds)	270000	25500	13500	12900
+2706893	Cheeseburger, from school cafeteria	250000	23400	18700	8640
+2706894	Cheeseburger slider	297000	17900	18100	16400
+2706895	Cheeseburger, on white bun, 1 small patty	298000	19600	17600	16000
+2706896	Cheeseburger, on wheat bun, 1 small patty	292000	17800	18200	16100
+2706897	Cheeseburger, from fast food, 1 medium patty	296000	18700	17900	16200
+2706898	Quarter Pounder (McDonalds)	256000	22100	15700	11600
+2706899	Whopper with cheese (Burger King)	268000	17700	13700	15800
+2706900	Quarter Pounder with cheese (McDonalds)	269000	19700	15200	14400
+2706901	Cheeseburger, on white bun, 1 medium patty	296000	18700	17900	16200
+2706902	Cheeseburger, on wheat bun, 1 medium patty	291000	17000	18500	16200
+2706903	Cheeseburger, on white bun, 1 large patty	299000	15300	18700	17600
+2706904	Cheeseburger, on wheat bun, 1 large patty	295000	13900	19200	17600
+2706905	Double cheeseburger, on white bun, 2 small patties	296000	13300	19300	17900
+2706906	Double cheeseburger, on wheat bun, 2 small patties	292000	12100	19700	17900
+2706907	Double cheeseburger, on white bun, 2 medium patties	300000	11800	19600	18800
+2706908	Double cheeseburger, on wheat bun, 2 medium patties	297000	10800	20000	18800
+2706909	Cheeseburger, from fast food, 1 large patty	299000	15300	18700	17600
+2706910	Double cheeseburger, on white bun, 2 large patties	299000	9660	20200	19400
+2706911	Double cheeseburger, on wheat bun, 2 large patties	296000	8810	20500	19400
+2706912	Double cheeseburger, from fast food, 2 small patties	297000	17700	18100	16600
+2706913	Double cheeseburger (Burger King)	278000	16900	16300	15700
+2706914	Double cheeseburger (McDonalds)	282000	18000	16200	16200
+2706915	McDouble (McDonalds)	282000	18000	16200	16200
+2706916	Big Mac (McDonalds)	261000	21500	11900	14100
+2706917	Double cheeseburger, from fast food, 2 medium patties	300000	11800	19600	18800
+2706918	Double cheeseburger, from fast food, 2 large patties	299000	9660	20200	19400
+2706919	Hamburger slider, from fast food	285000	29200	15300	11400
+2706920	Hamburger, NFS	288000	20700	17500	14400
+2706921	Hamburger, from fast food, 1 small patty	285000	28300	15500	11700
+2706922	Hamburger (Burger King)	254000	26000	13600	10200
+2706923	Whopper Jr (Burger King)	216000	21100	10700	9580
+2706924	Hamburger (McDonalds)	263000	29600	13300	10200
+2706925	Hamburger, from school cafeteria	243000	25700	17800	7360
+2706926	Hamburger slider	288000	19700	17800	14700
+2706927	Hamburger, on white bun, 1 small patty	287000	22200	17100	13800
+2706928	Hamburger, on wheat bun, 1 small patty	280000	20100	17800	13900
+2706929	Hamburger, from fast food, 1 medium patty	288000	20700	17500	14400
+2706930	Hamburger, from fast food, 1 large patty	289000	17100	18400	15600
+2706931	Whopper (Burger King)	226000	17300	11300	12400
+2706932	Hamburger, on white bun, 1 medium patty	288000	20700	17500	14400
+2706933	Hamburger, on wheat bun, 1 medium patty	281000	18700	18200	14400
+2706934	Hamburger, on white bun, 1 large patty	289000	17100	18400	15600
+2706935	Hamburger, on wheat bun, 1 large patty	283000	15500	19000	15700
+2706936	Double hamburger, on white bun, 2 small patties	289000	14300	19200	16600
+2706937	Double hamburger, on wheat bun, 2 small patties	285000	12900	19600	16700
+2706938	Double hamburger, on white bun, 2 medium patties	290000	13000	19500	17100
+2706939	Double hamburger, on wheat bun, 2 medium patties	286000	11800	19900	17100
+2706940	Double hamburger, on white bun, 2 large patties	290000	10300	20200	18000
+2706941	Double hamburger, on wheat bun, 2 large patties	287000	9360	20600	18100
+2706942	Double hamburger, from fast food, 2 small patties	288000	19700	17800	14700
+2706943	Double hamburger, from fast food, 2 medium patties	290000	13000	19500	17100
+2706944	Double hamburger, from fast food, 2 large patties	290000	10300	20200	18000
+2706945	Meatball sandwich or sub	207000	21300	11300	8230
+2706946	Meatloaf sandwich	217000	28700	11800	6150
+2706947	Chiliburger, with or without cheese, on bun	232000	17700	14800	11000
+2706948	Corned beef sandwich on white	259000	25700	13600	11000
+2706949	Corned beef sandwich on white, with cheese	274000	22500	14700	13700
+2706950	Corned beef sandwich on wheat	257000	23700	14700	11200
+2706951	Corned beef sandwich on wheat, with cheese	273000	20900	15600	13900
+2706952	Reuben sandwich	282000	16400	10000	19400
+2706953	Roast beef sandwich on white	194000	25800	13900	3640
+2706954	Roast beef sandwich on white, with cheese	219000	22600	14900	7440
+2706955	Roast beef sandwich on wheat	192000	23800	14900	3840
+2706956	Roast beef sandwich on wheat, with cheese	217000	20900	15700	7610
+2706957	French dip sandwich	184000	24500	13200	3470
+2706958	Steak sandwich or sub on white	249000	25400	17900	8070
+2706959	Steak sandwich or sub on wheat	247000	23500	18900	8270
+2706960	Cheese steak sandwich or sub on white	270000	21500	18400	12000
+2706961	Cheese steak sandwich or sub on wheat	268000	19900	19200	12200
+2706962	Gyro sandwich	184000	18800	11200	6760
+2706963	Hamburger wrap sandwich, from fast food	299000	20400	16900	16100
+2706964	Ham sandwich on white	187000	25600	12900	3660
+2706965	Ham sandwich on white, with cheese	213000	22400	14100	7460
+2706966	Ham sandwich on wheat	185000	23600	14000	3860
+2706967	Ham sandwich on wheat, with cheese	212000	20800	14900	7620
+2706968	Ham sandwich or sub, restaurant	178000	22800	13300	3660
+2706969	Ham sandwich or sub, with cheese, restaurant	210000	19700	14600	8060
+2706970	Ham sandwich wrap	230000	22500	13500	9380
+2706971	Ham salad sandwich on white	242000	18300	12000	13300
+2706972	Ham salad sandwich on wheat	241000	17000	12600	13400
+2706973	Cuban sandwich	228000	16300	15900	10700
+2706974	Barbecue rib sandwich	223000	26500	13700	6470
+2706975	Barbecue pork sandwich, on white bun	243000	24900	15000	8830
+2706976	Barbecue pork sandwich, on wheat bun	238000	23300	15500	8860
+2706977	Pork sandwich	226000	25400	17700	5470
+2706978	Pork sandwich, with cheese	246000	22300	18100	8990
+2706979	Bacon, lettuce, tomato sandwich on white	231000	29700	10900	7540
+2706980	Bacon, lettuce, tomato sandwich on wheat	229000	27500	12000	7760
+2706981	Turkey sandwich on white	189000	26500	12000	3680
+2706982	Turkey sandwich on white, with cheese	215000	23200	13300	7470
+2706983	Turkey sandwich on wheat	187000	24600	13000	3880
+2706984	Turkey sandwich on wheat, with cheese	214000	21600	14200	7640
+2706985	Turkey sandwich or sub, restaurant	180000	23900	12300	3690
+2706986	Turkey sandwich or sub, with cheese, restaurant	212000	20600	13800	8070
+2706987	Turkey sandwich wrap	232000	23300	12800	9400
+2706988	Chicken deli sandwich or sub, restaurant	176000	24300	13700	2660
+2706989	Chicken deli sandwich or sub, with cheese, restaurant	208000	20900	14900	7230
+2706990	Chicken salad sandwich on white	246000	18300	12400	13700
+2706991	Chicken salad sandwich on wheat	245000	17100	13100	13800
+2706992	Chicken salad sandwich wrap	269000	17000	12900	16600
+2706993	Club sandwich on white	222000	23100	15100	7480
+2706994	Club sandwich on white, with cheese	241000	20600	15800	10400
+2706995	Club sandwich on wheat	220000	21400	16000	7650
+2706996	Club sandwich on wheat, with cheese	239000	19100	16600	10500
+2706997	Club sandwich or sub, restaurant	234000	18400	16000	10600
+2706998	Barbecue chicken sandwich, on white bun	204000	24900	15900	4400
+2706999	Barbecue chicken sandwich, on wheat bun	199000	23300	16500	4420
+2707000	Chicken fillet sandwich, NFS	281000	27500	12200	13500
+2707001	Chicken fillet sandwich, from school cafeteria	251000	29800	14600	8060
+2707002	Chicken fillet biscuit, from fast food	320000	26400	10800	19100
+2707003	Chicken fillet sandwich, fried, from fast food	281000	27500	12200	13500
+2707004	Chicken fillet sandwich, fried, from fast food, with cheese	291000	24700	13200	15300
+2707005	Chicken fillet sandwich, grilled, from fast food	226000	19400	21500	6180
+2707006	Chicken fillet sandwich, grilled, from fast food, with cheese	243000	17600	21400	9050
+2707007	Chicken fillet sandwich, NS as to fried or grilled, from fast food	281000	27500	12200	13500
+2707008	Chicken fillet sandwich, fried, on white bun	269000	28100	12400	11700
+2707009	Chicken fillet sandwich, fried, on white bun; with cheese	280000	25200	13500	13800
+2707010	Chicken fillet sandwich, fried, on wheat bun	263000	26300	13100	11700
+2707011	Chicken fillet sandwich, fried, on wheat bun, with cheese	275000	23600	14000	13800
+2707012	Chicken fillet sandwich, grilled, on white bun	216000	19700	21800	4840
+2707013	Chicken fillet sandwich, grilled, on white bun, with cheese	235000	17800	21600	7920
+2707014	Chicken fillet sandwich, grilled, on wheat bun	210000	17800	22500	4870
+2707015	Chicken fillet sandwich, grilled, on wheat bun, with cheese	230000	16200	22200	7940
+2707016	Chicken fillet wrap sandwich, fried, from fast food	299000	24400	12700	16700
+2707017	Chicken fillet wrap sandwich, grilled, from fast food	252000	17300	20800	10400
+2707018	Turkey or chicken burger, on white bun	234000	20700	20000	7690
+2707019	Turkey or chicken burger, on wheat bun	227000	18700	20700	7720
+2707020	Fish sandwich, fried, from fast food	235000	25700	14500	8150
+2707021	Fish sandwich, fried, from fast food, with cheese	252000	22800	15300	11000
+2707022	Crab cake sandwich	231000	19400	12700	11200
+2707023	Salmon cake sandwich	279000	19400	13900	15900
+2707024	Fried seafood sandwich	234000	24700	11300	9820
+2707025	Fish sandwich, from school cafeteria	209000	27400	15000	4340
+2707026	Fish sandwich, NFS	252000	22800	15300	11000
+2707027	Fish sandwich, fried, on white bun	236000	25700	14500	8160
+2707028	Fish sandwich, fried, on white bun, with cheese	252000	22900	15300	11000
+2707029	Fish sandwich, fried, on wheat bun	229000	23800	15200	8190
+2707030	Fish sandwich, fried, on wheat bun, with cheese	247000	21200	15900	11000
+2707031	Fish sandwich, grilled	180000	21200	16100	3290
+2707032	Fish wrap sandwich	262000	22600	14700	12400
+2707033	Sardine sandwich	234000	21900	17900	7960
+2707034	Tuna salad sandwich on white	218000	18300	9860	11800
+2707035	Tuna salad sandwich on white, with cheese	233000	16900	11000	13500
+2707036	Tuna salad sandwich on wheat	217000	17100	10500	11900
+2707037	Tuna salad sandwich on wheat, with cheese	232000	15800	11600	13600
+2707038	Tuna salad sandwich wrap	244000	17000	10600	14800
+2707039	Seafood salad sandwich	216000	17200	9890	11800
+2707040	Bologna sandwich on white	274000	28500	9870	13300
+2707041	Bologna sandwich on white, with cheese	287000	24900	11500	15600
+2707042	Bologna sandwich on wheat	272000	26500	10900	13500
+2707043	Bologna sandwich on wheat, with cheese	285000	23200	12300	15800
+2707044	Corn dog	250000	27000	8570	12000
+2707045	Pig in a blanket	310000	19200	11400	20800
+2707046	Salami sandwich on white	321000	25800	15000	17100
+2707047	Salami sandwich on white, with cheese	326000	22600	15900	18900
+2707048	Salami sandwich on wheat	319000	23800	16100	17300
+2707049	Salami sandwich on wheat, with cheese	325000	21000	16700	19000
+2707050	Italian sandwich on white	309000	18900	15700	18800
+2707051	Italian sandwich on wheat	308000	17500	16400	18900
+2707052	Italian sandwich or sub, restaurant	313000	16400	16200	20000
+2707053	Italian sausage sandwich on white	300000	23500	14400	16300
+2707054	Italian sausage sandwich on wheat	293000	21400	15200	16300
+2707055	Spam sandwich	266000	27600	10000	12800
+2707056	Hot dog sandwich, NFS, on white bun	296000	23700	10800	17400
+2707057	Hot dog sandwich, NFS, on wheat bun	290000	21600	11600	17400
+2707058	Hot dog sandwich, NFS, on white bread	295000	18900	10900	19600
+2707059	Hot dog sandwich, NFS, on wheat bread	294000	17600	11600	19700
+2707060	Hot dog sandwich, beef, on white bun	296000	23700	10800	17400
+2707061	Hot dog sandwich, beef, on wheat bun	290000	21600	11600	17400
+2707062	Hot dog sandwich, beef, on white bread	295000	18900	10900	19600
+2707063	Hot dog sandwich, beef, on wheat bread	294000	17600	11600	19700
+2707064	Hot dog sandwich, meat and poultry, on white bun	278000	24900	9740	15200
+2707065	Hot dog sandwich, meat and poultry, on wheat bun	271000	22800	10500	15300
+2707066	Hot dog sandwich, meat and poultry, on white bread	274000	20200	9620	17100
+2707067	Hot dog sandwich, meat and poultry, on wheat bread	272000	19000	10300	17200
+2707068	Hot dog sandwich, turkey, on white bun	248000	24200	11100	11400
+2707069	Hot dog sandwich, turkey, on wheat bun	241000	22200	11900	11400
+2707070	Hot dog sandwich, turkey, on white bread	238000	19500	11300	12600
+2707071	Hot dog sandwich, turkey, on wheat bread	237000	18200	11900	12700
+2707072	Hot dog sandwich, reduced fat, on white bun	244000	25000	12000	10500
+2707073	Hot dog sandwich, reduced fat, on wheat bun	237000	22900	12700	10500
+2707074	Hot dog sandwich, reduced fat, on white bread	234000	20300	12300	11500
+2707075	Hot dog sandwich, reduced fat, on wheat bread	233000	19000	12900	11600
+2707076	Hot dog sandwich, vegetarian, on bun	251000	24300	15800	9890
+2707077	Hot dog sandwich, vegetarian, on bread	243000	20200	16600	10700
+2707078	Chili hot dog sandwich, on white bun	223000	18800	9940	12000
+2707079	Chili hot dog sandwich, on wheat bun	219000	17500	10400	12000
+2707080	Chili hot dog sandwich, on white bread	215000	15400	9890	12700
+2707081	Chili hot dog sandwich, on wheat bread	215000	14700	10300	12800
+2707082	Multiple meat sandwich on white	190000	21700	12900	5620
+2707083	Multiple meat sandwich on white, with cheese	211000	19500	13800	8530
+2707084	Multiple meat sandwich on wheat	189000	20100	13700	5780
+2707085	Multiple meat sandwich on wheat, with cheese	210000	18200	14500	8670
+2707086	Multiple meat sandwich or sub, restaurant	183000	19200	13200	5760
+2707087	Multiple meat sandwich or sub, with cheese, restaurant	208000	17200	14200	9070
+2707088	Multiple meat sandwich wrap	226000	19600	13400	10100
+2707089	Turkey and ham sandwich on white	172000	21200	13100	3680
+2707090	Turkey and ham sandwich on white, with cheese	195000	19200	14000	6830
+2707091	Turkey and ham sandwich on wheat	170000	19600	13900	3840
+2707092	Turkey and ham sandwich on wheat, with cheese	194000	17800	14800	6970
+2707093	Turkey and ham sandwich or sub, restaurant	163000	18600	13500	3690
+2707094	Turkey and ham sandwich or sub, with cheese, restaurant	191000	16600	14500	7260
+2707095	Frozen dinner, NFS	146000	10900	6820	8400
+2707096	Beef dinner, NFS, frozen meal	146000	10900	6820	8400
+2707097	Beef with vegetable, diet frozen meal	125000	4690	10600	6950
+2707098	Salisbury steak dinner, NFS, frozen meal	146000	10900	6820	8400
+2707099	Salisbury steak with gravy, potatoes, vegetable, frozen meal	146000	10900	6820	8400
+2707100	Salisbury steak with gravy, whipped potatoes, vegetable, dessert, frozen meal	141000	12600	7650	6660
+2707101	Salisbury steak with gravy, macaroni and cheese, frozen meal	202000	20400	10400	8510
+2707102	Beef, sliced, with gravy, potatoes, vegetable, frozen meal	125000	6590	8120	7280
+2707103	Meatballs, Swedish, in gravy, with noodles, diet frozen meal	112000	10300	9880	3350
+2707104	Beef with spaetzle or rice, vegetable, frozen meal	118000	12200	6920	4370
+2707105	Chicken dinner, NFS, frozen meal	124000	10700	8480	5180
+2707106	Chicken, fried, with potatoes, vegetable, frozen meal	157000	10600	10300	8130
+2707107	Chicken patty, or nuggets, boneless, breaded, potatoes, vegetable, frozen meal	175000	16000	10700	8100
+2707108	Chicken, fried, with potatoes, vegetable, dessert, frozen meal, large meat portion	201000	18000	10900	9930
+2707109	Teriyaki chicken with rice and vegetable, diet frozen meal	126000	22500	5650	1560
+2707110	Chicken with rice and vegetable, diet frozen meal	111000	11000	9810	3030
+2707111	Chicken and vegetables au gratin with rice, diet frozen entree	120000	7240	10700	5410
+2707112	Chicken and vegetable entree with rice, diet frozen meal	171000	19600	10400	5570
+2707113	Chicken with noodles and cheese sauce, diet frozen meal	114000	11700	10100	2860
+2707114	Chicken and vegetable entree with noodles, diet frozen meal	85000	9780	7580	1890
+2707115	Chicken in soy-based sauce, rice and vegetables, frozen meal	109000	18100	6560	910
+2707116	Chicken and vegetable entree with noodles and cream sauce, frozen meal	124000	10700	8480	5180
+2707117	Turkey with vegetable, stuffing, diet frozen meal	96000	10700	9300	1820
+2707118	Turkey with gravy, dressing, potatoes, vegetable, frozen meal	128000	16300	6970	3890
+2707119	Fish in lemon-butter sauce with starch item, vegetable, frozen meal	101000	11000	5460	3780
+2707120	Shrimp and vegetables in sauce with noodles, diet frozen meal	91000	13400	5290	1720
+2707121	Meat loaf dinner, NFS, frozen meal	134000	10100	6660	7400
+2707122	Meat loaf with potatoes, vegetable, frozen meal	134000	10100	6660	7400
+2707123	Soup, meatball	52000	5530	2650	2170
+2707124	Soup, pho, with meat	77000	5600	5810	3330
+2707125	Soup, pho, no meat	37000	5900	1420	930
+2707126	Soup, pepperpot	91000	6790	3060	5750
+2707127	Soup, beef, canned	37000	4860	1940	1170
+2707128	Soup, sopa or caldo de res	71000	4040	5910	3400
+2707129	Soup, pozole	43000	4590	3380	1230
+2707130	Soup, Italian wedding	66000	7380	3570	2400
+2707131	Soup, pork or ham	48000	4040	3140	2170
+2707132	Soup, broth	6000	240	890	220
+2707133	Soup, chicken, canned	33000	4860	2020	720
+2707134	Soup, chicken	40000	4040	3440	1140
+2707135	Soup, sopa or caldo de pollo	55000	4040	6230	1580
+2707136	Soup, hot and sour	39000	4350	2580	1210
+2707137	Soup, cream of chicken	91000	6790	4000	5420
+2707138	Soup, Manhattan clam chowder	35000	5260	2480	510
+2707139	Soup, New England clam chowder	93000	9250	3120	4800
+2707140	Soup, bisque	75000	5900	2280	4810
+2707141	Lobster gumbo	59000	4630	6190	1780
+2707142	Shrimp gumbo	61000	4630	6520	1890
+2707143	Soup, fish or shrimp	30000	4040	2580	470
+2707193	Egg foo yung, NFS	125000	5200	11700	6160
+2707194	Chicken egg foo yung	137000	4780	12800	7380
+2707195	Pork egg foo yung	149000	4780	13300	8250
+2707196	Shrimp egg foo yung	125000	5200	11700	6160
+2707197	Beef egg foo yung	147000	4780	13800	8080
+2707280	Egg salad sandwich on white	260000	17100	9980	16600
+2707281	Egg salad sandwich on wheat	259000	15800	10600	16800
+2707282	Soup, egg drop	27000	4290	1160	610
+2707307	Egg sandwich on white bread	228000	26100	10500	9050
+2707308	Egg sandwich on white bread, with cheese	248000	22800	12000	12000
+2707309	Egg sandwich on white bread, with meat	267000	19400	12100	15600
+2707310	Egg sandwich on white bread, with meat and cheese	278000	17700	13100	17200
+2707311	Egg sandwich on wheat bread	226000	24100	11500	9250
+2707312	Egg sandwich on wheat bread, with cheese	246000	21200	12900	12200
+2707313	Egg sandwich on wheat bread, with meat	266000	18000	12900	15800
+2707314	Egg sandwich on wheat bread, with meat and cheese	277000	16500	13800	17300
+2707315	Egg sandwich on English muffin	230000	20600	11700	11200
+2707316	Egg sandwich on English muffin, with sausage	264000	16000	12900	16500
+2707317	Egg sandwich on English muffin, with bacon	255000	18600	14100	13700
+2707318	Egg sandwich on English muffin, with ham	222000	19300	12200	10700
+2707319	Egg sandwich on croissant	309000	21400	11400	19700
+2707320	Egg sandwich on croissant, with sausage	325000	16600	12700	23000
+2707321	Egg sandwich on croissant, with bacon	326000	19300	13800	21300
+2707322	Egg sandwich on croissant, with ham	284000	18800	12300	17800
+2707323	Egg sandwich on biscuit	298000	21600	10700	18800
+2707324	Egg sandwich on biscuit, with sausage	310000	18600	11000	21400
+2707325	Egg sandwich on biscuit, with sausage and cheese	316000	17000	12000	22100
+2707326	Egg sandwich on biscuit, with bacon	309000	21800	11900	19200
+2707327	Egg sandwich on biscuit, with bacon and cheese	315000	19600	13000	20400
+2707328	Egg sandwich on bagel	251000	31800	12000	8430
+2707329	Egg sandwich on bagel, with sausage	274000	26200	12800	13100
+2707330	Egg sandwich on bagel, with bacon	268000	29400	13700	10500
+2707331	Egg sandwich on bagel, with ham	238000	28900	12600	8040
+2707332	Egg sandwich on griddle/pancake	242000	22800	8320	13200
+2707333	Egg sandwich on griddle/pancake, with meat	287000	15600	11700	19800
+2707334	Egg white sandwich	166000	24100	9410	3620
+2707335	Egg white sandwich, with cheese	196000	21200	11100	7450
+2707336	Egg white sandwich, with meat	195000	17000	12800	8430
+2707337	Bacon biscuit sandwich	382000	29300	13700	23200
+2707338	Ham biscuit sandwich	322000	28200	11600	18100
+2707339	Sausage biscuit sandwich	372000	27200	10700	24500
+2707340	Sausage biscuit sandwich, with cheese	370000	23700	12200	25100
+2707341	Sausage English muffin sandwich	300000	22800	13500	17200
+2707342	Sausage griddle/pancake sandwich	278000	17000	10500	18700
+2707343	Egg burrito	249000	20100	10900	13700
+2707344	Egg burrito, with sausage	257000	18900	11300	15000
+2707345	Egg burrito, with bacon	260000	19100	12100	14800
+2707346	Egg burrito, with ham	242000	19100	11300	13200
+2707395	Black bean salad	94000	12600	3080	3850
+2707408	Falafel	514000	29000	8280	41200
+2707409	Bean cake	414000	49900	5800	21400
+2707411	Chili, vegetarian	119000	18900	6280	2420
+2707430	Sambar, vegetable stew	86000	11800	4330	2710
+2707431	Lentil curry	111000	12300	3680	5650
+2707432	Lentil curry with rice	118000	18600	3280	3500
+2707453	Soup, bean	67000	11600	3760	760
+2707454	Soup, bean, canned	47000	8100	2440	680
+2707455	Soup, miso or tofu	24000	2300	2210	850
+2707456	Soup, bean, canned, reduced sodium	47000	8120	2450	680
+2707457	Soup, bean, with meat	84000	10000	5880	2350
+2707458	Soup, split pea, with meat	80000	9100	5570	2420
+2707459	Soup, split pea	61000	10600	3550	700
+2707460	Soup, lentil, canned	43000	7220	2480	640
+2707461	Soup, lentil, canned, reduced sodium	43000	7230	2490	640
+2707462	Soup, lentil	60000	10200	3820	690
+2707463	Soup, lentil, with meat	78000	8760	5940	2300
+2707464	Soup, mulligatawany	48000	7000	1680	1670
+2707474	Swiss steak, with gravy, meatless	180000	14100	12700	8090
+2707475	Pot pie, no meat	242000	28000	5440	12200
+2707476	Tofu and vegetables including carrots, broccoli, and/or dark-green leafy; no potatoes, with soy-based sauce	92000	4680	4110	6710
+2707477	Tofu and vegetables excluding carrots, broccoli, and dark-green leafy; no potatoes, with soy-based sauce	93000	4400	4210	6940
+2707479	Vegetarian stew	33000	3120	670	2150
+2707480	Vegetarian stroganoff	167000	11800	7690	10000
+2707481	Veggie burger, on bun	224000	30800	13000	5200
+2707482	Veggie burger, on bun, with cheese	243000	27200	14000	8430
+2707483	Falafel sandwich	265000	27000	6220	14800
+2707547	Soup, peanut	88000	8360	3240	5290
+2707549	Peanut butter sandwich, NFS	382000	39800	13900	20200
+2707550	Peanut butter sandwich, with regular peanut butter, on white bread	382000	39800	13900	20200
+2707551	Peanut butter sandwich, with regular peanut butter, on wheat bread	380000	37400	15200	20500
+2707552	Peanut butter sandwich, with reduced fat peanut butter, on white bread	355000	44500	15200	14200
+2707553	Peanut butter sandwich, with reduced fat peanut butter, on wheat bread	353000	42000	16400	14400
+2707554	Peanut butter and jelly sandwich, NFS	361000	45200	11400	16600
+2707555	Peanut butter and jelly sandwich, with regular peanut butter, regular jelly, on white bread	361000	45200	11400	16600
+2707556	Peanut butter and jelly sandwich, with regular peanut butter, regular jelly, on wheat bread	360000	43200	12500	16800
+2707557	Peanut butter and jelly sandwich, with reduced fat peanut butter, on white bread	339000	49000	12500	11600
+2707558	Peanut butter and jelly sandwich, with reduced fat peanut butter, on wheat bread	337000	47000	13500	11800
+2707559	Peanut butter and jelly sandwich, with regular peanut butter, reduced sugar jelly, on white bread	341000	39400	11400	16600
+2707560	Peanut butter and jelly sandwich, with regular peanut butter, reduced sugar jelly, on wheat bread	339000	37400	12400	16800
+2707561	Peanut butter and jelly sandwich, frozen commercial product without crusts	361000	45200	11400	16600
+2707562	Almond butter sandwich, on white bread	397000	39400	13300	20700
+2707563	Almond butter sandwich, on wheat bread	395000	37000	14600	20900
+2707564	Almond butter and jelly sandwich, on white bread	374000	44900	11000	17000
+2707565	Almond butter and jelly sandwich, on wheat bread	372000	42900	12000	17200
+2707566	Nutella sandwich on white bread	362000	53800	8030	12700
+2707567	Nutella sandwich on wheat bread	359000	51300	9320	12900
+2707652	Bruschetta	171000	21300	4290	7610
+2707687	Bread stuffing	177000	21700	3140	8510
+2707688	Bread stuffing made with egg	192000	17800	3310	11900
+2707812	Cornbread stuffing	179000	21900	2900	8800
+2708345	Cake made with glutinous rice	279000	53600	2490	6510
+2708346	Idli	128000	25000	6360	350
+2708348	Cake made with glutinous rice and dried beans	185000	36100	7760	600
+2708505	Chilaquiles	195000	14900	10600	10700
+2708506	Frito pie	328000	26300	9960	21000
+2708507	Mexican pizza	249000	15300	15500	13900
+2708508	Taco or tostada salad with meat	179000	16500	7450	9320
+2708509	Taco or tostada salad with chicken	167000	16300	7830	8020
+2708510	Taco or tostada salad, meatless	163000	19300	5280	7360
+2708511	Taco or tostada salad with meat and sour cream	181000	15100	6910	10400
+2708512	Taco or tostada salad with chicken and sour cream	171000	15000	7240	9260
+2708513	Taco or tostada salad, meatless with sour cream	167000	17600	5000	8700
+2708514	Taco, NFS	246000	15600	15300	13600
+2708515	Taco, corn tortilla, beef, cheese	249000	15300	15500	13900
+2708516	Taco, corn tortilla, beef, with beans, cheese	212000	19100	10600	10600
+2708517	Taco, corn tortilla, pork, cheese	251000	15300	14800	14500
+2708518	Taco, corn tortilla, pork, with beans, cheese	214000	19100	10300	10900
+2708519	Taco, corn tortilla, chicken, cheese	211000	15300	16200	9600
+2708520	Taco, corn tortilla, chicken, with beans, cheese	193000	19100	11000	8440
+2708521	Taco, corn tortilla, with beans, cheese	176000	23000	5800	7280
+2708522	Taco, flour tortilla, beef, cheese	257000	18900	16700	12300
+2708523	Taco, flour tortilla, beef, with beans, cheese	221000	22700	11800	8920
+2708524	Taco, flour tortilla, pork, cheese	260000	18900	16100	12800
+2708525	Taco, flour tortilla, pork, with beans, cheese	222000	22700	11500	9200
+2708526	Taco, flour tortilla, chicken, cheese	220000	18900	17500	7910
+2708527	Taco, flour tortilla, chicken, with beans, cheese	202000	22700	12200	6740
+2708528	Taco, flour tortilla, with beans, cheese	184000	26600	6990	5570
+2708529	Taco, fish	275000	23000	11600	15300
+2708530	Taco, meat, no cheese	243000	15900	15200	13200
+2708531	Taco, meat, with beans, no cheese	205000	20000	10100	9680
+2708532	Taco, with beans, no cheese	167000	24000	5000	6180
+2708533	Taco, cheese only	275000	27800	12200	13400
+2708534	Burrito, NFS	219000	23900	11100	8540
+2708535	Burrito, beef, cheese	267000	28300	13300	10700
+2708536	Burrito, beef, with rice, cheese	231000	28200	10400	8030
+2708537	Burrito, beef, with beans, cheese	219000	23900	11100	8540
+2708538	Burrito, beef, with beans and rice, cheese	225000	26000	10800	8290
+2708539	Burrito, pork, cheese	268000	28300	12900	11000
+2708540	Burrito, pork, with rice, cheese	232000	28200	10200	8260
+2708541	Burrito, pork, with beans, cheese	220000	23900	10800	8780
+2708542	Burrito, pork, with beans and rice, cheese	226000	26000	10500	8520
+2708543	Burrito, chicken, cheese	244000	28300	13700	8060
+2708544	Burrito, chicken, with rice, cheese	215000	28200	10800	6200
+2708545	Burrito, chicken, with beans, cheese	203000	23900	11400	6710
+2708546	Burrito, chicken, with beans and rice, cheese	209000	26000	11100	6450
+2708547	Burrito, with beans, no cheese	188000	30800	7410	3950
+2708548	Burrito, with beans, cheese	196000	29500	8100	5160
+2708549	Burrito, with beans and rice, cheese	202000	32200	6890	4870
+2708550	Burrito, meat, no cheese	262000	29600	12800	9750
+2708551	Burrito, meat, with rice, no cheese	224000	29600	9840	6910
+2708552	Burrito, meat, with beans, no cheese	211000	25000	10600	7450
+2708553	Burrito, meat, with beans and rice, no cheese	218000	27300	10200	7180
+2708554	Burrito, cheese only	328000	30600	13700	16500
+2708555	Burrito bowl, NFS	145000	10600	13000	5440
+2708556	Burrito bowl, beef or pork	213000	270	20000	14200
+2708557	Burrito bowl, beef or pork, with rice	181000	14200	11900	8050
+2708558	Burrito bowl, beef or pork, with beans	161000	6940	13100	8910
+2708559	Burrito bowl, beef or pork, with beans and rice	171000	10600	12500	8480
+2708560	Burrito bowl, chicken	161000	270	21000	8110
+2708561	Burrito bowl, chicken, with rice	155000	14200	12500	5000
+2708562	Burrito bowl, chicken, with beans	135000	6940	13600	5870
+2708563	Burrito bowl, chicken, with beans and rice	145000	10600	13000	5440
+2708564	Burrito bowl, with beans	129000	17300	8040	3420
+2708565	Enchilada, NFS	178000	14600	10000	9020
+2708566	Enchilada, beef	191000	14600	9760	10500
+2708567	Enchilada, pork	192000	14600	9540	10700
+2708568	Enchilada, chicken	178000	14600	10000	9020
+2708569	Enchilada, no meat	165000	17300	6370	8200
+2708570	Tamale, NFS	174000	15800	7380	9040
+2708571	Tamale, beef	174000	15800	7380	9040
+2708572	Tamale, pork	174000	15800	7380	9040
+2708573	Tamale, chicken	174000	15800	7380	9040
+2708574	Tamale, no meat	186000	26700	3480	7210
+2708575	Tamale casserole with meat	174000	15800	7380	9040
+2708576	Nachos, NFS	265000	23800	7600	15800
+2708577	Nachos, cheese only	266000	27800	4460	15700
+2708578	Nachos, beef or pork	265000	19900	10700	16000
+2708579	Nachos, beef or pork, with beans	220000	18300	9280	12400
+2708580	Nachos, chicken	242000	19900	11200	13300
+2708581	Nachos, chicken, with beans	203000	18300	9620	10500
+2708582	Nachos, with beans	210000	23300	4620	11400
+2708583	Gordita, cheese only	324000	22400	10600	21600
+2708584	Gordita, with beans	207000	20200	5830	11800
+2708585	Gordita, meat	296000	13100	17000	19400
+2708586	Gordita, meat, with beans	252000	16600	11400	15600
+2708587	Chimichanga, meat	324000	25800	12100	18800
+2708588	Chimichanga, with beans	260000	26800	7360	13800
+2708589	Chimichanga, chicken	304000	25800	12500	16400
+2708590	Quesadilla, NFS	316000	28600	13400	16200
+2708591	Quesadilla, cheese only	316000	28600	13400	16200
+2708592	Quesadilla, beef or pork	305000	27300	14100	15100
+2708593	Quesadilla, chicken	287000	27300	14400	13000
+2708594	Quesadilla, with vegetables	253000	29200	8140	11300
+2708595	Quesadilla, beef or pork, with vegetables	279000	28200	11100	13200
+2708596	Quesadilla, chicken, with vegetables	270000	28200	11300	12100
+2708597	Quesadilla, egg	249000	20100	10900	13700
+2708598	Quesadilla, egg, with meat	249000	19100	11400	13900
+2708599	Taquito, cheese only	309000	32200	11200	15300
+2708600	Taquito, beef or pork	287000	31600	12200	12500
+2708601	Taquito, chicken	269000	31600	12500	10400
+2708602	Taquito, egg	281000	29200	9900	13600
+2708603	Fajita, NFS	219000	18000	11700	11000
+2708604	Fajita, chicken	206000	18000	11300	9800
+2708605	Fajita, beef or pork	231000	18000	12100	12200
+2708606	Fajita, shrimp	189000	18400	8330	8920
+2708607	Fajita, vegetable	166000	20400	3220	7840
+2708608	Pupusa, cheese only	256000	22400	11700	13200
+2708609	Pupusa, with beans	229000	31500	5590	9010
+2708610	Pupusa, meat	232000	23000	11500	10400
+2708611	Pupusa, meat, with beans	230000	27300	8550	9720
+2708612	Pizza, cheese, from frozen, thin crust	263000	28800	11900	11100
+2708613	Pizza, cheese, from frozen, thick crust	268000	29000	10400	12300
+2708614	Pizza, cheese, from restaurant or fast food, NS as to type of crust	266000	33300	11400	9690
+2708615	Pizza, cheese, from restaurant or fast food, thin crust	266000	33300	11400	9690
+2708616	Pizza, cheese, from restaurant or fast food, medium crust	266000	33300	11400	9690
+2708617	Pizza, cheese, from restaurant or fast food, thick crust	271000	33200	10800	10500
+2708618	Pizza, cheese, stuffed crust	274000	30000	12200	11600
+2708619	Pizza, cheese, from school lunch, medium crust	250000	29700	13700	8590
+2708620	Pizza, cheese, from school lunch, thin crust	247000	31300	12700	7910
+2708621	Pizza, cheese, from school lunch, thick crust	254000	28100	14600	9270
+2708622	Pizza, extra cheese, thin crust	268000	31700	12100	10300
+2708623	Pizza, extra cheese, thick crust	272000	31800	11400	11000
+2708624	Pizza, cheese, with vegetables, from frozen, thin crust	240000	26500	9240	10800
+2708625	Pizza, cheese with vegetables, from frozen, thick crust	253000	27700	9760	11500
+2708626	Pizza, cheese, with vegetables, from restaurant or fast food, thin crust	234000	29900	9960	8370
+2708627	Pizza, cheese, with vegetables, from restaurant or fast food, medium crust	242000	30700	10300	8690
+2708628	Pizza, cheese, with vegetables, from restaurant or fast food, thick crust	245000	30400	9740	9390
+2708629	Pizza with cheese and extra vegetables, thin crust	208000	26000	8680	7800
+2708630	Pizza with cheese and extra vegetables, medium crust	221000	27600	9290	8220
+2708631	Pizza with cheese and extra vegetables, thick crust	240000	29400	9510	9460
+2708632	Pizza, cheese, with fruit, thin crust	230000	30000	9510	8060
+2708633	Pizza, cheese, with fruit, medium crust	239000	30800	9960	8450
+2708634	Pizza, cheese, with fruit, thick crust	246000	30900	9570	9300
+2708635	Pizza with pepperoni, from frozen, thin crust	274000	27500	12200	12700
+2708636	Pizza with pepperoni, from frozen, medium crust	275000	27800	11500	13100
+2708637	Pizza with pepperoni, from frozen, thick crust	276000	28100	10700	13400
+2708638	Pizza with pepperoni, from restaurant or fast food, NS as to type of crust	282000	32000	11700	11900
+2708639	Pizza with pepperoni, from restaurant or fast food, thin crust	282000	32000	11700	11900
+2708640	Pizza with pepperoni, from restaurant or fast food,  medium crust	282000	32000	11700	11900
+2708641	Pizza with pepperoni, from restaurant or fast food, thick crust	287000	31800	11500	12600
+2708642	Pizza with pepperoni, stuffed crust	296000	27200	12900	15000
+2708643	Pizza with pepperoni, from school lunch, thin crust	254000	31200	12800	8620
+2708644	Pizza, with pepperoni, from school lunch, medium crust	256000	29800	13600	9220
+2708645	Pizza with pepperoni, from school lunch, thick crust	259000	28300	14400	9820
+2708646	Pizza with meat other than pepperoni, from frozen, thin crust	267000	27000	12300	12100
+2708647	Pizza with meat other than pepperoni, from frozen, medium crust	269000	27300	11600	12500
+2708648	Pizza with meat other than pepperoni, from frozen, thick crust	270000	27700	10800	13000
+2708649	Pizza with meat other than pepperoni, from restaurant or fast food, NS as to type of crust	280000	30600	11500	12400
+2708650	Pizza with meat other than pepperoni, from restaurant or fast food, thin crust	280000	30600	11500	12400
+2708651	Pizza with meat other than pepperoni, from restaurant or fast food, medium crust	280000	30600	11500	12400
+2708652	Pizza with meat other than pepperoni, from restaurant or fast food, thick crust	282000	30400	11100	12900
+2708653	Pizza, with meat other than pepperoni, stuffed crust	278000	27300	12800	13000
+2708654	Pizza, with meat other than pepperoni, from school lunch, medium crust	254000	31400	12900	8450
+2708655	Pizza, with meat other than pepperoni, from school lunch, thin crust	250000	32200	12600	7830
+2708656	Pizza, with meat other than pepperoni, from school lunch, thick crust	257000	30600	13300	9070
+2708657	Pizza with extra meat, thin crust	277000	24200	14700	13400
+2708658	Pizza with extra meat, medium crust	274000	26600	13800	12400
+2708659	Pizza with extra meat, thick crust	278000	26600	13300	13000
+2708660	Pizza with meat and vegetables, from frozen, thin crust	276000	25100	11300	14400
+2708661	Pizza with meat and vegetables, from frozen, medium crust	276000	25100	11300	14400
+2708662	Pizza with meat and vegetables, from frozen, thick crust	276000	25100	11300	14400
+2708663	Pizza with meat and vegetables, from restaurant or fast food, thin crust	241000	26600	11600	9870
+2708664	Pizza with meat and vegetables, from restaurant or fast food, medium crust	248000	28400	11500	9830
+2708665	Pizza with meat and vegetables, from restaurant or fast food, thick crust	259000	30100	10900	10500
+2708666	Pizza with extra meat and extra vegetables, thin crust	222000	23700	11400	9160
+2708667	Pizza with extra meat and extra vegetables, thick crust	239000	26400	11000	9970
+2708668	Pizza with extra meat and extra vegetables, medium crust	233000	26000	11400	9290
+2708669	Pizza with meat and fruit, thin crust	227000	27000	10900	8340
+2708670	Pizza with meat and fruit, medium crust	234000	28200	11000	8590
+2708671	Pizza with meat and fruit, thick crust	245000	29100	10600	9530
+2708672	Pizza with beans and vegetables, thin crust	203000	26900	9290	6630
+2708673	Pizza with beans and vegetables, thick crust	225000	28600	9460	8180
+2708674	Pizza, no cheese, thin crust	276000	31000	7460	13700
+2708675	Pizza, no cheese, thick crust	293000	38300	7580	12300
+2708676	White pizza, cheese, thin crust	285000	27600	12400	13700
+2708677	White pizza, cheese, thick crust	280000	31800	11800	11400
+2708678	White pizza, cheese, with vegetables, thin crust	241000	23600	10100	11700
+2708679	White pizza, cheese, with vegetables, thick crust	244000	27800	10000	10100
+2708680	White pizza, cheese, with meat, thin crust	304000	22800	13600	17400
+2708681	White pizza, cheese, with meat, thick crust	296000	27200	12800	14800
+2708682	White pizza, cheese, with meat and vegetables, thin crust	272000	21100	12100	15300
+2708683	White pizza, cheese, with meat and vegetables, thick crust	270000	25300	11700	13300
+2708684	Calzone, with cheese, meatless	389000	29500	17600	22500
+2708685	Calzone, with meat and cheese	343000	31300	14800	17700
+2708686	Pizza rolls	345000	53400	9190	10500
+2708687	Pizza, cheese, whole wheat thin crust	267000	28600	11800	12400
+2708688	Pizza, cheese, whole wheat thick crust	265000	33000	11400	10400
+2708689	Pizza, with meat, whole wheat thin crust	289000	23600	13000	16400
+2708690	Pizza, with meat, whole wheat thick crust	284000	28100	12500	14000
+2708691	Pizza, cheese and vegetables, whole wheat thin crust	226000	24400	9610	10600
+2708692	Pizza, cheese and vegetables, whole wheat thick crust	231000	28700	9670	9290
+2708693	Pizza, cheese, gluten-free thin crust	264000	26500	8730	13600
+2708694	Pizza, cheese, gluten-free thick crust	261000	30500	7810	11900
+2708695	Pizza, with meat, gluten-free thin crust	287000	21900	10600	17400
+2708696	Pizza, with meat, gluten-free thick crust	280000	26100	9480	15200
+2708697	Pizza, cheese and vegetables, gluten-free thin crust	223000	22700	7180	11600
+2708698	Pizza, cheese and vegetables, gluten-free thick crust	228000	26700	6680	10500
+2708699	Breakfast pizza with egg	292000	25600	14000	14500
+2708700	Egg roll, meatless	270000	30000	5620	14100
+2708701	Egg roll, with shrimp	258000	27100	6680	13600
+2708702	Egg roll, with beef and/or pork	272000	27000	7580	14700
+2708703	Egg roll, with chicken or turkey	266000	27000	7590	14100
+2708704	Roll with meat and/or shrimp, vegetables and rice paper, not fried	112000	17200	5650	2650
+2708705	Wonton, dumpling or pot sticker, fried	192000	14000	8760	11100
+2708706	Wonton, dumpling or pot sticker, fried, no meat	192000	14000	8760	11100
+2708707	Puffs, fried, crab meat and cream cheese filled	314000	35100	9400	15100
+2708708	Wonton, dumpling or pot sticker, steamed	113000	11100	6900	4600
+2708709	Empanada, NFS	291000	29900	7190	16000
+2708710	Empanada, no meat	265000	31500	5750	13200
+2708711	Empanada, beef	333000	27400	12100	19200
+2708712	Empanada, beef, with vegetables	291000	29900	7190	16000
+2708713	Empanada, chicken	309000	27400	12600	16500
+2708714	Empanada, chicken, with vegetables	283000	29900	7350	15100
+2708716	Kibby, Puerto Rican style	168000	18000	8760	7200
+2708717	Bacalaitos fritos	281000	36100	14400	8630
+2708718	Hayacas, Puerto Rican style	157000	9370	5820	10800
+2708719	Crepe, with meat	173000	7730	12900	10100
+2708720	Pierogi	195000	29600	5260	6140
+2708721	Gnocchi, cheese	178000	9380	8510	12000
+2708722	Gnocchi, potato	135000	17200	2440	6330
+2708723	Knish	345000	31900	10500	19700
+2708724	Bao bun	273000	39800	11200	7580
+2708725	Bao bun, no meat	268000	54300	6730	2940
+2708727	Pastry, egg and cheese filled	349000	43800	8380	15700
+2708728	Pastry, meat / poultry-filled	341000	30900	11500	19200
+2708729	Spanakopita	212000	10400	8270	15200
+2708730	Samosa	310000	33200	5140	17500
+2708731	Quiche with meat, poultry or fish	387000	12100	15500	30600
+2708732	Spinach quiche, meatless	299000	11700	10300	23500
+2708733	Cheese quiche, meatless	365000	13700	11900	29200
+2708734	Turnover or hot pocket, NFS	260000	27900	10300	11900
+2708735	Turnover or hot pocket, meatless	198000	27000	5070	7780
+2708736	Turnover or hot pocket, beef	233000	24500	10400	10200
+2708737	Turnover or hot pocket, ham	256000	27800	9320	11800
+2708738	Turnover or hot pocket, pizza pocket, meat	260000	27900	10300	11900
+2708739	Turnover or hot pocket, pizza pocket	244000	29700	9660	9620
+2708740	Turnover or hot pocket, chicken	215000	24500	10700	8210
+2708741	Turnover, seafood	207000	24600	9390	7910
+2708742	Turnover or lean pocket	208000	24400	10600	7500
+2708743	Turnover or breakfast pocket, egg	265000	30900	10000	11300
+2708744	Biscuit with gravy	224000	17000	6200	14700
+2708745	Chicken cornbread	167000	9380	13800	8210
+2708746	Cornmeal dressing with chicken or turkey and vegetables	237000	19300	7600	14400
+2708747	Dressing with oysters	189000	18400	4950	10800
+2708748	Dressing with chicken or turkey and vegetables	217000	21000	8200	11200
+2708749	Dressing with meat and vegetables	243000	20400	7940	14600
+2708750	Lasagna with meat	139000	16200	7450	4970
+2708751	Lasagna with meat, canned	97000	13300	3240	3410
+2708752	Lasagna with meat, from restaurant	185000	11400	10800	10700
+2708753	Lasagna with meat, home recipe	206000	13100	13600	10900
+2708754	Lasagna with meat, frozen	124000	14400	6630	4420
+2708755	Lasagna with meat and spinach	207000	13800	13300	10800
+2708756	Lasagna with chicken or turkey	205000	14000	13700	10400
+2708757	Lasagna, with chicken or turkey, and spinach	201000	13800	13500	10100
+2708758	Lasagna, meatless	130000	13800	6540	5330
+2708759	Lasagna, meatless, with vegetables	188000	14500	11200	9380
+2708760	Ravioli, NS as to filling, no sauce	185000	19900	10300	6970
+2708761	Ravioli, NS as to filling, with tomato sauce	138000	14600	6920	5900
+2708762	Ravioli, NS as to filling, with cream sauce	169000	15200	8120	8380
+2708763	Ravioli, meat-filled, no sauce	190000	17700	12600	7420
+2708764	Ravioli, meat-filled, with tomato sauce or meat sauce	148000	14500	8740	6250
+2708765	Ravioli, meat-filled, with tomato sauce or meat sauce, canned	97000	13300	3240	3410
+2708766	Ravioli, meat-filled, with cream sauce	176000	13700	10200	8800
+2708767	Ravioli, cheese-filled, no sauce	173000	21700	7390	6250
+2708768	Ravioli, cheese-filled, with tomato sauce	98000	15200	3980	2300
+2708769	Ravioli, cheese-filled, with tomato sauce, canned	77000	13600	2480	1450
+2708770	Ravioli, cheese-filled, with meat sauce	137000	14300	6370	6140
+2708771	Ravioli, cheese-filled, with cream sauce	160000	16200	6060	7910
+2708772	Ravioli, cheese and spinach-filled, no sauce	150000	20800	6620	4510
+2708773	Ravioli, cheese and spinach-filled, with cream sauce	145000	15700	5560	6740
+2708774	Ravioli, cheese and spinach filled, with tomato sauce	117000	16800	5190	3370
+2708775	Manicotti, cheese-filled, no sauce	207000	20400	10400	9300
+2708776	Manicotti, cheese-filled, with tomato sauce, meatless	153000	16200	7630	6590
+2708777	Manicotti, cheese-filled, with meat sauce	160000	15100	8830	7280
+2708778	Manicotti, vegetable- and cheese-filled, with tomato sauce, meatless	135000	15900	6430	5180
+2708779	Stuffed shells, cheese-filled, no sauce	205000	22200	9930	8510
+2708780	Stuffed shells, cheese-filled, with tomato sauce, meatless	146000	16900	7000	5760
+2708781	Stuffed shells, cheese-filled, with meat sauce	158000	16600	8460	6540
+2708782	Stuffed shells, cheese- and spinach- filled, no sauce	187000	22400	9560	6630
+2708783	Stuffed shells, with chicken, with tomato sauce	136000	16300	10800	3360
+2708784	Stuffed shells, with fish and/or shellfish, with tomato sauce	116000	16100	8850	1940
+2708785	Tortellini, meat-filled, with tomato sauce	134000	15800	6620	4920
+2708786	Tortellini, meat-filled, with tomato sauce, canned	89000	15800	3240	1630
+2708787	Tortellini, cheese-filled, meatless, with tomato sauce	149000	23000	6180	3650
+2708788	Tortellini, cheese-filled, meatless, with tomato sauce, canned	91000	16000	3480	1500
+2708789	Tortellini, cheese-filled, meatless, with vinaigrette dressing	193000	18800	6230	10400
+2708790	Tortellini, meat-filled, no sauce	190000	18000	12300	7510
+2708791	Tortellini, cheese-filled, with cream sauce	153000	16700	5820	6990
+2708792	Tortellini, cheese-filled, no sauce	236000	36200	10400	5560
+2708793	Tortellini, spinach-filled, with tomato sauce	121000	16100	4490	4360
+2708794	Tortellini, spinach-filled, no sauce	188000	21400	8940	7400
+2708795	Cannelloni, cheese- and spinach-filled, no sauce	157000	18400	6310	6510
+2708796	Chow fun noodles with meat and vegetables	102000	11500	7090	2740
+2708797	Chow fun noodles with vegetables, meatless	74000	14500	1560	970
+2708798	Lo mein, NFS	121000	20200	4770	2350
+2708799	Lo mein, meatless	121000	20200	4770	2350
+2708800	Lo mein, with shrimp	121000	16200	8560	2210
+2708801	Lo mein, with pork	138000	16200	9480	3790
+2708802	Lo mein, with beef	129000	16200	9730	2770
+2708803	Lo mein, with chicken	130000	16200	9150	3150
+2708804	Pad Thai, NFS	154000	14400	8130	7500
+2708805	Pad Thai, meatless	165000	16300	5790	9200
+2708806	Pad Thai with chicken	154000	14400	8130	7500
+2708807	Pad Thai with seafood	147000	15000	6840	6820
+2708808	Pad Thai with meat	160000	14700	8180	7920
+2708809	Adobo, with noodles	172000	8140	16900	7660
+2708810	Macaroni with tuna, Puerto Rican style	147000	18100	7710	4740
+2708811	Macaroni or noodles with cheese	223000	23100	8680	10500
+2708812	Macaroni or noodles with cheese, from restaurant	151000	18800	5420	6060
+2708813	Macaroni or noodles with cheese, made from packaged mix	179000	22200	4640	8040
+2708814	Macaroni or noodles with cheese, canned	82000	11500	3380	2460
+2708815	Macaroni or noodles with cheese, Easy Mac type	110000	20100	3260	1860
+2708816	Macaroni or noodles with cheese, made from reduced fat packaged mix	131000	17300	4570	4820
+2708817	Macaroni or noodles with cheese and tuna	164000	18200	7590	6790
+2708818	Macaroni or noodles with cheese and meat	210000	15100	11800	11200
+2708819	Macaroni or noodles with cheese and meat, prepared from Hamburger Helper mix	144000	10300	8240	7590
+2708820	Macaroni or noodles with cheese and tomato	148000	18700	3940	6530
+2708821	Macaroni or noodles with cheese and frankfurters or hot dogs	209000	18700	6170	12200
+2708822	Macaroni or noodles with cheese and egg	185000	19000	5910	9520
+2708823	Macaroni or noodles with cheese and chicken or turkey	178000	14800	12500	7610
+2708824	Macaroni or noodles with cheese, whole grain	219000	22700	8770	10900
+2708825	Pasta with tomato-based sauce, cheese and meat	147000	13300	7610	7100
+2708826	Pasta with tomato-based sauce and cheese	119000	15000	3740	4830
+2708827	Pasta with vegetables, no sauce or dressing	144000	23100	4460	3540
+2708828	Pasta with sauce, NFS	125000	19200	5860	2580
+2708829	Pasta with sauce, meatless, school lunch	102000	19400	3780	1600
+2708830	Pasta with tomato-based sauce, restaurant	160000	18400	3410	7970
+2708831	Pasta with tomato-based sauce, home recipe	106000	19900	3690	1200
+2708832	Pasta with tomato-based sauce, ready-to-heat	120000	19400	3610	2980
+2708833	Pasta with tomato-based sauce, and added vegetables, restaurant	158000	18100	3460	7840
+2708834	Pasta with tomato-based sauce, and added vegetables, home recipe	104000	19600	3740	1060
+2708835	Pasta with tomato-based sauce, and added vegetables, ready-to-heat	118000	19200	3660	2850
+2708836	Pasta with sauce and meat, from school lunch	117000	17500	5950	3120
+2708837	Pasta with tomato-based sauce and meat, restaurant	178000	17700	5430	9250
+2708838	Pasta with tomato-based sauce and meat, home recipe	125000	19200	5860	2580
+2708839	Pasta with tomato-based sauce and meat, ready-to-heat	139000	18700	5740	4340
+2708840	Pasta with tomato-based sauce, meat, and added vegetables, restaurant	176000	17500	5470	9150
+2708841	Pasta with tomato-based sauce, meat, and added vegetables, home recipe	123000	18900	5910	2470
+2708842	Pasta with tomato-based sauce, meat, and added vegetables, ready-to-heat	137000	18500	5780	4230
+2708843	Pasta with tomato-based sauce and poultry, restaurant	171000	17700	5590	8470
+2708844	Pasta with tomato-based sauce and poultry, home recipe	118000	19200	6040	1740
+2708845	Pasta with tomato-based sauce and poultry, ready-to-heat	132000	18700	5910	3520
+2708846	Pasta with tomato-based sauce, poultry, and added vegetables, restaurant	169000	17500	5630	8370
+2708847	Pasta with tomato-based sauce, poultry, and added vegetables, home recipe	116000	18900	6080	1630
+2708848	Pasta with tomato-based sauce, poultry, and added vegetables, ready-to-heat	130000	18500	5950	3410
+2708849	Pasta with tomato-based sauce and seafood, restaurant	166000	18000	5160	7970
+2708850	Pasta with tomato-based sauce and seafood, home recipe	113000	19400	5580	1190
+2708851	Pasta with tomato-based sauce and seafood, ready-to-heat	127000	19000	5450	2980
+2708852	Pasta with tomato-based sauce, seafood, and added vegetables, restaurant	164000	17800	5200	7870
+2708853	Pasta with tomato-based sauce, seafood, and added vegetables, home recipe	111000	19200	5620	1090
+2708854	Pasta with tomato-based sauce, seafood, and added vegetables, ready-to-heat	125000	18800	5500	2870
+2708855	Pasta with cream sauce, restaurant	204000	15600	3720	14000
+2708856	Pasta with cream sauce, home recipe	154000	16800	4030	7700
+2708857	Pasta with cream sauce, ready-to-heat	167000	16500	3940	9350
+2708858	Pasta with cream sauce and added vegetables, restaurant	191000	16000	3700	12400
+2708859	Pasta with cream sauce and added vegetables, from home recipe	141000	17300	4000	6040
+2708860	Pasta with cream sauce and added vegetables, ready-to-heat	154000	16900	3920	7720
+2708861	Pasta with cream sauce and meat, restaurant	213000	15400	5670	14100
+2708862	Pasta with cream sauce and meat, home recipe	164000	16700	6140	7870
+2708863	Pasta with cream sauce and meat, ready-to-heat	177000	16300	6010	9510
+2708864	Pasta with cream sauce, meat, and added vegetables, restaurant	203000	15700	5650	12800
+2708865	Pasta with cream sauce, meat, and added vegetables, home recipe	153000	17000	6120	6520
+2708866	Pasta with cream sauce, meat, and added vegetables, ready-to-heat	166000	16700	5990	8190
+2708867	Pasta with cream sauce and poultry, restaurant	206000	15400	5830	13300
+2708868	Pasta with cream sauce and poultry, home recipe	157000	16700	6320	7030
+2708869	Pasta with cream sauce and poultry, ready-to-heat	170000	16300	6180	8690
+2708870	Pasta with cream sauce, poultry, and added vegetables, restaurant	196000	15700	5810	12100
+2708871	Pasta with cream sauce, poultry, and added vegetables, home recipe	146000	17000	6300	5680
+2708872	Pasta with cream sauce, poultry, and added vegetables, ready-to-heat	159000	16700	6160	7370
+2708873	Pasta with cream sauce and seafood, restaurant	202000	15700	5400	12800
+2708874	Pasta with cream sauce and seafood, home recipe	152000	17000	5860	6480
+2708875	Pasta with cream sauce and seafood, ready-to-heat	165000	16600	5730	8150
+2708876	Pasta with cream sauce, seafood, and added vegetables, restaurant	191000	16000	5380	11600
+2708877	Pasta with cream sauce, seafood, and added vegetables, home recipe	141000	17300	5830	5130
+2708878	Pasta with cream sauce, seafood, and added vegetables, ready-to-heat	154000	16900	5710	6830
+2708879	Pasta, whole grain, with tomato-based sauce, restaurant	156000	18000	3510	8340
+2708880	Pasta, whole grain, with tomato-based sauce, home recipe	102000	19500	3780	1600
+2708881	Pasta, whole grain, with tomato-based sauce, ready-to-heat	116000	19000	3700	3380
+2708882	Pasta, whole grain, with tomato-based sauce and added vegetables, restaurant	154000	17800	3560	8220
+2708883	Pasta, whole grain, with tomato-based sauce and added vegetables, home recipe	99000	19200	3840	1470
+2708884	Pasta, whole grain, with tomato-based sauce and added vegetables, ready-to-heat	114000	18800	3760	3250
+2708885	Pasta, whole grain, with tomato-based sauce and meat, restaurant	174000	17400	5520	9620
+2708886	Pasta, whole grain, with tomato-based sauce and meat, home recipe	121000	18700	5960	2980
+2708887	Pasta, whole grain, with tomato-based sauce and meat, ready-to-heat	134000	18300	5830	4730
+2708888	Pasta, whole grain, with tomato-based sauce, meat, and added vegetables, restaurant	172000	17100	5570	9520
+2708889	Pasta, whole grain, with tomato-based sauce, meat, and added vegetables, home recipe	119000	18500	6010	2880
+2708890	Pasta, whole grain, with tomato-based sauce, meat, and added vegetables, ready-to-heat	133000	18100	5880	4620
+2708891	Pasta, whole grain, with tomato-based sauce and poultry, restaurant	167000	17400	5680	8850
+2708892	Pasta, whole grain, with tomato-based sauce and poultry, home recipe	113000	18700	6140	2150
+2708893	Pasta, whole grain, with tomato-based sauce and poultry, ready-to-heat	127000	18300	6000	3910
+2708894	Pasta, whole grain, with tomato-based sauce, poultry, and added vegetables, restaurant	165000	17100	5720	8750
+2708895	Pasta, whole grain, with tomato-based sauce, poultry, and added vegetables, home recipe	111000	18500	6180	2040
+2708896	Pasta, whole grain, with tomato-based sauce, poultry, and added vegetables, ready-to-heat	125000	18100	6050	3800
+2708897	Pasta, whole grain, with tomato-based sauce and seafood, restaurant	162000	17600	5260	8340
+2708898	Pasta, whole grain, with tomato-based sauce and seafood, home recipe	108000	19000	5670	1600
+2708899	Pasta, whole grain, with tomato-based sauce and seafood, ready-to-heat	122000	18600	5550	3380
+2708900	Pasta, whole grain, with tomato-based sauce, seafood, and added vegetables, restaurant	160000	17400	5300	8240
+2708901	Pasta, whole grain, with tomato-based sauce, seafood, and added vegetables, home recipe	106000	18800	5720	1490
+2708902	Pasta, whole grain, with tomato-based sauce, seafood, and added vegetables, ready-to-heat	120000	18400	5590	3270
+2708903	Pasta, whole grain, with cream sauce, restaurant	200000	15200	3810	14300
+2708904	Pasta, whole grain, with cream sauce, home recipe	150000	16400	4130	8110
+2708905	Pasta, whole grain, with cream sauce, ready-to-heat	163000	16100	4040	9740
+2708906	Pasta, whole grain, with cream sauce, and added vegetables, restaurant	187000	15600	3790	12800
+2708907	Pasta, whole grain, with cream sauce, and added vegetables, home recipe	136000	16900	4100	6440
+2708908	Pasta, whole grain, with cream sauce, and added vegetables, ready-to-heat	149000	16500	4010	8120
+2708909	Pasta, whole grain, with cream sauce and meat, restaurant	209000	15000	5760	14500
+2708910	Pasta, whole grain, with cream sauce and meat, home recipe	160000	16300	6240	8270
+2708911	Pasta, whole grain, with cream sauce and meat, ready-to-heat	172000	15900	6110	9900
+2708912	Pasta, whole grain, with cream sauce, meat, and added vegetables, restaurant	199000	15400	5740	13200
+2708913	Pasta, whole grain, with cream sauce, meat, and added vegetables, home recipe	149000	16600	6220	6920
+2708914	Pasta, whole grain, with cream sauce, meat, and added vegetables, ready-to-heat	162000	16300	6090	8580
+2708915	Pasta, whole grain, with cream sauce and poultry, restaurant	202000	15000	5920	13700
+2708916	Pasta, whole grain, with cream sauce and poultry, home recipe	152000	16300	6420	7440
+2708917	Pasta, whole grain, with cream sauce and poultry, ready-to-heat	165000	15900	6280	9090
+2708918	Pasta, whole grain, with cream sauce, poultry, and added vegetables, restaurant	192000	15400	5900	12400
+2708919	Pasta, whole grain, with cream sauce, poultry, and added vegetables, home recipe	141000	16600	6390	6080
+2708920	Pasta, whole grain, with cream sauce, poultry, and added vegetables, ready-to-heat	154000	16300	6260	7760
+2708921	Pasta, whole grain, with cream sauce and seafood, restaurant	197000	15300	5500	13200
+2708922	Pasta, whole grain, with cream sauce and seafood, home recipe	147000	16600	5950	6890
+2708923	Pasta, whole grain, with cream sauce and seafood, ready-to-heat	160000	16200	5820	8550
+2708924	Pasta, whole grain, with cream sauce, seafood, and added vegetables, restaurant	187000	15600	5480	12000
+2708925	Pasta, whole grain, with cream sauce, seafood, and added vegetables, home recipe	136000	16900	5930	5540
+2708926	Pasta, whole grain, with cream sauce, seafood, and added vegetables, ready-to-heat	149000	16500	5800	7230
+2708927	Pasta with tomato-based sauce and beans or lentils	125000	20900	5230	2280
+2708928	Macaroni or noodles, creamed, with cheese	158000	22000	4720	5490
+2708929	Macaroni or noodles, creamed, with cheese and tuna	143000	17400	7850	4520
+2708930	Flavored pasta	87000	14400	2470	2210
+2708931	Yat Ga Mein with meat, fish, or poultry	134000	11200	10400	5570
+2708932	Macaroni or pasta salad, made with mayonnaise	221000	24600	4460	11500
+2708933	Macaroni or pasta salad, made with light mayonnaise	159000	25700	4320	4160
+2708934	Macaroni or pasta salad, made with mayonnaise-type salad dressing	160000	26600	4380	4010
+2708935	Macaroni or pasta salad, made with light mayonnaise-type salad dressing	159000	25700	4320	4160
+2708936	Macaroni or pasta salad, made with Italian dressing	133000	20900	3700	3720
+2708937	Macaroni or pasta salad, made with light Italian dressing	116000	20600	3680	2000
+2708938	Macaroni or pasta salad, made with creamy dressing	156000	20100	3800	6620
+2708939	Macaroni or pasta salad, made with light creamy dressing	123000	20200	3820	2920
+2708940	Macaroni or pasta salad, made with any type of fat free dressing	134000	26500	4250	1140
+2708941	Macaroni or pasta salad with egg	215000	22500	5180	11400
+2708942	Macaroni or pasta salad with tuna	200000	20900	6690	9900
+2708943	Macaroni or pasta salad with crab meat	201000	20900	6480	9900
+2708944	Macaroni or pasta salad with shrimp	203000	20900	6860	9990
+2708945	Macaroni or pasta salad with tuna and egg	197000	19400	7140	9960
+2708946	Macaroni or pasta salad with chicken	213000	20900	7820	10800
+2708947	Macaroni or pasta salad with cheese	246000	21800	6890	14400
+2708948	Macaroni or pasta salad with meat	211000	20800	7650	10600
+2708949	Noodle pudding	209000	31000	5940	7400
+2708950	Bibimbap, Korean	76000	8110	5500	2440
+2708951	Rice, fried, meatless	174000	32500	3840	3190
+2708952	Rice, fried, NFS	174000	32500	3840	3190
+2708953	Rice, fried, with chicken	173000	27600	7280	3660
+2708954	Rice, fried, with pork	179000	27600	7560	4160
+2708955	Rice, fried, with beef	178000	27600	7860	4060
+2708956	Rice, fried, with shrimp	166000	27800	6680	2970
+2708957	Dukboki or Tteokbokki, Korean	131000	19600	4110	4050
+2708958	Adobo, with rice	181000	8860	17700	7940
+2708959	Sushi, NFS	94000	18400	2920	670
+2708960	Sushi roll, avocado	93000	17600	1800	1470
+2708961	Sushi roll, California	94000	18400	2920	670
+2708962	Sushi roll, eel	116000	15300	5950	2980
+2708963	Sushi roll, salmon	103000	15300	6880	1280
+2708964	Sushi roll, shrimp	100000	15700	7010	550
+2708965	Sushi roll tuna	97000	15300	7400	260
+2708966	Sushi roll, vegetable	93000	17600	1800	1470
+2708967	Sushi, topped with crab	95000	18600	3850	280
+2708968	Sushi, topped with eel	126000	13400	7600	4160
+2708969	Sushi, topped with salmon	107000	13400	8920	1740
+2708970	Sushi, topped with shrimp	103000	13900	9100	700
+2708971	Sushi, topped with tuna	100000	13400	9660	290
+2708972	Sushi, topped with egg	119000	10200	7320	5230
+2708973	Seafood paella, Puerto Rican style	146000	15700	7590	5640
+2708974	Soupy rice with chicken, Puerto Rican style	151000	16500	12100	4040
+2708975	Soupy rice mixture with chicken and potatoes, Puerto Rican style	112000	12100	6340	4260
+2708976	Stewed rice, Puerto Rican style	224000	33400	3960	7800
+2708977	Rice with squid, Puerto Rican style	264000	29300	8870	11800
+2708978	Rice with vienna sausage, Puerto Rican style	269000	33500	6460	11600
+2708979	Rice with Spanish sausage, Puerto Rican style	289000	32400	8390	13600
+2708980	Rice with stewed beans, Puerto Rican style	138000	23000	3660	3230
+2708981	Congee, with meat, poultry, and/or seafood	58000	7000	4340	1280
+2708982	Congee, with meat, poultry, and/or seafood, and vegetables	48000	7440	2730	700
+2708983	Congee, with vegetables	38000	7880	1120	120
+2708984	Congee, with egg	60000	6910	3120	2060
+2708985	Biryani with vegetables	109000	17900	1930	3200
+2708986	Beans and rice, from fast food / restaurant	185000	24400	6290	6990
+2708987	Kidney beans and rice, from fast food / restaurant	179000	23200	5720	7070
+2708988	Black beans and rice, from fast food / restaurant	182000	23700	5820	7090
+2708989	Pinto beans and rice, from fast food / restaurant	188000	25000	5900	7150
+2708990	Beans and white rice	164000	25200	6500	4210
+2708991	Beans and rice, with tomatoes	137000	21900	4700	3460
+2708992	Beans and rice, with meat	162000	23500	7490	4240
+2708993	Kidney beans and white rice	158000	23900	5900	4290
+2708994	Black beans and white rice	160000	24400	6010	4320
+2708995	Pinto beans and white rice	167000	25800	6090	4380
+2708996	Rice, white, with corn, NS as to fat	134000	25200	2580	2500
+2708997	Rice, white, with corn, no added fat	117000	25800	2640	380
+2708998	Rice, white, with corn, fat added	134000	25200	2580	2500
+2708999	Rice, white, with peas, NS as to fat	133000	24000	3220	2420
+2709000	Rice, white, with peas, no added fat	116000	24600	3290	280
+2709001	Rice, white, with peas, fat added	133000	24000	3220	2420
+2709002	Rice, white, with carrots, NS as to fat	123000	22600	2160	2420
+2709003	Rice, white, with carrots, no added fat	106000	23100	2200	250
+2709004	Rice, white, with carrots, fat added	123000	22600	2160	2420
+2709005	Rice, white, with peas and carrots, NS as to fat	128000	23200	2690	2450
+2709006	Rice, white, with peas and carrots, no added fat	111000	23800	2750	300
+2709007	Rice, white, with peas and carrots, fat added	128000	23200	2690	2450
+2709008	Rice, white, with tomatoes and/or tomato-based sauce, NS as to fat	107000	19400	2000	2180
+2709009	Rice, white, with tomatoes and/or tomato-based sauce, no added fat	91000	19800	2040	270
+2709010	Rice, white, with tomatoes and/or tomato-based sauce, fat added	107000	19400	2000	2180
+2709011	Rice, white, with dark green vegetables, NS as to fat	125000	22200	2620	2450
+2709012	Rice, white, with dark green vegetables, no added fat	107000	22700	2670	300
+2709013	Rice, white, with dark green vegetables, fat added	125000	22200	2620	2450
+2709014	Rice, white, with carrots and tomatoes and/or tomato-based sauce, NS as to fat	114000	20900	2070	2290
+2709015	Rice, white, with carrots and tomatoes and/or tomato-based sauce, no added fat	98000	21300	2120	260
+2709016	Rice, white, with carrots and tomatoes and/or tomato-based sauce, fat added	114000	20900	2070	2290
+2709017	Rice, white, with dark green vegetables and tomatoes and/or tomato-based sauce, NS as to fat	115000	20800	2290	2320
+2709018	Rice, white, with dark green vegetables and tomatoes and/or tomato-based sauce, no added fat	99000	21200	2340	280
+2709019	Rice, white, with dark green vegetables and tomatoes and/or tomato-based sauce, fat added	115000	20800	2290	2320
+2709020	Rice, white, with carrots and dark green vegetables, NS as to fat	124000	22500	2380	2440
+2709021	Rice, white, with carrots and dark green vegetables, no added fat	107000	23000	2440	280
+2709022	Rice, white, with carrots and dark green vegetables, fat added	124000	22500	2380	2440
+2709023	Rice, white, with carrots, dark green vegetables, and tomatoes and/or tomato-based sauce, NS as to fat	115000	20800	2260	2280
+2709024	Rice, white, with carrots, dark green vegetables, and tomatoes and/or tomato-based sauce, no added fat	101000	21800	2300	270
+2709025	Rice, white, with carrots, dark green vegetables, and tomatoes and/or tomato-based sauce, fat added	118000	21400	2250	2350
+2709026	Rice, white, with other vegetables, NS as to fat	124000	22700	2300	2410
+2709027	Rice, white, with other vegetables, no added fat	107000	23200	2360	260
+2709028	Rice, white, with other vegetables, fat added	124000	22700	2300	2410
+2709029	Rice, white, with lentils, NS as to fat	150000	21400	5500	4830
+2709030	Rice, white, with lentils, fat added	150000	21400	5500	4830
+2709031	Rice, white, with lentils, no added fat	115000	22400	5760	330
+2709032	Rice, cooked with coconut milk	267000	26600	3570	17200
+2709033	Beans and brown rice	162000	24300	6400	4540
+2709034	Kidney beans and brown rice	155000	23000	5810	4630
+2709035	Black beans and brown rice	158000	23500	5910	4650
+2709036	Pinto beans and brown rice	164000	24900	6000	4710
+2709037	Rice, brown, with corn, NS as to fat	128000	23700	2640	2710
+2709038	Rice, brown, with corn, no added fat	113000	24100	2690	900
+2709039	Rice, brown, with corn, fat added	128000	23700	2640	2710
+2709040	Rice, brown, with peas, NS as to fat	127000	22600	3180	2640
+2709041	Rice, brown, with peas, no added fat	113000	23100	3240	820
+2709042	Rice, brown, with peas, fat added	127000	22600	3180	2640
+2709043	Rice, brown, with carrots, NS as to fat	119000	21400	2270	2630
+2709044	Rice, brown, with carrots, no added fat	104000	21800	2310	800
+2709045	Rice, brown, with carrots, fat added	119000	21400	2270	2630
+2709046	Rice, brown, with peas and carrots, NS as to fat	123000	22000	2730	2660
+2709047	Rice, brown, with peas and carrots, no added fat	109000	22400	2780	840
+2709048	Rice, brown, with peas and carrots, fat added	123000	22000	2730	2660
+2709049	Rice, brown, with tomatoes and/or tomato based sauce, NS as to fat	105000	18800	2130	2410
+2709050	Rice, brown, with tomatoes and/or tomato based sauce, no added fat	92000	19100	2160	760
+2709051	Rice, brown, with tomatoes and/or tomato based sauce, fat added	105000	18800	2130	2410
+2709052	Rice, brown, with dark green vegetables, NS as to fat	120000	21100	2670	2670
+2709053	Rice, brown, with dark green vegetables, no added fat	105000	21500	2720	840
+2709054	Rice, brown, with dark green vegetables, fat added	120000	21100	2670	2670
+2709055	Rice, brown, with carrots and tomatoes and/or tomato-based sauce, NS as to fat	111000	20000	2200	2510
+2709056	Rice, brown, with carrots and tomatoes and/or tomato-based sauce, no added fat	97000	20400	2240	780
+2709057	Rice, brown, with carrots and tomatoes and/or tomato-based sauce, fat added	111000	20000	2200	2510
+2709058	Rice, brown, with dark green vegetables and tomatoes and/or tomato-based sauce, NS as to fat	112000	19900	2380	2540
+2709059	Rice, brown, with dark green vegetables and tomatoes and/or tomato-based sauce, no added fat	98000	20300	2420	800
+2709060	Rice, brown, with dark green vegetables and tomatoes and/or tomato-based sauce, fat added	110000	19400	2390	2460
+2709061	Rice, brown, with carrots and dark green vegetables, NS as to fat	120000	21300	2470	2660
+2709062	Rice, brown, with carrots and dark green vegetables, no added fat	105000	21700	2510	820
+2709063	Rice, brown, with carrots and dark green vegetables, fat added	120000	21300	2470	2660
+2709064	Grape leaves stuffed with rice	168000	13900	2280	12000
+2709065	Rice, brown, with carrots, dark green vegetables, and tomatoes and/or tomato-based sauce, NS as to fat	114000	20400	2350	2570
+2709066	Rice, brown, with carrots, dark green vegetables, and tomatoes and/or tomato-based sauce, no added fat	100000	20800	2390	800
+2709067	Rice, brown, with carrots, dark green vegetables, and tomatoes and/or tomato-based sauce, fat added	114000	20400	2350	2570
+2709068	Rice, brown, with other vegetables, NS as to fat	119000	21500	2400	2640
+2709069	Rice, brown, with other vegetables, no added fat	105000	21900	2450	810
+2709070	Rice, brown, with other vegetables, fat added	119000	21500	2400	2640
+2709071	Rice croquette	154000	20100	3350	6580
+2709072	Stuffed pepper, with meat	198000	4230	9200	15900
+2709073	Stuffed pepper, with rice and meat	178000	9930	7830	11700
+2709074	Stuffed pepper, with rice, meatless	166000	12000	3750	11300
+2709075	Stuffed tomato, with rice and meat	99000	9860	4750	4540
+2709076	Stuffed tomato, with rice, meatless	77000	13000	1590	2150
+2709077	Rice pilaf	137000	24100	3290	3030
+2709078	Dirty rice	112000	17200	5120	2250
+2709079	Flavored rice mixture	127000	19800	1870	4260
+2709080	Flavored rice mixture with cheese	124000	25200	2990	1200
+2709081	Flavored rice, brown and wild	106000	19300	2720	2150
+2709082	Flavored rice and pasta mixture	118000	19100	2680	3490
+2709083	Flavored rice and pasta mixture, reduced sodium	111000	17300	2590	3430
+2709084	Spanish rice, from restaurant	185000	31200	3280	5290
+2709085	Spanish rice, fat added	115000	19600	2870	2600
+2709086	Spanish rice, no added fat	101000	19900	2910	1010
+2709087	Spanish rice, NS as to fat	115000	19600	2870	2600
+2709088	Spanish rice with ground beef	163000	14800	9680	6910
+2709089	Rice dressing	110000	17600	1980	3290
+2709090	Rice with raisins	162000	32100	2650	2580
+2709091	Rice dessert or salad with fruit	154000	20800	1390	7290
+2709092	Rice, white, with cheese and/or cream based sauce, NS as to fat	166000	20000	5160	7030
+2709093	Rice, white, with cheese and/or cream based sauce, no added fat	152000	20400	5260	5220
+2709094	Rice, white, with cheese and/or cream based sauce, fat added	166000	20000	5160	7030
+2709095	Rice, white, with gravy, NS as to fat	117000	20000	1980	2960
+2709096	Rice, white, with gravy, no added fat	102000	20400	2020	1060
+2709097	Rice, white, with gravy, fat added	117000	20000	1980	2960
+2709098	Rice, white, with soy-based sauce, NS as to fat	117000	21500	2010	2190
+2709099	Rice, white, with soy-based sauce, no added fat	101000	21900	2050	280
+2709100	Rice, white, with soy-based sauce, fat added	117000	21500	2010	2190
+2709101	Rice, brown, with cheese and/or cream based sauce, NS as to fat	157000	19300	4870	6620
+2709102	Rice, brown, with cheese and/or cream based sauce, no added fat	144000	19600	4950	5040
+2709103	Rice, brown, with cheese and/or cream based sauce, fat added	157000	19300	4870	6620
+2709104	Rice, brown, with gravy, NS as to fat	114000	19300	2110	3080
+2709105	Rice, brown, with gravy, no added fat	101000	19600	2140	1440
+2709106	Rice, brown, with gravy, fat added	114000	19300	2110	3080
+2709107	Rice, brown, with soy-based sauce, NS as to fat	114000	20600	2140	2420
+2709108	Rice, brown, with soy-based sauce, no added fat	100000	20900	2170	770
+2709109	Rice, brown, with soy-based sauce, fat added	114000	20600	2140	2420
+2709110	Rice, white, with vegetables, cheese and/or cream based sauce, NS as to fat	146000	18600	4700	5660
+2709111	Rice, white, with vegetables, cheese and/or cream based sauce, no added fat	134000	18900	4770	4200
+2709112	Rice, white, with vegetables, cheese and/or cream based sauce, fat added	146000	18600	4700	5660
+2709113	Rice, white, with vegetables and gravy, NS as to fat	107000	18600	2150	2400
+2709114	Rice, white, with vegetables and gravy, no added fat	95000	18900	2190	880
+2709115	Rice, white, with vegetables and gravy, fat added	107000	18600	2150	2400
+2709116	Rice, white, with vegetables, soy-based sauce, NS as to fat	106000	19800	2180	1790
+2709117	Rice, white, with vegetables, soy-based sauce, no added fat	94000	20100	2220	260
+2709118	Rice, white, with vegetables, soy-based sauce, fat added	106000	19800	2180	1790
+2709119	Rice, brown, with vegetables, cheese and/or cream based sauce, NS as to fat	140000	18200	4510	5470
+2709120	Rice, brown, with vegetables, cheese and/or cream based sauce, no added fat	130000	18400	4570	4170
+2709121	Rice, brown, with vegetables, cheese and/or cream based sauce, fat added	140000	18200	4510	5470
+2709122	Rice, brown, with vegetables and gravy, NS as to fat	105000	18200	2240	2560
+2709123	Rice, brown, with vegetables and gravy, no added fat	94000	18400	2270	1210
+2709124	Rice, brown, with vegetables and gravy, fat added	105000	18200	2240	2560
+2709125	Rice, brown, with vegetables, soy-based sauce, NS as to fat	105000	19200	2270	2020
+2709126	Rice, brown, with vegetables, soy-based sauce, no added fat	94000	19500	2300	660
+2709127	Rice, brown, with vegetables, soy-based sauce, fat added	105000	19200	2270	2020
+2709130	Vada	266000	33200	12800	9730
+2709131	Tabbouleh	127000	9650	1640	9660
+2709132	Vegetable sandwich on white	120000	21500	3940	2110
+2709133	Vegetable sandwich on white, with cheese	147000	19600	5820	5110
+2709134	Vegetable sandwich on wheat	119000	20100	4670	2250
+2709135	Vegetable sandwich on wheat, with cheese	146000	18400	6460	5240
+2709136	Vegetable sandwich wrap	160000	19700	5420	6550
+2709137	Jelly sandwich, NFS	267000	57500	5720	2160
+2709138	Jelly sandwich, on white bread	267000	57500	5720	2160
+2709139	Jelly sandwich, on wheat bread	265000	55200	6900	2390
+2709140	Noodles with vegetables in tomato-based sauce, diet frozen meal	70000	10800	3630	1550
+2709141	Spaghetti and meatballs dinner, NFS, frozen meal	113000	15100	5580	3390
+2709142	Spaghetti with meat sauce, diet frozen meal	113000	15100	5580	3390
+2709143	Pancakes and sausage, frozen meal	272000	27900	9000	13800
+2709144	Soup, NFS	49000	6090	3510	1300
+2709145	Soup, noodle, NFS	90000	10100	5480	2990
+2709146	Soup, rice	51000	6780	3540	1150
+2709147	Soup, barley	58000	6660	3340	2070
+2709148	Soup, chicken noodle, canned	42000	6020	2380	980
+2709149	Soup, chicken noodle	53000	6210	3840	1400
+2709150	Soup, chicken, canned, reduced sodium	34000	4870	2020	720
+2709151	Soup, Matzo ball	73000	10700	3090	1960
+2709152	Soup, ramen noodles, water added	66000	9040	1530	2640
+2709153	Ramen bowl, NFS	127000	14000	7130	4570
+2709154	Ramen bowl with beef	137000	15400	6810	5190
+2709155	Ramen bowl with chicken	126000	15400	7040	3860
+2709156	Ramen bowl with fish	112000	15400	5780	2870
+2709157	Ramen bowl, vegetarian	108000	15600	4010	3330
+2709158	Ramen bowl with meat and egg	127000	14000	7130	4570
+2709159	Ramen bowl, vegetarian with egg	112000	14100	4850	3990
+2709160	Soup, wonton	33000	2950	2390	1310
+2709161	Soup, sopa de fideo aguada	95000	13700	2540	3290
+2709162	Soup, tortilla	102000	12600	4220	4170
+2709311	Soup, fruit	30000	7040	540	120
+2709556	Soup, potato	90000	10500	1510	4710
+2709557	Soup, potato with meat	109000	8810	3780	6430
+2709629	Spinach souffle	128000	7130	5720	8640
+2709630	Spinach and cheese casserole	130000	9860	7050	7590
+2709631	Palak Paneer	101000	4280	5420	7020
+2709632	Channa Saag	89000	8790	4100	4330
+2709654	Broccoli casserole with noodles	112000	15900	3550	3770
+2709655	Broccoli casserole with rice	107000	15100	4140	3600
+2709659	Soup, broccoli cheese	82000	6080	4260	4540
+2709696	Squash, winter, souffle	78000	12100	3400	2260
+2709718	Soup, pumpkin	72000	6860	1100	4700
+2709723	Tomatoes, scalloped	110000	14100	2700	4970
+2709757	Soup, tomato	19000	3640	650	410
+2709758	Soup, cream of tomato	70000	6390	1210	4680
+2709759	Soup, tomato, canned	34000	7650	630	330
+2709760	Soup, tomato, canned / carton, reduced sodium	35000	7670	640	330
+2709761	Tomato sandwich on white	201000	26500	8460	6800
+2709762	Tomato sandwich on wheat	199000	24700	9440	6990
+2709828	Lettuce, wilted, with bacon dressing	84000	3440	2770	6310
+2709829	Seven-layer salad, lettuce salad made with a combination of onion, celery, green pepper, peas, mayonnaise, cheese, eggs, and/or bacon	229000	5790	4700	20700
+2709830	Greek Salad, no dressing	48000	4350	2750	2260
+2709831	Spinach salad, no dressing	84000	2090	7020	5070
+2709832	Cobb salad, no dressing	93000	2650	11300	4330
+2710028	Ratatouille	67000	5770	1090	4730
+2710039	Artichokes, stuffed	160000	22300	5330	5940
+2710040	Green bean casserole	56000	7050	1960	2210
+2710041	Green beans, cooked, Szechuan-style	106000	8370	2540	6960
+2710043	Chiles rellenos, cheese-filled	228000	10400	7840	17200
+2710044	Chiles rellenos, filled with meat and cheese	230000	9720	9010	17200
+2710045	Stuffed jalapeno pepper	241000	16500	8820	15900
+2710046	Corn, scalloped or pudding	116000	15000	4540	5120
+2710050	Eggplant parmesan casserole, regular	155000	8960	7020	10500
+2710051	Eggplant with cheese and tomato sauce	90000	6340	6160	4840
+2710052	Mushrooms, stuffed	288000	27700	10700	15000
+2710059	Squash, summer, casserole with tomato and cheese	85000	8870	3480	4320
+2710060	Squash, summer, casserole, with rice and tomato sauce	83000	14900	2320	1660
+2710061	Squash, summer, casserole, with cheese sauce	92000	9280	3690	4710
+2710062	Squash, summer, souffle	125000	6870	4650	8940
+2710063	Stew, vegetable	47000	10100	1410	240
+2710064	Chow mein or chop suey, meatless, no noodles	43000	5740	1340	1680
+2710067	Vegetable curry	86000	8810	1600	5270
+2710068	Vegetable curry with rice	103000	16500	2030	3270
+2710069	Chow mein or chop suey, meatless, with noodles	117000	15700	2980	5050
+2710105	Soup, borscht	20000	3900	520	370
+2710106	Soup, gazpacho	26000	4490	810	630
+2710107	Soup, cream of mushroom	74000	5700	2100	4760
+2710108	Soup, French onion	108000	11800	5450	4470
+2710109	Soup, cream of vegetable	78000	7830	1410	4720
+2710110	Soup, seaweed	37000	1520	3730	1870
+2710111	Soup, vegetable, canned	38000	7620	1120	400
+2710112	Soup, vegetable, canned, reduced sodium	38000	7630	1120	400
+2710113	Soup, vegetable	27000	5080	840	450
+2710114	Soup, minestrone	40000	7300	1710	500
+2710115	Soup, beef	47000	4040	3280	2050
+2710116	Soup, vegetable, with meat	44000	4040	3360	1600
+2710140	Ripe plantain meat pie, Puerto Rican style	315000	22000	12800	20200
+2710141	Puerto Rican pasteles	213000	17400	7080	13200
+2710142	Stuffed cabbage, with meat, Puerto Rican style	207000	8410	9560	15100
+2710143	Stuffed cabbage, with meat and rice, Syrian dish, Puerto Rican style	84000	11100	3140	2950
+2710144	Eggplant and meat casserole	96000	4670	7110	5530

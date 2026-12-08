@@ -164,12 +164,12 @@ mount. Use recent Docker (28+ for loopback publish isolation).
   **once**. Never rewrite a
   missing asset or API response into the SPA. The app handles refreshes of
   known routes and distinguishes asset 404s from API problem responses.
-- For photo analysis, the example gives only `/nomnomcam/api/v1/drafts/<id>/analyze`
-  a `10248k` request body limit (10 MiB of image plus 8 KiB for multipart framing)
-  and a `130s` upstream read timeout for the app's 120-second photo budget.
-  Leave the limits on other paths alone. The app still enforces the raw image,
-  request body and processing limits. If you use an alternate mount, adjust
-  the analysis rule to that same mount.
+- The example applies a `10248k` body limit (10 MiB image plus 8 KiB multipart
+  framing) and a `130s` upstream read timeout only to plate analysis
+  (`/nomnomcam/api/v1/drafts/<id>/analyze`) and menu lookup
+  (`/nomnomcam/api/v1/inference/menu-photo`). The app still enforces image,
+  request body and 120-second processing bounds. Leave other routes and limits
+  unchanged. If you use an alternate mount, match both routes at that mount.
 - Reject unapproved `Host` at the proxy, then pass the original allowlisted
   `Host` (including port if applicable) and the original `Origin` unchanged.
   Do not rewrite `Origin` to match `Host`. Strip incoming forwarding headers.

@@ -232,6 +232,26 @@ export type FoodSearchV1 = {
     foods: Array<FoodV1>;
 };
 
+export type MenuPhotoLookupV1 = {
+    schemaVersion: 'menu-extraction.v1';
+    /**
+     * Text to check against the photo. Null means to crop or choose a photo of one readable item.
+     */
+    item: MenuItemTextV1 | null;
+    /**
+     * Similar references found by the read name; not the restaurant's recipe, nutrition or serving size.
+     */
+    foods: Array<FoodV1>;
+};
+
+export type MenuItemTextV1 = {
+    name: string;
+    /**
+     * Empty when no description is printed.
+     */
+    description: string;
+};
+
 export type DiaryPortionV1 = {
     quantity: number;
     /**
@@ -980,6 +1000,90 @@ export type GetInferenceAvailabilityResponses = {
 };
 
 export type GetInferenceAvailabilityResponse = GetInferenceAvailabilityResponses[keyof GetInferenceAvailabilityResponses];
+
+export type ReadMenuPhotoData = {
+    body: {
+        /**
+         * One still JPEG, PNG or WebP of at most 10 MiB and 24 megapixels.
+         */
+        image: Blob | File;
+    };
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/inference/menu-photo';
+};
+
+export type ReadMenuPhotoErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    408: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    413: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    415: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    422: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    429: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    502: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    504: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type ReadMenuPhotoError = ReadMenuPhotoErrors[keyof ReadMenuPhotoErrors];
+
+export type ReadMenuPhotoResponses = {
+    /**
+     * Extracted text for review and similar authoritative catalog references, or null item if one readable item could not be found
+     */
+    200: MenuPhotoLookupV1;
+};
+
+export type ReadMenuPhotoResponse = ReadMenuPhotoResponses[keyof ReadMenuPhotoResponses];
 
 export type AnalyzeDiaryDraftPhotoData = {
     body: {

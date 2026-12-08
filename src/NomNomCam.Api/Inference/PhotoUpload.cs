@@ -10,21 +10,28 @@ using SkiaSharp;
 
 namespace NomNomCam.Api.Inference;
 
-internal sealed class PhotoUpload(int baseRevision, string mediaType, MemoryStream data) : IDisposable
+internal sealed class PhotoUpload(int? baseRevision, string mediaType, MemoryStream data) : IDisposable
 {
     internal const int MaxImageBytes = 10 * 1024 * 1024;
     internal const int MaxRequestBytes = MaxImageBytes + 8 * 1024;
     private const int LongEdge = 1600;
     private const long MaxPixels = 24_000_000;
 
-    internal int BaseRevision { get; } = baseRevision;
+    internal int BaseRevision => baseRevision ?? throw new InvalidOperationException("This upload has no draft revision.");
 
-    internal static async Task<PhotoUpload> Read(HttpRequest request, CancellationToken cancellation)
+    internal static Task<PhotoUpload> Read(HttpRequest request, CancellationToken cancellation) =>
+        Read(request, requiresRevision: true, cancellation);
+
+    internal static Task<PhotoUpload> ReadMenuImage(HttpRequest request, CancellationToken cancellation) =>
+        Read(request, requiresRevision: false, cancellation);
+
+    private static async Task<PhotoUpload> Read(HttpRequest request, bool requiresRevision, CancellationToken cancellation)
     {
         BoundBody(request, MaxRequestBytes);
         if (!MediaTypeHeaderValue.TryParse(request.ContentType, out var type) ||
             !type.MediaType.Equals("multipart/form-data", StringComparison.OrdinalIgnoreCase))
-            throw new DiaryFailure(415, "unsupported_media_type", "Send one image and baseRevision as multipart/form-data.");
+            throw new DiaryFailure(415, "unsupported_media_type", requiresRevision
+                ? "Send one image and baseRevision as multipart/form-data." : "Send one image as multipart/form-data.");
         var boundary = HeaderUtilities.RemoveQuotes(type.Boundary).Value;
         if (boundary is not { Length: > 0 and <= 70 } ||
             boundary.Any(c => !char.IsAsciiLetterOrDigit(c) && !"'+_,-./:=?()".Contains(c)))
@@ -50,7 +57,7 @@ internal sealed class PhotoUpload(int baseRevision, string mediaType, MemoryStre
                     throw InvalidMultipart();
                 var name = HeaderUtilities.RemoveQuotes(disposition.Name).Value;
                 var file = disposition.FileName.HasValue || disposition.FileNameStar.HasValue;
-                if (name == "baseRevision" && !file && revision is null)
+                if (requiresRevision && name == "baseRevision" && !file && revision is null)
                 {
                     using var number = new MemoryStream(10);
                     if (!await BoundedRead.Copy(section.Body, number, 10, cancellation) ||
@@ -73,9 +80,9 @@ internal sealed class PhotoUpload(int baseRevision, string mediaType, MemoryStre
                     throw InvalidMultipart();
             }
 
-            if (data is null || revision is null)
+            if (data is null || requiresRevision && revision is null)
                 throw InvalidMultipart();
-            var result = new PhotoUpload(revision.Value, mediaType!, data);
+            var result = new PhotoUpload(revision, mediaType!, data);
             data = null;
             return result;
         }
@@ -93,6 +100,9 @@ internal sealed class PhotoUpload(int baseRevision, string mediaType, MemoryStre
             if (data is not null)
                 DisposeData(data);
         }
+
+        DiaryFailure InvalidMultipart() => new(400, "invalid_multipart", requiresRevision
+            ? "Send exactly one image file and one positive baseRevision." : "Send exactly one image file.");
     }
 
     internal ReadOnlyMemory<byte> Sanitize(CancellationToken cancellation)
@@ -255,7 +265,6 @@ internal sealed class PhotoUpload(int baseRevision, string mediaType, MemoryStre
         return false;
     }
 
-    private static DiaryFailure InvalidMultipart() => new(400, "invalid_multipart", "Send exactly one image file and one positive baseRevision.");
     private static DiaryFailure Unsupported() => new(415, "unsupported_image", "Convert the photo to a still JPEG, PNG, or WebP and try again.");
     private static DiaryFailure InvalidImage() => new(422, "invalid_image", "Use a single intact, non-animated image without trailing data.");
     private static DiaryFailure TooLarge() => new(413, "request_too_large", "Use an image at most 10 MiB and 24 megapixels.");

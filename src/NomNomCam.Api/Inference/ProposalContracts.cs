@@ -38,7 +38,8 @@ internal sealed class ProposalContracts
     private readonly Dictionary<InferenceRoute, Contract> schemas = new()
     {
         [InferenceRoute.AnalyzePhoto] = Load("photo-proposal.v1"),
-        [InferenceRoute.ProposeEdit] = Load("edit-proposal.v1")
+        [InferenceRoute.ProposeEdit] = Load("edit-proposal.v1"),
+        [InferenceRoute.ReadMenuPhoto] = Load("menu-extraction.v1")
     };
 
     internal string Version(InferenceRoute route) => schemas[route].Version;
@@ -46,7 +47,8 @@ internal sealed class ProposalContracts
 
     internal T Read<T>(InferenceRoute route, string output)
     {
-        if (System.Text.Encoding.UTF8.GetByteCount(output) > MaxProposalBytes)
+        var maxBytes = route == InferenceRoute.ReadMenuPhoto ? 4 * 1024 : MaxProposalBytes;
+        if (System.Text.Encoding.UTF8.GetByteCount(output) > maxBytes)
             throw InferenceFailure.InvalidOutput(InferenceOutputStage.ProposalLimit);
         var stage = InferenceOutputStage.ProposalJson;
         try

@@ -42,7 +42,7 @@ public sealed class DiaryIdentityApiTests
         await SignInAsync(bob, site.Mail, Bob);
         await JsonAsync(alice.SendAsync(HttpMethod.Patch, "/account/preferences", new { timeZone = "America/Los_Angeles" }));
         var catalog = await JsonAsync(alice.SendAsync(HttpMethod.Get, "/foods?query=cooked%20rice"));
-        Assert.Equal("fdc-168878", Text(Assert.Single(catalog.GetProperty("foods").EnumerateArray()), "foodId"));
+        Assert.Equal("fdc-168878", Text(catalog.GetProperty("foods")[0], "foodId"));
 
         var localLunch = Lunch with { DiaryDate = new(2026, 12, 4) };
         await ProblemAsync(alice.SendAsync(HttpMethod.Post, "/drafts", localLunch,

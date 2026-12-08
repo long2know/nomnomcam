@@ -71,7 +71,7 @@ export async function webApi<T>(path: ApiPath, options: ApiOptions = {}, csrf?: 
 function requestBudget(path: string, method: string) {
   // Give W4's 120s photo / 45s chat server deadlines time to return their problem response.
   if (method === "POST") {
-    if (/\/api\/v1\/drafts\/[^/]+\/analyze$/.test(path)) return 125_000;
+    if (/\/api\/v1\/(?:drafts\/[^/]+\/analyze|inference\/menu-photo)$/.test(path)) return 125_000;
     if (/\/api\/v1\/drafts\/[^/]+\/chat$/.test(path)) return 50_000;
   }
   return 15_000;

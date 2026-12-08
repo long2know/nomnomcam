@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace NomNomCam.Api.Inference;
 
-internal enum InferenceRoute { AnalyzePhoto, ProposeEdit }
+internal enum InferenceRoute { AnalyzePhoto, ProposeEdit, ReadMenuPhoto }
 internal enum InferenceCapability { Vision, Completion }
 internal enum InferenceReason
 {
@@ -52,7 +52,7 @@ internal sealed partial class InferenceProfiles
             : !bool.Parse(enabled) ? InferenceReason.Disabled
             : InferenceReason.Ready;
 
-        foreach (var route in Enum.GetValues<InferenceRoute>())
+        foreach (var route in new[] { InferenceRoute.AnalyzePhoto, InferenceRoute.ProposeEdit })
         {
             var capability = route == InferenceRoute.AnalyzePhoto ? InferenceCapability.Vision : InferenceCapability.Completion;
             var setting = configuredRoutes.GetSection(route.ToString());
@@ -66,6 +66,7 @@ internal sealed partial class InferenceProfiles
                 : routesState;
             routes.Add(route, new(profile, capability, state));
         }
+        routes.Add(InferenceRoute.ReadMenuPhoto, routes[InferenceRoute.AnalyzePhoto]);
     }
 
     internal InferenceRouteProfile this[InferenceRoute route] => routes[route];

@@ -330,6 +330,54 @@
         }
       }
     },
+    "/api/v1/inference/menu-photo": {
+      "post": {
+        "operationId": "readMenuPhoto",
+        "summary": "Read one printed menu item and find similar catalog foods",
+        "description": "Read-only; no draft required. Uses the configured local vision profile to read printed text, not to estimate nutrition or a portion. Does not store the image or text.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object", "additionalProperties": false, "required": ["image"],
+                "properties": {
+                  "image": { "type": "string", "format": "binary", "description": "One still JPEG, PNG or WebP of at most 10 MiB and 24 megapixels." }
+                }
+              },
+              "encoding": { "image": { "contentType": "image/jpeg, image/png, image/webp" } }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Extracted text for review and similar authoritative catalog references, or null item if one readable item could not be found",
+            "headers": {
+              "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MenuPhotoLookupV1" } } }
+          },
+          "400": { "$ref": "#/components/responses/ApiProblem" },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "403": { "$ref": "#/components/responses/ApiProblem" },
+          "408": { "$ref": "#/components/responses/ApiProblem" },
+          "413": { "$ref": "#/components/responses/ApiProblem" },
+          "415": { "$ref": "#/components/responses/ApiProblem" },
+          "422": { "$ref": "#/components/responses/ApiProblem" },
+          "429": { "$ref": "#/components/responses/InferenceRetry" },
+          "502": { "$ref": "#/components/responses/ApiProblem" },
+          "503": { "$ref": "#/components/responses/InferenceRetry" },
+          "504": { "$ref": "#/components/responses/ApiProblem" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
     "/api/v1/drafts/{draftId}/analyze": {
       "post": {
         "operationId": "analyzeDiaryDraftPhoto",
@@ -1029,6 +1077,31 @@
         "required": ["foods"],
         "properties": {
           "foods": { "type": "array", "maxItems": 30, "items": { "$ref": "#/components/schemas/FoodV1" } }
+        }
+      },
+      "MenuPhotoLookupV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["schemaVersion", "item", "foods"],
+        "properties": {
+          "schemaVersion": { "const": "menu-extraction.v1" },
+          "item": {
+            "description": "Text to check against the photo. Null means to crop or choose a photo of one readable item.",
+            "oneOf": [{ "$ref": "#/components/schemas/MenuItemTextV1" }, { "type": "null" }]
+          },
+          "foods": {
+            "description": "Similar references found by the read name; not the restaurant's recipe, nutrition or serving size.",
+            "type": "array", "maxItems": 6, "items": { "$ref": "#/components/schemas/FoodV1" }
+          }
+        }
+      },
+      "MenuItemTextV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "description"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "description": { "type": "string", "maxLength": 240, "description": "Empty when no description is printed." }
         }
       },
       "DiaryPortionV1": {
