@@ -42,8 +42,9 @@ public sealed class MenuPhotoApiTests(ITestOutputHelper output)
         Assert.Equal(new[] { "description", "name" }, item.EnumerateObject().Select(field => field.Name).Order());
         Assert.Equal(FoodName, item.GetProperty("name").GetString(), ignoreCase: live);
         Assert.Equal(Description, item.GetProperty("description").GetString());
-        var typed = await JsonAsync(browser.SendAsync(HttpMethod.Get, $"/foods?query={Uri.EscapeDataString(FoodName)}&limit=6"));
-        Assert.True(JsonElement.DeepEquals(typed.GetProperty("foods"), reply.GetProperty("foods")));
+        var typed = await JsonAsync(browser.SendAsync(HttpMethod.Get, $"/foods/references?query={Uri.EscapeDataString(FoodName)}&limit=6"));
+        Assert.Equal(typed.GetProperty("matches").EnumerateArray().Select(hit => hit.GetProperty("food").GetRawText()),
+            reply.GetProperty("foods").EnumerateArray().Select(food => food.GetRawText()));
         var reference = Assert.Single(reply.GetProperty("foods").EnumerateArray(),
             food => food.GetProperty("foodId").GetString() == "fdc-2708806");
         Assert.Equal(FoodName, reference.GetProperty("name").GetString());
@@ -81,6 +82,65 @@ public sealed class MenuPhotoApiTests(ITestOutputHelper output)
         Assert.Equal(-1, jpeg.AsSpan().IndexOf(Metadata));
         using var decoded = SKBitmap.Decode(jpeg);
         Assert.Equal((1600, 400), (decoded.Width, decoded.Height));
+    }
+
+    [Fact]
+    public async Task RephrasingIsOneExplicitTextOnlyLocalTurnAndMenuTitleUsesSameReferenceIndex()
+    {
+        using var provider = new OllamaHttp("""{"terms":["pork soup dumplings","xiaolongbao"]}""");
+        using var site = new IdentityTestSite();
+        using var app = site.StartWith(Services(provider), [.. Config(), ("NomNomCam:AI:Routes:ProposeEdit", "vision")]);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, "food-alias@example.test");
+        const string path = "/inference/food-aliases";
+        var input = new { query = "synthetic dumpling name" };
+        await ProblemAsync(browser.SendAsync(HttpMethod.Post, path, input, change: r => r.Headers.Remove("X-CSRF-Token")),
+            HttpStatusCode.Forbidden, "invalid_csrf");
+        await ProblemAsync(browser.SendAsync(HttpMethod.Post, path, input, change: r =>
+        {
+            r.Headers.Add("X-NomNomCam-Inference-Provider", "github-copilot");
+            // Partial hosted selection is invalid; it must not silently use local or a default model.
+        }), HttpStatusCode.BadRequest, "invalid_inference_selection");
+        await ProblemAsync(browser.SendAsync(HttpMethod.Post, path, new { input.query, photo = "not accepted" }),
+            HttpStatusCode.BadRequest, "invalid_request");
+        Assert.Empty(provider.Operations);
+        var aliases = await JsonAsync(browser.SendAsync(HttpMethod.Post, path, input));
+        Assert.Equal(new[] { "terms" }, aliases.EnumerateObject().Select(field => field.Name));
+        Assert.Equal(new[] { "pork soup dumplings", "xiaolongbao" }, aliases.GetProperty("terms").EnumerateArray().Select(term => term.GetString()));
+        Assert.Equal(new[] { "/api/tags", "/api/show", "/api/chat" }, provider.Operations);
+        Assert.Equal(input.query, provider.Chat.GetProperty("messages")[1].GetProperty("content").GetString());
+        Assert.False(provider.Chat.GetProperty("messages")[1].TryGetProperty("images", out _));
+        Assert.Equal(120, provider.Chat.GetProperty("options").GetProperty("num_predict").GetInt32());
+        var products = await JsonAsync(browser.SendAsync(HttpMethod.Get, "/foods/references?query=xiaolongbao"));
+        Assert.Contains(products.GetProperty("matches").EnumerateArray(), x => x.TryGetProperty("brand", out var brand) && brand.ValueEquals("MìLà"));
+        Assert.Equal(3, provider.Operations.Count);
+
+        using var menu = new OllamaHttp("""{"name":"Pork xiao long bao","description":""}""");
+        using var menuSite = new IdentityTestSite();
+        using var menuApp = menuSite.StartWith(Services(menu), Config());
+        using var menuBrowser = IdentityTestSite.Browser(menuApp);
+        await SignInAsync(menuBrowser, menuSite.Mail, "food-menu@example.test");
+        var lookup = await JsonAsync(Post(menuBrowser, SyntheticMenu()));
+        Assert.Contains(lookup.GetProperty("foods").EnumerateArray(),
+            food => food.GetProperty("foodId").ValueEquals("fdc-2584783"));
+    }
+
+    [Theory]
+    [InlineData("""{"terms":["fdc-2584783"]}""")]
+    [InlineData("""{"terms":["150 calories"]}""")]
+    [InlineData("""{"terms":["https://example.test/food"]}""")]
+    [InlineData("""{"terms":["dumpling"],"carbsMg":14000}""")]
+    public async Task RephrasingRejectsFactsAndLinksWithoutEchoingTheQuery(string generated)
+    {
+        using var provider = new OllamaHttp(generated);
+        using var site = new IdentityTestSite();
+        using var app = site.StartWith(Services(provider), [.. Config(), ("NomNomCam:AI:Routes:ProposeEdit", "vision")]);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, "bad-alias@example.test");
+        using var response = await browser.SendAsync(HttpMethod.Post, "/inference/food-aliases", new { query = "synthetic-private-name" });
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.DoesNotContain("synthetic-private-name", await response.Content.ReadAsStringAsync());
+        Assert.Single(provider.Operations, p => p == "/api/chat");
     }
 
     [Fact]

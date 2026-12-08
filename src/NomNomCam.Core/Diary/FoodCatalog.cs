@@ -9,13 +9,15 @@ public sealed record FoodAttribution(string Publisher, string Dataset, DateOnly 
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? License = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LicenseUrl = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Revision = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SnapshotUrl = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SnapshotUrl = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? RetrievedOn = null);
 
 public sealed record FoodSnapshot(
     string FoodId, int Version, string Name, string Preparation, Nutrition? Per100Grams,
     IReadOnlyList<FoodServing> Servings, FoodAttribution Source,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Nutrition? NutritionPerServing = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Restaurant = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Restaurant = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? NutritionServingWeightMg = null);
 
 public static class FoodCatalog
 {
@@ -75,7 +77,8 @@ public static class FoodCatalog
     }
 
     public static FoodSnapshot? Find(string foodId, int version) =>
-        Versions.GetValueOrDefault((foodId, version)) ?? BrandedFoodCatalog.Find(foodId, version);
+        Versions.GetValueOrDefault((foodId, version)) ?? ManufacturerLabelCatalog.Find(foodId, version) ??
+        BrandedFoodCatalog.Find(foodId, version);
 
     private static SearchEntry Index(FoodSnapshot food, string? aliases = null)
     {

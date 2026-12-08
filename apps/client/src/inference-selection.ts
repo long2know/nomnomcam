@@ -21,7 +21,8 @@ export function inferenceHeaders(path: string, method: string, selection?: Infer
   if (!selection || selection.provider === "ollama") return;
   const allowed = method === "GET" && path === "/api/v1/inference/availability" || method === "POST" && (
     /^\/api\/v1\/drafts\/[a-zA-Z0-9-]+\/(?:analyze|chat|review-comparison)$/.test(path) ||
-    ["/api/v1/inference/menu-photo", "/api/v1/inference/recipe-photo", "/api/v1/inference/recipe-text"].includes(path));
+    ["/api/v1/inference/menu-photo", "/api/v1/inference/recipe-photo", "/api/v1/inference/recipe-text",
+      "/api/v1/inference/food-aliases"].includes(path));
   if (!allowed || selection.provider !== "github-copilot" || !validModelId(selection.model) ||
       selection.reasoningEffort !== undefined && !validEffort(selection.reasoningEffort)) {
     throw new Error("invalid_inference_selection");

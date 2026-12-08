@@ -293,6 +293,10 @@ export type FoodAttributionV1 = {
      */
     revision?: string;
     snapshotUrl?: string;
+    /**
+     * When the published numeric label was consulted for this reference version.
+     */
+    retrievedOn?: string;
 };
 
 export type FoodV1 = {
@@ -305,9 +309,13 @@ export type FoodV1 = {
      */
     per100Grams: Nutrition | null;
     /**
-     * Published nutrition per one listed serving, only for a non-mass restaurant reference.
+     * Published nutrition per one listed serving. When a manufacturer documents its mass, nutritionServingWeightMg gives the denominator.
      */
     nutritionPerServing?: Nutrition;
+    /**
+     * Documented mass of the serving for nutritionPerServing; absent for unweighted servings.
+     */
+    nutritionServingWeightMg?: number;
     /**
      * The chain name as listed in the restaurant source.
      */
@@ -318,6 +326,21 @@ export type FoodV1 = {
 
 export type FoodSearchV1 = {
     foods: Array<FoodV1>;
+};
+
+export type FoodReferencesV1 = {
+    matches: Array<FoodReferenceMatchV1>;
+};
+
+export type FoodReferenceMatchV1 = {
+    food: FoodV1;
+    match: 'exactName' | 'similar';
+    kind: 'prepared' | 'ingredient' | 'packaged' | 'manufacturer';
+    /**
+     * Retrieval method, not confidence that this is the food eaten. Broader alternatives can differ in filling, preparation or brand.
+     */
+    basis: 'name' | 'dishAlias' | 'terms' | 'broader' | 'default';
+    brand?: string;
 };
 
 export type BarcodeLookupV1 = {
@@ -1192,6 +1215,85 @@ export type SearchFoodsResponses = {
 };
 
 export type SearchFoodsResponse = SearchFoodsResponses[keyof SearchFoodsResponses];
+
+export type SearchFoodReferencesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        query?: string;
+        limit?: number;
+    };
+    url: '/api/v1/foods/references';
+};
+
+export type SearchFoodReferencesErrors = {
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type SearchFoodReferencesError = SearchFoodReferencesErrors[keyof SearchFoodReferencesErrors];
+
+export type SearchFoodReferencesResponses = {
+    /**
+     * Ranked, versioned references; an empty list means no useful local match.
+     */
+    200: FoodReferencesV1;
+};
+
+export type SearchFoodReferencesResponse = SearchFoodReferencesResponses[keyof SearchFoodReferencesResponses];
+
+export type SuggestFoodAliasesData = {
+    body: {
+        query: string;
+    };
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+        /**
+         * Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.
+         */
+        'X-NomNomCam-Inference-Provider'?: 'github-copilot';
+        /**
+         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         */
+        'X-NomNomCam-Inference-Model'?: string;
+        /**
+         * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
+         */
+        'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/inference/food-aliases';
+};
+
+export type SuggestFoodAliasesErrors = {
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type SuggestFoodAliasesError = SuggestFoodAliasesErrors[keyof SuggestFoodAliasesErrors];
+
+export type SuggestFoodAliasesResponses = {
+    /**
+     * Possible terms for the user to try against the local catalog.
+     */
+    200: {
+        terms: Array<string>;
+    };
+};
+
+export type SuggestFoodAliasesResponse = SuggestFoodAliasesResponses[keyof SuggestFoodAliasesResponses];
 
 export type LookupBarcodeData = {
     body?: never;

@@ -238,6 +238,33 @@ public sealed partial class InferenceApiTests
     }
 
     [Fact]
+    public async Task HostedAliasesSendOnlyThePublicQueryAndCannotSupplyFactsOrInvokeLocalFallback()
+    {
+        using var site = new IdentityTestSite();
+        var local = new FakeProvider();
+        var sdk = new CopilotSpy { Generate = (_, _, _) => Task.FromResult("""{"terms":["soup dumplings"]}""") };
+        using var app = site.StartWith(HostedServices(local, sdk, new CredentialsSpy()), CopilotConfig);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        const string path = "/inference/food-aliases";
+        const string query = "Public dumpling name";
+        var reply = await JsonAsync(browser.SendAsync(HttpMethod.Post, path, new { query }, Select("chat-text", "low")));
+        var turn = Assert.Single(sdk.Turns);
+        Assert.Equal(("chat-text", "low"), (turn.Selection.Model, turn.Selection.Effort));
+        Assert.Equal(query, turn.Prompt.User);
+        Assert.Empty(CopilotSdk.Message(turn.Prompt).Attachments!);
+        Assert.Equal(120, turn.Prompt.MaxTokens);
+        Assert.Equal("soup dumplings", Assert.Single(reply.GetProperty("terms").EnumerateArray()).GetString());
+        sdk.Generate = (_, _, _) => Task.FromResult("""{"terms":["fdc-2584783"],"kcal":500}""");
+        await ProblemAsync(browser.SendAsync(HttpMethod.Post, path, new { query }, Select("chat-text")),
+            HttpStatusCode.BadGateway, "ai_invalid_output");
+        Assert.Equal(2, sdk.Turns.Count);
+        Assert.Equal(2, sdk.Closed);
+        Assert.Equal(0, local.Qualifications);
+        await AssertNoMeal(browser);
+    }
+
+    [Fact]
     public async Task HostedMenuAndRecipeRoutesUseTheSameReadOnlyExtractionContracts()
     {
         using var site = new IdentityTestSite();

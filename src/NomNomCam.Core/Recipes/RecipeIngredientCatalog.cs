@@ -23,16 +23,23 @@ public static partial class RecipeIngredientCatalog
             return [];
 
         var references = FoodCatalog.Search(query, 2).Where(IsDiaryReference).ToArray();
+        return [.. SearchIngredients(query, terms, 6 - references.Length), .. references];
+    }
+
+    internal static FoodSnapshot[] SearchIngredients(string query, int limit) => SearchIngredients(query, Words(query), limit);
+
+    private static FoodSnapshot[] SearchIngredients(string query, string[] terms, int limit)
+    {
+        if (terms.Length == 0) return [];
         var phrase = Phrase(terms);
         var distinct = terms.Distinct(StringComparer.Ordinal).ToArray();
-        var ingredients = Catalog.Value.Entries
+        return Catalog.Value.Entries
             .Select(entry => (entry.Food, Score: Rank(entry, query, phrase, distinct)))
             .Where(match => match.Score < int.MaxValue)
             .OrderBy(match => match.Score)
             .ThenBy(match => match.Food.Name, StringComparer.Ordinal)
             .ThenBy(match => match.Food.FoodId, StringComparer.Ordinal)
-            .Take(6 - references.Length).Select(match => match.Food);
-        return [.. ingredients, .. references];
+            .Take(limit).Select(match => match.Food).ToArray();
     }
 
     private static int Rank(Entry entry, string query, string phrase, string[] terms)

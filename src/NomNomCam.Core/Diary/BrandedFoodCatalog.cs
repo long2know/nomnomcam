@@ -1,5 +1,8 @@
+using System.Buffers.Binary;
+using System.Buffers.Text;
 using System.Globalization;
 using System.IO.Compression;
+using System.Text;
 
 namespace NomNomCam.Core.Diary;
 
@@ -7,58 +10,74 @@ public sealed record BrandedFoodMatch(string Brand, FoodSnapshot Food);
 
 public static class BrandedFoodCatalog
 {
-    private const string ResourceName = "NomNomCam.Core.Diary.branded-us-2026-10-29.tsv.gz";
     private const int Version = 1;
-    private const string Dataset = "FoodData Central Global Branded";
     private static readonly FoodServing Gram = new("g", "Gram of this product", 1000);
-    private static readonly Lazy<Index> Catalog = new(Read);
+    // Both indexes address the same immutable UTF-8 bytes. Opening one doesn't build the other.
+    private static readonly Lazy<byte[]> Rows = new(() => Decompress("branded-us-2026-10-29.tsv.gz"));
+    private static readonly Lazy<CodeIndex> Codes = new(IndexCodes);
 
     public static BrandedFoodMatch? FindByGtin(string normalizedGtin) =>
         normalizedGtin.Length == 14 && long.TryParse(normalizedGtin, NumberStyles.None, CultureInfo.InvariantCulture, out var code) &&
-        Catalog.Value.ByGtin.TryGetValue(code, out var index)
-            ? new(Catalog.Value.Rows[index].Brand, Catalog.Value.Rows[index].Snapshot())
-            : null;
+        Codes.Value.ByGtin.TryGetValue(code, out var offset) ? At(offset) : null;
 
     internal static FoodSnapshot? Find(string foodId, int version)
     {
         if (version != Version || !foodId.StartsWith("fdc-", StringComparison.Ordinal) || foodId.Length <= 4 ||
             foodId[4] == '0' || !int.TryParse(foodId.AsSpan(4), NumberStyles.None, CultureInfo.InvariantCulture, out var fdcId))
             return null;
-        return Catalog.Value.ById.TryGetValue(fdcId, out var index) ? Catalog.Value.Rows[index].Snapshot() : null;
+        return Codes.Value.ById.TryGetValue(fdcId, out var offset) ? At(offset).Food : null;
     }
 
-    private static Index Read()
+    internal static Stream Resource(string filename) =>
+        typeof(BrandedFoodCatalog).Assembly.GetManifestResourceStream("NomNomCam.Core.Diary." + filename)
+        ?? throw new InvalidDataException($"Missing bundled {filename}.");
+
+    private static byte[] Decompress(string filename)
     {
-        using var resource = typeof(BrandedFoodCatalog).Assembly.GetManifestResourceStream(ResourceName)
-            ?? throw new InvalidOperationException($"Missing embedded catalog {ResourceName}.");
-        using var reader = new StreamReader(new GZipStream(resource, CompressionMode.Decompress));
-        var byGtin = new Dictionary<long, int>();
-        var byId = new Dictionary<int, int>();
-        var rows = new List<Entry>();
-        while (reader.ReadLine() is { } line)
+        using var resource = Resource(filename);
+        resource.Seek(-4, SeekOrigin.End);
+        Span<byte> size = stackalloc byte[4];
+        resource.ReadExactly(size);
+        var content = new byte[BinaryPrimitives.ReadInt32LittleEndian(size)];
+        resource.Position = 0;
+        using var gzip = new GZipStream(resource, CompressionMode.Decompress);
+        gzip.ReadExactly(content);
+        return content;
+    }
+
+    private static CodeIndex IndexCodes()
+    {
+        var byGtin = new Dictionary<long, int>(241334);
+        var byId = new Dictionary<int, int>(241334);
+        var data = Rows.Value.AsSpan();
+        for (var offset = 0; offset < data.Length;)
         {
-            var fields = line.Split('\t');
-            var id = Amount(fields[1]);
-            byGtin.Add(long.Parse(fields[0], NumberStyles.None, CultureInfo.InvariantCulture), rows.Count);
-            byId.Add(id, rows.Count);
-            rows.Add(new(id, DateOnly.ParseExact(fields[2], "yyyy-MM-dd", CultureInfo.InvariantCulture),
-                Amount(fields[3]), new(Amount(fields[4]), Amount(fields[5]), Amount(fields[6]), Amount(fields[7])),
-                fields[8], fields[9]));
+            var row = data[offset..];
+            if (!Utf8Parser.TryParse(row, out long gtin, out var end) || row[end] != '\t' ||
+                !Utf8Parser.TryParse(row[(end + 1)..], out int id, out _))
+                throw new InvalidDataException("Invalid bundled product code.");
+            byGtin.Add(gtin, offset);
+            byId.Add(id, offset);
+            offset += row.IndexOf((byte)'\n') + 1;
         }
-        return new(byGtin, byId, rows);
+        return new(byGtin, byId);
     }
 
-    private static int Amount(string field) => int.Parse(field, NumberStyles.None, CultureInfo.InvariantCulture);
-
-    private sealed record Index(Dictionary<long, int> ByGtin, Dictionary<int, int> ById, List<Entry> Rows);
-
-    private readonly record struct Entry(
-        int FdcId, DateOnly PublishedOn, int ServingMg, Nutrition Nutrition, string Name, string Brand)
+    internal static BrandedFoodMatch At(int offset)
     {
-        internal FoodSnapshot Snapshot() => new($"fdc-{FdcId}", Version, Name, $"Packaged food · {Brand}", Nutrition,
+        var row = Rows.Value.AsSpan(offset);
+        var fields = Encoding.UTF8.GetString(row[..row.IndexOf((byte)'\n')]).Split('\t');
+        int Amount(int i) => int.Parse(fields[i], NumberStyles.None, CultureInfo.InvariantCulture);
+        var brand = fields[9];
+        var servingMg = Amount(3);
+        return new(brand, new($"fdc-{fields[1]}", Version, fields[8], $"Packaged food · {brand}",
+            new(Amount(4), Amount(5), Amount(6), Amount(7)),
             Array.AsReadOnly([Gram, new FoodServing("label_serving",
-                FormattableString.Invariant($"Label serving ({ServingMg / 1000m:0.###} g)"), ServingMg)]),
-            new("USDA Agricultural Research Service", Dataset, PublishedOn,
-                $"https://fdc.nal.usda.gov/food-details/{FdcId}/nutrients"));
+                FormattableString.Invariant($"Label serving ({servingMg / 1000m:0.###} g)"), servingMg)]),
+            new("USDA Agricultural Research Service", "FoodData Central Global Branded",
+                DateOnly.ParseExact(fields[2], "yyyy-MM-dd", CultureInfo.InvariantCulture),
+                $"https://fdc.nal.usda.gov/food-details/{fields[1]}/nutrients")));
     }
+
+    private sealed record CodeIndex(Dictionary<long, int> ByGtin, Dictionary<int, int> ById);
 }

@@ -58,7 +58,7 @@ async function editor(t, shareAccount = false) {
       // Only this loopback harness substitutes an Ollama fixture for the hosted model.
       // Preserve same-origin authentication and get actual signed proofs from Kestrel.
       if (req.method() !== "POST" || !/^\/drafts\/[^/]+\/(?:analyze|chat|review-comparison)$/.test(path) &&
-          !/^\/inference\/(?:menu-photo|recipe-photo|recipe-text)$/.test(path)) return route.abort();
+          !/^\/inference\/(?:menu-photo|recipe-photo|recipe-text|food-aliases)$/.test(path)) return route.abort();
       const local = { ...headers };
       delete local[provider]; delete local[model]; delete local[effort];
       return route.continue({ headers: local });
@@ -115,7 +115,7 @@ async function editor(t, shareAccount = false) {
     assert.deepEqual(errors, []);
     assert.ok(records.every((r) => !r.provider && !r.model && !r.effort ||
       r.provider === "github-copilot" && catalog.some((m) => m.id === r.model) && r.method === "POST" &&
-        /\/(?:analyze|chat|review-comparison|recipe-text|recipe-photo|menu-photo)$/.test(r.path)),
+        /\/(?:analyze|chat|review-comparison|recipe-text|recipe-photo|menu-photo|food-aliases)$/.test(r.path)),
     "provider selection never leaks into private reads, Apply, Log or catalog operations");
   });
   return { page, main, button, field, group, result, count, posted, fixture, records, base, mode, pick, open, hosted, consent, analyze, image };
@@ -320,11 +320,30 @@ test("menu and recipe inference require one confirmation while catalog and porti
   const menu = main.getByRole("group", { name: "Read one printed menu item" });
   await field("Menu photo file").setInputFiles(image);
   await hosted("Menu", "fixture-vision-b");
-  await field("Menu dish name").fill("cooked rice");
-  const searched = page.waitForResponse((r) => r.url().includes("/api/v1/foods?"));
+  await hosted("Search terms", "fixture-text");
+  await field("Menu dish name").fill("a private synthetic meal name");
+  const searched = page.waitForResponse((r) => r.url().includes("/api/v1/foods/references?"));
   await button("Search menu names").click();
   await searched;
   assert.equal(count("/inference/menu-photo"), 0);
+  assert.equal(count("/inference/food-aliases"), 0, "selecting GitHub never changes plain Search into a hosted request");
+  const publicQuery = field("Public food query for GitHub");
+  assert.equal(await publicQuery.inputValue(), "", "the private catalog search is not copied into a hosted prompt");
+  const ask = button("Suggest other names with GitHub");
+  assert.equal(await ask.isDisabled(), true);
+  await publicQuery.fill("Synthetic public dumpling");
+  await ask.click();
+  await page.getByRole("dialog").getByText(/Public query: “Synthetic public dumpling”/).waitFor();
+  await consent(false);
+  assert.equal(count("/inference/food-aliases"), 0);
+  const alias = result("/inference/food-aliases");
+  await ask.click(); await consent();
+  assert.deepEqual((await alias).request().postDataJSON(), { query: "Synthetic public dumpling" });
+  const local = page.waitForResponse(r => r.url().includes("/api/v1/foods/references?query=pork+soup+dumplings"));
+  await button("Search locally: pork soup dumplings").click();
+  assert.equal((await local).request().headers()[provider], undefined);
+  await main.getByText("Local catalog · Search wording from GitHub-hosted · fixture-text", { exact: true }).waitFor();
+  assert.equal(count("/inference/food-aliases"), 1);
   await button("Read menu photo", menu).click();
   await consent(false);
   assert.equal(count("/inference/menu-photo"), 0);
@@ -353,7 +372,7 @@ test("menu and recipe inference require one confirmation while catalog and porti
   await button("Restaurant").click();
   await button("Barcode").click();
   assert.deepEqual(records.filter((r) => r.provider).map((r) => [r.path, r.model]), [
-    ["/inference/menu-photo", "fixture-vision-b"], ["/inference/recipe-text", "fixture-text"],
+    ["/inference/food-aliases", "fixture-text"], ["/inference/menu-photo", "fixture-vision-b"], ["/inference/recipe-text", "fixture-text"],
   ]);
   assert.equal(count("/confirm"), 0);
 });

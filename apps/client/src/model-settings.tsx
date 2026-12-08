@@ -23,6 +23,7 @@ const operations = {
   menu: { title: "Menu", image: true, input: "one sanitized copy of this menu photo" },
   recipePhoto: { title: "Recipe photo", image: true, input: "one sanitized copy of this recipe photo" },
   recipeText: { title: "Recipe text", image: false, input: "only the recipe text in the field; no photo or diary history" },
+  aliases: { title: "Search terms", image: false, input: "only the public food query you enter separately; no previous search, photo, draft or diary history" },
 } as const;
 type Operation = keyof typeof operations;
 type Choice = { id?: string; effort?: ReasoningEffort };
@@ -148,7 +149,9 @@ export function useModelSettings(onConnectionChange?: () => void) {
 }
 
 export type ModelControl = ReturnType<ReturnType<typeof useModelSettings>["forOperation"]>;
-export function ModelSettings({ control: c, disabled, expanded = false }: { control: ModelControl; disabled: boolean; expanded?: boolean }) {
+export function ModelSettings({ control: c, disabled, expanded = false, publicQuery }: {
+  control: ModelControl; disabled: boolean; expanded?: boolean; publicQuery?: string;
+}) {
   const [open, setOpen] = useState(expanded);
   const label = c.selection ? selectionLabel(c.selection) : "GitHub-hosted · Choose a model";
   return (
@@ -178,7 +181,7 @@ export function ModelSettings({ control: c, disabled, expanded = false }: { cont
       {c.hosted && c.model && <>
         <Caption>{`GitHub-hosted: sends ${c.input} to ${c.model.name}. This may use Copilot credits. No automatic retry or fallback.`}</Caption>
         <ConfirmationDialog open={c.confirming} title="Send once to GitHub?" confirmLabel="Send once to GitHub" confirmVariant="primary"
-          description={`Send ${c.input} to ${label}. This single request may use Copilot credits. Cancel sends nothing.`}
+          description={`Send ${c.input} to ${label}.${publicQuery ? ` Public query: “${publicQuery}”.` : ""} This single request may use Copilot credits. Cancel sends nothing.`}
           onCancel={c.cancel} onConfirm={c.confirm} />
       </>}
     </View>

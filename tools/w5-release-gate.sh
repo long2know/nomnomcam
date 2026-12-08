@@ -86,11 +86,12 @@ for browser in chromium webkit; do
         'a rejected photo can be dropped explicitly, and attaching later needs its own save'
         'private photo matching is explicit, falls back safely, and reuses the current owned meal'
       );;
-      menu-photo) scenarios=('Add Meal menu photo and exact typed fallback review an unlogged reference');;
+      menu-photo) scenarios=('Add Meal menu photo and ranked typed search review an unlogged reference');;
       meal-intake) scenarios=(
         'Add Meal barcode decodes local pixels and adds one USDA label serving only on Use'
         'Add Meal recipe reads photo and pasted text and reviews half of one of four portions'
         'Add Meal restaurant uses published fractional serving nutrition and preserves notebook details'
+        'Add Meal name searches offer sourced alternatives and scale only explicitly selected label pieces'
       );;
     esac
     grep -qx "# pass ${#scenarios[@]}" "$log" && grep -qx '# skipped 0' "$log" ||

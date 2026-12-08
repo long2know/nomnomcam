@@ -236,6 +236,68 @@ test("Add Meal restaurant uses published fractional serving nutrition and preser
   assert.equal(watch().filter((entry) => entry.includes("/confirm")).length, 1);
 });
 
+test("Add Meal name searches offer sourced alternatives and scale only explicitly selected label pieces", { timeout: 65_000 }, async (t) => {
+  const { main, row, button, field, response, watch, unchangedDiary } = await addMeal(t);
+  const item = row(1);
+  await button("Food lookup", item).click();
+  const catalog = field("Catalog food name", item);
+  await catalog.fill("raw onions");
+  assert.deepEqual(watch(), [], "typing does not search");
+  await button("Search foods", item).click();
+  await item.getByText(/Similar reference · Ingredient/).first().waitFor();
+  await button("Onions, raw", item).waitFor();
+  await item.getByText("Local catalog · No model used", { exact: true }).waitFor();
+  await field("Lookup method", item).selectOption("catalog");
+  await catalog.fill("Synthetic public dumpling");
+  assert.equal(await button("Onions, raw", item).count(), 0, "editing hides results for the old query");
+  await button("Search foods", item).click();
+  await item.getByText(/No local reference matched/).waitFor();
+  assert.equal(await button("Suggest other names locally", item).count(), 0, "catalog-only never offers a provider");
+  await field("Lookup method", item).selectOption("auto");
+  await button("Search foods", item).click();
+  const model = response("/inference/food-aliases", "POST", 200);
+  await button("Suggest other names locally", item).click();
+  const aliasReply = await model;
+  assert.deepEqual(aliasReply.request().postDataJSON(), { query: "Synthetic public dumpling" });
+  assert.equal(await aliasReply.request().headerValue("x-nomnomcam-inference-provider"), null);
+  await button("Search locally: pork soup dumplings", item).click();
+  await button("MìLà Classic Pork Xiao Long Bao", item).waitFor();
+  await item.getByText("Local catalog · Search wording from Local · Ollama", { exact: true }).waitFor();
+  assert.equal(await field("Quantity", item).count(), 0, "no product or count is picked for the user");
+  await button("Manual", item).click();
+
+  await button("Menu photo or text").click();
+  const group = main.getByRole("group", { name: "Type or paste a dish name" });
+  const query = field("Menu dish name", group);
+  await query.fill("steamed pork xiaolongbo");
+  const before = watch();
+  const search = response("/foods/references?query=steamed+pork+xiaolongbo&limit=30", "GET", 200);
+  await button("Search menu names", group).click();
+  const matches = (await (await search).json()).matches;
+  const example = matches.find(hit => hit.food.foodId === "label-mila-classic-pork-xlb");
+  assert.deepEqual([example.match, example.kind], ["similar", "manufacturer"]);
+  await button("Select LAOBAN DUMPLINGS · PORK SOUP DUMPLINGS, PORK", group).waitFor();
+  await button("Select MILA · CHICKEN SOUP DUMPLINGS, CHICKEN", group).waitFor();
+  await button(`Select ${example.food.name}`, group).press("Enter");
+  const review = main.getByRole("group", { name: "Review menu reference" });
+  assert.equal(await review.getByRole("link", { name: "MìLà", exact: true }).getAttribute("href"), example.food.source.url);
+  await review.getByText("Label nutrition · Label serving (3 pieces, 75 g)", { exact: true }).waitFor();
+  assert.equal(await field("Menu amount eaten", review).inputValue(), "");
+  await field("Menu amount unit", review).selectOption("piece");
+  await field("Menu amount eaten", review).fill("10");
+  await button("Use menu reference in draft", review).click();
+  assert.equal(await field("Quantity", item).inputValue(), "10");
+  assert.deepEqual(watch().slice(before.length), ["GET /foods/references?query=steamed+pork+xiaolongbo&limit=30"]);
+  await field("Meal name").fill("Synthetic ten-piece example");
+  const saving = response("/drafts", "POST", 201);
+  await button("Save unlogged draft").click();
+  const saved = await (await saving).json();
+  assert.deepEqual(saved.document.items[0].portion, { quantity: 10, unit: "piece" });
+  assert.deepEqual(saved.document.items[0].food, example.food);
+  assert.deepEqual(saved.document.totals, { kcalMilli: 500000, carbsMg: 46667, proteinMg: 23333, fatMg: 23333 });
+  await unchangedDiary();
+});
+
 async function addMeal(t) {
   const control = process.env.W5_FIXTURE_CONTROL;
   assert.ok(control, "Set W5_FIXTURE_CONTROL to the isolated Ollama fixture");
