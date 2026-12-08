@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using NomNomCam.Core.Recipes;
 
 namespace NomNomCam.Core.Diary;
 
@@ -74,8 +75,11 @@ public static class FoodCatalog
             .Select(match => match.Food).ToArray();
     }
 
+    internal static IEnumerable<FoodSnapshot> PreparedReferences => Latest.Select(entry => entry.Food);
+
     public static FoodSnapshot? Find(string foodId, int version) =>
-        Versions.GetValueOrDefault((foodId, version)) ?? BrandedFoodCatalog.Find(foodId, version);
+        Versions.GetValueOrDefault((foodId, version)) ?? RecipeIngredientCatalog.Find(foodId, version) ??
+        BrandedFoodCatalog.Find(foodId, version);
 
     private static SearchEntry Index(FoodSnapshot food, string? aliases = null)
     {
