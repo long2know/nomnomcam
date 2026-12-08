@@ -70,7 +70,9 @@
    for confirmed meals with a saved photo in your private diary.
 
 Each turn has a speaker, local time, and **Copy** for its displayed plain
-text, including the itemized nutrition in an answer. If the browser denies
+text, including source labels, AI estimate ranges, and foods not counted
+in the subtotal. The meal-figures button above a partial or estimated
+conversation jumps back to its current nutrition summary. If the browser denies
 clipboard access, select the text and use the device’s copy command. Paste
 ordinary text directly into **Meal message**. **New chat** clears the local
 thread, not the photo, unsent message, working preview, draft or diary.

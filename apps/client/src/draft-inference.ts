@@ -553,7 +553,7 @@ export function useDraftInference() {
           resolutions: reply.resolutions.filter((r) => r.status !== "known" || changed.some((row) => row.id === r.itemId)) };
         setLookup({ details, basis, revision: draft.revision, draftId: draft.draftId });
         addChatMessages({ speaker: "assistant", nutrition: details, breakdown: true, proposed: !!reply.proposalToken, snapshot: reply.proposalToken ? {
-          source: "chat", title: "Working nutrition preview", description: "Source-backed estimate. Not applied or logged.", document: reply.preview,
+          source: "chat", title: "Working nutrition preview", description: "Reference changes are only in this preview, not applied or logged.", document: reply.preview,
         } : { ...snapshot, document: reply.preview } });
       } catch (error) {
         if (!signal.aborted && source && error instanceof ApiError && error.code === "invalid_proposal_token") invalidateBasis(source);
