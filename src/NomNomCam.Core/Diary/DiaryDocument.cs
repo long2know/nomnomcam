@@ -220,7 +220,9 @@ public static class DiaryEditor
             else if (food.Per100Grams is { } per100Grams && serving.MilligramsPerUnit is long milligramsPerUnit)
             {
                 weight = RoundWeight(portion.Quantity, milligramsPerUnit);
-                nutrition = NutritionFields.From(per100Grams.Scale(weight.Value / 100000m));
+                // Scale a manufacturer's published serving directly, not the rounded per-100 g display.
+                nutrition = NutritionFields.From(food.NutritionPerServing is { } label && food.NutritionServingWeightMg is > 0 and var labelWeight
+                    ? label.Scale(weight.Value / (decimal)labelWeight) : per100Grams.Scale(weight.Value / 100000m));
             }
             else
             {

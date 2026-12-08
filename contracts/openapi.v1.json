@@ -288,6 +288,63 @@
         }
       }
     },
+    "/api/v1/foods/references": {
+      "get": {
+        "operationId": "searchFoodReferences",
+        "summary": "Rank local prepared foods, ingredients and packaged labels for explicit selection",
+        "description": "Offline suggestions only. A matching name is not confirmation of the recipe, brand, or serving eaten. A blank query returns the existing prepared defaults.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "in": "query", "name": "query", "schema": { "type": "string", "maxLength": 120 } },
+          { "in": "query", "name": "limit", "schema": { "type": "integer", "minimum": 1, "maximum": 30, "default": 20 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranked, versioned references; an empty list means no useful local match.",
+            "headers": {
+              "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FoodReferencesV1" } } }
+          },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
+    "/api/v1/inference/food-aliases": {
+      "post": {
+        "operationId": "suggestFoodAliases",
+        "summary": "Ask the selected text model once for alternative food names",
+        "description": "Local Ollama by default, or an explicitly selected authorized GitHub Copilot model. Only the supplied food query is sent. Returns search terms, never food identities or nutrition. Does not read or write a draft, browse or require a Gemini key.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" },
+          { "$ref": "#/components/parameters/InferenceProvider" },
+          { "$ref": "#/components/parameters/InferenceModel" },
+          { "$ref": "#/components/parameters/InferenceReasoningEffort" }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["query"],
+          "properties": { "query": { "type": "string", "minLength": 1, "maxLength": 120 } }
+        } } } },
+        "responses": {
+          "200": {
+            "description": "Possible terms for the user to try against the local catalog.",
+            "headers": {
+              "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+            },
+            "content": { "application/json": { "schema": {
+              "type": "object", "additionalProperties": false, "required": ["terms"],
+              "properties": { "terms": { "type": "array", "maxItems": 3, "uniqueItems": true,
+                "items": { "type": "string", "minLength": 2, "maxLength": 60 } } }
+            } } }
+          },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
     "/api/v1/foods/barcode": {
       "get": {
         "operationId": "lookupBarcode",
@@ -311,6 +368,38 @@
           },
           "400": { "$ref": "#/components/responses/ApiProblem" },
           "401": { "$ref": "#/components/responses/ApiProblem" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
+    "/api/v1/food-research/google": {
+      "get": {
+        "operationId": "getFoodResearchAvailability",
+        "summary": "Check local operator configuration only; never probes Google",
+        "security": [{ "nomNomCamSession": [] }],
+        "responses": {
+          "200": { "description": "Configuration, not a provider availability guarantee",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FoodResearchAvailabilityV1" } } } },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      },
+      "post": {
+        "operationId": "researchPublicFoodName",
+        "summary": "One explicit, read-only Gemini request with Google Search for a reviewed public food name",
+        "description": "No query parameters, identifiers, private meal context, persistence, or result import. One generation may incur multiple searches. Only the requesting browser may display the grounded text with all of its citations and search suggestions.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/SameOrigin" }, { "$ref": "#/components/parameters/CsrfToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FoodResearchInputV1" } } } },
+        "responses": {
+          "200": { "description": "Ephemeral display only, not a verified food or nutrition reference",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/GroundedFoodV1" } } } },
+          "422": { "$ref": "#/components/responses/ApiProblem" },
+          "429": { "$ref": "#/components/responses/ApiProblem" },
+          "502": { "$ref": "#/components/responses/ApiProblem" },
+          "503": { "$ref": "#/components/responses/ApiProblem" },
+          "504": { "$ref": "#/components/responses/ApiProblem" },
           "default": { "$ref": "#/components/responses/ApiProblem" }
         }
       }
@@ -432,6 +521,76 @@
           "404": { "$ref": "#/components/responses/DiaryNotFound" },
           "409": { "$ref": "#/components/responses/DiaryConflict" },
           "503": { "$ref": "#/components/responses/DiaryBusy" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
+    "/api/v1/food-research/copilot": {
+      "get": {
+        "operationId": "getCopilotFoodResearch",
+        "summary": "Check the local configuration and signed-in owner's connection without contacting any provider",
+        "security": [{ "nomNomCamSession": [] }],
+        "responses": {
+          "200": {
+            "description": "A configured independent source is not general web search or proof of model entitlement.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FoodResearchCapabilityV1" } } }
+          },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
+    "/api/v1/food-research/copilot/references": {
+      "post": {
+        "operationId": "findPublicFoodReferences",
+        "summary": "Search USDA FoodData Central for one explicitly reviewed public food name; no Copilot inference or diary write",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/SameOrigin" }, { "$ref": "#/components/parameters/CsrfToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["publicQuery", "confirmed"],
+          "properties": {
+            "publicQuery": { "type": "string", "minLength": 2, "maxLength": 72, "description": "One public food, filling or brand; up to eight words. No URL, photo, location or private meal text." },
+            "confirmed": { "type": "boolean", "const": true }
+          }
+        } } } },
+        "responses": {
+          "200": {
+            "description": "Up to three actual USDA records. Only a retrieved branded serving label can supply numbers.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/FoodResearchReferencesV1" } } }
+          },
+          "409": { "$ref": "#/components/responses/CopilotNotConnected" },
+          "429": { "$ref": "#/components/responses/InferenceRetry" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
+    "/api/v1/food-research/copilot/compare": {
+      "post": {
+        "operationId": "comparePublicFoodReferences",
+        "summary": "Use the selected connected Copilot model to match the reviewed query to the retrieved candidates; no tools, fetch or write",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/SameOrigin" }, { "$ref": "#/components/parameters/CsrfToken" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["reviewTicket", "model", "confirmed"],
+          "properties": {
+            "reviewTicket": { "type": "string", "maxLength": 8192 },
+            "model": { "type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}$" },
+            "confirmed": { "type": "boolean", "const": true }
+          }
+        } } } },
+        "responses": {
+          "200": {
+            "description": "Only unique FDC IDs present in the authenticated review ticket. An empty list means no proposed match.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" } },
+            "content": { "application/json": { "schema": {
+              "type": "object", "additionalProperties": false, "required": ["matches"],
+              "properties": { "matches": { "type": "array", "maxItems": 3, "uniqueItems": true, "items": { "type": "integer", "minimum": 1 } } }
+            } } }
+          },
+          "409": { "$ref": "#/components/responses/CopilotNotConnected" },
+          "422": { "$ref": "#/components/responses/CopilotModelSelection" },
+          "429": { "$ref": "#/components/responses/InferenceRetry" },
           "default": { "$ref": "#/components/responses/ApiProblem" }
         }
       }
@@ -687,6 +846,7 @@
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/DraftId" },
+          { "$ref": "#/components/parameters/ExpectedLocalModel" },
           { "$ref": "#/components/parameters/SameOrigin" },
           { "$ref": "#/components/parameters/CsrfToken" },
           { "$ref": "#/components/parameters/InferenceProvider" },
@@ -723,6 +883,7 @@
           "404": { "$ref": "#/components/responses/DiaryNotFound" },
           "408": { "$ref": "#/components/responses/ApiProblem" },
           "409": { "$ref": "#/components/responses/InferenceDraftConflict" },
+          "412": { "$ref": "#/components/responses/ApiProblem", "description": "The expected local photo model no longer matches (local_model_changed). No generation." },
           "413": { "$ref": "#/components/responses/ApiProblem" },
           "415": { "$ref": "#/components/responses/ApiProblem" },
           "422": { "$ref": "#/components/responses/CopilotModelSelection" },
@@ -742,6 +903,7 @@
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/DraftId" },
+          { "$ref": "#/components/parameters/ExpectedLocalModel" },
           { "$ref": "#/components/parameters/SameOrigin" },
           { "$ref": "#/components/parameters/CsrfToken" },
           { "$ref": "#/components/parameters/InferenceProvider" },
@@ -784,6 +946,7 @@
           "404": { "$ref": "#/components/responses/DiaryNotFound" },
           "408": { "$ref": "#/components/responses/ApiProblem" },
           "409": { "$ref": "#/components/responses/InferenceDraftConflict" },
+          "412": { "$ref": "#/components/responses/ApiProblem", "description": "The expected local photo model no longer matches (local_model_changed). No generation." },
           "413": { "$ref": "#/components/responses/ApiProblem" },
           "415": { "$ref": "#/components/responses/ApiProblem" },
           "422": { "$ref": "#/components/responses/ApiProblem", "description": "Unusable image or model selection, duplicate proposal, or invalid, expired or wrong-photo proof." },
@@ -835,8 +998,8 @@
     "/api/v1/drafts/{draftId}/chat": {
       "post": {
         "operationId": "proposeDiaryDraftEdit",
-        "summary": "Propose one scoped row edit or ask for clarification",
-        "description": "Read-only, no transcript or photo. Uses the local model by default or an explicitly selected GitHub Copilot text model. Optionally correct an unexpired server proposal for this account, draft and baseRevision; otherwise use the saved draft. Without an explicit intent, only clearly scoped single-row requests are eligible. Review the preview and explicitly PATCH at baseRevision to accept. The original draft remains unchanged.",
+        "summary": "Answer a meal question, propose one grounded row edit, or clarify",
+        "description": "Read-only, no transcript or photo. Uses the local model by default or an explicitly selected GitHub Copilot text model. Natural interpretation uses the current message and at most six candidate row labels with per-request handles. Optionally use an unexpired server proposal for this account, draft and baseRevision; otherwise use the saved draft. Answers can provide a model-written qualitative explanation or describe recorded draft facts. Only the server supplies nutrient and portion values; a label does not verify a food identity. Review an edit preview and explicitly PATCH at baseRevision to accept. The original draft remains unchanged.",
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/DraftId" },
@@ -1287,6 +1450,11 @@
         "description": "Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.",
         "schema": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
       },
+      "ExpectedLocalModel": {
+        "in": "header", "name": "X-NomNomCam-Expected-Local-Model",
+        "description": "Optional precondition, not a model selector: require the exact qualified local tag from analyzePhoto availability. Never combine with hosted selection.",
+        "schema": { "type": "string", "minLength": 1, "maxLength": 120 }
+      },
       "InferenceReasoningEffort": {
         "in": "header", "name": "X-NomNomCam-Reasoning-Effort",
         "description": "Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.",
@@ -1415,6 +1583,73 @@
       }
     },
     "schemas": {
+      "FoodResearchAvailabilityV1": {
+        "type": "object", "additionalProperties": false, "required": ["configured"],
+        "properties": { "configured": { "type": "boolean" } }
+      },
+      "FoodResearchInputV1": {
+        "type": "object", "additionalProperties": false, "required": ["query"],
+        "properties": { "query": { "type": "string", "minLength": 2, "maxLength": 80,
+          "description": "Public food, brand or restaurant name only; up to ten space-separated words; letters, marks, digits, apostrophes, hyphens, parentheses and ampersands." } }
+      },
+      "FoodResearchLinkV1": {
+        "type": "object", "additionalProperties": false, "required": ["title", "href"],
+        "properties": { "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+          "href": { "type": "string", "format": "uri", "maxLength": 4096 } }
+      },
+      "GroundedFoodV1": {
+        "type": "object", "additionalProperties": false, "required": ["text", "sources", "citations", "suggestions"],
+        "properties": {
+          "text": { "type": "string", "minLength": 1, "maxLength": 12000 },
+          "sources": { "type": "array", "minItems": 1, "maxItems": 32, "items": { "$ref": "#/components/schemas/FoodResearchLinkV1" } },
+          "citations": { "type": "array", "minItems": 1, "maxItems": 64, "items": {
+            "type": "object", "additionalProperties": false, "required": ["start", "end", "text", "sources"],
+            "description": "Half-open, validated UTF-16 offsets into the original text; sources are zero-based.",
+            "properties": { "start": { "type": "integer", "minimum": 0 }, "end": { "type": "integer", "minimum": 1 },
+              "text": { "type": "string", "minLength": 1, "maxLength": 12000 },
+              "sources": { "type": "array", "minItems": 1, "maxItems": 32, "items": { "type": "integer", "minimum": 0, "maximum": 31 } } }
+          } },
+          "suggestions": { "type": "object", "additionalProperties": false, "required": ["template", "links"],
+            "properties": {
+              "template": { "type": "string", "maxLength": 32000, "description": "Empty presentation skeleton; must exactly match client's audited SHA-256 before use. Never insert an unknown template." },
+              "links": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "$ref": "#/components/schemas/FoodResearchLinkV1" } }
+            }
+          }
+        }
+      },
+      "FoodResearchCapabilityV1": {
+        "type": "object", "additionalProperties": false, "required": ["referenceAvailable", "webSearchAvailable", "reason"],
+        "properties": {
+          "referenceAvailable": { "type": "boolean" }, "webSearchAvailable": { "type": "boolean", "const": false },
+          "reason": { "enum": ["disabled", "not_connected", "ready"] }
+        }
+      },
+      "FoodReferenceServingV1": {
+        "type": "object", "additionalProperties": false, "required": ["size", "unit", "caloriesKcal", "proteinG", "carbsG", "fatG"],
+        "properties": {
+          "size": { "type": "number", "exclusiveMinimum": 0, "maximum": 10000 }, "unit": { "enum": ["g", "mL"] },
+          "caloriesKcal": { "type": ["number", "null"], "minimum": 0, "maximum": 100000 },
+          "proteinG": { "type": ["number", "null"], "minimum": 0, "maximum": 10000 },
+          "carbsG": { "type": ["number", "null"], "minimum": 0, "maximum": 10000 },
+          "fatG": { "type": ["number", "null"], "minimum": 0, "maximum": 10000 }
+        }
+      },
+      "PublicFoodReferenceV1": {
+        "type": "object", "additionalProperties": false, "required": ["id", "name", "kind", "brand", "sourceUrl", "serving"],
+        "properties": {
+          "id": { "type": "integer", "minimum": 1 }, "name": { "type": "string", "maxLength": 160 },
+          "kind": { "enum": ["dish", "branded", "reference"] }, "brand": { "type": ["string", "null"], "maxLength": 80 },
+          "sourceUrl": { "type": "string", "format": "uri", "description": "Canonical USDA detail API for the returned FDC ID with the public demonstration key; never an operator credential or model-provided URL." },
+          "serving": { "anyOf": [{ "$ref": "#/components/schemas/FoodReferenceServingV1" }, { "type": "null" }] }
+        }
+      },
+      "FoodResearchReferencesV1": {
+        "type": "object", "additionalProperties": false, "required": ["references", "reviewTicket"],
+        "properties": {
+          "references": { "type": "array", "maxItems": 3, "items": { "$ref": "#/components/schemas/PublicFoodReferenceV1" } },
+          "reviewTicket": { "type": ["string", "null"], "maxLength": 8192, "description": "Expiring opaque proof, bound to this owner and session; contains the already reviewed public query and candidate IDs/names/types/brand fields only." }
+        }
+      },
       "CopilotReasoningEffortV1": {
         "type": "string", "enum": ["low", "medium", "high", "xhigh", "max"]
       },
@@ -1442,6 +1677,7 @@
         "type": "object", "additionalProperties": false, "required": ["available", "code", "guidance"],
         "properties": {
           "available": { "type": "boolean" },
+          "localModel": { "type": "string", "minLength": 1, "maxLength": 120, "description": "Qualified local model tag, only for a ready Ollama route. Not an endpoint or profile selector." },
           "code": {
             "enum": ["ready", "ai_disabled", "ai_not_configured", "ai_misconfigured", "ai_cloud_disallowed",
               "ai_model_not_installed", "ai_model_digest_mismatch", "ai_model_not_local", "ai_vision_required",
@@ -1624,12 +1860,21 @@
         "properties": {
           "schemaVersion": { "const": "edit-proposal.v1" },
           "baseRevision": { "type": "integer", "minimum": 1 },
-          "decision": { "enum": ["proposal", "clarification"] },
+          "decision": { "enum": ["proposal", "clarification", "answer"] },
           "proposal": { "oneOf": [{ "$ref": "#/components/schemas/EditProposalV1" }, { "type": "null" }] },
           "preview": { "oneOf": [{ "$ref": "#/components/schemas/DiaryDocumentV1" }, { "type": "null" }] },
           "document": { "oneOf": [{ "$ref": "#/components/schemas/DiaryDocumentInputV1" }, { "type": "null" }] },
           "proposalToken": { "type": ["string", "null"], "maxLength": 8192 },
-          "question": { "oneOf": [{ "$ref": "#/components/schemas/InferenceQuestionV1" }, { "type": "null" }] }
+          "question": { "oneOf": [{ "$ref": "#/components/schemas/InferenceQuestionV1" }, { "type": "null" }] },
+          "answer": { "$ref": "#/components/schemas/MealAnswerV1" }
+        }
+      },
+      "MealAnswerV1": {
+        "description": "Present only on decision=answer. Plain, read-only qualitative explanation or recorded facts; any portion or nutrient values come from the saved or signed working document. No edit, proof or logging action.",
+        "type": "object", "additionalProperties": false, "required": ["message", "itemId"],
+        "properties": {
+          "message": { "type": "string", "maxLength": 600 },
+          "itemId": { "type": ["string", "null"] }
         }
       },
       "PhotoProposalV1": {
@@ -1886,12 +2131,13 @@
         "properties": {
           "publisher": { "type": "string" },
           "dataset": { "type": "string" },
-          "publishedOn": { "type": "string", "format": "date" },
+          "publishedOn": { "type": ["string", "null"], "format": "date", "description": "Published release date, or null when the publisher gives no date; retrievedOn is not a publication date." },
           "url": { "type": "string", "format": "uri" },
           "license": { "type": "string" },
           "licenseUrl": { "type": "string", "format": "uri" },
           "revision": { "type": "string", "description": "Immutable source revision for the compiled snapshot." },
-          "snapshotUrl": { "type": "string", "format": "uri" }
+          "snapshotUrl": { "type": "string", "format": "uri" },
+          "retrievedOn": { "type": "string", "format": "date", "description": "When the published numeric label was consulted for this reference version." }
         }
       },
       "FoodV1": {
@@ -1908,9 +2154,10 @@
             "oneOf": [{ "$ref": "#/components/schemas/Nutrition" }, { "type": "null" }]
           },
           "nutritionPerServing": {
-            "description": "Published nutrition per one listed serving, only for a non-mass restaurant reference.",
+            "description": "Published nutrition per one listed serving. When a manufacturer documents its mass, nutritionServingWeightMg gives the denominator.",
             "$ref": "#/components/schemas/Nutrition"
           },
+          "nutritionServingWeightMg": { "type": "integer", "minimum": 1, "description": "Documented mass of the serving for nutritionPerServing; absent for unweighted servings." },
           "restaurant": { "type": "string", "description": "The chain name as listed in the restaurant source." },
           "servings": { "type": "array", "items": { "$ref": "#/components/schemas/FoodServingV1" } },
           "source": { "$ref": "#/components/schemas/FoodAttributionV1" }
@@ -1922,6 +2169,24 @@
         "required": ["foods"],
         "properties": {
           "foods": { "type": "array", "maxItems": 30, "items": { "$ref": "#/components/schemas/FoodV1" } }
+        }
+      },
+      "FoodReferencesV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["matches"],
+        "properties": { "matches": { "type": "array", "maxItems": 30, "items": { "$ref": "#/components/schemas/FoodReferenceMatchV1" } } }
+      },
+      "FoodReferenceMatchV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["food", "match", "kind", "basis"],
+        "properties": {
+          "food": { "$ref": "#/components/schemas/FoodV1" },
+          "match": { "type": "string", "enum": ["exactName", "similar"] },
+          "kind": { "type": "string", "enum": ["prepared", "ingredient", "packaged", "manufacturer"] },
+          "basis": { "type": "string", "enum": ["name", "dishAlias", "terms", "broader", "default"], "description": "Retrieval method, not confidence that this is the food eaten. Broader alternatives can differ in filling, preparation or brand." },
+          "brand": { "type": "string" }
         }
       },
       "BarcodeLookupV1": {

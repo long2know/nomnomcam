@@ -37,14 +37,15 @@ export function FieldLayout({ label, hint, error, children }: FieldLayoutProps) 
 
 type FieldProps = Pick<TextInputProps,
   "value" | "onChangeText" | "placeholder" | "inputMode" | "autoComplete" | "autoFocus" | "maxLength" | "editable" | "multiline" |
-  "enterKeyHint" | "submitBehavior" | "onSubmitEditing" | "returnKeyType"> &
-  Omit<FieldLayoutProps, "children"> & { inputRef?: Ref<ComponentRef<typeof TextInput>> };
+  "enterKeyHint" | "submitBehavior" | "onSubmitEditing" | "returnKeyType" | "numberOfLines" | "spellCheck" | "autoCorrect"> &
+  Omit<FieldLayoutProps, "children"> & { inputRef?: Ref<ComponentRef<typeof TextInput>>; autoGrow?: boolean };
 
-export function Field({ label, hint, error, inputRef, autoComplete = "off", ...input }: FieldProps) {
+export function Field({ label, hint, error, inputRef, autoComplete = "off", autoGrow, ...input }: FieldProps) {
   const styles = useStyles();
   const color = usePalette();
   const [focused, setFocused] = useState(false);
   const [touched, setTouched] = useState(false);
+  const [height, setHeight] = useState(44);
   const shownError = touched ? error : undefined;
   return (
     <FieldLayout label={label} hint={hint} error={shownError}>
@@ -62,7 +63,9 @@ export function Field({ label, hint, error, inputRef, autoComplete = "off", ...i
           onFocus={() => setFocused(true)}
           onBlur={() => { setFocused(false); setTouched(true); }}
           placeholderTextColor={color.neutralForeground2}
-          style={[styles.input, input.multiline && styles.multiline, shownError && styles.invalid, focused && styles.focus]}
+          onContentSizeChange={autoGrow && Platform.OS !== "web" ? (e) => setHeight(Math.max(44, Math.min(140, e.nativeEvent.contentSize.height + 4))) : undefined}
+          style={[styles.input, input.multiline && !autoGrow && styles.multiline, autoGrow && Platform.OS !== "web" && { height },
+            shownError && styles.invalid, focused && styles.focus]}
         />
       )}
     </FieldLayout>

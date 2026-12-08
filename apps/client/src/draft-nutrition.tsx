@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View } from "react-native";
 import { createThemedStyles } from "./appearance";
 import type { DiaryDocumentV1, DiaryItemV1 } from "./generated/types.gen";
-import { formatNutritionAmount, hasAiNutrition, nutrients, type DisplayNutrition } from "./nutrition";
+import { formatNutritionAmount, hasAiNutrition, knownCoverage, nutrients, type DisplayNutrition } from "./nutrition";
 import { radius, space } from "./tokens";
 import { Caption, Heading, Kicker } from "./ui";
 
@@ -12,12 +12,8 @@ const tenth = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
 // Older documents omit coverage. Add only their already-projected, complete rows; do not calculate portions here.
 function sumCovered(rows: DiaryItemV1[], bound?: "low" | "high") {
-  const total = { kcalMilli: 0, carbsMg: 0, proteinMg: 0, fatMg: 0 };
-  for (const row of rows) {
-    const values = bound && row.nutritionEstimate ? row.nutritionEstimate[bound] : row.nutrition;
-    for (const { key } of nutrients) total[key] += values[key]!;
-  }
-  return total;
+  return knownCoverage(rows.map((row) => ({ included: row.included,
+    nutrition: bound && row.nutritionEstimate ? row.nutritionEstimate[bound] : row.nutrition }))).amounts;
 }
 
 function amount(value: number, unit: "g" | "kcal", precision: Precision) {
@@ -27,45 +23,53 @@ function amount(value: number, unit: "g" | "kcal", precision: Precision) {
   return (integer ? whole : tenth).format(value / 1000);
 }
 
-function NutrientFacts({ values, bounds, precision, summary = false }: {
-  values: DisplayNutrition; bounds?: Bounds | null; precision: Precision; summary?: boolean;
-}) {
+function foodFacts(values: DisplayNutrition, precision: Precision, bounds?: Bounds | null) {
+  return nutrients.flatMap(({ key, label, unit }) => {
+    const value = values[key], low = bounds?.low?.[key], high = bounds?.high?.[key];
+    return value === null ? [] : [{ key, label, amount: `${amount(value, unit, precision)} ${unit}`,
+      range: low != null && high != null && low !== high ? `${amount(low, unit, "rough")}–${amount(high, unit, "rough")} ${unit}` : undefined }];
+  });
+}
+
+type Readout = { heading: string; facts: ReturnType<typeof foodFacts>; origin?: string; note?: string };
+export const readoutText = ({ heading, facts, origin, note }: Readout) => [heading,
+  ...facts.map((f) => `${f.label}: ${f.amount}${f.range ? ` (${f.range})` : ""}`), origin, note].filter(Boolean).join("\n");
+
+function NutrientFacts({ facts, summary = false }: { facts: Readout["facts"]; summary?: boolean }) {
   const styles = useStyles();
-  const facts = nutrients.filter(({ key }) => values[key] !== null);
   return <View style={styles.grid}>
     {[facts.slice(0, 2), facts.slice(2)].filter((pair) => pair.length).map((pair) =>
-      <View key={pair[0].key} style={styles.pair}>{pair.map(({ key, label, unit }) => {
-        const low = bounds?.low?.[key], high = bounds?.high?.[key];
+      <View key={pair[0].key} style={styles.pair}>{pair.map(({ key, label, amount, range }) => {
         return <View key={key} style={styles.fact} testID={`${summary ? "summary" : "food"}-${key}`}>
           <Caption>{label}</Caption>
-          <Text style={[styles.value, summary && styles.summaryValue]}>{`${amount(values[key]!, unit, precision)} ${unit}`}</Text>
-          {low != null && high != null && low !== high &&
-            <Text style={styles.range}>{`${amount(low, unit, "rough")}–${amount(high, unit, "rough")} ${unit}`}</Text>}
+          <Text selectable style={[styles.value, summary && styles.summaryValue]}>{amount}</Text>
+          {range && <Text selectable style={styles.range}>{range}</Text>}
         </View>;
       })}</View>)}
   </View>;
 }
 
-export function DraftRowNutrition({ row }: { row: DiaryItemV1 }) {
-  const styles = useStyles();
-  if (!row.included) return null;
+export function draftRowReadout(row: DiaryItemV1): Readout {
   const known = nutrients.filter(({ key }) => row.nutrition[key] !== null);
-  if (!known.length) return <Caption>Nutrition unknown · Not in subtotal</Caption>;
+  if (!known.length) return { heading: "Nutrition unknown · Not in subtotal", facts: [] };
   const ai = hasAiNutrition(row);
   const source = ai ? known.some(({ key }) => row.origins[key].kind === "manual") ? "AI estimate + manual edits" : "AI estimate"
     : row.food ? `${row.food.source.publisher} · Catalog nutrition` : "Manual nutrition";
+  return { heading: source, facts: foodFacts(row.nutrition, ai ? "rough" : row.origins.portion.kind === "estimated" ? "reference" : "exact",
+    ai ? row.nutritionEstimate : undefined), note: known.length < nutrients.length ? "Incomplete nutrition · Not in subtotal" : undefined };
+}
+
+export function DraftRowNutrition({ row, info = draftRowReadout(row) }: { row: DiaryItemV1; info?: Readout }) {
+  const styles = useStyles();
+  if (!row.included) return null;
+  if (!info.facts.length) return <Caption>{info.heading}</Caption>;
   return <View style={styles.copy}>
-    <Kicker tone={ai ? "review" : undefined}>{source}</Kicker>
-    <NutrientFacts values={row.nutrition} bounds={ai ? row.nutritionEstimate : undefined}
-      precision={ai ? "rough" : row.origins.portion.kind === "estimated" ? "reference" : "exact"} />
-    {known.length < nutrients.length && <Caption>Incomplete nutrition · Not in subtotal</Caption>}
+    <Kicker tone={hasAiNutrition(row) ? "review" : undefined}>{info.heading}</Kicker><NutrientFacts facts={info.facts} />
+    {info.note && <Caption>{info.note}</Caption>}
   </View>;
 }
 
-export function DraftNutritionSummary({ document, title, testID, readOnly = false, announce = false, showContext = true }: {
-  document: DiaryDocumentV1; title: string; testID?: string; readOnly?: boolean; announce?: boolean; showContext?: boolean;
-}) {
-  const styles = useStyles();
+export function draftSummaryReadout(document: DiaryDocumentV1, title: string, readOnly = false) {
   const included = document.items.filter((row) => row.included);
   const covered = included.filter((row) => nutrients.every(({ key }) => row.nutrition[key] !== null));
   const ai = covered.filter(hasAiNutrition).length;
@@ -79,16 +83,25 @@ export function DraftNutritionSummary({ document, title, testID, readOnly = fals
     ? { low: sumCovered(covered, "low"), high: sumCovered(covered, "high") } : undefined);
   const heading = !included.length ? "No included foods" : !values ? "Nutrition needs a reference"
     : partial ? `${ai || portionEstimated ? "Estimated" : "Known"} subtotal · ${coveredCount} of ${included.length} foods` : title;
-  return <View style={styles.summary} testID={testID} role={announce ? "status" : undefined} aria-live={announce ? "polite" : undefined}>
-    {showContext && heading !== title && <Kicker>{title.replace(/ totals?$/i, "")}</Kicker>}
-    <Heading level={3}>{heading}</Heading>
-    {values && <NutrientFacts values={values} bounds={bounds} precision={ai ? "rough" : portionEstimated ? "reference" : "exact"} summary />}
-    {values && (ai ? <Caption>{`Includes ${ai} AI estimate${ai === 1 ? "" : "s"}.`}</Caption>
-      : portionEstimated ? <Caption>Based on estimated portions.</Caption> : null)}
-    {partial && <Caption>{`Not counted: ${missingNames.join(", ")}. ${readOnly ? "This is the original review, not the current draft."
+  return { heading, coveredCount, ai, partial, facts: values ? foodFacts(values, ai ? "rough" : portionEstimated ? "reference" : "exact", bounds) : [],
+    origin: !values ? undefined : ai ? `Includes ${ai} AI estimate${ai === 1 ? "" : "s"}.` : portionEstimated ? "Based on estimated portions." : undefined,
+    note: partial ? `Not counted: ${missingNames.join(", ")}. ${readOnly ? "This is the original review, not the current draft."
       : missingNames.length === 1 ? "Identify it in Chat or exclude it before logging."
-        : "Identify them in Chat, add nutrition by hand, or exclude them before logging."}`}</Caption>}
-    {!included.length && <Caption>Include a food to see its nutrition.</Caption>}
+        : "Identify them in Chat, add nutrition by hand, or exclude them before logging."}` : !included.length ? "Include a food to see its nutrition." : undefined };
+}
+
+export function DraftNutritionSummary({ document, title, testID, readOnly = false, announce = false, showContext = true,
+  info = draftSummaryReadout(document, title, readOnly) }: {
+  document: DiaryDocumentV1; title: string; testID?: string; readOnly?: boolean; announce?: boolean; showContext?: boolean;
+  info?: ReturnType<typeof draftSummaryReadout>;
+}) {
+  const styles = useStyles();
+  return <View style={styles.summary} testID={testID} role={announce ? "status" : undefined} aria-live={announce ? "polite" : undefined}>
+    {showContext && info.heading !== title && <Kicker>{title.replace(/ totals?$/i, "")}</Kicker>}
+    <Heading level={3}>{info.heading}</Heading>
+    {!!info.facts.length && <NutrientFacts facts={info.facts} summary />}
+    {info.origin && <Caption>{info.origin}</Caption>}
+    {info.note && <Caption>{info.note}</Caption>}
   </View>;
 }
 

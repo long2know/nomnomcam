@@ -9,6 +9,21 @@ export const nutrients = [
   { key: "fatMg", label: "Fat", unit: "g" },
 ] as const;
 
+export function knownCoverage(rows: readonly { included: boolean; nutrition: DisplayNutrition }[]) {
+  const amounts: Record<keyof DisplayNutrition, number | null> = { kcalMilli: null, carbsMg: null, proteinMg: null, fatMg: null };
+  let foods = 0;
+  for (const row of rows) {
+    if (!row.included || !nutrients.some(({ key }) => row.nutrition[key] !== null)) continue;
+    foods++;
+    // Amounts are already projected by the server, in integer milli-units, not reference-serving estimates.
+    for (const { key } of nutrients) {
+      const value = row.nutrition[key];
+      if (value !== null) amounts[key] = (amounts[key] ?? 0) + value;
+    }
+  }
+  return { foods, amounts };
+}
+
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
 
 export function hasAiNutrition(row: DiaryItemV1) {

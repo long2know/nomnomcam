@@ -1,0 +1,8 @@
+google-empty-widget.html: Copyright 2026 Google LLC.
+Apache License 2.0 (included in src/NomNomCam.Api/Models/DINOv2-LICENSE.txt).
+Source: https://github.com/google-gemini/cookbook/blob/04f46af3e188b76c4811a08e6ba8c21f52a63180/quickstarts/rest/Search_Grounding.ipynb
+
+Test fixture only. Derived from the developer cookbook's public example by
+removing all suggestions, search terms and links, trimming outer whitespace,
+and keeping just the empty presentation. No Grounded Result is stored.
+Google's brand features are Google's, not NomNomCam's.

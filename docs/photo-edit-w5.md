@@ -24,11 +24,19 @@
    of foods with all four values; it is not the whole meal. Identify the
    missing food and portion in Chat, enter nutrition by hand, or exclude it.
    Background foods and alternative wholes don’t count.
-   Open **Chat** to see working totals and ask questions like
+   Open **Chat about this meal** for a conversation about the working plate.
+   Ask questions like
    “What did the photo find?” or “What about macros?” **Enter** or **Send**
    sends your message; **Shift+Enter** adds a new line in the browser. Nutrition
    answers use the displayed preview or saved draft, even when Ollama is
    unavailable. Excluded foods don’t count, and unknown values aren’t zero.
+   Use **Calculate nutrition** (or ask “work out macros”) for a breakdown.
+   If anything is missing, the notebook privately checks its bundled food
+   references. The meal subtotal includes only foods with all four nutrients;
+   individual known fields on an incomplete row remain visible. Compare the suggested
+   sources and documented servings, enter the amount actually eaten, and
+   choose **Use reference in preview**. A standard tablespoon shown for
+   comparison is not an assumption about what you ate.
    **Review original photo** returns to the original estimates.
 4. Describe one correction at a time in your own words, for example: “It was
    two serving spoons of rice, not a cup.” When Chat asks for a measurement
@@ -61,13 +69,21 @@
    previews it until you explicitly save it. History shows thumbnails only
    for confirmed meals with a saved photo in your private diary.
 
-Chat answers questions about this meal and proposes one correction at a time,
-not general conversation. Nutrition answers don’t contact the server. For
-corrections, the server uses the saved draft or an authenticated working
-preview, the new note, and the selected row when needed, not the photo or
-earlier messages. If the only available source is an original read-only
-photo review, Chat can explain its nutrition but you must analyze again or
-save foods before requesting a correction.
+Each turn has a speaker, local time, and **Copy** for its displayed plain
+text, including source labels, AI estimate ranges, and foods not counted
+in the subtotal. The meal-figures button above a partial or estimated
+conversation jumps back to its current nutrition summary. If the browser denies
+clipboard access, select the text and use the device’s copy command. Paste
+ordinary text directly into **Meal message**. **New chat** clears the local
+thread, not the photo, unsent message, working preview, draft or diary.
+
+Chat answers questions about this meal, not unrestricted conversation.
+Questions about a food or its uncertainty can use the selected Chat model.
+Straight breakdowns use already-displayed values; source lookup for missing
+nutrition uses the private notebook API, **never a model**. Chat sends the
+new message and saved or signed working basis to the notebook—not an image
+or transcript. An old original photo remains a read-only reference, not an
+editable source. Reference selection and conversation do not save or log.
 
 The working photo, original review, and recent chat messages live only in the
 open editor tab. Clearing, closing, or replacing the photo removes its reference
@@ -114,14 +130,41 @@ default** sends no effort override. Changing a model never runs it.
 - **Working review:** Select A or B to review/apply it, or use **Use A in chat**
   or **Use B in chat**. Chat has its own model selection. An informational
   breakdown is a **Notebook calculation** with no model request. A hosted
-  correction requires fresh confirmation for the new note and relevant
-  structured food fields—not an image, previous turns or saved history. Apply
+  turn requires fresh confirmation for the new note and relevant
+  structured food fields (up to six candidate food labels for interpretation),
+  not an image, previous turns or saved history. Apply
   saves only the current signed preview; Log is still separate.
-- **Menu and recipe:** Only explicit menu/recipe *reading* can use a hosted
+- **Menu and recipe:** Explicit menu/recipe *reading* can use a hosted
   model. It receives the selected sanitized image or the recipe text in the
-  field. Exact menu search, ingredient lookup, portion calculation, barcode
+  field. Separately, [name suggestions](food-reference-search.md) can send an explicitly entered public food
+  query to the selected text model after confirmation. Ranked local search, ingredient lookup, portion calculation, barcode
   decoding, restaurant catalog, history and private saved-photo matching do
   not use these model choices.
+
+### Plan one analysis workflow
+
+**Analyze photo** still performs only the one selected analysis. To plan the
+calls together instead, open **Analysis workflow** beside it. Start with A
+(local by default); optionally include a different eligible vision model for
+B, and optionally one advisory on A and B. B sees the same photo, not A's
+answer. The advisory uses the original photo and differing food estimates
+from the two signed results. Current results in this tab are reused.
+
+Choose **Review one-run plan** to see the ordered models, reasoning, inputs
+and maximum new generations. Allow each GitHub step separately, then choose
+**Run these … steps** once. Nothing is sent just by choosing models or
+declining the plan. Approvals do not carry over. A new meal needs one empty,
+unlogged draft; the workflow never applies an estimate or logs a meal.
+Insufficient access, a changed model, a clarification, an expired proof or
+a failure stops the sequence rather than switching models. **Cancel workflow**
+stops unstarted steps; a request already sent may have used credits. Earlier
+valid results remain available. A failed B or advisory is not retried by a
+workflow; close it to check the ordinary comparison's manual retry option.
+
+**Use A in chat** or **Use B in chat** opens that working review. Your Chat
+model choice is independent, and your typed message stays yours. Opening
+Chat sends nothing. A hosted correction still needs fresh consent for that
+note and the relevant structured foods, never the photo or prior transcript.
 
 Selections, comparisons and consent are not browser preferences. Clearing or
 replacing a photo removes its candidates; edits, expiry and changed revisions
@@ -168,7 +211,7 @@ local, ignored synthetic screenshots; CI does not collect them.
 The browser gate checks the camera hint, normal picker, and paste behavior,
 including the narrow-screen fallback. It doesn't operate a physical phone
 camera or the phone's clipboard menu. On the real signed-in Add Meal route,
-synthetic cases verify menu photo review and exact typed lookup, on-device
+synthetic cases verify menu photo review, ranked typed lookup, label-backed piece counts and optional model rephrasing, on-device
 barcode decoding against the bundled USDA catalog, and recipe photo/text
 review and portion calculation. A restaurant case checks a published half
 serving without invented grams and that the optional description survives
@@ -183,10 +226,14 @@ removal, and private retrieval on the same mounted route in a second session.
 The matcher case checks an empty result, unavailable-state fallback, a
 real CPU-backed candidate, and explicit reuse of the current meal version.
 
-The meal Chat case checks that a typed nutrition question sends no request,
+The meal Chat cases check that a simple breakdown sends no request,
 shows all four nutrients from a known rice estimate, and works when the model
-is unavailable. It also checks that successive corrections use the exact
-pending server preview and never save or log intermediate steps.
+is unavailable. They also check that successive corrections use the exact
+pending server preview and never save or log intermediate steps. A synthetic
+rice-and-dressing conversation checks ordinary read-only questions, Copy,
+typing and scrolling, private source choice with a measured portion, and an
+explicit Apply after New chat. Running with `W5_VISUALS=1` outside CI stores
+the phone and desktop views in local `artifacts/meal-chat-ui/`.
 
 The initial-macros case uses authored synthetic pixels and a fake vision
 reply for mixed chicken, mashed potatoes and unidentified sauce. Both browsers
@@ -211,3 +258,7 @@ stack, once per browser. The browser intercepts only synthetic account/model
 contracts and hosted requests on loopback; candidate signing, correction
 validation and Apply run through the diary API. No real GitHub account or
 image is needed, and passing is not evidence of any particular entitlement.
+Workflow cases check exact A → B → advisory inputs, reused signed results,
+late cancellation, stale consent after photo replacement, stopping on lost
+model access, and a separate Chat send. Each browser gets its own disposable
+diary so these extra synthetic sign-ins respect the standard limits.

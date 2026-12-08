@@ -4,6 +4,75 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}/nomnomcam` | (string & {});
 };
 
+export type FoodResearchAvailabilityV1 = {
+    configured: boolean;
+};
+
+export type FoodResearchInputV1 = {
+    /**
+     * Public food, brand or restaurant name only; up to ten space-separated words; letters, marks, digits, apostrophes, hyphens, parentheses and ampersands.
+     */
+    query: string;
+};
+
+export type FoodResearchLinkV1 = {
+    title: string;
+    href: string;
+};
+
+export type GroundedFoodV1 = {
+    text: string;
+    sources: Array<FoodResearchLinkV1>;
+    citations: Array<{
+        start: number;
+        end: number;
+        text: string;
+        sources: Array<number>;
+    }>;
+    suggestions: {
+        /**
+         * Empty presentation skeleton; must exactly match client's audited SHA-256 before use. Never insert an unknown template.
+         */
+        template: string;
+        links: Array<FoodResearchLinkV1>;
+    };
+};
+
+export type FoodResearchCapabilityV1 = {
+    referenceAvailable: boolean;
+    webSearchAvailable: false;
+    reason: 'disabled' | 'not_connected' | 'ready';
+};
+
+export type FoodReferenceServingV1 = {
+    size: number;
+    unit: 'g' | 'mL';
+    caloriesKcal: number | null;
+    proteinG: number | null;
+    carbsG: number | null;
+    fatG: number | null;
+};
+
+export type PublicFoodReferenceV1 = {
+    id: number;
+    name: string;
+    kind: 'dish' | 'branded' | 'reference';
+    brand: string | null;
+    /**
+     * Canonical USDA detail API for the returned FDC ID with the public demonstration key; never an operator credential or model-provided URL.
+     */
+    sourceUrl: string;
+    serving: FoodReferenceServingV1 | null;
+};
+
+export type FoodResearchReferencesV1 = {
+    references: Array<PublicFoodReferenceV1>;
+    /**
+     * Expiring opaque proof, bound to this owner and session; contains the already reviewed public query and candidate IDs/names/types/brand fields only.
+     */
+    reviewTicket: string | null;
+};
+
 export type CopilotReasoningEffortV1 = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 
 export type CopilotModelV1 = {
@@ -26,6 +95,10 @@ export type CopilotModelCatalogV1 = {
 
 export type InferenceStatusV1 = {
     available: boolean;
+    /**
+     * Qualified local model tag, only for a ready Ollama route. Not an endpoint or profile selector.
+     */
+    localModel?: string;
     code: 'ready' | 'ai_disabled' | 'ai_not_configured' | 'ai_misconfigured' | 'ai_cloud_disallowed' | 'ai_model_not_installed' | 'ai_model_digest_mismatch' | 'ai_model_not_local' | 'ai_vision_required' | 'ai_completion_required' | 'ai_unavailable' | 'ai_timeout' | 'copilot_vision_required';
     guidance: string;
 };
@@ -172,12 +245,21 @@ export type PhotoDraftProposalV1 = {
 export type EditDraftProposalV1 = {
     schemaVersion: 'edit-proposal.v1';
     baseRevision: number;
-    decision: 'proposal' | 'clarification';
+    decision: 'proposal' | 'clarification' | 'answer';
     proposal: EditProposalV1 | null;
     preview: DiaryDocumentV1 | null;
     document: DiaryDocumentInputV1 | null;
     proposalToken: string | null;
     question: InferenceQuestionV1 | null;
+    answer?: MealAnswerV1;
+};
+
+/**
+ * Present only on decision=answer. Plain, read-only qualitative explanation or recorded facts; any portion or nutrient values come from the saved or signed working document. No edit, proof or logging action.
+ */
+export type MealAnswerV1 = {
+    message: string;
+    itemId: string | null;
 };
 
 export type PhotoProposalV1 = {
@@ -362,7 +444,10 @@ export type FoodServingV1 = {
 export type FoodAttributionV1 = {
     publisher: string;
     dataset: string;
-    publishedOn: string;
+    /**
+     * Published release date, or null when the publisher gives no date; retrievedOn is not a publication date.
+     */
+    publishedOn: string | null;
     url: string;
     license?: string;
     licenseUrl?: string;
@@ -371,6 +456,10 @@ export type FoodAttributionV1 = {
      */
     revision?: string;
     snapshotUrl?: string;
+    /**
+     * When the published numeric label was consulted for this reference version.
+     */
+    retrievedOn?: string;
 };
 
 export type FoodV1 = {
@@ -383,9 +472,13 @@ export type FoodV1 = {
      */
     per100Grams: Nutrition | null;
     /**
-     * Published nutrition per one listed serving, only for a non-mass restaurant reference.
+     * Published nutrition per one listed serving. When a manufacturer documents its mass, nutritionServingWeightMg gives the denominator.
      */
     nutritionPerServing?: Nutrition;
+    /**
+     * Documented mass of the serving for nutritionPerServing; absent for unweighted servings.
+     */
+    nutritionServingWeightMg?: number;
     /**
      * The chain name as listed in the restaurant source.
      */
@@ -396,6 +489,21 @@ export type FoodV1 = {
 
 export type FoodSearchV1 = {
     foods: Array<FoodV1>;
+};
+
+export type FoodReferencesV1 = {
+    matches: Array<FoodReferenceMatchV1>;
+};
+
+export type FoodReferenceMatchV1 = {
+    food: FoodV1;
+    match: 'exactName' | 'similar';
+    kind: 'prepared' | 'ingredient' | 'packaged' | 'manufacturer';
+    /**
+     * Retrieval method, not confidence that this is the food eaten. Broader alternatives can differ in filling, preparation or brand.
+     */
+    basis: 'name' | 'dishAlias' | 'terms' | 'broader' | 'default';
+    brand?: string;
 };
 
 export type BarcodeLookupV1 = {
@@ -830,6 +938,11 @@ export type InferenceProvider = 'github-copilot';
  * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
  */
 export type InferenceModel = string;
+
+/**
+ * Optional precondition, not a model selector: require the exact qualified local tag from analyzePhoto availability. Never combine with hosted selection.
+ */
+export type ExpectedLocalModel = string;
 
 /**
  * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
@@ -1310,6 +1423,85 @@ export type SearchFoodsResponses = {
 
 export type SearchFoodsResponse = SearchFoodsResponses[keyof SearchFoodsResponses];
 
+export type SearchFoodReferencesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        query?: string;
+        limit?: number;
+    };
+    url: '/api/v1/foods/references';
+};
+
+export type SearchFoodReferencesErrors = {
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type SearchFoodReferencesError = SearchFoodReferencesErrors[keyof SearchFoodReferencesErrors];
+
+export type SearchFoodReferencesResponses = {
+    /**
+     * Ranked, versioned references; an empty list means no useful local match.
+     */
+    200: FoodReferencesV1;
+};
+
+export type SearchFoodReferencesResponse = SearchFoodReferencesResponses[keyof SearchFoodReferencesResponses];
+
+export type SuggestFoodAliasesData = {
+    body: {
+        query: string;
+    };
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+        /**
+         * Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.
+         */
+        'X-NomNomCam-Inference-Provider'?: 'github-copilot';
+        /**
+         * Required with github-copilot: exact case-sensitive ID from this account's model catalog. Otherwise omit.
+         */
+        'X-NomNomCam-Inference-Model'?: string;
+        /**
+         * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
+         */
+        'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/inference/food-aliases';
+};
+
+export type SuggestFoodAliasesErrors = {
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type SuggestFoodAliasesError = SuggestFoodAliasesErrors[keyof SuggestFoodAliasesErrors];
+
+export type SuggestFoodAliasesResponses = {
+    /**
+     * Possible terms for the user to try against the local catalog.
+     */
+    200: {
+        terms: Array<string>;
+    };
+};
+
+export type SuggestFoodAliasesResponse = SuggestFoodAliasesResponses[keyof SuggestFoodAliasesResponses];
+
 export type LookupBarcodeData = {
     body?: never;
     path?: never;
@@ -1344,6 +1536,86 @@ export type LookupBarcodeResponses = {
 };
 
 export type LookupBarcodeResponse = LookupBarcodeResponses[keyof LookupBarcodeResponses];
+
+export type GetFoodResearchAvailabilityData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/food-research/google';
+};
+
+export type GetFoodResearchAvailabilityErrors = {
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type GetFoodResearchAvailabilityError = GetFoodResearchAvailabilityErrors[keyof GetFoodResearchAvailabilityErrors];
+
+export type GetFoodResearchAvailabilityResponses = {
+    /**
+     * Configuration, not a provider availability guarantee
+     */
+    200: FoodResearchAvailabilityV1;
+};
+
+export type GetFoodResearchAvailabilityResponse = GetFoodResearchAvailabilityResponses[keyof GetFoodResearchAvailabilityResponses];
+
+export type ResearchPublicFoodNameData = {
+    body: FoodResearchInputV1;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/food-research/google';
+};
+
+export type ResearchPublicFoodNameErrors = {
+    /**
+     * Typed request failure
+     */
+    422: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    429: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    502: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    504: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type ResearchPublicFoodNameError = ResearchPublicFoodNameErrors[keyof ResearchPublicFoodNameErrors];
+
+export type ResearchPublicFoodNameResponses = {
+    /**
+     * Ephemeral display only, not a verified food or nutrition reference
+     */
+    200: GroundedFoodV1;
+};
+
+export type ResearchPublicFoodNameResponse = ResearchPublicFoodNameResponses[keyof ResearchPublicFoodNameResponses];
 
 export type LookupRestaurantDishData = {
     body: RestaurantLookupInputV1;
@@ -1585,6 +1857,133 @@ export type UpdateDiaryDraftResponses = {
 };
 
 export type UpdateDiaryDraftResponse = UpdateDiaryDraftResponses[keyof UpdateDiaryDraftResponses];
+
+export type GetCopilotFoodResearchData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/food-research/copilot';
+};
+
+export type GetCopilotFoodResearchErrors = {
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type GetCopilotFoodResearchError = GetCopilotFoodResearchErrors[keyof GetCopilotFoodResearchErrors];
+
+export type GetCopilotFoodResearchResponses = {
+    /**
+     * A configured independent source is not general web search or proof of model entitlement.
+     */
+    200: FoodResearchCapabilityV1;
+};
+
+export type GetCopilotFoodResearchResponse = GetCopilotFoodResearchResponses[keyof GetCopilotFoodResearchResponses];
+
+export type FindPublicFoodReferencesData = {
+    body: {
+        /**
+         * One public food, filling or brand; up to eight words. No URL, photo, location or private meal text.
+         */
+        publicQuery: string;
+        confirmed: true;
+    };
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/food-research/copilot/references';
+};
+
+export type FindPublicFoodReferencesErrors = {
+    /**
+     * GitHub Copilot must be connected or reconnected; code is copilot_not_connected.
+     */
+    409: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    429: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type FindPublicFoodReferencesError = FindPublicFoodReferencesErrors[keyof FindPublicFoodReferencesErrors];
+
+export type FindPublicFoodReferencesResponses = {
+    /**
+     * Up to three actual USDA records. Only a retrieved branded serving label can supply numbers.
+     */
+    200: FoodResearchReferencesV1;
+};
+
+export type FindPublicFoodReferencesResponse = FindPublicFoodReferencesResponses[keyof FindPublicFoodReferencesResponses];
+
+export type ComparePublicFoodReferencesData = {
+    body: {
+        reviewTicket: string;
+        model: string;
+        confirmed: true;
+    };
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/food-research/copilot/compare';
+};
+
+export type ComparePublicFoodReferencesErrors = {
+    /**
+     * GitHub Copilot must be connected or reconnected; code is copilot_not_connected.
+     */
+    409: ApiProblemV1;
+    /**
+     * The selected model or modality cannot be used: copilot_model_unavailable, copilot_vision_required, copilot_reasoning_effort_unsupported, or copilot_image_limit.
+     */
+    422: ApiProblemV1;
+    /**
+     * Local inference is busy, rate limited, disabled, unqualified or unavailable. The private diary remains usable.
+     */
+    429: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type ComparePublicFoodReferencesError = ComparePublicFoodReferencesErrors[keyof ComparePublicFoodReferencesErrors];
+
+export type ComparePublicFoodReferencesResponses = {
+    /**
+     * Only unique FDC IDs present in the authenticated review ticket. An empty list means no proposed match.
+     */
+    200: {
+        matches: Array<number>;
+    };
+};
+
+export type ComparePublicFoodReferencesResponse = ComparePublicFoodReferencesResponses[keyof ComparePublicFoodReferencesResponses];
 
 export type GetCopilotModelsData = {
     body?: never;
@@ -2088,6 +2487,10 @@ export type AnalyzeDiaryDraftPhotoData = {
     };
     headers: {
         /**
+         * Optional precondition, not a model selector: require the exact qualified local tag from analyzePhoto availability. Never combine with hosted selection.
+         */
+        'X-NomNomCam-Expected-Local-Model'?: string;
+        /**
          * Browser-provided scheme, host, and port must match the request's effective origin.
          */
         Origin: string;
@@ -2140,6 +2543,10 @@ export type AnalyzeDiaryDraftPhotoErrors = {
      * Draft revision or signed proposal is stale, or GitHub Copilot must be connected or reconnected (copilot_not_connected).
      */
     409: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    412: ApiProblemV1;
     /**
      * Typed request failure
      */
@@ -2200,6 +2607,10 @@ export type ReviewDraftComparisonData = {
     };
     headers: {
         /**
+         * Optional precondition, not a model selector: require the exact qualified local tag from analyzePhoto availability. Never combine with hosted selection.
+         */
+        'X-NomNomCam-Expected-Local-Model'?: string;
+        /**
          * Browser-provided scheme, host, and port must match the request's effective origin.
          */
         Origin: string;
@@ -2252,6 +2663,10 @@ export type ReviewDraftComparisonErrors = {
      * Draft revision or signed proposal is stale, or GitHub Copilot must be connected or reconnected (copilot_not_connected).
      */
     409: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    412: ApiProblemV1;
     /**
      * Typed request failure
      */

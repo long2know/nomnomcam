@@ -856,9 +856,14 @@ public sealed partial class InferenceApiTests
         await SignInAsync(browser, site.Mail, Alice);
         var status = await JsonAsync(browser.SendAsync(HttpMethod.Get, "/inference/availability"));
         Assert.Equal("ai_vision_required", Text(status.GetProperty("analyzePhoto"), "code"));
+        Assert.False(status.GetProperty("analyzePhoto").TryGetProperty("localModel", out _));
+        Assert.Equal("local-model:small", Text(status.GetProperty("proposeEdit"), "localModel"));
         Assert.True(status.GetProperty("proposeEdit").GetProperty("available").GetBoolean());
         var draft = await CreateDraftAsync(browser, Lunch);
         var path = PathFor(draft);
+        await ProblemAsync(Photo(browser, path, Encode(20, 20, SKEncodedImageFormat.Jpeg), change: r =>
+            r.Headers.Add("X-NomNomCam-Expected-Local-Model", "previous-model:small")),
+            HttpStatusCode.PreconditionFailed, "local_model_changed");
         await ProblemAsync(Photo(browser, path, Encode(20, 20, SKEncodedImageFormat.Jpeg)),
             HttpStatusCode.ServiceUnavailable, "ai_vision_required");
         Assert.Equal(0, fake.Generations);
@@ -1555,6 +1560,8 @@ public sealed partial class InferenceApiTests
         internal Func<InferenceCapability, CancellationToken, Task> Qualification = (_, _) => Task.CompletedTask;
         internal Func<EditScope, CancellationToken, Task<string>> Edit = (scope, _) =>
             Task.FromResult(PortionOperation(scope.ItemId!, scope.Portion!));
+        internal Func<MealTurn, CancellationToken, Task<string>> Interpret = (_, _) =>
+            throw new InvalidOperationException("The request unexpectedly reached language interpretation.");
         internal Func<ReadOnlyMemory<byte>, PhotoContext, CancellationToken, Task<string>> Photo = (_, _, _) =>
             Task.FromResult(Example("photo-proposal.v1"));
         internal Func<ReadOnlyMemory<byte>, ComparisonCandidates, CancellationToken, Task<string>> Review = (_, _, _) =>
@@ -1578,6 +1585,12 @@ public sealed partial class InferenceApiTests
             Interlocked.Increment(ref generations);
             LastEditDraft = draft;
             return Edit(context, cancellation);
+        }
+
+        public Task<string> InterpretMeal(OllamaProfile profile, MealTurn turn, CancellationToken cancellation)
+        {
+            Interlocked.Increment(ref generations);
+            return Interpret(turn, cancellation);
         }
 
         public Task<string> ReadMenuPhoto(OllamaProfile profile, ReadOnlyMemory<byte> image, CancellationToken cancellation) =>

@@ -9,6 +9,8 @@ with `npm --prefix apps/client run typegen`.
 | Method and path (under `/api/v1`) | Input | Success |
 |---|---|---|
 | `GET /foods` | `query` (optional text, at most 120 characters), `limit` (1–30, default 20) | `200 { foods: Food[] }` |
+| `GET /foods/references` | Same query/limit; offline search by name, brand, or dish alias | `200 { matches: [{ food, kind, match, basis, brand? }] }`, explicit choice only |
+| `POST /inference/food-aliases` | `{ query }` (max 120 chars), explicit local or authorized hosted model | `200 { terms: string[] }`, up to three search terms; never nutrient facts |
 | `POST /restaurants/lookup` | `{ restaurant, dish }` or `{ query }` with `dish from restaurant`; no query string | `200 { match, foods: Food[], hasMore }`, read-only |
 | `POST /drafts` | `DocumentInput` | `201 Draft`, mounted draft URL in `Location` |
 | `GET /drafts/{draftId}` | — | `200 Draft` |
@@ -89,6 +91,11 @@ An ordinary PATCH preserves estimate origins on unchanged fields. Saving a
 proposal or opening a correction never logs intake; only confirm does.
 
 ### Offline catalog
+
+The [ranked reference chooser](../../../docs/food-reference-search.md) is separate from `/foods`
+and exact GTIN lookup. Manufacturer snapshots can include a directly published `nutritionPerServing`
+and `nutritionServingWeightMg`; only the selected product's documented units may scale that serving.
+`source.retrievedOn` dates the label capture. An unknown publication date is `null`, not the retrieval date.
 
 `Food = { foodId, version, name, preparation, per100Grams, servings, source }`.
 `servings[] = { unit, label, milligramsPerUnit }`.

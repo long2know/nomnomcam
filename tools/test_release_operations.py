@@ -99,6 +99,7 @@ class ProductionComposeTests(unittest.TestCase):
             "ASPNETCORE_ENVIRONMENT": "Production", "BASE_URL": "/nomnomcam",
             "NomNomCam__DataDirectory": "/data", "NomNomCam__BehindHttpsProxy": "true",
             "NomNomCam__Copilot__Enabled": "false", "NomNomCam__Copilot__ClientId": "",
+            "NomNomCam__CopilotFoodResearch__Enabled": "false", "NomNomCam__CopilotFoodResearch__FdcApiKey": "",
             "NomNomCam__Accounts__Enabled": "false", "NomNomCam__Smtp__Enabled": "false",
             "NomNomCam__Smtp__Host": "mail.gmx.com", "NomNomCam__Smtp__Port": "587",
             "NomNomCam__Smtp__Security": "starttls", "NomNomCam__Smtp__Username": "",
@@ -154,6 +155,22 @@ class ProductionComposeTests(unittest.TestCase):
                     else:
                         mount["bind"] = bind
                 self.check_fixture(config)
+
+    def test_optional_food_research_forwards_only_a_model_and_private_read_only_key_mount(self):
+        key = self.install / "secrets/google-food.key"
+        key.write_text("synthetic-nonworking-file\n")
+        self.env["NOMNOMCAM_GOOGLE_FOOD_MODEL"] = "gemini-3.1-flash-lite"
+        config = self.rendered(authenticated=True, override="deploy/compose.food-research.yaml")
+        self.check_fixture(config, **{"google-food.key": 0o400})
+        app = config["services"]["nomnomcam"]
+        self.assertNotIn("synthetic-nonworking-file", json.dumps(config))
+        self.assertEqual(app["environment"]["NomNomCam__FoodResearch__Google__Enabled"], "true")
+        with self.assertRaisesRegex(ValueError, "mode for /run/nomnomcam/google-food.key"):
+            self.check_fixture(config, **{"google-food.key": 0o644})
+        mount = next(m for m in app["volumes"] if m["target"] == "/run/nomnomcam/google-food.key")
+        mount["read_only"] = False
+        with self.assertRaisesRegex(ValueError, "precreated read-only bind"):
+            self.check_fixture(config, **{"google-food.key": 0o400})
 
     def test_precreated_binds_reject_mkdir_and_invalid_mount_settings(self):
         for override in (

@@ -1,0 +1,14 @@
+# Optional overlay for an eligible, adult-only deployment. No credentials in Compose's environment.
+services:
+  nomnomcam:
+    environment:
+      NomNomCam__FoodResearch__Google__Enabled: "true"
+      NomNomCam__FoodResearch__Google__Model: ${NOMNOMCAM_GOOGLE_FOOD_MODEL:?Select a supported search-grounding model}
+      NomNomCam__FoodResearch__Google__ApiKeyFile: /run/nomnomcam/google-food.key
+    volumes:
+      - type: bind
+        source: ${DOCKER_DATA:?Set DOCKER_DATA}/nomnomcam/secrets/google-food.key
+        target: /run/nomnomcam/google-food.key
+        read_only: true
+        bind:
+          create_host_path: false

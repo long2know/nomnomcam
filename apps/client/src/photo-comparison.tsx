@@ -9,7 +9,7 @@ import { formatPortion } from "./nutrition";
 import { space } from "./tokens";
 import { Action, ActionGroup, Body, Caption, focusInView, Heading, Kicker } from "./ui";
 
-type Props = { inference: DraftInference; draft: DiaryDraftV1; disabled: boolean; blocked: boolean; onChat: () => void };
+type Props = { inference: DraftInference; draft: DiaryDraftV1; disabled: boolean; blocked: boolean; onChat: () => void; inline?: boolean };
 const byName = (rows: DiaryItemV1[]) => {
   const grouped = new Map<string, DiaryItemV1[]>();
   for (const row of rows) {
@@ -80,7 +80,7 @@ function Differences({ a, b, region }: { a: PhotoAnswer; b: PhotoAnswer; region:
   </View>;
 }
 
-export function PhotoComparison({ inference, draft, disabled, blocked, onChat }: Props) {
+export function PhotoComparison({ inference, draft, disabled, blocked, onChat, inline = false }: Props) {
   const [open, setOpen] = useState(inference.reviews.candidates.length === 2);
   const [askReviewer, setAskReviewer] = useState(false);
   const { candidates: [first, second], selected, attempts, advisory } = inference.reviews;
@@ -101,7 +101,7 @@ export function PhotoComparison({ inference, draft, disabled, blocked, onChat }:
   const guarded = !!(inference.hasUnsent || inference.chatAnswer || inference.chatQuestion);
   const reviewer = inference.models.forOperation("reviewer");
   return <View style={styles.group} role="group" accessibilityLabel="Photo opinions">
-    <Action variant="secondary" disabled={disabled || !!inference.working && !comparing} selected={open} onPress={() => {
+    {!inline && <Action variant="secondary" disabled={disabled || !!inference.working && !comparing} selected={open} onPress={() => {
       if (open && comparing) inference.cancel();
       if (open) {
         inference.models.clearConsent("second");
@@ -109,8 +109,8 @@ export function PhotoComparison({ inference, draft, disabled, blocked, onChat }:
         setAskReviewer(false);
       }
       setOpen(!open);
-    }}>{open ? "Close comparison" : second ? "Compare photo reviews" : "Compare with another model"}</Action>
-    {open && <>
+    }}>{open ? "Close comparison" : second ? "Compare photo reviews" : "Compare with another model"}</Action>}
+    {(inline || open) && <>
       <Heading level={3}>{second ? "Two opinions · Same photo" : "One optional second opinion"}</Heading>
       <Body>{`Estimate A · First review · ${selectionLabel(first.selection)}`}</Body>
       {!second ? <>
@@ -139,7 +139,7 @@ export function PhotoComparison({ inference, draft, disabled, blocked, onChat }:
           {[first, second].map((c, i) => <Action key={i} variant="secondary" disabled={busy || !eligible(c) || guarded && i !== selected}
             onPress={() => { if (i === selected || inference.choosePhoto(i, draft)) onChat(); }}>{i ? "Use B in chat" : "Use A in chat"}</Action>)}
         </ActionGroup>
-        {eligible(first) && eligible(second) && !attempts.reviewer && <>
+        {!inline && eligible(first) && eligible(second) && !attempts.reviewer && <>
           <Action variant="nav" selected={askReviewer} disabled={busy} onPress={() => {
             if (askReviewer) inference.models.clearConsent("reviewer");
             setAskReviewer(!askReviewer);
@@ -150,7 +150,7 @@ export function PhotoComparison({ inference, draft, disabled, blocked, onChat }:
             <Action disabled={busy || !reviewer.ready} onPress={() => reviewer.request(() => void inference.reviewComparison(draft))}>Request one advisory</Action>
           </>}
         </>}
-        {eligible(first) && eligible(second) && attempts.reviewer && !advisory && !comparing &&
+        {!inline && eligible(first) && eligible(second) && attempts.reviewer && !advisory && !comparing &&
           <RetryAction reviewer attempt={attempts.reviewer} control={reviewer} expires={Math.min(first.validUntil ?? 0, second.validUntil ?? 0)}
             disabled={busy} submit={() => void inference.reviewComparison(draft)} />}
         {advisory && <View style={styles.copy} role="status" testID="comparison-advisory">

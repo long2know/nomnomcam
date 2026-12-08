@@ -1,24 +1,21 @@
-import { useEffect, useId, useRef, type ComponentRef } from "react";
+import { useEffect, useId, useRef, useState, type ComponentRef } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { createThemedStyles } from "./appearance";
 import { MealRow } from "./diary";
-import { isProposal, type ChatAnswer, type PhotoAnswer } from "./draft-inference";
+import { isProposal, nutritionChanges, type ChatAnswer, type EditAnswer, type PhotoAnswer } from "./draft-inference";
 import { DraftNutritionSummary, DraftRowNutrition } from "./draft-nutrition";
-import type { DiaryDraftV1, DiaryItemV1, PhotoComponentV1 } from "./generated/types.gen";
+import type { DiaryItemV1, PhotoComponentV1 } from "./generated/types.gen";
 import { formatPortion } from "./nutrition";
 import { radius, space } from "./tokens";
 import { selectionLabel } from "./inference-selection";
 import { Action, ActionGroup, Body, Caption, focusInView, Heading, Kicker } from "./ui";
 
-type ReviewActions = {
+export type ReviewActions = {
   disabled: boolean;
   onApply: () => void;
   onDismiss: () => void;
 };
-type Props = { actions?: ReviewActions } & (
-  | { answer: PhotoAnswer; state: PhotoAnswer["state"]; onChat: () => void; chatDisabled: boolean }
-  | { answer: ChatAnswer; draft: DiaryDraftV1 }
-);
+type Props = { actions?: ReviewActions; answer: PhotoAnswer; state: PhotoAnswer["state"]; onChat: () => void; chatDisabled: boolean; focusOnReply?: boolean };
 
 const portion = (item: DiaryItemV1) => formatPortion(item.portion.quantity, item.portion.unit);
 
@@ -27,40 +24,28 @@ export function ProposalReview(props: Props) {
   const wide = useWindowDimensions().width >= 820;
   const region = useRef<ComponentRef<typeof View>>(null);
   const titleId = useId();
-  const { answer: { reply }, actions } = props;
-  useEffect(() => focusInView(region.current, "start"), [reply]);
+  const { answer: { reply }, actions, focusOnReply = true } = props;
+  useEffect(() => { if (focusOnReply) focusInView(region.current, "start"); }, [reply, focusOnReply]);
   if (!isProposal(reply)) return null;
-  const photo = "state" in props ? props : undefined;
-  const edit = "draft" in props ? props : undefined;
-  const saved = "draft" in props ? props.draft.document : undefined;
-  const readOnly = photo && !actions;
+  const photo = props;
+  const readOnly = !actions;
   const status = readOnly ? `${photo.state === "applied" ? "Applied" : photo.state === "dismissed" ? "Dismissed"
     : photo.state === "superseded" ? "Revised in Chat" : "Out of date"} · Read-only` : "Not applied";
   return (
     <View ref={region} role="region" aria-labelledby={titleId} tabIndex={-1} testID="proposal-review" style={[styles.review, wide && styles.roomy]}>
       <View style={styles.copy}>
-        <Kicker tone="review">{photo ? "Photo review" : "Edit review"} · {status}</Kicker>
-        <Caption>{selectionLabel(props.answer.selection)}{photo && !readOnly ? " · Not logged" : ""}</Caption>
-        <Heading level={2} id={titleId}>{photo ? "Check what’s on the plate" : "Review one change"}</Heading>
+        <Kicker tone="review">Photo review · {status}</Kicker>
+        <Caption>{selectionLabel(props.answer.selection)}{!readOnly ? " · Not logged" : ""}</Caption>
+        <Heading level={2} id={titleId}>Check what’s on the plate</Heading>
         {readOnly && <Body>These are the original photo estimates, not your current draft. This review can no longer be applied.</Body>}
-        {edit && <Body>{`Compare the ${edit.answer.basis === "photo" ? "working photo preview" : edit.answer.basis === "chat" ? "previous chat preview"
-          : "saved draft"} with the proposed change. Keep editing in Chat or apply the full preview to the draft without logging it.`}</Body>}
-        {!photo && <Caption>Editing your draft clears this pending review.</Caption>}
       </View>
       <View style={[styles.sheet, wide && styles.split]}>
         <View style={[styles.copy, wide && styles.totals]}>
           <DraftNutritionSummary title={readOnly ? "Original projected draft total" : "Projected draft total"}
-            document={reply.preview} testID="projected-totals" readOnly={readOnly} showContext={!photo || readOnly} />
-          {saved && <View style={styles.current} testID="current-draft-totals">
-            {saved.items.length ? <DraftNutritionSummary title="Current saved total" document={saved} /> :
-              <Caption>No foods in the saved draft yet.</Caption>}
-          </View>}
+            document={reply.preview} testID="projected-totals" readOnly={readOnly} showContext={readOnly} />
         </View>
         <View style={[styles.copy, wide && styles.changes]}>
-          {reply.schemaVersion === "photo-proposal.v1" && photo
-            ? <PhotoReview groups={reply.proposal.groups} added={reply.preview.items.slice(photo.answer.baseItemCount)} />
-            : reply.schemaVersion === "edit-proposal.v1" && edit
-              ? <EditReview before={edit.answer.before.items} after={reply.preview.items} operation={reply.proposal.operations[0]} /> : null}
+          <PhotoReview groups={reply.proposal.groups} added={reply.preview.items.slice(photo.answer.baseItemCount)} />
           {reply.schemaVersion === "photo-proposal.v1" && (
             <View style={styles.copy} testID="photo-uncertainty">
               <ReviewNotes title="Assumptions" notes={reply.proposal.assumptions} />
@@ -75,12 +60,12 @@ export function ProposalReview(props: Props) {
             <>
               <Action onPress={actions.onApply} disabled={actions.disabled}>Apply to draft</Action>
               <Action variant="secondary" disabled={actions.disabled} onPress={() => {
-                if (photo) focusInView(region.current, "start");
+                focusInView(region.current, "start");
                 actions.onDismiss();
               }}>Dismiss</Action>
             </>
           )}
-          {photo && <Action variant="secondary" disabled={photo.chatDisabled} onPress={photo.onChat}>Back to chat</Action>}
+          <Action variant="secondary" disabled={photo.chatDisabled} onPress={photo.onChat}>Back to chat</Action>
         </ActionGroup>
         {actions && <Caption>You’ll still choose when to log or save the correction.</Caption>}
       </View>
@@ -145,7 +130,31 @@ function ReviewNotes({ title, notes }: { title: string; notes: string[] }) {
   );
 }
 
-type Operation = NonNullable<ChatAnswer["reply"]["proposal"]>["operations"][0];
+export function ChatProposal({ answer, actions, expanded }: { answer: ChatAnswer; actions: ReviewActions; expanded: boolean }) {
+  const styles = useStyles();
+  const titleId = useId();
+  const [details, setDetails] = useState(expanded);
+  const preview = answer.reply.preview;
+  if (!preview) return null;
+  return <View style={styles.chatReview} role="region" aria-labelledby={titleId} testID="proposal-review">
+    <View style={styles.reviewHead}>
+      <Heading level={3} id={titleId}>{answer.kind === "edit" ? "Review one change" : "Review nutrition"}</Heading>
+      <Action variant="nav" label="Change details" selected={details} onPress={() => setDetails(!details)}>Details</Action>
+    </View>
+    {answer.selection && <Caption>{selectionLabel(answer.selection)}</Caption>}
+    {details && answer.kind === "edit" && answer.reply.proposal &&
+      <EditReview before={answer.before.items} after={preview.items} operation={answer.reply.proposal.operations[0]} />}
+    {details && answer.kind === "nutrition" && nutritionChanges(answer).map((row) =>
+      <Body key={row.id}>{row.name} · {portion(row)}{row.food ? ` · ${row.food.source.publisher}` : ""}</Body>)}
+    {details && <Caption>Apply saves this preview to the draft. It doesn’t log a meal.</Caption>}
+    <ActionGroup>
+      <Action disabled={actions.disabled} onPress={actions.onApply}>Apply to draft</Action>
+      <Action variant="nav" disabled={actions.disabled} onPress={actions.onDismiss}>Dismiss</Action>
+    </ActionGroup>
+  </View>;
+}
+
+type Operation = NonNullable<EditAnswer["reply"]["proposal"]>["operations"][0];
 
 function EditReview({ before, after, operation }: { before: DiaryItemV1[]; after: DiaryItemV1[]; operation: Operation }) {
   const styles = useStyles();
@@ -189,7 +198,9 @@ const useStyles = createThemedStyles((color) => StyleSheet.create({
   split: { flexDirection: "row-reverse", alignItems: "flex-start", gap: space.xl },
   changes: { flex: 2 },
   totals: { flex: 1, minWidth: 270 },
-  current: { gap: space.xs, paddingTop: space.m, borderTopWidth: 1, borderTopColor: color.subtleStroke },
+  chatReview: { minWidth: 0, gap: space.xs, paddingHorizontal: space.m, paddingBottom: space.s, borderRadius: radius.medium,
+    borderLeftWidth: 3, borderLeftColor: color.reviewForeground, backgroundColor: color.reviewBackground },
+  reviewHead: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", justifyContent: "space-between", gap: space.xs },
   blocks: { gap: space.m },
   group: { gap: space.xs, padding: space.m, backgroundColor: color.neutralBackground1, borderRadius: radius.medium },
   aside: {

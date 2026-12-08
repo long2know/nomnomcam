@@ -5,20 +5,22 @@ import { BarcodeIntake, supportsBarcode } from "./barcode-intake";
 import { ConfirmationDialog } from "./confirmation-dialog";
 import { resolveDiaryTime } from "./date-time";
 import { MealRow, NutritionSummary } from "./diary";
-import { diaryError, foodPath, queryPath, useDiaryAction, useDiaryRead } from "./diary-requests";
+import { diaryError, queryPath, useDiaryAction } from "./diary-requests";
 import { diaryHref, mealHref, type HistoryRange } from "./diary-routes";
 import { DraftAssistant } from "./draft-assistant";
 import { blankDiaryDraft, diaryDocumentInput, DraftInputError, editDiaryDraft, hasOnlyBlankItems, isUntouchedItem, newDiaryItem, type DraftFields, type ItemFields } from "./draft-editor-state";
 import { answersForDraft, useDraftInference } from "./draft-inference";
 import { DraftNutritionSummary, DraftRowNutrition } from "./draft-nutrition";
 import { decimalValue, Field, PortionControl } from "./fields";
+import { FoodReferenceMethod, FoodReferenceOptions, ReferenceSource, useFoodReferenceSearch } from "./food-reference-search";
 import type {
   CreateDiaryDraftResponse, DiaryDocumentV1, DiaryDraftRevisionV1, DiaryDraftUpdateV1, DiaryDraftV1, DiaryItemV1, FoodV1,
-  GetDiaryDraftResponse, MealConfirmationV1, MealMetadataV1, SearchFoodsResponse, UpdateDiaryDraftResponse,
+  GetDiaryDraftResponse, MealConfirmationV1, MealMetadataV1, UpdateDiaryDraftResponse,
 } from "./generated/types.gen";
 import { EatenAtEditor, ManualItemEditor } from "./meal-editor";
 import { rejectedPhotoUpload } from "./meal-photo-requests";
 import { MenuIntake } from "./menu-intake";
+import { PublicFoodResearch } from "./public-food-research";
 import { formatPortion, hasAiNutrition, portionUnitLabel } from "./nutrition";
 import { KeepPhotoChoice, supportsPhoto } from "./photo-picker";
 import { RecipeIntake } from "./recipe-intake";
@@ -262,7 +264,8 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
         {intakeNotice && <Message error={intakeNotice.error}>{intakeNotice.message}</Message>}
         {mode !== "photo" && mode !== "chat" && mode !== "manual" && (
           <LedgerSection key={`intake-${assistantVersion}`}>
-            {mode === "menu" && <MenuIntake disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
+            {mode === "menu" && <MenuIntake disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake}
+              research={<PublicFoodResearch disabled={intakeDisabled || staleDraft || staleMeal} />} />}
             {mode === "barcode" && <BarcodeIntake inline disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
             {mode === "recipe" && <RecipeIntake inline disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
             {mode === "restaurant" && <RestaurantIntake disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
@@ -439,32 +442,23 @@ function ItemEditor({ item, index, disabled, saved, onChange, onRemove }: {
 }
 
 function FoodPicker({ item, disabled, onChange }: { item: ItemFields["catalog"]; disabled: boolean; onChange: (item: ItemFields["catalog"]) => void }) {
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<string>();
-  const read = useDiaryRead<SearchFoodsResponse>(filter === undefined ? null : foodPath({ query: filter }));
+  const lookup = useFoodReferenceSearch(true);
   const select = (food: FoodV1) => {
     if (item.food?.foodId === food.foodId && item.food.version === food.version) return;
-    onChange({ food, quantity: "1", unit: food.servings[0]?.unit ?? "" });
+    onChange({ food, quantity: food.servings.some(({ unit }) => unit === "label_serving") ? "" : "1", unit: food.servings[0]?.unit ?? "" });
   };
   return (
     <View style={styles.lookup}>
-      <Field label="Catalog food name" value={query} onChangeText={setQuery} maxLength={120} editable={!disabled} />
-      <Action variant="secondary" onPress={() => filter === query.trim() ? read.reload() : setFilter(query.trim())}
-        disabled={disabled || read.loading}>Search foods</Action>
-      {read.loading && <Message>Searching the food catalog…</Message>}
-      {read.error ? <Message error>{diaryError(read.error)}</Message> : null}
-      {read.value && (!read.value.foods.length ? <Message>No catalog foods match.</Message> : (
-        <ActionGroup>
-          {read.value.foods.map((food) => (
-            <Action key={`${food.foodId}-${food.version}`} variant="secondary" onPress={() => select(food)} disabled={disabled}
-              selected={food.foodId === item.food?.foodId && food.version === item.food.version}>{food.name}</Action>
-          ))}
-        </ActionGroup>
-      ))}
+      <FoodReferenceMethod lookup={lookup} disabled={disabled} />
+      <Field label="Catalog food name" value={lookup.query} onChangeText={lookup.edit} maxLength={120} editable={!disabled}
+        hint="Search local prepared foods, ingredients and packaged labels by name or brand." enterKeyHint="search"
+        onSubmitEditing={() => { if (!disabled) lookup.search(); }} />
+      <Action variant="secondary" onPress={() => void lookup.search()} disabled={disabled || !!lookup.stage}>Search foods</Action>
+      <FoodReferenceOptions lookup={lookup} selected={item.food} disabled={disabled} onSelect={select} />
       {item.food && (
         <>
           <Body>{item.food.name} · {item.food.preparation}</Body>
-          <Caption>{item.food.source.publisher} · {item.food.source.dataset} · Version {item.food.version}</Caption>
+          <ReferenceSource food={item.food} />
           <Caption>Serving unit</Caption>
           <ActionGroup>
             {item.food.servings.map(({ unit, label }) => (

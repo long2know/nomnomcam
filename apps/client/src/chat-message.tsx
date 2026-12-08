@@ -1,0 +1,161 @@
+import { useMemo, useState, type ReactNode } from "react";
+import { Platform, StyleSheet, Text, View } from "react-native";
+import { createThemedStyles } from "./appearance";
+import { mealBreakdown, nutrientLine } from "./chat-breakdown";
+import { ChoiceField } from "./choice-field";
+import { DraftNutritionSummary, DraftRowNutrition, readoutText } from "./draft-nutrition";
+import type { ChatMessage, NutritionChoice, NutritionDetails } from "./draft-inference";
+import { decimalValue, Field } from "./fields";
+import type { DiaryItemV1, DraftNutritionCandidateV1 } from "./generated/types.gen";
+import { selectionLabel } from "./inference-selection";
+import { formatPortion } from "./nutrition";
+import { radius, space } from "./tokens";
+import { Action, Body, Caption, Message } from "./ui";
+
+type Reference = NutritionDetails["resolutions"][number];
+type UseReference = (choice: NutritionChoice, text: string) => void;
+const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const referenceText = ({ food, standardPortion: p, standardNutrition }: DraftNutritionCandidateV1) => {
+  const serving = food.servings.find((s) => s.unit === p.unit);
+  const grams = serving?.milligramsPerUnit && p.unit !== "g" ? ` (${formatPortion(serving.milligramsPerUnit * p.quantity / 1000, "g")})` : "";
+  return [
+    food.name,
+    `${food.source.publisher} · ${food.source.dataset} · ${food.foodId} v${food.version}`,
+    `Reference only: ${formatPortion(p.quantity, p.unit)}${grams}. Not an eaten amount.`,
+    nutrientLine(standardNutrition),
+  ];
+};
+
+function ReferencePortion({ row, candidate, onUse, disabled }: {
+  row: DiaryItemV1; candidate: DraftNutritionCandidateV1; onUse: UseReference; disabled: boolean;
+}) {
+  const styles = useStyles();
+  const { food, standardPortion } = candidate;
+  const measured = food.servings.some((s) => s.unit === row.portion.unit);
+  const [quantity, setQuantity] = useState(measured ? String(row.portion.quantity) : "");
+  const [unit, setUnit] = useState(measured ? row.portion.unit : standardPortion.unit);
+  const amount = decimalValue(quantity);
+  const valid = amount !== undefined && amount >= 0.001 && amount <= 10_000 && Math.abs(1000 * amount - Math.round(1000 * amount)) < 0.000001;
+  return <View style={styles.section}>
+    <View style={styles.fields}>
+      <View style={styles.field}><Field label={`Amount eaten for ${row.name}`} value={quantity} onChangeText={setQuantity}
+        editable={!disabled} inputMode="decimal" placeholder="How much?"
+        error={quantity && !valid ? "Use 0.001 to 10,000, with up to three decimals." : undefined} /></View>
+      <View style={styles.field}><ChoiceField label={`Unit for ${row.name}`} options={food.servings.map((s) => ({ value: s.unit, label: s.label }))}
+        value={unit} disabled={disabled} onChange={(value) => value && setUnit(value)} /></View>
+    </View>
+    <Action variant="secondary" disabled={disabled || !valid || !food.servings.some((s) => s.unit === unit)}
+      onPress={() => valid && onUse({ itemId: row.id, foodId: food.foodId, foodVersion: food.version, portion: { quantity: amount, unit } },
+        `Use ${food.name} · ${formatPortion(amount, unit)} in the preview.`)}>Use reference in preview</Action>
+  </View>;
+}
+
+export function MealChatMessage({ entry, canChoose, disabled, onUse, children }: {
+  entry: ChatMessage; canChoose: boolean; disabled: boolean; onUse: UseReference; children?: ReactNode;
+}) {
+  const styles = useStyles();
+  const assistant = entry.speaker === "assistant" ? entry : undefined;
+  const { snapshot, question, nutrition } = assistant ?? {};
+  const author = assistant ? "Assistant" : "You";
+  const meta = assistant?.selection ? selectionLabel(assistant.selection) : nutrition ? "Private food lookup · No model call" :
+    assistant?.breakdown ? "Notebook calculation · No model call" : "";
+  const facts = useMemo(() => snapshot && mealBreakdown(snapshot, !!assistant?.breakdown, nutrition?.knownSubtotal),
+    [snapshot, assistant?.breakdown, nutrition?.knownSubtotal]);
+  const [selection, setSelection] = useState<Record<string, string>>({});
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [feedback, setFeedback] = useState("");
+  const groups = (nutrition?.resolutions ?? []).flatMap((ref: Reference) => {
+    const row = snapshot?.document?.items.find((item) => item.id === ref.itemId);
+    if (!row?.included || !ref.candidates.length && ref.status === "known") return [];
+    const candidate = ref.candidates.find((c) => c.food.foodId === (selection[row.id] ?? ref.suggestedFoodId)) ?? ref.candidates[0];
+    const show = ref.status !== "known" || canChoose && !!expanded[row.id];
+    return [{ row, ref, candidate, show, lines: show && candidate ? referenceText(candidate) : [] }];
+  });
+  const text = [
+    entry.text, snapshot?.document && facts?.summary?.heading !== snapshot.title && snapshot.title, snapshot?.document && snapshot.description,
+    ...(facts?.rows.flatMap(({ name, readout, detail, source }) => [name, readout && readoutText(readout), detail, source]) ?? []),
+    facts?.excluded.length && "Excluded from totals", ...(facts?.excluded ?? []),
+    ...groups.flatMap(({ row, ref, show, lines }) => show ? [row.name, ref.note, ...lines] : []),
+    facts?.summary ? readoutText(facts.summary) : facts?.total, facts?.partial, meta,
+  ].filter(Boolean).join("\n");
+  const copy = async () => {
+    setFeedback("Copying…");
+    try {
+      if (Platform.OS !== "web" || !globalThis.isSecureContext || !navigator.clipboard?.writeText) throw new Error();
+      await navigator.clipboard.writeText(text);
+      setFeedback("Message copied.");
+    } catch {
+      setFeedback("Couldn’t copy. Select the message text and use your device’s Copy command.");
+    }
+  };
+  return <View testID={`meal-chat-${entry.speaker}`} role="group" accessibilityLabel={`${author}, ${time.format(entry.time)}`} style={[styles.turn, !assistant && styles.right]}>
+    <View style={[styles.byline, !assistant && styles.end]}>
+      <View style={[styles.avatar, !assistant && styles.youAvatar]} aria-hidden accessibilityElementsHidden>
+        <Text style={styles.initial}>{assistant ? "N" : "Y"}</Text>
+      </View>
+      <Text style={styles.author}>{author}</Text>
+      {Platform.OS === "web" ? <time style={styles.time} dateTime={new Date(entry.time).toISOString()} data-testid="meal-chat-time">{time.format(entry.time)}</time>
+        : <Text style={styles.time} testID="meal-chat-time">{time.format(entry.time)}</Text>}
+    </View>
+    <View style={[styles.bubble, assistant ? styles.answer : styles.you]}>
+      {entry.text && <View testID={question ? "inference-question" : undefined}><Text selectable style={styles.text}>{entry.text}</Text></View>}
+      {snapshot && facts && <View testID="meal-chat-nutrition" style={styles.section}>
+        {snapshot.document && <>{facts.summary?.heading !== snapshot.title && <Text selectable style={styles.lead}>{snapshot.title}</Text>}<Caption>{snapshot.description}</Caption></>}
+        {facts.rows.map((row) => <View key={row.item.id} testID="meal-chat-included-food" style={styles.detail}>
+          <Text selectable style={styles.lead}>{row.name}</Text>
+          {row.readout && <DraftRowNutrition row={row.item} info={row.readout} />}
+          {!!row.detail && <Text selectable style={styles.small}>{row.detail}</Text>}
+          {!!row.source && <Text selectable style={styles.small}>{row.source}</Text>}
+        </View>)}
+        {!!facts.excluded.length && <><Caption>Excluded from totals</Caption>{facts.excluded.map((row, i) => <Caption key={i}>{row}</Caption>)}</>}
+        {groups.map(({ row, ref, candidate, show, lines }) => <View key={row.id} style={styles.reference}>
+          {show && <><Text selectable style={styles.lead}>{row.name}</Text><Caption>{ref.note}</Caption></>}
+          {canChoose && ref.status === "known" && candidate && <Action variant="nav" selected={show} onPress={() => setExpanded((old) =>
+            ({ ...old, [row.id]: !show }))}>Adjust reference or amount</Action>}
+          {show && !!candidate && <>
+            {canChoose && ref.candidates.length > 1 ?
+              <ChoiceField label={`Reference for ${row.name}`} disabled={disabled} value={candidate.food.foodId}
+                options={ref.candidates.map(({ food }) => ({ value: food.foodId, label: food.name }))}
+                onChange={(value) => { if (value) { setFeedback(""); setSelection((prior) => ({ ...prior, [row.id]: value })); } }} /> : <Body>{lines[0]}</Body>}
+            {lines.slice(1).map((line, i) => <Text key={i} selectable style={styles.small}>{line}</Text>)}
+            {canChoose && <ReferencePortion key={candidate.food.foodId} row={row} candidate={candidate} disabled={disabled} onUse={onUse} />}
+          </>}
+        </View>)}
+        {facts.summary && snapshot.document ?
+          <DraftNutritionSummary document={snapshot.document} title={snapshot.title} info={facts.summary} showContext={false} testID="reply-nutrition-summary" />
+          : <Text selectable style={styles.lead}>{facts.total}</Text>}
+        {!!facts.partial && <Caption>{facts.partial}</Caption>}
+      </View>}
+      {children}
+      <View style={styles.tools}>{!!meta && <View style={styles.meta}><Caption>{meta}</Caption></View>}
+        <Action variant="nav" label={`Copy ${assistant ? "assistant" : "your"} message`} onPress={() => void copy()}>Copy</Action>
+      </View>
+      {!!feedback && <Message>{feedback}</Message>}
+    </View>
+  </View>;
+}
+
+const useStyles = createThemedStyles((color) => StyleSheet.create({
+  turn: { alignSelf: "flex-start", maxWidth: "94%", minWidth: 0, gap: space.xs },
+  right: { alignSelf: "flex-end", maxWidth: "88%" },
+  byline: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 },
+  end: { justifyContent: "flex-end" },
+  avatar: { width: 22, height: 22, borderRadius: 11, backgroundColor: color.reviewBackground, alignItems: "center", justifyContent: "center" },
+  youAvatar: { backgroundColor: color.brandBackground2 },
+  initial: { fontSize: 12, fontWeight: "700", color: color.neutralForeground1 },
+  author: { fontSize: 13, fontWeight: "700", color: color.neutralForeground1 },
+  time: { fontSize: 12, color: color.neutralForeground2 },
+  bubble: { minWidth: 0, paddingHorizontal: space.m, paddingTop: space.m, paddingBottom: 2, gap: space.s, borderWidth: 1, borderColor: color.subtleStroke, borderRadius: radius.large },
+  answer: { backgroundColor: color.neutralBackground1, borderTopLeftRadius: 3 },
+  you: { backgroundColor: color.brandBackground2, borderTopRightRadius: 3 },
+  text: { fontSize: 16, lineHeight: 23, color: color.neutralForeground1 },
+  lead: { fontSize: 15, lineHeight: 21, fontWeight: "600", color: color.neutralForeground1 },
+  small: { fontSize: 14, lineHeight: 20, color: color.neutralForeground2 },
+  section: { gap: space.s, minWidth: 0 },
+  detail: { minWidth: 0, gap: 2 },
+  reference: { gap: space.s, paddingTop: space.s, borderTopWidth: 1, borderTopColor: color.subtleStroke },
+  fields: { flexDirection: "row", flexWrap: "wrap", gap: space.s },
+  field: { flex: 1, minWidth: 100 },
+  tools: { flexDirection: "row", justifyContent: "flex-end", alignItems: "center", flexWrap: "wrap", gap: space.s },
+  meta: { flexShrink: 1, marginRight: "auto" },
+}));
