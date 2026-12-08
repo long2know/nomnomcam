@@ -105,8 +105,8 @@ function AccountSettings({ timeZone, canSendCode, wantsPhoto }: { timeZone: stri
           </Card>
           <Card>
             <Heading level={2}>Photo and edit privacy</Heading>
-            <Body>Suggestions are optional. A selected photo stays in this tab until you choose Analyze. The server sends a processed copy to the notebook’s local model, with no cloud fallback, and doesn’t store the image.</Body>
-            <Body>Edit notes aren’t kept as a chat history. Only the changes you apply or enter by hand are saved in the draft. Your diary changes only when you log the meal or save a correction.</Body>
+            <Body>Suggestions are optional. Your photo and its review stay in this editor tab while you work. Only Analyze sends the photo to the server, which uses the notebook’s local model and doesn’t store the image. There is no cloud fallback.</Body>
+            <Body>Chat shows recent messages only in the open editor. Each request uses your saved draft and new note, not the photo or earlier messages. Only the changes you apply or enter by hand are saved in the draft. Your diary changes only when you log the meal or save a correction.</Body>
           </Card>
           <Card>
             <Heading level={2}>Delete account</Heading>

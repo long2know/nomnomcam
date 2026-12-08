@@ -58,7 +58,11 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   const review = main.getByTestId("proposal-review");
   const preview = main.getByRole("img", { name: "Selected meal photo" });
   const composer = field("Meal message");
+  const chatToggle = button("Chat about this meal");
+  const originalPhoto = button("Review original photo");
   const chatHeading = heading("Chat about this meal");
+  const conversation = main.getByRole("log", { name: "Recent meal conversation" });
+  const chatTotals = main.getByTestId("chat-draft-totals");
   const assistant = main.getByTestId("meal-chat-assistant");
   const you = main.getByTestId("meal-chat-you");
   const upload = button("Upload photo");
@@ -168,7 +172,7 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   assert.ok(!watch.some(({ path }) => path.endsWith("/inference/availability")), "no inference probes on diary load");
 
   await field("Meal name").fill("Lunch tray");
-  await main.getByText(/stays in this tab until Analyze/).waitFor();
+  await main.getByText(/Only Analyze sends the photo/).waitFor();
   const choose = async (button, input, selected, keyboard = false) => {
     const chooser = page.waitForEvent("filechooser");
     if (keyboard) {
@@ -326,6 +330,25 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await visual(main.getByTestId("draft-tools"), "03-photo-review-desktop");
   await page.setViewportSize({ width: 320, height: 760 });
 
+  const photoReviewText = await review.innerText();
+  const beforeSwitch = watch.length;
+  await chatToggle.click();
+  await chatHeading.waitFor();
+  assert.equal(await chatToggle.getAttribute("aria-pressed"), "true");
+  assert.equal(await preview.getAttribute("src"), selectedUrl, "Chat shows the same selected photo without another upload");
+  await main.getByText("Apply or dismiss the photo review before sending a chat correction.").waitFor();
+  assert.equal(await button("Send").count(), 0, "an unapplied photo review cannot be sent to chat");
+  assert.ok(await button("Log meal").isDisabled());
+  await originalPhoto.click();
+  await review.getByRole("heading", { name: "Check what’s on the plate", exact: true }).waitFor();
+  assert.equal(await chatToggle.getAttribute("aria-pressed"), "false");
+  assert.equal(await preview.getAttribute("src"), selectedUrl);
+  assert.equal(await review.innerText(), photoReviewText, "returning before Apply restores the exact original estimates");
+  assert.ok(await review.evaluate((element) => document.activeElement === element), "returning to the review focuses it");
+  assert.equal(watch.length, beforeSwitch, "switching tools does not probe, replay analysis, chat, patch, or confirm");
+  assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0],
+    "the selected photo and pending review are not persisted");
+
   const apply = async (proposal, keyboard = false) => {
     const patched = response(draftPath, "PATCH", 200);
     const applyButton = review.getByRole("button", { name: "Apply to draft" });
@@ -342,12 +365,22 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
     assert.deepEqual(sent.document, proposal.document, "Apply sends the server document, not a reconstruction");
     const saved = await result.json();
     assert.deepEqual(saved.document, proposal.preview, "Apply retains the authoritative preview including row IDs and origins");
-    await main.getByText("Applied to the draft. Nothing has been logged.").waitFor();
+    await composer.waitFor();
+    await assistant.getByText("Applied to the draft. Nothing has been logged.", { exact: true }).last().waitFor();
     return saved;
   };
+  const checkOriginal = async () => {
+    await originalPhoto.click();
+    await review.getByText("Photo review · Applied · Read-only", { exact: true }).waitFor();
+    await review.getByRole("heading", { name: "Check what’s on the plate", exact: true }).waitFor();
+    await review.getByText(/Estimated range: 0.75 cup cooked to 1.25 cups cooked/).waitFor();
+    await review.getByRole("heading", { name: "Original projected draft total", exact: true }).waitFor();
+    assert.equal(await review.getByRole("button", { name: "Apply to draft" }).count(), 0, "the original cannot be applied again");
+    assert.equal(await preview.getAttribute("src"), selectedUrl);
+  };
   const photoDraft = await apply(photoProposal, true);
-  assert.equal(await preview.count(), 0, "applying clears the selected photo");
-  assert.ok(await photoReleased(page, selectedUrl), "applying revokes the browser photo URL");
+  assert.equal(await preview.getAttribute("src"), selectedUrl, "photo Apply keeps the original photo reference in Chat");
+  assert.equal(await photoReleased(page, selectedUrl), false, "the original photo URL remains usable after Apply");
   assert.deepEqual(photoDraft.document.items.slice(3).map((item) => item.included), [false, false]);
   await chatHeading.waitFor();
   await composer.waitFor();
@@ -358,6 +391,8 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
     return top >= 0 && bottom <= innerHeight;
   }, await composer.elementHandle());
   await main.getByText(/uses your saved draft and note for the edit, not the photo/).waitFor();
+  await chatTotals.getByText("Unknown", { exact: true }).first().waitFor();
+  await main.getByText(/choose a catalog match or enter nutrition by hand/).waitFor();
   assert.equal(await field("Action").count(), 0, "the chat composer does not require choosing an action");
   assert.ok(!watch.some(({ path }) => path.endsWith("/chat")), "the automatic handoff sends nothing");
   await visual(main.getByTestId("draft-tools"), "04-chat-handoff-phone");
@@ -367,24 +402,6 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
     const pending = response(`${draftPath}/chat`, "POST", 200);
     await button("Send").click();
     return pending;
-  };
-  const measuredReview = async (saved) => {
-    const measured = response(`${draftPath}/chat`, "POST", 200);
-    await button("Review this amount").click();
-    const measuredResponse = await measured;
-    await assertSameOrigin(measuredResponse, origin);
-    assert.deepEqual(measuredResponse.request().postDataJSON(), {
-      baseRevision: saved.revision, message: "0.5",
-      context: { intent: "setPortion", selectedItemId: saved.document.items[0].id, portion: { quantity: 0.5, unit: "cup_cooked" } },
-    });
-    const proposal = await measuredResponse.json();
-    assert.deepEqual(proposal.preview.items.slice(1), saved.document.items.slice(1), "only rice changes");
-    await review.getByTestId("proposal-before").getByText("1 cup cooked · Included").waitFor();
-    await review.getByTestId("proposal-after").getByText("0.5 cup cooked · Included").waitFor();
-    await review.getByText("Still excluded: Iced tea, Bread roll.").waitFor();
-    assert.equal(await review.getByRole("heading", { name: "Vegetable curry", exact: true }).count(), 0);
-    assert.deepEqual(await read(draftPath), saved, "chat and measured review have not changed the saved draft");
-    return proposal;
   };
   const ownerNote = "It was two serving spoons of rice, not a cup.";
   const spoonResponse = await requestEdit(ownerNote);
@@ -398,20 +415,44 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   assert.equal(spoon.preview, null);
   await you.getByText(ownerNote, { exact: true }).waitFor();
   await you.getByText("You", { exact: true }).waitFor();
-  await assistant.getByText("Assistant", { exact: true }).waitFor();
+  await assistant.last().getByText("Assistant", { exact: true }).waitFor();
   await assistant.getByText(/Serving spoons, scoops, and ladles vary/).waitFor();
+  await main.getByText(`Portion question for ${photoDraft.document.items[0].name}`, { exact: false }).waitFor();
   assert.equal(await field("Measured quantity").inputValue(), "1", "current quantity is offered, not a spoon conversion");
   assert.equal(await field("Measured unit").inputValue(), "cup_cooked");
+  assert.ok(await button("Review this amount").isEnabled(), "the measured fallback is still available");
   assert.deepEqual(await read(draftPath), photoDraft);
   await dayUnchanged();
   await noOverflow(main);
   await visual(main.getByTestId("draft-tools"), "05-chat-question-phone");
-  await field("Measured quantity").fill("0.5");
-  const ownerProposal = await measuredReview(photoDraft);
-  assert.equal(await you.getByText(ownerNote, { exact: true }).count(), 0, "the tab only shows the latest exchange");
+  const shortReply = await requestEdit("half a cup");
+  await assertSameOrigin(shortReply, origin);
+  assert.deepEqual(shortReply.request().postDataJSON(), {
+    baseRevision: photoDraft.revision, message: "half a cup", context: { selectedItemId: photoDraft.document.items[0].id },
+  }, "a bare portion addresses only the live question, with no rewritten note, earlier messages, or photo");
+  const ownerProposal = await shortReply.json();
+  assert.deepEqual(ownerProposal.preview.items.slice(1), photoDraft.document.items.slice(1), "only rice changes");
+  await review.getByTestId("proposal-before").getByText("1 cup cooked · Included").waitFor();
+  await review.getByTestId("proposal-after").getByText("0.5 cup cooked · Included").waitFor();
+  await review.getByText("Still excluded: Iced tea, Bread roll.").waitFor();
+  assert.equal(await review.getByRole("heading", { name: "Vegetable curry", exact: true }).count(), 0);
+  assert.deepEqual(await read(draftPath), photoDraft, "the proposed short reply has not changed the saved draft");
+  const beforeReference = watch.length;
+  await checkOriginal();
+  await main.getByText(/Return to Chat to apply or dismiss the edit review/).waitFor();
+  assert.ok(await button("Log meal").isDisabled(), "the pending chat review is explained while looking at the photo");
+  await button("Back to chat").click();
+  await review.getByRole("heading", { name: "Review one change", exact: true }).waitFor();
+  assert.equal(watch.length, beforeReference, "opening a reference while a chat review is pending sends nothing");
   const correctedPhotoDraft = await apply(ownerProposal);
   assert.deepEqual(correctedPhotoDraft.document.items.slice(1), photoDraft.document.items.slice(1));
-  assert.equal(await you.count(), 0, "applying changes the revision and clears the previous note");
+  assert.ok(await composer.evaluate((element) => document.activeElement === element), "chat Apply puts focus back in the composer");
+  await you.getByText(ownerNote, { exact: true }).waitFor();
+  await you.getByText("half a cup", { exact: true }).waitFor();
+  await assistant.getByText(/Serving spoons, scoops, and ladles vary/).waitFor();
+  await assistant.getByText("Proposed one change for review.", { exact: true }).waitFor();
+  assert.equal(await field("Measured quantity").count(), 0, "older questions remain visible but not actionable");
+  assert.equal(await preview.getAttribute("src"), selectedUrl, "chat Apply leaves the original photo available");
   await dayUnchanged();
 
   for (const [i, component] of fixture.components.entries()) {
@@ -426,14 +467,18 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
     }
   }
   const manualSaved = response(draftPath, "PATCH", 200);
+  const sameEditorUrl = page.url();
   await button("Save unlogged draft").click();
   let saved = await (await manualSaved).json();
-  await page.waitForURL((value) => value.searchParams.get("draft") === empty.draftId);
   await heading("Saved draft totals").waitFor();
+  assert.equal(page.url(), sameEditorUrl, "saving in the same editor retains the tab-local conversation and photo");
   assert.equal(saved.document.totals.kcalMilli, 475_000, "manual W0 illustration, not the USDA rice profile");
 
-  await button("Chat about this meal").click();
+  await checkOriginal();
+  await chatToggle.click();
   await chatHeading.waitFor();
+  await you.getByText(ownerNote, { exact: true }).waitFor();
+  assert.match(await chatTotals.innerText(), /475 kcal/);
   assert.equal(await composer.evaluate((element) => document.activeElement === element), false,
     "selecting the Chat tool with the mouse does not move focus into the composer");
   const target = field("Saved food");
@@ -442,10 +487,13 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
     await field("Action").selectOption("setPortion");
   };
   const selectRice = async () => { await selectAction(); await target.selectOption({ label: "1. Cooked rice" }); };
-  await selectAction();
-  const ambiguous = await (await requestEdit("Set rice and chutney to half a cup")).json();
+  const ambiguousNote = "Set rice and chutney to half a cup";
+  const ambiguousReply = await requestEdit(ambiguousNote);
+  assert.deepEqual(ambiguousReply.request().postDataJSON(), { baseRevision: saved.revision, message: ambiguousNote },
+    "a new correction uses the new revision, without earlier context or history");
+  const ambiguous = await ambiguousReply.json();
   assert.equal(ambiguous.question.code, "choose_item");
-  await main.getByTestId("inference-question").getByText(/select the intended row/i).waitFor();
+  await main.getByTestId("inference-question").getByText(ambiguous.question.message, { exact: true }).waitFor();
   await selectRice();
   assert.equal(await target.inputValue(), saved.document.items[0].id);
   const explicitResponse = await requestEdit("Set rice to half a cup");
@@ -489,7 +537,11 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   assert.ok(await button("Log meal").isDisabled());
   await button("Reload saved draft").click();
   await page.getByRole("dialog").getByRole("button", { name: "Reload draft" }).click();
-  await button("Log meal").waitFor();
+  await heading("Saved draft totals").waitFor();
+  await checkOriginal();
+  await button("Back to chat").click();
+  await you.getByText(ambiguousNote, { exact: true }).waitFor();
+  assert.equal(await main.getByText(/Portion question for/).count(), 0, "a reload preserves messages, not old clarification targets");
 
   await selectRice();
   await composer.fill("Set rice to half a cup");
@@ -533,10 +585,12 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   assert.deepEqual(lateProposal.preview.items[0].portion, { quantity: 0.5, unit: "cup_cooked" });
   assert.ok(lateProposal.proposalToken);
   await main.getByRole("status").getByText("Checking the requested edit…").waitFor();
+  assert.ok(await originalPhoto.isDisabled(), "switching to a reference waits until the in-flight chat request is canceled or finishes");
   assert.ok(await field("Meal name").isEditable(), "manual fields stay usable during a model request");
   assert.ok(await button("Log meal").isDisabled(), "a pending model request cannot log a meal");
   await page.requestGC(); // A live request must retain its composed signal while WebKit is waiting.
   const beforeManualEdit = writes().length;
+  const messagesBeforeManualEdit = await conversation.innerText();
   await field("Meal name").fill("Lunch tray by hand");
   await page.waitForFunction((probe) => probe.failure, lateChat);
   assert.equal(await lateChat.evaluate((probe) => probe.failure), "AbortError", "native fetch rejected the cancelled request");
@@ -550,7 +604,8 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   finishRoute();
   await lateChat.dispose();
   assert.equal(await main.getByText(/Draft changed. Request a fresh review/).count(), 1, "the late reply does not reopen review");
-  assert.equal(await you.count(), 0, "editing the draft clears the in-memory exchange");
+  assert.equal(await conversation.innerText(), messagesBeforeManualEdit, "editing keeps the conversation but discards a late reply");
+  assert.equal(await chatTotals.count(), 0, "dirty manual fields do not present old totals as current");
   assert.equal(await review.count(), 0);
   assert.equal(await field("Meal name").inputValue(), "Lunch tray by hand");
   assert.equal(writes().length, beforeManualEdit, "a late reply issues no draft update or confirmation");
@@ -566,7 +621,17 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   const current = await requestEdit("Set rice to half a cup");
   const finalProposal = await current.json();
   assert.equal(finalProposal.baseRevision, saved.revision);
-  await apply(finalProposal);
+  const finalSaved = await apply(finalProposal);
+  assert.match(await chatTotals.innerText(), /375 kcal/, "Chat shows the newly saved calories, not the pre-Apply 475 kcal");
+  for (const key of ["carbsMg", "proteinMg", "fatMg"]) {
+    const grams = finalSaved.document.totals[key] / 1000;
+    await chatTotals.getByTestId(`summary-${key}`).getByText(`${grams} g`, { exact: true }).waitFor();
+  }
+  assert.equal(await conversation.locator("[data-testid^='meal-chat-']").count(), 12, "only recent conversation entries are retained");
+  await checkOriginal();
+  await button("Back to chat").click();
+  assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0],
+    "neither review nor conversation is saved to browser storage");
   await dayUnchanged();
   const confirm = response(`${draftPath}/confirm`, "POST", 200);
   await button("Log meal").click();
@@ -579,6 +644,8 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   assert.equal(finalDay.mealCount, 1);
   assert.deepEqual(finalDay.totals, finalProposal.preview.totals);
   assert.equal(confirms().length, 1);
+  assert.ok(await photoReleased(page, selectedUrl), "confirming the meal releases the original photo URL");
+  assert.equal(await review.count() + await preview.count() + await conversation.count(), 0);
 
   // Use a fresh account so error recovery doesn't hit the edit flow's per-minute quota.
   await nav.getByRole("link", { name: "Account" }).click();
@@ -625,10 +692,30 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await button("Analyze photo").click();
   assert.equal((await (await unsupported).json()).code, "unsupported_image");
   await main.getByRole("alert").getByText(/Use a still JPEG, PNG or WebP/).waitFor();
+  const rejectedPhotoUrl = await preview.getAttribute("src");
   assert.equal(await field("Food name").inputValue(), "Manual apples");
   assert.deepEqual(await read(`/drafts/${manualDraft.draftId}`), manualDraft);
   assert.equal(confirms().length, 1);
   assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
+
+  await chooseUpload(tray);
+  const stalePhotoUrl = await preview.getAttribute("src");
+  assert.ok(await photoReleased(page, rejectedPhotoUrl), "replacing a photo releases its previous URL");
+  const pendingPhoto = response(`/drafts/${manualDraft.draftId}/analyze`, "POST", 200);
+  await button("Analyze photo").click();
+  assert.equal((await (await pendingPhoto).json()).decision, "proposal");
+  await review.getByRole("button", { name: "Apply to draft" }).waitFor();
+  const beforePhotoInvalidation = writes().length;
+  await chatToggle.click();
+  await main.getByText("Apply or dismiss the photo review before sending a chat correction.").waitFor();
+  await field("Meal name").fill("Unapplied manual edit");
+  assert.ok(await button("Log meal").isEnabled(), "the invalidated hidden review no longer blocks logging");
+  await originalPhoto.click();
+  await review.getByText("Photo review · Out of date · Read-only", { exact: true }).waitFor();
+  await review.getByRole("heading", { name: "Vegetable curry", exact: true }).waitFor();
+  assert.equal(await review.getByRole("button", { name: "Apply to draft" }).count(), 0);
+  assert.equal(await preview.getAttribute("src"), stalePhotoUrl);
+  assert.equal(writes().length, beforePhotoInvalidation, "invalidating an unapplied photo review neither saves nor reapplies it");
 
   const continuePhoto = main.getByRole("link", { name: "Continue to meal photos" });
   await page.goto(`${base}/account?next=%2Fsample`);
@@ -638,8 +725,14 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await continuePhoto.click();
   await heading("Add from a photo").waitFor();
   await upload.waitFor();
+  assert.ok(await photoReleased(page, stalePhotoUrl), "leaving the editor releases its selected photo URL");
+  assert.equal(await preview.count(), 0);
+  await chooseUpload(tray);
+  const beforeReload = await preview.getAttribute("src");
   await page.reload();
   await heading("Add from a photo").waitFor();
+  assert.ok(await photoReleased(page, beforeReload), "a browser reload releases the selected photo URL");
+  assert.equal(await preview.count() + await review.count() + await conversation.count(), 0, "browser reload does not restore the workspace");
   assert.equal(await composer.count(), 0, "chat history is not restored on a fresh editor or reload");
 
   await assert.rejects(access(join(control, "rejected-request")), { code: "ENOENT" }, "fixture accepted W4's schemas and profile");

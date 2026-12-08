@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { useRef, useState, type ComponentRef } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
 import { StyleSheet, View, type TextInput } from "react-native";
 import { ConfirmationDialog } from "./confirmation-dialog";
 import { resolveDiaryTime } from "./date-time";
@@ -8,7 +8,7 @@ import { diaryError, foodPath, queryPath, useDiaryAction, useDiaryRead } from ".
 import { diaryHref, mealHref, type HistoryRange } from "./diary-routes";
 import { DraftAssistant } from "./draft-assistant";
 import { blankDiaryDraft, diaryDocumentInput, DraftInputError, editDiaryDraft, hasOnlyBlankItems, newDiaryItem, type DraftFields, type ItemFields } from "./draft-editor-state";
-import { useDraftInference } from "./draft-inference";
+import { answersForDraft, useDraftInference } from "./draft-inference";
 import { decimalValue, Field, PortionControl } from "./fields";
 import type {
   CreateDiaryDraftResponse, DiaryDraftRevisionV1, DiaryDraftUpdateV1, DiaryDraftV1, DiaryItemV1, FoodV1,
@@ -38,12 +38,25 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   const [dialog, setDialog] = useState<"discard" | "reload" | null>(null);
   const [assistantVersion, resetAssistant] = useState(0);
   const [startManually] = useState(manualFirst);
+  const { resetWorkspace } = inference;
+  const clearWorkspace = useCallback(() => {
+    resetWorkspace();
+    resetAssistant((value) => value + 1);
+  }, [resetWorkspace]);
+  useEffect(() => {
+    // A browser can keep the editor alive when navigating away from the document.
+    if (typeof document === "undefined") return;
+    window.addEventListener("pagehide", clearWorkspace);
+    return () => window.removeEventListener("pagehide", clearWorkspace);
+  }, [clearWorkspace]);
   const zone = draft?.document.entryTimeZone ?? timeZone;
   const correction = draft?.correction;
   const staleDraft = inference.needsReload || failure instanceof ApiError && failure.code === "draft_revision_conflict";
   const staleMeal = failure instanceof ApiError && failure.code === "meal_version_conflict";
   const locked = pending || !!intent || inference.working === "apply";
-  const reviewing = inference.answer?.reply.decision === "proposal";
+  const answers = answersForDraft(inference, !dirty && !staleDraft && !staleMeal ? draft : undefined);
+  const reviewing = answers.photo?.reply.decision === "proposal" ? "photo" :
+    answers.chat?.reply.decision === "proposal" ? "chat" : undefined;
   const suggesting = inference.working === "photo" || inference.working === "chat" || inference.working === "apply";
   const clock = resolveDiaryTime(fields.eatenAt, zone);
   const status = intent ? "Confirmation pending" : "Draft — not logged";
@@ -83,6 +96,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   const confirm = async (target: ConfirmIntent) => {
     const body: DiaryDraftRevisionV1 = { expectedRevision: target.revision };
     setIntent(target);
+    clearWorkspace();
     try {
       const receipt = await privateRequest<MealConfirmationV1>(`/api/v1/drafts/${target.draftId}/confirm`, {
         method: "POST", body, idempotencyKey: target.key,
@@ -107,13 +121,15 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
         throw new DraftInputError("An included item still has unknown nutrition. Fill it in before logging.");
       }
       await confirm({ draftId: saved.draftId, revision: saved.revision, key: crypto.randomUUID() });
-    } else if (!startingDraft) {
+    } else if (!draft && !inference.photo) {
+      // Changing routes remounts the editor; don't do that for an active photo workspace or an existing draft.
       router.replace(diaryHref("/add-meal", { ...range, draft: saved.draftId }));
     }
   });
   const confirmDialog = () => {
     setDialog(null);
-    inference.invalidateDraft();
+    if (dialog === "reload") inference.invalidateDraft();
+    else clearWorkspace();
     void run(async () => {
       if (dialog === "reload" && draft) {
         accept(await privateRequest<GetDiaryDraftResponse>(`/api/v1/drafts/${draft.draftId}`));
@@ -125,13 +141,13 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
         setFields(blankDiaryDraft(zone));
         setDirty(false);
         inference.refreshDraft();
-        resetAssistant((value) => value + 1);
       }
     });
   };
 
   const assistant = (
-    <DraftAssistant key={assistantVersion} inference={inference} draft={draft} dirty={dirty} locked={locked || dialog !== null}
+    <DraftAssistant key={assistantVersion} inference={inference} draft={draft} answers={answers} reviewing={reviewing}
+      dirty={dirty} locked={locked || dialog !== null}
       blocked={staleDraft || staleMeal} preparePhotoDraft={preparePhotoDraft ? startPhoto : undefined} onApplied={accept}
       manualFirst={startManually} onManual={() => focusInView(mealName.current)} />
   );
@@ -187,13 +203,13 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
         {draft && !dirty && !intent && <Message>Draft saved. No meal has been logged by this draft.</Message>}
         {intent && !pending && <Message>The result couldn’t be confirmed. Retry the same confirmation before making more changes.</Message>}
         {pending && <Message>Waiting for the server…</Message>}
-        {reviewing && !suggesting && <Caption>Apply or dismiss the review before logging.</Caption>}
+        {reviewing && !suggesting && <Caption>{`Apply or dismiss the ${reviewing} review before logging.`}</Caption>}
         {failure ? <Message error>{failure instanceof DraftInputError ? failure.message : diaryError(failure)}</Message> : null}
         {inference.needsReload && <Message error>Reload this draft before saving or applying another change.</Message>}
         {staleDraft && <Action variant="secondary" onPress={() => setDialog("reload")} disabled={locked}>Reload saved draft</Action>}
         {staleMeal && correction && <Action variant="secondary" href={mealHref(correction.mealId, range)}>View current meal</Action>}
         <ActionGroup>
-          <Action onPress={() => submit(true)} disabled={pending || reviewing || suggesting || staleDraft || staleMeal}>
+          <Action onPress={() => submit(true)} disabled={pending || !!reviewing || suggesting || staleDraft || staleMeal}>
             {intent && !pending ? "Retry confirmation" : correction ? "Save correction" : "Log meal"}
           </Action>
           <Action variant="secondary" onPress={() => submit(false)}
