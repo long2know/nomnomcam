@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text.Json;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Copilot;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -19,6 +22,87 @@ public sealed partial class InferenceApiTests
     private static (string, string)[] CopilotConfig =>
         [.. Config, ("NomNomCam:AI:CloudAllowed", "false"), ("NomNomCam:Copilot:Enabled", "true"),
             ("NomNomCam:Copilot:ClientId", "SyntheticGitHubApp")];
+
+    [Theory]
+    [InlineData(InferenceSelection.Personal)]
+    [InlineData(InferenceSelection.Notebook)]
+    public async Task SignedKestrelPhotoAcceptsOnlyTheSelectedPayersVerifiedResponse(string source)
+    {
+        const string model = "gpt-6.2-sol";
+        using var site = new IdentityTestSite();
+        using var key = RSA.Create(2048);
+        using var mint = new NotebookMintFixture(key, site.Clock);
+        var files = new NotebookSecretFixture { Key = key.ExportPkcs8PrivateKeyPem() };
+        var personal = new CredentialsSpy();
+        var local = new FakeProvider();
+        var sdk = new CopilotSpy { FirstModel = model };
+        Action<HttpRequestMessage> payer = request => request.Headers.Add(InferenceSelection.SourceHeader, source);
+        Action<HttpRequestMessage> choose = request => { payer(request); Select(model, "max")(request); };
+        var turns = 0;
+        sdk.Generate = (selection, prompt, ct) =>
+        {
+            Assert.Equal(new(model, "max", source), selection);
+            var file = Assert.IsType<AttachmentBlob>(Assert.Single(CopilotSdk.Message(prompt).Attachments!));
+            Assert.Equal("image/jpeg", file.MimeType);
+            Assert.True(Convert.FromBase64String(file.Data!).AsSpan().StartsWith(new byte[] { 0xff, 0xd8, 0xff }));
+            Assert.Null(file.DisplayName);
+            var (reply, wire) = CopilotSdkTests.FinalEvent(new() { ["model"] = model, ["messageId"] = "m", ["content"] = RicePhoto(),
+                ["serverTools"] = ++turns == 1 ? new { provider = "openai-responses", futureTool = true } : (object)new { provider = "openai-responses" } });
+            return CopilotSdk.FinalText(selection, reply, false, _ => Task.FromResult<IReadOnlyList<JsonElement>>([wire]),
+                _ => throw new InvalidOperationException(), ct);
+        };
+        using var app = site.StartWith(services =>
+        {
+            HostedServices(local, sdk, personal)(services);
+            services.AddSingleton<INotebookSecretFiles>(files);
+            services.AddHttpClient(NotebookCopilotCredentials.ClientName).ConfigurePrimaryHttpMessageHandler(() => mint);
+        }, [.. CopilotConfig, .. NotebookSecretFixture.Config("organization", ids: null, audience: "all_verified_accounts"),
+            ("NomNomCam:Identity:AllowLoopbackHttp", "true")]);
+        app.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
+        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        using var browser = new BrowserClient(new HttpClient(new HttpClientHandler { UseCookies = false })
+            { BaseAddress = new Uri(address) }, new CookieContainer());
+        await SignInAsync(browser, site.Mail, Alice);
+        var catalog = await JsonAsync(browser.SendAsync(HttpMethod.Get, Models, change: payer));
+        Assert.Equal(source, Text(catalog, "source"));
+        Assert.Contains(catalog.GetProperty("models").EnumerateArray(), m => Text(m, "id") == model &&
+            m.GetProperty("supportsVision").GetBoolean() && m.GetProperty("reasoningEfforts").EnumerateArray().Any(e => e.GetString() == "max"));
+        Assert.Empty(sdk.Turns);
+        var draft = await CreateDraftAsync(browser, Lunch with { Items = [] });
+        var path = PathFor(draft);
+        var jpeg = Encode(16, 16, SKEncodedImageFormat.Jpeg);
+        using var failed = await Photo(browser, path, jpeg, change: choose);
+        Assert.Equal(HttpStatusCode.BadGateway, failed.StatusCode);
+        var problem = await JsonAsync(Task.FromResult(failed), HttpStatusCode.BadGateway);
+        Assert.Equal("ai_invalid_output", Text(problem, "code"));
+        Assert.Equal("urn:nomnomcam:problem:photo-review-tool-activity", Text(problem, "type"));
+        Assert.Equal(failed.Headers.GetValues("X-Request-ID").Single(), Text(problem, "requestId"));
+        var proposal = await JsonAsync(Photo(browser, path, jpeg, change: choose));
+        Assert.Equal("proposal", Text(proposal, "decision"));
+        var provenance = proposal.GetProperty("hosted");
+        Assert.Equal((source, model, "max"), (Text(provenance, "source"), Text(provenance, "model"), Text(provenance, "reasoningEffort")));
+        Assert.NotEmpty(Text(proposal, "proposalToken"));
+        Assert.NotEmpty(proposal.GetProperty("preview").GetProperty("items").EnumerateArray());
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+        Assert.Equal(2, turns);
+        sdk.Generate = (_, _, _) => throw CopilotSdk.ProviderError(401, "authentication", "no_account");
+        await ProblemAsync(Photo(browser, path, jpeg, change: choose), HttpStatusCode.Conflict, "copilot_authentication_failed");
+        var notebook = source == InferenceSelection.Notebook;
+        Assert.Equal(4, sdk.Opened.Count); // One catalog and three user-initiated submissions.
+        Assert.All(sdk.Opened, opened => Assert.Equal(notebook ? ((string?)null, "ghs_synthetic_install_1") :
+            ("SyntheticGitHubApp", HostedToken), opened));
+        Assert.Equal(notebook ? 0 : 4, personal.Owners.Count);
+        Assert.Equal(notebook ? 1 : 0, mint.Calls);
+        if (notebook)
+        {
+            await JsonAsync(browser.SendAsync(HttpMethod.Get, Models, change: Notebook));
+            Assert.Equal("ghs_synthetic_install_2", sdk.Opened.Last().Token); // Only a new explicit request reacquires a grant.
+            await JsonAsync(browser.SendAsync(HttpMethod.Get, Models));
+            Assert.Equal(HostedToken, sdk.Opened.Last().Token);
+        }
+        Assert.Equal(0, local.Generations);
+        await AssertNoMeal(browser);
+    }
 
     [Fact]
     public async Task HostedPhotoModelsAndTextModelUseOnlyTheirOwnInputsAndChainFromOneSignedBasis()
@@ -354,45 +438,52 @@ public sealed partial class InferenceApiTests
         internal List<string> Owners { get; } = [];
         internal Func<string, string> Connect { get; set; } = _ => HostedToken;
 
-        public Task<string> RequireAccessTokenAsync(string owner, CancellationToken cancellationToken)
+        public Task<PersonalCopilotGrant> RequireGrantAsync(string owner, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Owners.Add(owner);
-            return Task.FromResult(Connect(owner));
+            return Task.FromResult(new PersonalCopilotGrant(Connect(owner), _ => Task.CompletedTask));
         }
     }
 
     private sealed class CopilotSpy : ICopilotSdk
     {
-        internal List<(string ClientId, string Token)> Opened { get; } = [];
+        internal string FirstModel { get; init; } = "photo-one";
+        internal List<(string? ClientId, string Token)> Opened { get; } = [];
         internal List<(InferenceSelection Selection, InferencePrompt Prompt)> Turns { get; } = [];
         internal Func<InferenceSelection, InferencePrompt, CancellationToken, Task<string>> Generate { get; set; } =
             (_, _, _) => Task.FromResult(RicePhoto());
         internal bool Offline { get; init; }
         internal int Closed { get; private set; }
 
-        public Task<ICopilotSdkClient> Open(string clientId, string accessToken, CancellationToken cancellation)
+        internal Func<string, IReadOnlyList<CopilotModel>>? Catalog { get; init; }
+        internal Func<Task>? BeforeSend { get; set; }
+
+        public Task<ICopilotSdkClient> Open(string? clientId, string accessToken, CancellationToken cancellation)
         {
             cancellation.ThrowIfCancellationRequested();
             Opened.Add((clientId, accessToken));
-            return Offline ? throw CopilotInference.Unavailable() : Task.FromResult<ICopilotSdkClient>(new Client(this));
+            return Offline ? throw CopilotInference.Unavailable() : Task.FromResult<ICopilotSdkClient>(new Client(this, accessToken));
         }
 
-        private sealed class Client(CopilotSpy spy) : ICopilotSdkClient
+        private sealed class Client(CopilotSpy spy, string token) : ICopilotSdkClient
         {
             public Task<IReadOnlyList<CopilotModel>> ListModels(CancellationToken cancellation) =>
-                Task.FromResult<IReadOnlyList<CopilotModel>>(
+                Task.FromResult<IReadOnlyList<CopilotModel>>(spy.Catalog?.Invoke(token) ??
                 [
                     new(new("photo-two", "Second Photo", true, true, []), 1024 * 1024),
                     new(new("chat-text", "Chat Text", false, true, ["low"]), 0),
-                    new(new("photo-one", "First Photo", true, true, ["low", "max"]), 1024 * 1024),
+                    new(new(spy.FirstModel, "First Photo", true, true, ["low", "max"]), 1024 * 1024),
                     new(new("not-text", "Not a completion model", true, false, []), 1024 * 1024)
                 ]);
 
-            public Task<string> Complete(InferenceSelection selection, InferencePrompt prompt, CancellationToken cancellation)
+            public async Task<string> Complete(InferenceSelection selection, InferencePrompt prompt, Func<CancellationToken, Task> beforeSend,
+                CancellationToken cancellation)
             {
+                if (spy.BeforeSend is not null) await spy.BeforeSend();
+                await beforeSend(cancellation);
                 spy.Turns.Add((selection, prompt));
-                return spy.Generate(selection, prompt, cancellation);
+                return await spy.Generate(selection, prompt, cancellation);
             }
 
             public ValueTask DisposeAsync()

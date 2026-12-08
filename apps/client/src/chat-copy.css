@@ -1,0 +1,12 @@
+.meal-copy { position: relative; display: inline-flex; z-index: 1; }
+.meal-copy > button {
+  display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 8px;
+  padding: 0; background: transparent; color: inherit; cursor: pointer;
+}
+.meal-copy > button:hover, .meal-copy > button:focus { background: var(--copy-hover); }
+.meal-copy > button:focus { outline: 2px solid var(--copy-focus); outline-offset: 2px; }
+.meal-copy-tip {
+  display: none; position: absolute; right: 0; top: 43px; white-space: nowrap; pointer-events: none;
+  padding: 4px 8px; border-radius: 4px; background: var(--copy-tip); color: var(--copy-tip-text); font: 13px/18px system-ui, sans-serif;
+}
+.meal-copy:hover .meal-copy-tip, .meal-copy:focus-within .meal-copy-tip { display: block; }

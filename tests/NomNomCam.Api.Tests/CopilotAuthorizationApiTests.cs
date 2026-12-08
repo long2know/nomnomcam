@@ -33,6 +33,88 @@ public sealed class CopilotAuthorizationApiTests
     private const string PrivateBody = "sensitive-upstream-message";
     private const string Address = "copilot-fixture@example.test";
 
+    [Fact]
+    public async Task PrivateOperatorSeatNeverFollowsAnotherLoginAndDisconnectOnlyRemovesMyCopilot()
+    {
+        using var site = new IdentityTestSite();
+        using var setup = site.Start();
+        using var first = IdentityTestSite.Browser(setup);
+        await IdentityApiTests.SignInAsync(first, site.Mail, Address);
+        var owner = (await Status(first, HttpMethod.Get, Path, "disabled")).GetProperty("accountId").GetString()!;
+        await setup.DisposeAsync();
+
+        var files = new NotebookSecretFixture { Personal = NotebookSecretFixture.Pat };
+        var github = new FakeGitHub();
+        var sdk = new CatalogSpy();
+        using var app = site.StartWith(services =>
+        {
+            services.AddSingleton<INotebookSecretFiles>(files);
+            services.AddSingleton<ICopilotSdk>(sdk);
+            services.AddHttpClient(GitHubDeviceClient.Name).ConfigurePrimaryHttpMessageHandler(github.Handler);
+        }, [.. NotebookSecretFixture.Config("operator_personal", owner), ("NomNomCam:Copilot:Enabled", "true"),
+            ("NomNomCam:Copilot:ClientId", ClientId)]);
+        using var alice = IdentityTestSite.Browser(app, cookies: first.Cookies);
+        using var phone = IdentityTestSite.Browser(app);
+        using var bob = IdentityTestSite.Browser(app);
+        await alice.BootstrapAsync();
+        site.Clock.Advance(TimeSpan.FromMinutes(1));
+        await IdentityApiTests.SignInAsync(phone, site.Mail, Address);
+        await IdentityApiTests.SignInAsync(bob, site.Mail, "separate@example.test");
+        var status = await Status(phone, HttpMethod.Get, Path, "not_connected");
+        Assert.Equal(owner, status.GetProperty("accountId").GetString());
+        Assert.Equal("""{"available":true,"billing":"operator_personal"}""", status.GetProperty("notebook").GetRawText());
+        var other = await Status(bob, HttpMethod.Get, Path, "not_connected");
+        Assert.DoesNotContain(owner, other.GetRawText());
+        Assert.DoesNotContain("operator_personal", other.GetRawText());
+        Assert.Equal(0, files.Reads);
+        Assert.Equal(0, github.Calls);
+        await DiaryIdentityApiTests.ProblemAsync(Catalog(bob, "notebook"), HttpStatusCode.Forbidden, "copilot_notebook_unavailable");
+        await DiaryIdentityApiTests.ProblemAsync(Catalog(alice, null), HttpStatusCode.Conflict, "copilot_not_connected");
+        Assert.Empty(sdk.Opened);
+        Assert.Equal(0, files.Reads);
+        await Link(site, alice, github);
+        await Link(site, bob, github, Tokens(NextAccess, NextRefresh));
+        github.Verify(Access, HttpStatusCode.OK);
+        using (var personal = await Catalog(phone, "personal")) personal.EnsureSuccessStatusCode();
+        github.Verify(NextAccess, HttpStatusCode.OK);
+        using (var personal = await Catalog(bob, null)) personal.EnsureSuccessStatusCode();
+        await DiaryIdentityApiTests.ProblemAsync(Catalog(bob, "notebook"), HttpStatusCode.Forbidden, "copilot_notebook_unavailable");
+        await IdentityApiTests.AssertProblem(HttpStatusCode.BadRequest, "invalid_request", await phone.SendAsync(HttpMethod.Delete,
+            Path, change: r => r.Headers.Add(InferenceSelection.SourceHeader, "notebook")));
+        await Status(alice, HttpMethod.Get, Path, "connected");
+        github.Verify(Access, HttpStatusCode.OK);
+        sdk.Listing = () => Clear(phone, "");
+        await DiaryIdentityApiTests.ProblemAsync(Catalog(alice, "personal"), HttpStatusCode.Conflict, "copilot_not_connected");
+        sdk.Listing = null;
+        await Status(alice, HttpMethod.Get, Path, "not_connected");
+        await Status(bob, HttpMethod.Get, Path, "connected");
+        using (var enabled = await Catalog(alice, "notebook")) enabled.EnsureSuccessStatusCode();
+        files.Personal = "github_pat_synthetic_rotated";
+        using (var rotated = await Catalog(phone, "notebook")) rotated.EnsureSuccessStatusCode();
+        files.Personal = Access; // Even a valid GitHub App user token is not this source.
+        await DiaryIdentityApiTests.ProblemAsync(Catalog(phone, "notebook"), HttpStatusCode.ServiceUnavailable, "copilot_notebook_unavailable");
+        Assert.Equal(new[] { Access, NextAccess, Access, NotebookSecretFixture.Pat, "github_pat_synthetic_rotated" },
+            sdk.Opened.Select(open => open.AccessToken));
+        Assert.Equal(new string?[] { ClientId, ClientId, ClientId, null, null }, sdk.Opened.Select(open => open.ClientId));
+        Assert.Equal(7, github.Calls); // Four device calls; only the three personal selections are checked at /user.
+        Assert.DoesNotContain(NotebookSecretFixture.Pat, ReadRawSQLite(site, "nomnomcam.db"));
+        Assert.DoesNotContain(NotebookSecretFixture.Pat, ReadRawSQLite(site, "nomnomcam.db-wal"));
+        site.Clock.Advance(TimeSpan.FromMinutes(1));
+        using var issued = await alice.SendAsync(HttpMethod.Post, "/auth/code", new { email = Address, purpose = "delete_account" });
+        var challenge = await issued.Content.ReadFromJsonAsync<JsonElement>();
+        using var deleted = await alice.SendAsync(HttpMethod.Delete, "/account", new { challengeId = challenge.GetProperty("challengeId").GetString(),
+            code = site.Mail.Code(Address, ChallengePurpose.DeleteAccount) });
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        await IdentityApiTests.AssertProblem(HttpStatusCode.Unauthorized, "authentication_required", await Catalog(phone, "notebook"));
+        Assert.Equal(3, files.Reads);
+
+        static Task<HttpResponseMessage> Catalog(BrowserClient browser, string? source) =>
+            browser.SendAsync(HttpMethod.Get, Path + "/models", change: r =>
+            {
+                if (source is not null) r.Headers.Add(InferenceSelection.SourceHeader, source);
+            });
+    }
+
     [Theory]
     [InlineData("", "", null)]
     [InlineData("false", "https://example.test/", null)]
@@ -56,7 +138,9 @@ public sealed class CopilotAuthorizationApiTests
             Assert.False(status.TryGetProperty("reason", out _));
         else
             Assert.Equal(reason, status.GetProperty("reason").GetString());
-        Assert.Equal(reason is null ? 2 : 3, status.EnumerateObject().Count());
+        Assert.True(Guid.TryParseExact(status.GetProperty("accountId").GetString(), "D", out _));
+        Assert.Equal("""{"available":false,"billing":null}""", status.GetProperty("notebook").GetRawText());
+        Assert.Equal(reason is null ? 4 : 5, status.EnumerateObject().Count());
         if (clientId.Length > 0)
             Assert.DoesNotContain(clientId, status.GetRawText());
         foreach (var route in new[] { "/connect", "/poll" })
@@ -240,9 +324,10 @@ public sealed class CopilotAuthorizationApiTests
         upstream.Refresh(refresh, () => Tokens(rotated, rotatedRefresh));
         upstream.Verify(rotated, HttpStatusCode.OK);
         await AssertCatalog();
-        Assert.Equal(new[] { (clientId, access), (clientId, rotated) }, sdk.Opened);
+        Assert.Equal(new[] { access, rotated }, sdk.Opened.Select(row => row.AccessToken));
+        Assert.All(sdk.Opened, row => Assert.Equal(clientId, row.ClientId));
         var state = await Status(browser, HttpMethod.Get, Path, "connected");
-        Assert.Equal(2, state.EnumerateObject().Count());
+        Assert.Equal(4, state.EnumerateObject().Count());
         Assert.Equal(5, upstream.Calls);
         using var database = IdentityTestSite.OpenDatabase(app);
         var wal = ReadRawSQLite(site, "nomnomcam.db-wal");
@@ -542,18 +627,22 @@ public sealed class CopilotAuthorizationApiTests
 
     private sealed class CatalogSpy : ICopilotSdk, ICopilotSdkClient
     {
-        internal List<(string ClientId, string AccessToken)> Opened { get; } = [];
+        internal List<(string? ClientId, string AccessToken)> Opened { get; } = [];
+        internal Func<Task>? Listing { get; set; }
 
-        public Task<ICopilotSdkClient> Open(string clientId, string accessToken, CancellationToken cancellation)
+        public Task<ICopilotSdkClient> Open(string? clientId, string accessToken, CancellationToken cancellation)
         {
             Opened.Add((clientId, accessToken));
             return Task.FromResult<ICopilotSdkClient>(this);
         }
 
-        public Task<IReadOnlyList<CopilotModel>> ListModels(CancellationToken cancellation) =>
-            Task.FromResult<IReadOnlyList<CopilotModel>>([new(new("synthetic-chat", "Synthetic Chat", false, true, []), 0)]);
+        public async Task<IReadOnlyList<CopilotModel>> ListModels(CancellationToken cancellation)
+        {
+            if (Listing is not null) await Listing();
+            return [new(new("synthetic-chat", "Synthetic Chat", false, true, []), 0)];
+        }
 
-        public Task<string> Complete(InferenceSelection selection, InferencePrompt prompt, CancellationToken cancellation) =>
+        public Task<string> Complete(InferenceSelection selection, InferencePrompt prompt, Func<CancellationToken, Task> beforeSend, CancellationToken cancellation) =>
             throw new InvalidOperationException("The catalog must not invoke a model.");
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
@@ -588,7 +677,7 @@ public sealed class CopilotAuthorizationApiTests
         var parsed = JsonSerializer.Deserialize<JsonElement>(body);
         Assert.Equal(state, parsed.GetProperty("status").GetString());
         Assert.DoesNotContain(parsed.EnumerateObject(),
-            property => property.Name is not ("status" or "canDisconnect" or "reason" or "challenge"));
+            property => property.Name is not ("status" or "canDisconnect" or "reason" or "challenge" or "accountId" or "notebook"));
         if (state != "pending")
             Assert.DoesNotContain(Human, body);
         return parsed;
@@ -769,9 +858,9 @@ public sealed class CopilotAuthorizationApiTests
                 var owner = call.Owner ?? context.User.FindFirstValue(ClaimTypes.NameIdentifier)!;
                 try
                 {
-                    var token = await context.RequestServices.GetRequiredService<ICopilotCredentials>()
-                        .RequireAccessTokenAsync(owner, context.RequestAborted);
-                    call.Reply.SetResult((200, null, token));
+                    var grant = await context.RequestServices.GetRequiredService<ICopilotCredentials>()
+                        .RequireGrantAsync(owner, context.RequestAborted);
+                    call.Reply.SetResult((200, null, grant.Token));
                 }
                 catch (DiaryFailure failure)
                 {

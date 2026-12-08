@@ -28,51 +28,60 @@ internal static partial class InferenceEndpoints
     private static void MapFoodResearch(RouteGroupBuilder api)
     {
         var routes = api.MapGroup("/food-research/copilot");
-        routes.MapGet("", (HttpContext http, FoodResearchSource source, CopilotSettings settings, CopilotAuthorization auth) =>
+        routes.MapGet("", (HttpContext http, FoodResearchSource source, CopilotSettings settings, NotebookCopilotSettings notebook,
+            CopilotAuthorization auth) =>
             DiaryEndpoints.Handle(http, async (owner, ct) =>
             {
-                RejectResearchOverrides(http);
-                var reason = !source.Configured || settings.ClientId is null ? "disabled" :
+                var payer = ResearchSource(http);
+                var reason = !source.Configured ? "disabled" : payer == InferenceSelection.Notebook
+                    ? notebook.Describe(owner).Available ? "ready" : "disabled"
+                    : settings.ClientId is null ? "disabled" :
                     await IsConnected(http, owner, auth, ct) ? "ready" : "not_connected";
                 // CLI built-in tools are not an app API. No approved public-web MCP tool or schema is documented.
                 return Results.Ok(new FoodResearchCapability(reason == "ready", false, reason));
             }));
         routes.MapPost("/references", (HttpContext http, FoodResearchSource source, FoodResearchReview review,
-            CopilotAuthorization auth, CopilotInference copilot, InferenceAdmission admission) =>
-            ResearchAction(http, admission, source, copilot, TimeSpan.FromSeconds(12), async (owner, ct) =>
+            CopilotAuthorization auth, CopilotInference copilot, NotebookCopilotSettings notebook,
+            NotebookCopilotCredentials broker, InferenceAdmission admission) =>
+            ResearchAction(http, admission, source, copilot, TimeSpan.FromSeconds(12), async (owner, payer, ct) =>
             {
                 var input = await ReadPrivateJson<PublicFoodQuery>(http.Request, 512, ct);
                 if (!input.Confirmed || !FoodResearchReview.ValidQuery(input.PublicQuery)) throw InvalidResearch();
-                if (!await IsConnected(http, owner, auth, ct)) throw CopilotInference.NotConnected();
+                if (payer == InferenceSelection.Notebook)
+                {
+                    await auth.RequireLiveOwnerAsync(owner, ct);
+                    broker.Admit(owner);
+                }
+                else if (!await IsConnected(http, owner, auth, ct)) throw CopilotInference.NotConnected();
                 var references = await source.Find(input.PublicQuery, ct);
                 return Results.Ok(new { references, reviewTicket = references.Length == 0 ? null :
-                    review.Issue(owner, Session(http), input.PublicQuery, references) });
+                    review.Issue(owner, Session(http), input.PublicQuery, references, TicketScope(payer, notebook)) });
             }));
         routes.MapPost("/compare", (HttpContext http, FoodResearchSource source, FoodResearchReview review,
-            CopilotInference copilot, InferenceAdmission admission) =>
-            ResearchAction(http, admission, source, copilot, TimeSpan.FromSeconds(45), async (owner, ct) =>
+            CopilotInference copilot, NotebookCopilotSettings notebook, InferenceAdmission admission) =>
+            ResearchAction(http, admission, source, copilot, TimeSpan.FromSeconds(45), async (owner, payer, ct) =>
             {
                 var input = await ReadPrivateJson<PublicFoodReview>(http.Request, 10 * 1024, ct);
                 if (!input.Confirmed || !InferenceSelection.ValidModelId(input.Model)) throw InvalidResearch();
-                var material = review.Verify(owner, Session(http), input.ReviewTicket);
-                await using var hosted = await copilot.Open(http.RequestServices, owner, ct);
-                var output = await hosted.Complete(new(input.Model, null), FoodResearchReview.Prompt(material), ct);
+                var material = review.Verify(owner, Session(http), input.ReviewTicket, TicketScope(payer, notebook));
+                await using var hosted = await copilot.Open(http.RequestServices, owner, payer, ct);
+                var output = await hosted.Complete(new(input.Model, null, payer), FoodResearchReview.Prompt(material), ct);
                 return Results.Ok(FoodResearchReview.Read(output, material));
             }));
     }
 
     private static Task<IResult> ResearchAction(HttpContext http, InferenceAdmission admission, FoodResearchSource source,
-        CopilotInference copilot, TimeSpan timeout, Func<string, CancellationToken, Task<IResult>> action) =>
+        CopilotInference copilot, TimeSpan timeout, Func<string, string, CancellationToken, Task<IResult>> action) =>
         DiaryEndpoints.Handle(http, async (owner, disconnected) =>
         {
-            RejectResearchOverrides(http);
+            var payer = ResearchSource(http);
             if (!source.Configured) throw FoodResearchSource.Unavailable();
-            copilot.RequireConfigured();
+            copilot.RequireConfigured(payer, owner);
             using var deadline = Deadline(disconnected, timeout);
             try
             {
                 using var lease = await admission.EnterResearch(owner, deadline.Token);
-                var result = await action(owner, deadline.Token);
+                var result = await action(owner, payer, deadline.Token);
                 deadline.Token.ThrowIfCancellationRequested();
                 return result;
             }
@@ -88,9 +97,12 @@ internal static partial class InferenceEndpoints
     private static string Session(HttpContext http) => http.User.FindFirstValue(IdentityClaims.SessionId) ?? throw CopilotInference.NotConnected();
     private static DiaryFailure InvalidResearch() => new(400, "invalid_food_research",
         "Confirm a short public food name or the reviewed reference list and exact model.");
-    private static void RejectResearchOverrides(HttpContext http)
+    private static string ResearchSource(HttpContext http)
     {
         RejectQuery(http);
-        if (InferenceSelection.Read(http.Request.Headers) is not null) throw InvalidResearch();
+        return InferenceSelection.SourceOnly(http.Request.Headers, InvalidResearch);
     }
+
+    private static string? TicketScope(string payer, NotebookCopilotSettings notebook) =>
+        payer == InferenceSelection.Personal ? null : $"notebook:{notebook.Mode}:{notebook.AppId}:{notebook.InstallationId}";
 }

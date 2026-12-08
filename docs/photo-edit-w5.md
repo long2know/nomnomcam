@@ -110,13 +110,22 @@ transparency is flattened on white there. If a different moment is important,
 export that frame yourself and review the replacement preview. Barcode capture
 remains a separate on-device decoder; it does not upload photos.
 
-Each turn has a speaker, local time, and **Copy** for its displayed plain
+The two-document **Copy** icon beside each turn’s speaker and local time copies its displayed plain
 text, including source labels, AI estimate ranges, and foods not counted
 in the subtotal. The meal-figures button above a partial or estimated
 conversation jumps back to its current nutrition summary. If the browser denies
 clipboard access, select the text and use the device’s copy command. Paste
 ordinary text directly into **Meal message**. **New chat** clears the local
 thread, not the photo, unsent message, working preview, draft or diary.
+
+On larger web displays, chat uses the notebook width and places its optional
+controls beside the conversation when there’s room. Choose **Float chat** to
+work alongside the diary. Drag **Move** or the bottom-right **Resize** handle,
+focus a handle and use the arrow keys (Shift for larger steps), or click it
+for step buttons. **Reset** restores the starting window size and position;
+**Dock chat** puts the same conversation back in the page. A narrow or short
+viewport docks automatically. These controls don’t send a message, approve a
+model request, change the preview, or save anything.
 
 Chat answers questions about this meal, not unrestricted conversation.
 Questions about a food or its uncertainty can use the selected Chat model.
@@ -141,8 +150,10 @@ entry** and the guest sample do not require a model.
 ## Optional GitHub-hosted models and comparisons
 
 **Local · Ollama** is the default even when GitHub Copilot is connected in Account.
-Open **Photo model** or **Chat model**, then choose **GitHub Copilot** to check
-the current account’s connection and available models. Opening the editor or
+Open **Photo model** or **Chat model**, then choose **My Copilot** (your plan)
+or **Notebook Copilot** (the notebook owner’s individual seat or the paying
+organization) to check that connection’s available models. [Account setup](github-copilot-connection.md)
+explains the difference. Opening the editor or
 opening model settings does not fetch models. Only eligible models and their
 reported reasoning levels (including Max only if listed) are offered; **Model
 default** sends no effort override. Changing a model never runs it.
@@ -155,7 +166,7 @@ default** sends no effort override. Changing a model never runs it.
   estimate A. Pick a different model and choose **Get a second opinion** for
   estimate B on the *same* image and draft revision. A timeout, cancellation
   after sending, quota or temporary failure can offer **Retry estimate B** once.
-  Wait for any cooldown, then explicitly retry the same model and reasoning
+  Wait for any cooldown, then explicitly retry the same source, model and reasoning
   effort. A hosted retry needs fresh consent and may cost additional credits.
   It never reruns A or automatically chooses B. Compare foods by
   name, portions, counted/excluded foods, unknown nutrition, assumptions and
@@ -191,7 +202,7 @@ B, and optionally one advisory on A and B. B sees the same photo, not A's
 answer. The advisory uses the original photo and differing food estimates
 from the two signed results. Current results in this tab are reused.
 
-Choose **Review one-run plan** to see the ordered models, reasoning, inputs
+Choose **Review one-run plan** to see each step’s source, payer, model, reasoning, inputs
 and maximum new generations. Allow each GitHub step separately, then choose
 **Run these … steps** once. Nothing is sent just by choosing models or
 declining the plan. Approvals do not carry over. A new meal needs one empty,
@@ -207,7 +218,11 @@ model choice is independent, and your typed message stays yours. Opening
 Chat sends nothing. A hosted correction still needs fresh consent for that
 note and the relevant structured foods, never the photo or prior transcript.
 
-Selections, comparisons and consent are not browser preferences. Clearing or
+The active provider, comparisons and consent are never saved. For each task and
+payer, this tab can remember only your explicitly chosen model ID and reasoning
+effort, scoped to your verified account on this notebook. Reload starts local;
+choosing a Copilot source checks its latest catalog before restoring a choice.
+If the model, capability or effort is no longer available, choose again. Clearing or
 replacing a photo removes its candidates; edits, expiry and changed revisions
 prevent stale Apply. Disconnecting invalidates hosted proof use in the editor.
 Leaving, reloading or signing out clears the workspace. Nothing retries or
@@ -287,6 +302,14 @@ rice-and-dressing conversation checks ordinary read-only questions, Copy,
 typing and scrolling, private source choice with a measured portion, and an
 explicit Apply after New chat. Running with `W5_VISUALS=1` outside CI stores
 the phone and desktop views in local `artifacts/meal-chat-ui/`.
+
+The floating-window case starts with synthetic manual rice, checks a real
+signed correction, and exercises pointer, keyboard and step adjustments,
+browser resizes, clipboard feedback and return to inline chat. Both browsers
+must preserve the unsent note, payer, Chat model and reasoning effort,
+conversation and exact signed basis without an extra inference request,
+Apply or Log. A separately confirmed fixture reply keeps its own provider
+label in Copy even after the current picker changes.
 
 The initial-macros case uses authored synthetic pixels and a fake vision
 reply for mixed chicken, mashed potatoes and unidentified sauce. Both browsers

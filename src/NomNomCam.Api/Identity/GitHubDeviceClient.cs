@@ -161,7 +161,7 @@ internal sealed class GitHubDeviceClient(IHttpClientFactory factory, TimeProvide
         return json.EnumerateObject().All(property => names.Add(property.Name));
     }
 
-    private static bool IsToken(string value, string prefix)
+    internal static bool IsToken(string value, string prefix)
     {
         if (!value.StartsWith(prefix, StringComparison.Ordinal))
             return false;

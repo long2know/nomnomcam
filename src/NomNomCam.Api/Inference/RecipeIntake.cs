@@ -67,7 +67,7 @@ internal static partial class InferenceEndpoints
             using var deadline = Deadline(disconnected, limit);
             try
             {
-                runtime.RequireConfigured(route, selection);
+                runtime.RequireConfigured(route, selection, owner);
                 using var lease = await admission.Enter(owner, route, deadline.Token);
                 var (generate, prompt, text) = await readInput(deadline.Token, disconnected);
                 await using var hosted = await runtime.Open(route, selection, http.RequestServices, owner, deadline.Token);

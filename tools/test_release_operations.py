@@ -53,8 +53,8 @@ class ProductionComposeTests(unittest.TestCase):
                 "-f", "compose.production.yaml"]
         if authenticated:
             args += ["-f", "deploy/compose.production.smtp.yaml"]
-        if override:
-            args += ["-f", override]
+        for overlay in ([override] if isinstance(override, str) else override or []):
+            args += ["-f", overlay]
         if profile:
             args += ["--profile", profile]
         return subprocess.run(args + ["config", "--no-path-resolution", "--format", "json"],
@@ -187,12 +187,79 @@ class ProductionComposeTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "/data must use a precreated writable bind"):
                     self.check_fixture(config)
 
+    def test_notebook_overlays_use_distinct_restricted_mounts_without_enabling_byo(self):
+        prefix = CONFIG["NOTEBOOK"]
+        a = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        b = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+        self.env.update(NOMNOMCAM_COPILOT_NOTEBOOK_APP_ID="123", NOMNOMCAM_COPILOT_NOTEBOOK_INSTALLATION_ID="456")
+        for variant, mode, ids, filename, target in [
+                ("owner", "operator_personal", a, "copilot.token", CONFIG["NOTEBOOK_TOKEN"]),
+                ("org", "organization", f"{a},{b}", "copilot-app.pem", CONFIG["NOTEBOOK_KEY"])]:
+            with self.subTest(mode=mode):
+                self.env["NOMNOMCAM_COPILOT_NOTEBOOK_ACCOUNTS"] = ids
+                path = self.install / "secrets" / filename
+                path.write_text("synthetic-nonworking-file")
+                config = self.rendered(override=f"deploy/compose.copilot-{variant}.yaml")
+                app = config["services"]["nomnomcam"]
+                env = app["environment"]
+                self.assertEqual((env[prefix + "Mode"], env[prefix + "AccountIds"]), (mode, ids))
+                self.assertEqual(env["NomNomCam__Copilot__Enabled"], "false")
+                self.assertNotIn("synthetic-nonworking-file", json.dumps(config))
+                self.assertEqual({"/data", target}, {m["target"] for m in app["volumes"]})
+                self.check_fixture(config, **{filename: 0o400})
+                with self.assertRaisesRegex(ValueError, "mode for Notebook Copilot secret"):
+                    self.check_fixture(config, **{filename: 0o644})
+                mount = next(m for m in app["volumes"] if m["target"] == target)
+                self.assertEqual(mount["source"], str(path))
+                mount["read_only"] = False
+                with self.assertRaisesRegex(ValueError, "read-only bind"):
+                    self.check_fixture(config, **{filename: 0o400})
+                mount["read_only"] = True
+                for field, value in [(prefix + "AccountIds", f"{a},{b}" if variant == "owner" else f"{a},*"),
+                                     (prefix + "MintUrl", "https://example.test/"), ("GH_TOKEN", "synthetic")]:
+                    with patch.dict(env, {field: value}), self.assertRaises(ValueError):
+                        self.check_fixture(config, **{filename: 0o400})
+
     def test_missing_mount_cannot_be_implicitly_created(self):
         (self.install / "data/keys").rmdir()
         (self.install / "data").rmdir()
         with self.assertRaisesRegex(ValueError, "Precreate the host path for /data"):
             self.check_fixture(self.rendered())
         self.assertFalse((self.install / "data").exists())
+
+    def test_global_organization_overlay_requires_explicit_audience_and_warns_about_future_signups(self):
+        prefix = CONFIG["NOTEBOOK"]
+        allowed, global_org = "deploy/compose.copilot-org.yaml", "deploy/compose.copilot-org-all.yaml"
+        self.env.update(NOMNOMCAM_COPILOT_NOTEBOOK_APP_ID="123", NOMNOMCAM_COPILOT_NOTEBOOK_INSTALLATION_ID="456")
+        key = self.install / "secrets/copilot-app.pem"
+        key.write_text("synthetic-nonworking-key")
+        self.assertNotEqual(self.compose(override=allowed).returncode, 0)  # No list never widens the usual overlay.
+        config = self.rendered(override=global_org)
+        app = config["services"]["nomnomcam"]
+        env = app["environment"]
+        self.assertEqual({k: v for k, v in env.items() if k.startswith(prefix)}, {
+            prefix + "Mode": "organization", prefix + "Audience": "all_verified_accounts", prefix + "AppId": "123",
+            prefix + "InstallationId": "456", prefix + "PrivateKeyFile": CONFIG["NOTEBOOK_KEY"]})
+        self.assertEqual(env["NomNomCam__Copilot__Enabled"], "false")
+        self.assertEqual({"/data", CONFIG["NOTEBOOK_KEY"]}, {m["target"] for m in app["volumes"]})
+        mount = next(m for m in app["volumes"] if m["target"] == CONFIG["NOTEBOOK_KEY"])
+        self.assertTrue(mount["read_only"])
+        self.assertEqual(mount["source"], str(key))
+        with patch("sys.stderr", new_callable=io.StringIO) as warning:
+            self.check_fixture(config, **{key.name: 0o400})
+        self.assertIn("including future public signups", warning.getvalue())
+        self.assertIn("organization's Copilot credits", warning.getvalue())
+        for field, value in [("AccountIds", ""), ("AccountIds", "*"), ("Mode", "operator_personal"), ("Audience", "*"),
+                             ("AppId", ""), ("InstallationId", ""), ("TokenFile", CONFIG["NOTEBOOK_TOKEN"])]:
+            with self.subTest(field=field), patch.dict(env, {prefix + field: value}), self.assertRaises(ValueError):
+                self.check_fixture(config, **{key.name: 0o400})
+        for name in ["NOMNOMCAM_COPILOT_NOTEBOOK_ACCOUNTS", prefix + "AccountIds"]:
+            with self.subTest(name=name), patch.dict(self.env, {name: ""}), self.assertRaisesRegex(ValueError, "no AccountIds"):
+                self.check_fixture(self.rendered(override=global_org), **{key.name: 0o400})
+        self.env["NOMNOMCAM_COPILOT_NOTEBOOK_ACCOUNTS"] = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        combined = self.rendered(override=[allowed, global_org])
+        with self.assertRaisesRegex(ValueError, "no AccountIds"):
+            self.check_fixture(combined, **{key.name: 0o400})
 
     def test_preflight_leaves_restored_storage_access_to_the_container_user(self):
         config = self.rendered()
@@ -355,6 +422,15 @@ class ProductionComposeTests(unittest.TestCase):
         result = verify([*mounts, {**smtp, "Destination": "/unexpected"}])
         self.assertEqual((result.returncode, result.stdout.strip()), (1, "false"))
 
+    @staticmethod
+    def offline_container(app):
+        mounts = [{"Type": volume["type"], "Source": volume["source"], "Destination": volume["target"],
+                   "RW": not volume.get("read_only", False)} for volume in app["volumes"]]
+        return {"Image": app["image"], "Config": {"User": app["user"], "Env": [
+                    "COPILOT_TELEMETRY_DISABLED=true", *(f"{k}={v}" for k, v in app["environment"].items())]},
+                "Mounts": mounts, "HostConfig": {"NetworkMode": app["network_mode"], "Privileged": False,
+                    "LogConfig": {"Type": app["logging"]["driver"]}, "CapDrop": app["cap_drop"], "SecurityOpt": app["security_opt"]}}
+
     def test_offline_inference_runs_only_the_candidate_and_synthetic_bind(self):
         self.env.update(W6_CANDIDATE_ID=DIGEST, W6_LOCAL_MODEL="synthetic:local", W6_LOCAL_THREADS="4")
         overlay = "tools/w6/compose-offline.yaml"
@@ -375,13 +451,8 @@ class ProductionComposeTests(unittest.TestCase):
         self.assertEqual(enabled, config, "The operator opt-in should change only the connector configuration")
 
         data = str(self.install / "data")
-        mounts = [{"Type": volume["type"], "Source": volume["source"], "Destination": volume["target"],
-                   "RW": not volume.get("read_only", False)} for volume in app["volumes"]]
-        runtime = {"Image": app["image"], "Config": {"User": app["user"], "Env": [
-                       "COPILOT_TELEMETRY_DISABLED=true", *(f"{k}={v}" for k, v in env.items())]},
-                   "Mounts": mounts, "HostConfig": {"NetworkMode": app["network_mode"], "Privileged": False,
-                       "LogConfig": {"Type": app["logging"]["driver"]},
-                       "CapDrop": app["cap_drop"], "SecurityOpt": app["security_opt"]}}
+        runtime = self.offline_container(app)
+        mounts = runtime["Mounts"]
 
         def verify(container):
             return subprocess.run(["jq", "-e", "--arg", "id", DIGEST, "--arg", "data", data,
@@ -394,14 +465,56 @@ class ProductionComposeTests(unittest.TestCase):
             {"HostConfig": {**runtime["HostConfig"], "NetworkMode": "default"}},
             {"Mounts": [*mounts, {**mounts[0], "Destination": "/home/app"}]},
             {"Config": {**runtime["Config"], "Env": [*runtime["Config"]["Env"], "GH_TOKEN=fixture-only"]}},
+            {"Config": {**runtime["Config"], "Env": [*runtime["Config"]["Env"], "NomNomCam__Copilot__Notebook__Mode=organization"]}},
             {"Config": {**runtime["Config"], "Env": ["COPILOT_TELEMETRY_DISABLED=false"]}},
         ]:
             with self.subTest(field=next(iter(mutation))):
                 result = verify({**runtime, **mutation})
                 self.assertEqual((result.returncode, result.stdout.strip()), (1, "false"))
 
+    def test_offline_owner_overlay_is_an_exclusive_single_file_exception(self):
+        owner = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+        self.env.update(W6_CANDIDATE_ID=DIGEST, W6_LOCAL_MODEL="synthetic:local", W6_LOCAL_THREADS="4",
+                        NOMNOMCAM_COPILOT_NOTEBOOK_ACCOUNTS=owner)
+        offline = "tools/w6/compose-offline.yaml"
+        baseline = self.offline_container(self.rendered(override=offline, use_settings=True)["services"]["nomnomcam"])
+        rendered = self.rendered(override=[offline, "deploy/compose.copilot-owner.yaml"], use_settings=True)
+        self.assertEqual(list(rendered["services"]), ["nomnomcam"])
+        app = rendered["services"]["nomnomcam"]
+        self.assertFalse(app.get("ports") or app.get("networks") or app.get("build"))
+        actual = self.offline_container(app)
+
+        def verify(container, accepted=False, gate="owner", configured=owner):
+            result = subprocess.run(["jq", "-e", "--arg", "id", DIGEST, "--arg", "data", str(self.install / "data"),
+                                     "--arg", "file", str(self.install / "secrets/copilot.token"), "-f",
+                                     ROOT / f"tools/w6/check-offline-{gate}.jq"], input=json.dumps([container]),
+                                    env={**self.env, "NOMNOMCAM_COPILOT_NOTEBOOK_ACCOUNTS": configured}, text=True, capture_output=True)
+            self.assertEqual((result.returncode, result.stdout.strip()), (0, "true") if accepted else (1, "false"))
+
+        verify(actual, True)
+        verify(baseline)
+        verify(actual, gate="container")  # The old zero-credential gate has not gained an exception.
+        verify(actual, configured=owner + "," + owner)
+        data, secret = sorted(actual["Mounts"], key=lambda m: m["Destination"])
+        env = actual["Config"]["Env"]
+        for mutation in [
+                {"Image": "sha256:" + "b" * 64}, {"Config": {**actual["Config"], "User": "0:0"}},
+                {"HostConfig": {**actual["HostConfig"], "NetworkMode": "default"}},
+                {"Mounts": [data, {**secret, "RW": True}]}, {"Mounts": [data, {**secret, "Source": data["Source"]}]},
+                {"Mounts": [data, secret, {**secret, "Destination": "/home/app"}]},
+                {"Config": {**actual["Config"], "Env": [*env, "GH_TOKEN=synthetic"]}},
+                {"Config": {**actual["Config"], "Env": [*env, "NomNomCam__Copilot__Enabled=true"]}},
+                {"Config": {**actual["Config"], "Env": [v.replace(owner, owner + "," + owner) for v in env]}}]:
+            with self.subTest(field=next(iter(mutation))):
+                verify({**actual, **mutation})
+
 
 class ProductionGateFixtureTests(unittest.TestCase):
+    def test_offline_notebook_owner_status_probe(self):
+        result = subprocess.run(["node", "--test", ROOT / "tools/w6/notebook-owner-status.test.mjs"],
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_native_probe_requires_version_callback_and_clean_exit_without_forwarding_credentials(self):
         marker = "Copilot SDK in-process runtime 1.0.122 is available."
         with tempfile.TemporaryDirectory(prefix="w6-native-", dir=ROOT) as directory:
@@ -438,6 +551,43 @@ sys.exit(code)
                     self.assertFalse({"--mount", "-v", "--env-file"}.intersection(args))
                     self.assertFalse({"GH_TOKEN", "GITHUB_TOKEN", "HTTPS_PROXY"}.intersection(names))
                     self.assertNotIn("private-fixture-diagnostic", result.stdout + result.stderr)
+
+    def test_w5_reports_only_declared_cases_and_requires_the_exact_inventory(self):
+        names = ["synthetic first case", "synthetic second case"]
+        command = [sys.executable, "-B", ROOT / "tools/w5-fixtures/check-tap.py", *names]
+        passed = "ok 1 - synthetic first case\nok 2 - synthetic second case\n# pass 2\n# fail 0\n# skipped 0\n"
+        def verify(tap, success, diagnostics=""):
+            result = subprocess.run(command, input=tap, capture_output=True, text=True)
+            self.assertEqual(result.returncode == 0, success)
+            self.assertEqual(result.stdout, "")
+            self.assertEqual(result.stderr, diagnostics)
+        verify(passed, True)
+        verify(passed.replace("ok 2", "not ok 2") +
+               "  error: private-fixture@example.test\n  stack: /private/test.mjs:5:7\n"
+               "not ok 3 - https://private.invalid/?key=secret\n", False,
+               "W5 failed case: synthetic second case\n")
+        verify(passed.replace("synthetic second case", "synthetic second case # SKIP private-fixture"), False,
+               "W5 required case did not pass: synthetic second case\n")
+        for invalid in [passed + "ok 3 - private-fixture\n", passed + "ok 3 - synthetic first case\n",
+                        passed.replace("# pass 2", "# pass 1"), passed.replace("# skipped 0", "# skipped 1"),
+                        passed.replace("# fail 0\n", "")]:
+            verify(invalid, False)
+
+    def test_w5_checkpoint_only_reports_a_fixed_marker_for_the_failed_workspace(self):
+        workspace = "floating meal chat moves and resizes without changing the signed conversation"
+        marker = "# W5 workspace checkpoint: resize-handle\n"
+        command = [sys.executable, "-B", ROOT / "tools/w5-fixtures/check-tap.py", workspace, "another case"]
+        details = "  ---\n  error: private@example.test\n    # W5 workspace checkpoint: signed-preview\n  ...\n"
+        passed = f"ok 1 - {workspace}\n{details}{marker}ok 2 - another case\n# pass 2\n# fail 0\n# skipped 0\n"
+        for tap, status, expected in [
+            (passed, 0, ""),
+            (passed.replace("ok 1", "not ok 1"), 1, f"W5 failed case: {workspace}\nW5 workspace checkpoint: resize-handle\n"),
+            (passed.replace("ok 2", "not ok 2") + marker, 1, "W5 failed case: another case\n"),
+            (passed.replace("ok 1", "not ok 1").replace(marker, "# W5 workspace checkpoint: resize-handle private-token\n") + marker,
+             1, f"W5 failed case: {workspace}\n"),
+        ]:
+            result = subprocess.run(command, input=tap, capture_output=True, text=True)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (status, "", expected))
 
     def test_browser_failure_diagnostics_only_emit_allowlisted_fields(self):
         with tempfile.TemporaryDirectory(prefix="w6-logs-", dir=ROOT) as directory:

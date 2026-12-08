@@ -21,7 +21,7 @@ internal static partial class InferenceEndpoints
         using var deadline = Deadline(disconnected, limits.Photo);
         try
         {
-            runtime.RequireConfigured(route, selection);
+            runtime.RequireConfigured(route, selection, owner);
             using var lease = await admission.Enter(owner, route, deadline.Token);
             await using var hosted = await runtime.Open(route, selection, http.RequestServices, owner, deadline.Token);
             ReadOnlyMemory<byte> photo;

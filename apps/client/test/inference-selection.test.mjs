@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { comparisonRetryAt, inferenceHeaders, localModel, retryMatches, sameModel } from "../src/inference-selection.ts";
+import { checkedModels, comparisonRetryAt, connectionFor, inferenceHeaders, localModel, matchesProvenance, replyLabel, retryMatches, sameModel } from "../src/inference-selection.ts";
 import { searchTerms } from "../src/food-search-terms.ts";
 
 test("Auto bounds distinct search terms and does not change an explicitly stated filling", () => {
@@ -11,11 +11,11 @@ test("Auto bounds distinct search terms and does not change an explicitly stated
 });
 
 test("selection is explicit and cannot decorate private reads, writes or lookalike paths", () => {
-  const hosted = { provider: "github-copilot", model: "fixture-vision", reasoningEffort: "high" };
+  const hosted = { provider: "github-copilot", source: "personal", model: "fixture-vision", reasoningEffort: "high" };
   assert.equal(inferenceHeaders("/api/v1/drafts/d-1/analyze", "POST", localModel), undefined);
   assert.deepEqual(inferenceHeaders("/api/v1/inference/recipe-text", "POST", hosted), {
     "X-NomNomCam-Inference-Provider": "github-copilot", "X-NomNomCam-Inference-Model": "fixture-vision",
-    "X-NomNomCam-Reasoning-Effort": "high",
+    "X-NomNomCam-Reasoning-Effort": "high", "X-NomNomCam-Copilot-Source": "personal",
   });
 
   for (const [path, method] of [
@@ -27,14 +27,18 @@ test("selection is explicit and cannot decorate private reads, writes or lookali
     ["/api/v1/drafts/../chat", "POST"], ["/api/v1/drafts/%2e%2e/chat", "POST"], ["/api/v1/account/copilot/models", "GET"],
   ]) assert.throws(() => inferenceHeaders(path, method, hosted), /invalid_inference_selection/, path);
   assert.throws(() => inferenceHeaders("/api/v1/drafts/d-1/chat", "POST", { ...hosted, model: "fixture\nother" }));
+  assert.throws(() => inferenceHeaders("/api/v1/drafts/d-1/chat", "POST", { ...hosted, source: undefined }));
   assert.ok(sameModel(hosted, { ...hosted, reasoningEffort: "low" }), "changing effort isn't a second distinct model");
 });
 
 test("comparison retries honor cooldowns and cannot change provider, effort, or budget", () => {
-  const selection = { provider: "github-copilot", model: "fixture-vision", reasoningEffort: "high" };
+  const selection = { provider: "github-copilot", source: "personal", model: "fixture-vision", reasoningEffort: "high" };
   const attempt = { count: 1, selection, retryAt: 12_000 };
   assert.ok(retryMatches(attempt, selection));
   assert.ok(!retryMatches(attempt, { ...selection, reasoningEffort: "low" }));
+  assert.ok(!retryMatches(attempt, { ...selection, source: "notebook", billing: "organization" }));
+  const org = { ...selection, source: "notebook", billing: "organization" };
+  assert.ok(!retryMatches({ ...attempt, selection: org }, { ...org, billing: "operator_personal" }));
   assert.ok(!retryMatches(attempt, localModel));
   assert.ok(!retryMatches({ ...attempt, count: 2 }, selection));
   assert.equal(comparisonRetryAt({ status: 429, code: "ai_quota", retryAt: 12_000 }, 200), 12_000);
@@ -44,6 +48,38 @@ test("comparison retries honor cooldowns and cannot change provider, effort, or 
     [422, "copilot_model_unavailable"], [502, "ai_invalid_output"], [503, "ai_disabled"]]) {
     assert.equal(comparisonRetryAt({ status, code }, 200), undefined, code);
   }
+});
+
+test("catalogs and public research take only a source, never a provider, model or effort header", () => {
+  for (const [path, method] of [["/api/v1/account/copilot/models", "GET"], ["/api/v1/food-research/copilot", "GET"],
+    ["/api/v1/food-research/copilot/references", "POST"], ["/api/v1/food-research/copilot/compare", "POST"]]) {
+    for (const source of ["personal", "notebook"])
+      assert.deepEqual(inferenceHeaders(path, method, undefined, source), { "X-NomNomCam-Copilot-Source": source });
+    for (const mixed of [localModel, { provider: "github-copilot", model: "fixture", source: "personal" }])
+      assert.throws(() => inferenceHeaders(path, method, mixed, "personal"));
+    assert.throws(() => inferenceHeaders(path, method, undefined, "unknown"));
+    assert.throws(() => inferenceHeaders(path, method === "GET" ? "POST" : "GET", undefined, "personal"));
+  }
+  for (const [path, method] of [["/api/v1/account/copilot", "GET"], ["/api/v1/drafts/d1/analyze", "POST"],
+    ["/api/v1/drafts/d1/confirm", "POST"], ["/api/v1/food-research/google", "POST"]])
+    assert.throws(() => inferenceHeaders(path, method, undefined, "notebook"));
+});
+
+test("only correctly scoped catalogs and observed hosted provenance can identify a paid response", () => {
+  const chosen = { provider: "github-copilot", source: "notebook", billing: "organization", model: "fixture", reasoningEffort: "low" };
+  const hosted = { source: "notebook", model: "fixture", reasoningEffort: "low" };
+  assert.ok(matchesProvenance(chosen, hosted));
+  assert.match(replyLabel(chosen, { hosted }), /Notebook Copilot · organization plan · fixture · low reasoning/);
+  for (const bad of [{ ...hosted, source: "personal" }, { ...hosted, model: "other" }, { ...hosted, reasoningEffort: "high" }])
+    assert.equal(matchesProvenance(chosen, bad), false);
+  assert.equal(matchesProvenance(localModel, hosted), false);
+  assert.doesNotMatch(replyLabel(chosen, { decision: "answer" }), /organization plan|Ollama|My Copilot/);
+  assert.deepEqual(checkedModels({ models: [] }, "personal"), []);
+  for (const catalog of [{ models: [] }, { source: null, models: [] }, { source: "personal", models: [] }])
+    assert.throws(() => checkedModels(catalog, "notebook"));
+  assert.throws(() => checkedModels({ source: "notebook", models: [] }, "personal"));
+  for (const notebook of [{ available: true, billing: "unknown" }, { available: true, billing: null }, { available: false, billing: "organization" }])
+    assert.equal(connectionFor({ status: "connected", notebook }, "notebook"), undefined);
 });
 
 test("a qualified local tag pins only photo analysis and review, never a provider selector", () => {

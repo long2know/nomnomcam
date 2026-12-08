@@ -6,10 +6,10 @@ import { ConfirmationDialog } from "./confirmation-dialog";
 import { Field } from "./fields";
 import type { ComparePublicFoodReferencesData, ComparePublicFoodReferencesResponse, FindPublicFoodReferencesData,
   FoodResearchCapabilityV1, FoodResearchReferencesV1, GetCopilotModelsResponse, PublicFoodReferenceV1 } from "./generated/types.gen";
-import { connectionEvent, copilotGuidance, validModelId } from "./inference-selection";
+import { checkedModels, connectionEvent, connectionFor, connectionHelp, connectionLabel, copilotGuidance, sourceNames, type Connection, type CopilotSource } from "./inference-selection";
 import { useSession } from "./session";
 import { space } from "./tokens";
-import { Action, Body, Caption, Heading, Message } from "./ui";
+import { Action, ActionGroup, Body, Caption, Heading, Message, accountHref } from "./ui";
 import { ApiError } from "./web-api";
 
 const root = "/api/v1/food-research/copilot" as const;
@@ -52,70 +52,97 @@ function Reference({ row }: { row: PublicFoodReferenceV1 }) {
 
 export function CopilotFoodResearch({ disabled }: { disabled: boolean }) {
   const { session, privateEpoch } = useSession();
-  const [generation, reset] = useState(0);
-  useEffect(() => {
-    const changed = () => reset(v => v + 1);
-    if (typeof window !== "undefined") window.addEventListener(connectionEvent, changed);
-    return () => { if (typeof window !== "undefined") window.removeEventListener(connectionEvent, changed); };
-  }, []);
-  return session.kind === "signedIn" && !disabled ? <Panel key={`${privateEpoch}:${generation}`} /> : null;
+  return session.kind === "signedIn" && !disabled ? <ResearchSources key={privateEpoch} /> : null;
 }
 
-function Panel() {
-  const { privateRequest } = useSession();
+function ResearchSources() {
+  const [source, setSource] = useState<CopilotSource>();
+  const [generation, reset] = useState(0);
+  const scope = useRef(new AbortController());
+  const invalidate = useCallback(() => {
+    scope.current.abort();
+    scope.current = new AbortController();
+    reset(v => v + 1);
+  }, []);
+  useEffect(() => {
+    if (typeof window !== "undefined") window.addEventListener(connectionEvent, invalidate);
+    return () => { scope.current.abort(); if (typeof window !== "undefined") window.removeEventListener(connectionEvent, invalidate); };
+  }, [invalidate]);
+  return <View role="group" accessibilityLabel="Research with Copilot" style={{ gap: space.s }}>
+    <Heading level={3}>Research with Copilot</Heading>
+    <Caption>Choose which connection to check. A public USDA lookup is separate from the optional paid comparison. Changing connection clears the lookup and its approval.</Caption>
+    <ActionGroup>{(["notebook", "personal"] as const).map(s =>
+      <Action key={s} variant="secondary" selected={s === source} onPress={() => { invalidate(); setSource(s); }}>{sourceNames[s]}</Action>)}</ActionGroup>
+    {source && <Panel key={generation} source={source} scope={scope.current.signal} />}
+  </View>;
+}
+
+function Panel({ source, scope }: { source: CopilotSource; scope: AbortSignal }) {
+  const { privateRequest, readCopilotStatus, privateSignal, modelPreferences } = useSession();
+  const [connection, setConnection] = useState<Connection>();
   const [capability, setCapability] = useState<FoodResearchCapabilityV1>();
   const [query, setQuery] = useState("");
   const [evidence, setEvidence] = useState<FoodResearchReferencesV1>();
   const [models, setModels] = useState<string[]>();
   const [model, setModel] = useState<string>();
+  const [unavailableChoice, setUnavailableChoice] = useState(false);
   const [review, setReview] = useState<Review>();
   const [ranking, setRanking] = useState<number[]>();
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const active = useRef<AbortController | null>(null);
   const run = useCallback(async (action: (signal: AbortSignal) => Promise<void>) => {
-    if (active.current) return;
+    if (active.current || scope.aborted || privateSignal.aborted) return;
     const controller = new AbortController();
     active.current = controller;
     setBusy(true);
     setMessage("");
-    try { await action(controller.signal); }
+    const signal = AbortSignal.any([controller.signal, scope, privateSignal]);
+    try { await action(signal); }
     catch (e) {
-      if (!controller.signal.aborted) setMessage(e instanceof ApiError && copilotGuidance(e.code) ||
+      if (!signal.aborted) setMessage(e instanceof ApiError && copilotGuidance(e.code, source) ||
         (e instanceof ApiError && e.code === "invalid_food_review" ? "This review expired. Look up fresh USDA records." :
           "Research unavailable or the reply could not be verified. No retry, web search or diary change was made."));
     } finally { if (active.current === controller) { active.current = null; setBusy(false); } }
-  }, []);
+  }, [privateSignal, scope, source]);
   useEffect(() => {
     void run(async signal => {
-      const state = await privateRequest<FoodResearchCapabilityV1>(root, { signal });
+      const account = await readCopilotStatus(signal);
+      signal.throwIfAborted();
+      const verified = connectionFor(account, source);
+      setConnection(verified);
+      const state = await privateRequest<FoodResearchCapabilityV1>(root, { signal, copilotSource: source });
       signal.throwIfAborted();
       if (!state || state.webSearchAvailable !== false || !["ready", "not_connected", "disabled"].includes(state.reason) ||
           state.referenceAvailable !== (state.reason === "ready")) throw new Error();
       setCapability(state);
+      if (!verified) setMessage(connectionHelp(account, source));
     });
     return () => { active.current?.abort(); active.current = null; };
-  }, [run, privateRequest]);
+  }, [run, privateRequest, readCopilotStatus, source]);
 
   const name = query.trim();
   const edit = (value: string) => { setQuery(value); setEvidence(undefined); setReview(undefined); setRanking(undefined); setMessage(""); };
   const discover = () => void run(async signal => {
-    const result = await privateRequest<GetCopilotModelsResponse>("/api/v1/account/copilot/models", { signal });
+    if (!connection) return;
+    const result = await privateRequest<GetCopilotModelsResponse>("/api/v1/account/copilot/models", { signal, copilotSource: source });
     signal.throwIfAborted();
-    if (!Array.isArray(result?.models) || result.models.length > 100 ||
-        !result.models.every(m => m && validModelId(m.id) && typeof m.supportsCompletion === "boolean")) throw new Error();
-    setModel(undefined);
-    setModels(result.models.filter(m => m.supportsCompletion).map(m => m.id));
+    const ids = checkedModels(result, source).filter(m => m.supportsCompletion).map(m => m.id);
+    const last = modelPreferences.get("research", connection);
+    const eligible = last && !last.effort && ids.includes(last.id);
+    setModel(eligible ? last.id : undefined);
+    setUnavailableChoice(!!last && !eligible);
+    setModels(ids);
   });
   const dispatch = () => {
     const offer = review;
     setReview(undefined);
-    if (!offer || busy || !capability?.referenceAvailable || offer.query !== name) return;
+    if (!offer || busy || !capability?.referenceAvailable || !connection || offer.query !== name || scope.aborted || privateSignal.aborted) return;
     if (offer.kind === "references") {
       setEvidence(undefined); setRanking(undefined);
       void run(async signal => {
         const body: FindPublicFoodReferencesData["body"] = { publicQuery: offer.query, confirmed: true };
-        const result = await privateRequest<FoodResearchReferencesV1>(`${root}/references`, { method: "POST", body, signal });
+        const result = await privateRequest<FoodResearchReferencesV1>(`${root}/references`, { method: "POST", body, signal, copilotConnection: connection });
         signal.throwIfAborted();
         if (!validEvidence(result)) throw new Error();
         setEvidence(result);
@@ -124,7 +151,7 @@ function Panel() {
       setRanking(undefined);
       const body: ComparePublicFoodReferencesData["body"] = { reviewTicket: evidence.reviewTicket, model: offer.model, confirmed: true };
       void run(async signal => {
-        const result = await privateRequest<ComparePublicFoodReferencesResponse>(`${root}/compare`, { method: "POST", body, signal });
+        const result = await privateRequest<ComparePublicFoodReferencesResponse>(`${root}/compare`, { method: "POST", body, signal, copilotConnection: connection });
         signal.throwIfAborted();
         if (!Array.isArray(result?.matches) || result.matches.length > 3 || new Set(result.matches).size !== result.matches.length ||
             !result.matches.every(id => evidence.references.some(r => r.id === id))) throw new Error();
@@ -132,12 +159,12 @@ function Panel() {
       });
     }
   };
-  return <View role="group" accessibilityLabel="Research with Copilot" style={{ gap: space.s }}>
-    <Heading level={3}>Research with Copilot</Heading>
+  return <View style={{ gap: space.s }}>
+    {connection && <Body>{connectionLabel(connection)}</Body>}
     <Caption>General web search is unavailable for this account/runtime. Look up public USDA records instead, or use local food search.</Caption>
-    {capability?.reason === "not_connected" && <Message>Connect GitHub Copilot in Account to use this option. No Gemini key is needed.</Message>}
-    {capability?.reason === "disabled" && <Message>The notebook operator has not enabled USDA and GitHub Copilot research.</Message>}
-    {capability?.referenceAvailable && <>
+    {connection && capability?.reason === "not_connected" && <Message>{copilotGuidance("copilot_not_connected", source)}</Message>}
+    {capability?.reason === "disabled" && <Message>USDA and Copilot research isn’t available for this connection. Ask the notebook operator, or try local food search.</Message>}
+    {capability?.referenceAvailable && connection && <>
       <Field label="Public food name, filling or brand" value={query} onChangeText={edit} maxLength={72} editable={!busy}
         hint="Use up to eight words. Don’t include personal names, places, photos, links or meal notes."
         error={query && !validQuery(name) ? "Use a short public food name, not a sentence, URL, or identifying number." : undefined} />
@@ -146,21 +173,27 @@ function Panel() {
     {evidence && (evidence.references.length ? <>
       <Caption>USDA FoodData Central · These records are references, not the food or amount you ate.</Caption>
       {evidence.references.map(row => <Reference key={row.id} row={row} />)}
-      {!models && <Action variant="secondary" disabled={busy} onPress={discover}>List my GitHub models (no food sent)</Action>}
+      {!models && <Action variant="secondary" disabled={busy} onPress={discover}>{`List ${sourceNames[source]} models (no food sent)`}</Action>}
+      {unavailableChoice && <Message>Your last comparison model isn’t available on this connection. Choose a listed model before comparing.</Message>}
       {models && (models.length ? <ChoiceField label="Food research Copilot model" value={model}
         options={models.map(id => ({ label: id, value: id }))} placeholder="Choose a GitHub model" disabled={busy}
-        onChange={v => { setModel(v); setRanking(undefined); setReview(undefined); }} /> : <Message>No eligible Copilot model is available. You can still read the USDA records.</Message>)}
+        onChange={v => {
+          if (!connection || scope.aborted || privateSignal.aborted) return;
+          modelPreferences.set("research", connection, v ? { id: v } : undefined);
+          setModel(v); setUnavailableChoice(false); setRanking(undefined); setReview(undefined);
+        }} /> : <Message>No eligible Copilot model is available. You can still read the USDA records.</Message>)}
       {model && <Action disabled={busy} onPress={() => setReview({ kind: "compare", query: name, evidence, model })}>Review Copilot comparison</Action>}
       {ranking && <Message>{ranking.length ? `Possible matches, in Copilot’s order: ${ranking.map(id => `FDC ${id} · ${evidence.references.find(r => r.id === id)!.name}`).join("; ")}. Nothing was added.` :
         "Copilot found no plausible match among these records. Nothing was added."}</Message>}
     </> : <Message>No usable USDA references. Try a different public name or use local search.</Message>)}
     {busy && <Message>Checking…</Message>}
     {message && <Message error>{message}</Message>}
-    {review && <ConfirmationDialog open confirmVariant="primary" onCancel={() => setReview(undefined)} onConfirm={dispatch}
+    {((!connection && !!message) || capability?.referenceAvailable === false) && <Action variant="nav" href={accountHref}>Open Account</Action>}
+    {review && connection && <ConfirmationDialog open confirmVariant="primary" onCancel={() => setReview(undefined)} onConfirm={dispatch}
       title={review.kind === "references" ? "Send this name to USDA?" : "Send these references to GitHub Copilot?"}
       description={review.kind === "references" ?
-        `Public query: “${review.query}”. Only USDA FoodData Central receives this name; the notebook retrieves up to three public records. No photos, diary data or Copilot credits are used.` :
-        `GitHub Copilot (${review.model}) will receive “${review.query}” and only these USDA candidate fields:\n\n${review.evidence.references.map(material).join("\n")}\n\nThis may use Copilot credits. No photo, diary, new search or automatic entry.`}
+        `Public query: “${review.query}”. Only USDA FoodData Central receives this name; the notebook retrieves up to three public records. No photos, diary data or Copilot credits are used. A later comparison would use ${connectionLabel(connection)} only if you approve it.` :
+        `${connectionLabel(connection)} · ${review.model} will receive “${review.query}” and only these USDA candidate fields:\n\n${review.evidence.references.map(material).join("\n")}\n\nThis may use Copilot credits. No photo, diary, new search or automatic entry.`}
       confirmLabel={review.kind === "references" ? "Send name to USDA" : "Send comparison to Copilot"} />}
   </View>;
 }

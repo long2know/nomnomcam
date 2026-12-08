@@ -316,14 +316,18 @@ test("Add Meal name searches offer sourced alternatives and scale only explicitl
   const direct = group.getByRole("link", { name: "Open Google Search" });
   assert.equal(await direct.getAttribute("href"), "https://www.google.com/search?q=Synthetic%20public%20dumpling");
   assert.equal(await button("Send reviewed name to Gemini", group).count(), 0);
-  const capability = response("/food-research/copilot", "GET", 200);
   await field("Public research source", group).selectOption("usda-copilot");
-  assert.deepEqual(await (await capability).json(), { referenceAvailable: false, webSearchAvailable: false, reason: "disabled" });
-  await group.getByText(/operator has not enabled USDA and GitHub Copilot research/).waitFor();
+  assert.deepEqual(watch().slice(researchStart), ["GET /food-research/google"], "a billing source must be chosen first");
+  const capability = response("/food-research/copilot", "GET", 200);
+  await button("My Copilot", group).click();
+  const state = await capability;
+  assert.equal(state.request().headers()["x-nomnomcam-copilot-source"], "personal");
+  assert.deepEqual(await state.json(), { referenceAvailable: false, webSearchAvailable: false, reason: "disabled" });
+  await group.getByText(/USDA and Copilot research isn’t available for this connection/).waitFor();
   assert.equal(await direct.count(), 0, "only the selected source remains mounted");
   await field("Public research source", group).selectOption("google");
   assert.equal(await field("Public food name", group).inputValue(), "", "switching back does not resurrect a public query");
-  assert.deepEqual(watch().slice(researchStart), ["GET /food-research/google", "GET /food-research/copilot"],
+  assert.deepEqual(watch().slice(researchStart), ["GET /food-research/google", "GET /account/copilot", "GET /food-research/copilot"],
     "no public query, model turn, or external provider traffic before consent");
   await field("Lookup method", group).selectOption("auto");
   assert.equal(await query.inputValue(), "Private local text", "public research stays separate from the local search");

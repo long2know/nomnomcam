@@ -6,11 +6,12 @@ import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { assertAppearance, assertReadable, assertVisibleFocus } from "./browser-helpers.mjs";
+import { verifyChatWorkspace } from "./chat-workspace.mjs";
 import { apiResponse, connectToLocalServices } from "./e2e-helpers.mjs";
 
-// These two same-owner scenarios share only disposable, same-origin cookies in this worker.
-// The signed-in case still runs independently without exceeding the normal W5 sign-in quota.
-let mealChatFixtureCookies;
+// Pairs of scenarios share only disposable, same-origin cookies in this worker, staying within
+// the normal W5 sign-in quota and the separate per-owner model quota. Each also runs independently.
+let mealChatFixtureCookies, workspaceFixtureCookies;
 
 test("photo and one-row edit review stay unlogged until one explicit confirmation", { timeout: 125_000 }, async (t) => {
   const control = process.env.W5_FIXTURE_CONTROL;
@@ -988,6 +989,13 @@ test("meal chat answers from and revises an unapplied photo without writing", { 
   assert.equal(await replies.count() + await original.count(), 0, "leaving the editor keeps only the saved draft");
   assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
   await assert.rejects(access(join(control, "rejected-request")), { code: "ENOENT" });
+  workspaceFixtureCookies = await context.cookies(`${apiBase}/auth/session`);
+});
+
+test("floating meal chat moves and resizes without changing the signed conversation", { timeout: 65_000 }, async (t) => {
+  const cookies = workspaceFixtureCookies;
+  workspaceFixtureCookies = undefined;
+  await verifyChatWorkspace(t, cookies);
 });
 
 test("meal conversation copies turns and reviews sourced ranch calories without writing", { timeout: 100_000 }, async (t) => {
@@ -1109,7 +1117,7 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   await arrived.promise;
   await copyUser.focus();
   await log.evaluate((e) => { e.scrollTop = 0; });
-  await page.waitForTimeout(80);
+  assert.ok(await log.evaluate((e) => e.scrollHeight > e.clientHeight && e.scrollTop < 10));
   gate.resolve();
   const discussed = await pending, info = await discussed.json();
   assert.deepEqual(discussed.request().postDataJSON(), { baseRevision: draft.revision, message: hypothetical, sourceProposal: source(edit) });
@@ -1118,9 +1126,12 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   await answers.last().getByText(info.answer.message, { exact: true }).waitFor();
   assert.ok(await copyUser.evaluate((e) => e === document.activeElement), "async responses do not steal focus");
   assert.ok(await log.evaluate((e) => e.scrollHeight > e.clientHeight && e.scrollTop < 10), "reading older turns is not interrupted");
-  await log.evaluate((e) => { e.scrollTop = e.scrollHeight; });
   const comparison = "Why might ranch add more calories than soy sauce to this rice?";
+  const atTail = (thread) => thread.scrollHeight - thread.scrollTop - thread.clientHeight < 26;
   await composer.fill(comparison);
+  // Reach the current tail immediately before Enter appends a turn, without waiting for a scroll event.
+  await composer.evaluate((input, thread) => input.addEventListener("keydown", () => { thread.scrollTop = thread.scrollHeight; },
+    { capture: true, once: true }), await log.elementHandle());
   const [explained] = await Promise.all([result("/chat"), composer.press("Enter")]);
   const explanation = await explained.json();
   assert.deepEqual(explained.request().postDataJSON(), { baseRevision: draft.revision, message: comparison, sourceProposal: source(edit) });
@@ -1129,6 +1140,7 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   assert.equal(explanation.decision, "answer");
   assert.ok([explanation.proposalToken, explanation.document, explanation.preview, explanation.proposal].every((v) => v === null));
   await answers.last().getByText(explanation.answer.message, { exact: true }).waitFor();
+  await page.waitForFunction(atTail, await log.elementHandle());
   await noOverflow(main);
   await main.getByTestId("draft-tools").evaluate((e) => e.scrollIntoView({ block: "start" }));
   const sendAtPhone = await button("Send").boundingBox();
@@ -1136,13 +1148,17 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   await screenshot("320-dark", true);
 
   // Choose a hosted Chat model without a real connection. Catalog lookup below must never use it.
-  await page.route(`${api}/account/copilot`, (route) => route.fulfill({ json: { status: "connected", canDisconnect: true } }));
-  await page.route(`${api}/account/copilot/models`, (route) => route.fulfill({ json: { models: [
+  await page.route(`${api}/account/copilot`, async route => {
+    const response = await route.fetch();
+    assert.ok(response.ok());
+    return route.fulfill({ response, json: { ...await response.json(), status: "connected", canDisconnect: true } });
+  });
+  await page.route(`${api}/account/copilot/models`, (route) => route.fulfill({ json: { source: "personal", models: [
     { id: "fixture-text", name: "Synthetic text", supportsVision: false, supportsCompletion: true, reasoningEfforts: [] },
   ] } }));
   const settings = main.getByRole("group", { name: "Chat model settings" });
   await settings.getByRole("button", { name: /^Chat model/ }).click();
-  await button("GitHub Copilot", settings).click();
+  await button("My Copilot", settings).click();
   await field("Chat GitHub model").selectOption("fixture-text");
   await settings.getByRole("button", { name: /^Chat model/ }).click();
   const lookupStart = received.length, phrase = "calculate the nutrition and calories";
@@ -1162,7 +1178,7 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   const known = ask.getByTestId("reply-nutrition-summary");
   await known.getByRole("heading", { name: "Estimated subtotal · 1 of 2 foods" }).waitFor();
   await known.getByTestId("summary-kcalMilli").getByText("234 kcal", { exact: true }).waitFor();
-  await page.waitForFunction((e) => e.scrollHeight - e.scrollTop - e.clientHeight < 26, await log.elementHandle());
+  await page.waitForFunction(atTail, await log.elementHandle());
   const reference = ask.getByLabel(`Reference for ${ranch.name}`, { exact: true });
   const alternative = options.candidates.find((c) => c.food.foodId !== regular.food.foodId);
   await reference.selectOption(alternative.food.foodId);

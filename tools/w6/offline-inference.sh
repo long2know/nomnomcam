@@ -18,9 +18,11 @@ W6_LOCAL_MODEL=$(jq -er .model tools/w5-fixtures/profile.json)
 W6_LOCAL_THREADS=$(jq -er .threads tools/w5-fixtures/profile.json)
 mkdir -m 0700 -- "$DOCKER_DATA" "$DOCKER_DATA/nomnomcam"
 sudo -n tar --extract --numeric-owner --same-owner --same-permissions --file="$run/snapshot.tar" --directory="$DOCKER_DATA/nomnomcam"
-stack=(docker compose --env-file "$run/fixture.env" -p "$project-offline"
+base_stack=(docker compose --env-file "$run/fixture.env" -p "$project-offline"
   -f compose.production.yaml -f tools/w6/compose-offline.yaml)
+stack=("${base_stack[@]}")
 fixture="$project-inference-probe"
+owner_fixture_created=false
 cleanup() {
   local result=$?
   trap - EXIT INT TERM
@@ -28,35 +30,78 @@ cleanup() {
     docker rm -f "$fixture" >/dev/null || result=1
   fi
   "${stack[@]}" down -v >/dev/null 2>&1 || result=1
+  if $owner_fixture_created; then
+    rm -f -- "$notebook_file" && rmdir -- "$DOCKER_DATA/nomnomcam/secrets" || result=1
+  fi
   exit "$result"
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-for mode in default disconnected; do
+notebook_file="$DOCKER_DATA/nomnomcam/secrets/copilot.token"
+for mode in default disconnected notebook-owner; do
+  stack=("${base_stack[@]}")
+  inspect_gate=tools/w6/check-offline-container.jq
+  input='.survivor.cookie | select(type == "string" and length > 0)'
+  runner=(docker run)
+  model_mounts=(--env W5_FIXTURE_CONTROL=/scratch
+    --mount "type=bind,source=$repo/tools/w5-fixtures,target=/qa/tools/w5-fixtures,readonly"
+    --mount "type=bind,source=$repo/contracts/schemas,target=/qa/contracts/schemas,readonly")
   if [[ $mode == disconnected ]]; then
     export NOMNOMCAM_COPILOT_ENABLED=true NOMNOMCAM_COPILOT_CLIENT_ID=Iv23syntheticApp
+  elif [[ $mode == notebook-owner ]]; then
+    unset NOMNOMCAM_COPILOT_ENABLED NOMNOMCAM_COPILOT_CLIENT_ID
+    # Match the survivor's receipt against the verified cold snapshot. Never print the captured ID.
+    NOMNOMCAM_COPILOT_NOTEBOOK_ACCOUNTS=$(sudo -n cat -- "$run/backup.json" | jq -er --slurpfile receipts "$run/accounts.json" '
+      select(.imageId == $ENV.W6_CANDIDATE_ID) |
+      [.state.meals[] | select(.[1] == $receipts[0].survivor.meal.id) | .[0]] |
+      select(length == 1) | .[0] | select(type == "string" and test("^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"))' 2>/dev/null) ||
+      die 'Cannot identify the one synthetic owner in the qualified snapshot.'
+    export NOMNOMCAM_COPILOT_NOTEBOOK_ACCOUNTS
+    mkdir -m 0700 -- "$DOCKER_DATA/nomnomcam/secrets"
+    owner_fixture_created=true
+    printf '%s\n' 'W6_SYNTHETIC_STATUS_ONLY_NOT_A_GITHUB_CREDENTIAL' > "$notebook_file"
+    chmod 0400 -- "$notebook_file"
+    sudo -n chown 1000:1000 -- "$notebook_file"
+    stack+=(-f deploy/compose.copilot-owner.yaml)
+    [[ $("${stack[@]}" config --services 2>/dev/null) == nomnomcam ]] || die 'Unexpected service in the owner overlay.'
+    inspect_gate=tools/w6/check-offline-owner.jq
+    input='[.survivor.cookie, .erased.cookie] | select(all(.[]; type == "string" and length > 0 and length <= 8192) and .[0] != .[1])'
+    runner=(timeout -k 5s 45s docker run)
+    model_mounts=()
   fi
   "${stack[@]}" create --force-recreate --no-build --pull never nomnomcam >/dev/null 2>&1 ||
     die 'Could not create the isolated production candidate.'
   id=$("${stack[@]}" ps -a -q nomnomcam)
-  docker inspect "$id" | jq -e --arg id "$W6_CANDIDATE_ID" --arg data "$DOCKER_DATA/nomnomcam/data" \
-    -f tools/w6/check-offline-container.jq >/dev/null ||
-    die 'Refusing to start: expected exact image, restricted user, no network/credential injection and only the copied W6 bind.'
+  docker inspect "$id" | jq -e --arg id "$W6_CANDIDATE_ID" --arg data "$DOCKER_DATA/nomnomcam/data" --arg file "$notebook_file" \
+    -f "$inspect_gate" >/dev/null 2>&1 ||
+    die 'Refusing to start: unexpected candidate, user, network, environment or mounts for the offline scenario.'
   "${stack[@]}" up --wait --wait-timeout 60 --no-recreate --no-build --pull never nomnomcam >/dev/null 2>&1 ||
     die 'Candidate did not become healthy without egress.'
   [[ $("${stack[@]}" ps -q nomnomcam) == "$id" ]] || die 'Did not start the inspected candidate.'
 
+  if [[ $mode == notebook-owner ]]; then
+    # Verify effective access as the actual app user without reading even the sentinel.
+    timeout -k 2s 10s docker exec "$id" sh -eu -c '
+      file=/run/secrets/nomnomcam-copilot-token
+      test "$(id -u):$(id -g)" = 1000:1000
+      test -f "$file"
+      test ! -L "$file"
+      test -s "$file"
+      test -r "$file"
+      test ! -w "$file"
+      test "$(stat -c "%u:%g:%a" "$file")" = 1000:1000:400
+    ' >/dev/null 2>&1 || die 'The owner fixture is not a private, readable, read-only single-file bind.'
+  fi
+
   # The test runner and instrumented local Ollama double can reach only this isolated loopback.
   # Neither the checkout, a host home, a socket nor the account-state file is mounted into them.
-  if ! result=$(jq -er '.survivor.cookie | select(type == "string" and length > 0)' "$run/accounts.json" |
-    docker run --rm -i --pull=never --name "$fixture" --network "container:$id" --user 1000:1000 \
+  if ! result=$(jq -cer "$input" "$run/accounts.json" 2>/dev/null |
+    "${runner[@]}" --rm -i --pull=never --name "$fixture" --network "container:$id" --user 1000:1000 \
       --cap-drop=ALL --security-opt=no-new-privileges:true --read-only --log-driver none \
-      --tmpfs /scratch:uid=1000,gid=1000,mode=0700 --env HOME=/scratch --env W5_FIXTURE_CONTROL=/scratch \
+      --tmpfs /scratch:uid=1000,gid=1000,mode=0700 --env HOME=/scratch "${model_mounts[@]}" \
       --mount "type=bind,source=$repo/tools/w6/offline-inference.mjs,target=/qa/tools/w6/offline-inference.mjs,readonly" \
       --mount "type=bind,source=$repo/tools/w6/private-api.mjs,target=/qa/tools/w6/private-api.mjs,readonly" \
-      --mount "type=bind,source=$repo/tools/w5-fixtures,target=/qa/tools/w5-fixtures,readonly" \
-      --mount "type=bind,source=$repo/contracts/schemas,target=/qa/contracts/schemas,readonly" \
       "$node_id" node /qa/tools/w6/offline-inference.mjs "$mode"); then
     die "The $mode capability and privacy check failed."
   fi
