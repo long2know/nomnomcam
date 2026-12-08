@@ -46,6 +46,7 @@ test("the mounted Account shows the private GitHub approval, cancel, connect, an
   let state = { status: "disabled", canDisconnect: false };
   let starts = 0;
   let polls = 0;
+  let temporaryPollFailure = false;
   let cancels = 0;
   let disconnects = 0;
   const unexpected = [];
@@ -84,6 +85,10 @@ test("the mounted Account shows the private GitHub approval, cancel, connect, an
     }
     if (endpoint === `${path}/poll` && method === "POST") {
       polls++;
+      if (temporaryPollFailure) {
+        temporaryPollFailure = false;
+        return route.fulfill({ status: 503, json: { code: "copilot_unavailable" } });
+      }
       state = { status: "connected", canDisconnect: true };
       return route.fulfill({ json: state });
     }
@@ -160,6 +165,15 @@ test("the mounted Account shows the private GitHub approval, cancel, connect, an
   assert.equal(await page.evaluate(() => window.testCopilotChanges), 2);
   assert.match(await page.getByRole("link", { name: "GitHub’s revocation instructions" }).getAttribute("href"),
     /^https:\/\/docs\.github\.com\/.*\/reviewing-and-revoking-authorization-of-github-apps$/);
+
+  state = { status: "pending", canDisconnect: true, challenge: { verificationUri: "https://github.com/login/device", userCode: humanCode,
+    pollAfterSeconds: 1, expiresInSeconds: 120 } };
+  await page.reload();
+  temporaryPollFailure = true;
+  await page.getByRole("button", { name: "Check GitHub approval" }).click();
+  await page.getByRole("alert").getByText(/We’ll retry while the code is valid/).waitFor();
+  await page.getByText("Your GitHub account is connected to My Copilot.").waitFor();
+  assert.equal(polls, 3, "only an explicitly resumed approval retries a transient provider failure");
 
   state = { status: "reconnect_required", canDisconnect: true, reason: "connection_expired" };
   notebook = { available: false, billing: null };

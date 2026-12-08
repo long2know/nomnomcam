@@ -58,6 +58,8 @@ export function CopilotConnectionSettings({ disabled }: { disabled: boolean }) {
     const { signal } = controller;
     setWorking(operation);
     setFailure(undefined);
+    if (operation === "poll") setPolling(true);
+    if (operation === "cancel" || operation === "disconnect") setPolling(false);
     try {
       if (operation === "disconnect" || operation === "cancel") {
         await privateRequest<void>(operation === "disconnect" ? connectionPath : `${connectionPath}/challenge`,
