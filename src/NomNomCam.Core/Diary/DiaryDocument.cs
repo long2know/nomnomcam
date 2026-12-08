@@ -1,3 +1,5 @@
+using NomNomCam.Core.Recipes;
+
 namespace NomNomCam.Core.Diary;
 
 public sealed record Portion(decimal Quantity, string Unit);
@@ -135,7 +137,7 @@ public static class DiaryEditor
         return new Nutrition(kcal, carbs, protein, fat);
     }
 
-    private static DiaryItem SaveItem(DiaryItemInput item, DiaryItem? before)
+    internal static DiaryItem SaveItem(DiaryItemInput item, DiaryItem? before)
     {
         if (item.Portion is not { Quantity: > 0 and <= 10000 } portion ||
             decimal.Round(portion.Quantity, 3) != portion.Quantity)
@@ -168,7 +170,7 @@ public static class DiaryEditor
             }
 
             food = before?.Food is { } saved && saved.FoodId == foodId && saved.Version == item.FoodVersion
-                ? saved : FoodCatalog.Find(foodId, item.FoodVersion.Value);
+                ? saved : FoodCatalog.Find(foodId, item.FoodVersion.Value) ?? RecipeIngredientCatalog.Find(foodId, item.FoodVersion.Value);
             if (food is null || food.Servings.FirstOrDefault(serving => serving.Unit == unit) is not { } serving)
             {
                 throw new DiaryValidationException("Select a known catalog food version and one of its documented units.");

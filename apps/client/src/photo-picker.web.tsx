@@ -13,7 +13,7 @@ type Format = (typeof formats)[string];
 const formatHint = "Choose JPEG, PNG or WebP. For HEIC, export a JPEG and try again.";
 const pasteHint = "Tap and hold to paste here, or press Ctrl+V or Command+V. You can also use Upload photo.";
 
-export function PhotoPicker({ hasPhoto, disabled, children, onClear, onChoose }: PhotoPickerProps) {
+export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, onClear, onChoose }: PhotoPickerProps) {
   const color = usePalette();
   const camera = useRef<HTMLInputElement>(null);
   const upload = useRef<HTMLInputElement>(null);
@@ -96,7 +96,7 @@ export function PhotoPicker({ hasPhoto, disabled, children, onClear, onChoose }:
   };
 
   useEffect(() => {
-    if (disabled) return;
+    if (disabled || purpose !== "meal") return;
     const paste = (event: ClipboardEvent) => {
       if (event.defaultPrevented) return;
       const target = event.target instanceof Element ? event.target : null;
@@ -118,18 +118,22 @@ export function PhotoPicker({ hasPhoto, disabled, children, onClear, onChoose }:
     };
     document.addEventListener("paste", paste);
     return () => document.removeEventListener("paste", paste);
-  }, [disabled, readPhoto]);
+  }, [disabled, purpose, readPhoto]);
 
   return (
     <>
       <ActionGroup>
         <input ref={camera} type="file" accept="image/*" capture="environment"
-          aria-label="Meal photo camera" hidden disabled={disabled} onChange={choose} />
+          aria-label={purpose === "meal" ? "Meal photo camera" : "Recipe photo camera"} hidden disabled={disabled} onChange={choose} />
         <input ref={upload} type="file" accept="image/jpeg,image/png,image/webp,.jpeg,.jpg,.png,.webp"
-          aria-label="Meal photo file" hidden disabled={disabled} onChange={choose} />
-        <Action variant={hasPhoto ? "secondary" : "primary"} disabled={disabled} onPress={() => camera.current?.click()}>Take photo</Action>
-        <Action variant="secondary" disabled={disabled} onPress={() => upload.current?.click()}>Upload photo</Action>
-        <Action variant="secondary" disabled={disabled || reading} onPress={pasteFromButton}>Paste photo</Action>
+          aria-label={purpose === "meal" ? "Meal photo file" : "Recipe photo file"} hidden disabled={disabled} onChange={choose} />
+        <Action variant={hasPhoto ? "secondary" : "primary"} disabled={disabled} onPress={() => camera.current?.click()}>
+          {purpose === "meal" ? "Take photo" : "Take recipe photo"}
+        </Action>
+        <Action variant="secondary" disabled={disabled} onPress={() => upload.current?.click()}>
+          {purpose === "meal" ? "Upload photo" : "Upload recipe photo"}
+        </Action>
+        {purpose === "meal" && <Action variant="secondary" disabled={disabled || reading} onPress={pasteFromButton}>Paste photo</Action>}
         {hasPhoto && <Action variant="secondary" disabled={disabled}
           onPress={() => { clearPaste(); onClear(); }}>Clear photo</Action>}
         {children}
@@ -187,11 +191,19 @@ function attachment(file: File, format: Format): PhotoAttachment {
       multipart.append("image", image, `meal-photo.${format}`);
       return { method: "POST", multipart };
     },
+    uploadImage() {
+      const multipart = new FormData();
+      const type = format === "jpg" ? "image/jpeg" : `image/${format}`;
+      multipart.append("image", file.slice(0, file.size, type), `recipe-photo.${format}`);
+      return { method: "POST", multipart };
+    },
     release: () => URL.revokeObjectURL(previewUrl),
   };
 }
 
-export function PhotoPreview({ photo, compact, onError }: { photo: PhotoAttachment; compact: boolean; onError: () => void }) {
-  return <img alt="Selected meal photo" src={photo.previewUrl} onError={onError}
+export function PhotoPreview({ photo, compact, purpose = "meal", onError }: {
+  photo: PhotoAttachment; compact: boolean; purpose?: "meal" | "recipe"; onError: () => void;
+}) {
+  return <img alt={`Selected ${purpose} photo`} src={photo.previewUrl} onError={onError}
     style={{ display: "block", width: "100%", height: compact ? 144 : 218, objectFit: "contain" }} />;
 }

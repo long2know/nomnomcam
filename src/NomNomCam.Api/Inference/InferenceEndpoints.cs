@@ -27,6 +27,7 @@ internal static partial class InferenceEndpoints
     {
         api.MapGet("/inference/availability", Availability);
         api.MapPost("/inference/menu-photo", ReadMenuPhoto);
+        MapRecipeIntake(api);
         api.MapPost("/drafts/{draftId}/analyze", Analyze);
         api.MapPost("/drafts/{draftId}/chat", Chat);
     }
