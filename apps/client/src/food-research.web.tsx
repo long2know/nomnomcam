@@ -80,9 +80,9 @@ function ResearchPanel({ disabled, inline }: Required<FoodResearchProps>) {
   };
   if (!open) return <Action variant="secondary" disabled={disabled} onPress={() => setOpen(true)}>Research beyond the local catalog</Action>;
   return <View style={{ gap: space.m }} role="group" accessibilityLabel="Optional public food research">
-    <Heading level={3}>Research a public food name</Heading>
-    <Caption>The local catalog needs no model or web search. For outside research, type only a public food, brand or restaurant name. Leave out personal details, meal notes and photos.</Caption>
-    <Field label="Public food name" value={query} editable={!busy && !disabled} maxLength={80}
+    <Heading level={3}>Google food research</Heading>
+    <Caption>The local catalog needs no model or web search. For this Google lookup, type only a public food, brand or restaurant name. Leave out personal details, meal notes and photos.</Caption>
+    <Field label="Public food name" value={query} editable={!busy && !disabled} maxLength={80} spellCheck={false} autoCorrect={false}
       hint="Up to 10 words. Review the exact term before choosing where to send it."
       onChangeText={value => { setQuery(value); setReviewed(""); setConsent(false); setMessage(""); setResult(undefined); }} />
     {!reviewed && <Action variant="secondary" disabled={disabled || !valid} onPress={review}>Review public name</Action>}

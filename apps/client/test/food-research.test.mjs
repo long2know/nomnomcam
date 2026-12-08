@@ -120,13 +120,22 @@ test("reviewed browser search is free of app API calls; only fresh consent sends
   outcome = 422; response = { code: "research_not_grounded" }; await consent.check(); await send.click();
   await page.getByText(/no complete grounded result/).waitFor();
   assert.equal(await outside.getAttribute("href"), "https://www.google.com/search?q=pork%20xiao%20long%20bao");
+  await page.evaluate(() => {
+    const policy = document.createElement("meta");
+    policy.httpEquiv = "Content-Security-Policy";
+    policy.content = "style-src-elem 'none'";
+    document.head.append(policy);
+  });
+  outcome = 200; response = valid; await consent.check(); await send.click();
+  await page.getByText(/citations or required Google suggestions could not be verified/).waitFor();
+  assert.equal(await dialog.count(), 0, "blocking the provider's original stylesheet must also suppress the response");
   await button("Clear public research").click();
   assert.equal(await input.inputValue(), "");
   assert.equal(await page.getByLabel("Separate private local query").inputValue(), "Private fixture notes");
   assert.equal(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes("pork")), false);
   assert.ok(requests.every(r => !r.urlQuery && (r.method === "GET" && !r.body && [path, "/api/v1/auth/session"].includes(r.path) ||
     r.method === "POST" && r.path === path && r.body === JSON.stringify({ query: term }) && r.csrf)), "no uploads or draft, meal or other writes");
-  assert.equal(posts().length, 5);
+  assert.equal(posts().length, 6);
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
 });

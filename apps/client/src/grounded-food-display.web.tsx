@@ -44,7 +44,18 @@ export async function prepareGroundedFood(data: GroundedFoodV1) {
   }
   carousel.append("\n  ");
   const widget = document.createElement("div");
-  widget.attachShadow({ mode: "open" }).append(template.content);
+  const shadow = widget.attachShadow({ mode: "open" });
+  shadow.append(template.content);
+  // A deployment CSP can reject inline styles. Don't show a result with an unstyled/hidden attribution widget.
+  const probe = document.createElement("div");
+  probe.hidden = true;
+  probe.append(widget);
+  document.body.append(probe);
+  try {
+    const chip = getComputedStyle(shadow.querySelector(".chip")!);
+    if (chip.display !== "inline-block" || chip.borderRadius !== "16px" ||
+        getComputedStyle(shadow.querySelector(".container")!).display !== "flex") throw invalid();
+  } finally { probe.remove(); widget.remove(); }
   return { text, sources, ends, widget };
 }
 

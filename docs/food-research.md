@@ -2,7 +2,7 @@
 
 The local catalog needs **no model, web search, account with Google, or API key**. A local catalog record can already cite USDA or a published restaurant source. Interpreting a food name to find local records is different from searching the web. Nothing here gives Ollama, GitHub Copilot, meal chat, or photo analysis a web tool or a fallback.
 
-In the signed-in web menu lookup, choose **Published source research** rather than local catalog lookup. The public-name field starts **blank**, even if you searched the diary, selected a photo, or pasted menu text elsewhere. Type a dish, brand or restaurant name, such as `pork xiao long bao`, then **Review public name**. Editing it revokes that review.
+In the signed-in web menu lookup, the **Google food research** section is for a chosen **Published source research** lookup, not a local catalog search. Its public-name field starts **blank**, even if you searched the diary, selected a photo, or pasted menu text elsewhere. Type a dish, brand or restaurant name, such as `pork xiao long bao`, then **Review public name**. Editing it revokes that review.
 
 | Choice | Where the name goes | Cost and outcome |
 |---|---|---|
