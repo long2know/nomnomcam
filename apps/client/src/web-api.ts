@@ -103,7 +103,7 @@ function requestBudget(path: string, method: string, multipart: boolean) {
     if (/\/api\/v1\/(?:drafts\/[^/]+\/analyze|inference\/menu-photo)$/.test(path)) return 125_000;
     if (/\/api\/v1\/drafts\/[^/]+\/chat$/.test(path)) return 50_000;
   }
-  if (multipart && (method === "PUT" || path.endsWith("/confirm"))) return 35_000;
+  if (multipart && (method === "PUT" || /\/(?:confirm|photo-matches)$/.test(path))) return 50_000;
   return 15_000;
 }
 

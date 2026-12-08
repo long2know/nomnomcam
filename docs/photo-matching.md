@@ -17,6 +17,13 @@ candidate in that set, not proof the dish is new. A candidate does not
 establish that a recipe, portion, ingredients or nutrients are the same.
 Nothing is logged or copied; confirm a new meal separately.
 
+In the signed-in Add Meal editor, select a photo and choose **Find similar
+saved meals** before analyzing. Choosing the photo does not upload it. Possible
+repeats show the saved photo, title and date. **Open meal** opens that confirmed
+entry, and **Use again** fetches its current version and starts an unlogged draft
+without copying a photo. If matching finds nothing or is unavailable, you can
+still analyze the original photo or enter the meal by hand.
+
 Only confirmed meals with explicitly kept photos get indexed. Inference
 runs before the SQLite writer transaction, which writes the JPEG and
 new vector together. Successful replacement invalidates the previous vector

@@ -555,7 +555,7 @@ do not rebuild, and clean up even on failure.
   before publication.
 
 For kept-photo deployment, run W5 on the exact candidate and verify the W6
-TLS mount forwards multipart confirmation and photo `PUT` without the old
+TLS mount forwards multipart confirmation, photo matching, and photo `PUT` without the old
 JSON-only body limit, plus owner-only `GET` and `DELETE` with `private,
 no-store`. Use the deployment's real prefix and synthetic data; do not make
 a public or cacheable media location for diary photos.

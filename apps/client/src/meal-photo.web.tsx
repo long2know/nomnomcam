@@ -127,7 +127,7 @@ export function MealPhotoSection({ mealId, hasPhoto, disabled }: { mealId: strin
     const controller = new AbortController();
     active.current = controller;
     const { signal } = controller;
-    const options = "photo" in change ? change.photo.mealUpload() : { method: "DELETE" as const };
+    const options = "photo" in change ? change.photo.imageUpload("PUT") : { method: "DELETE" as const };
     try {
       await privateRequest<void>(mealPhotoPath(mealId), { ...options, signal });
       setPresent("photo" in change);

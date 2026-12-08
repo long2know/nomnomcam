@@ -232,6 +232,107 @@ test("a rejected photo can be dropped explicitly, and attaching later needs its 
   assert.equal((await context.request.get(`${api}${photoPath}`)).status(), 404);
 });
 
+test("private photo matching is explicit, falls back safely, and reuses the current owned meal", { timeout: 45_000 }, async (t) => {
+  const { base, api, open, signIn, response } = await fixture(t);
+  const { page, context, main, button, field, heading, writes } = await open();
+  await signIn(page, `${randomUUID()}@example.test`);
+  const title = "Synthetic possible repeat";
+  await openManual(page, base, title);
+  const photo = await makePhoto(page, 168, 112, "#38745a");
+  const find = button("Find similar saved meals");
+  const selected = main.getByRole("img", { name: "Selected meal photo" });
+  const matchPath = "/meals/photo-matches";
+  const select = async () => {
+    const previous = writes.length;
+    await field("Meal photo file").setInputFiles(photo);
+    const url = await assertImage(selected, photo);
+    assert.equal(writes.length, previous, "selecting a matching input does not upload");
+    return url;
+  };
+  await select();
+  const empty = response(page, matchPath, "POST", 200);
+  await find.click();
+  const noMatches = await empty;
+  assert.deepEqual(await noMatches.json(), { candidates: [] });
+  const query = await upload(page, noMatches.request(), 0, ["image"]);
+  assert.equal(query.image, digest(photo));
+  assert.equal(query.revision, null);
+  assert.equal(noMatches.headers()["cache-control"], "private, no-store");
+  await main.getByText(/No close visual matches among your indexed photos/).waitFor();
+  assert.ok(await field("Food name").isEditable());
+  assert.deepEqual(await listMeals(context, api), [], "matching alone never creates a confirmed meal");
+
+  await field("Keep photo with logged meal").check();
+  const logged = waitForLog(page, api);
+  await button("Log meal").click();
+  const { mealId, version } = await (await logged).json();
+  await heading(title).waitFor();
+  const detail = `${base}/meal/${mealId}`;
+  const originalMeal = (await listMeals(context, api))[0];
+  assert.ok(originalMeal.hasPhoto);
+
+  await page.goto(`${base}/add-meal?diary=1`);
+  const originalUrl = await select();
+  await page.route(`${api}${matchPath}`, (route) => route.fulfill({
+    status: 503, contentType: "application/problem+json",
+    body: JSON.stringify({ code: "photo_matches_unavailable", detail: "private-problem-marker" }),
+  }), { times: 1 });
+  const unavailable = response(page, matchPath, "POST", 503);
+  await find.click();
+  await unavailable;
+  await main.getByRole("alert").getByText(/Local photo matching is unavailable/).waitFor();
+  assert.equal(await main.getByText(/private-problem-marker/).count(), 0);
+  assert.equal(await selected.getAttribute("src"), originalUrl);
+  assert.ok(await button("Analyze photo").isEnabled());
+  assert.ok(await field("Food name").isEditable());
+
+  const found = response(page, matchPath, "POST", 200);
+  await find.click();
+  const matched = await found;
+  assert.deepEqual(await matched.json(), { candidates: [{ mealId, title, diaryDate: originalMeal.diaryDate }] });
+  assert.equal((await upload(page, matched.request(), 1, ["image"])).image, digest(photo));
+  const results = main.getByTestId("private-photo-matches");
+  const date = new Intl.DateTimeFormat("en-US", { dateStyle: "full", timeZone: "UTC" })
+    .format(new Date(`${originalMeal.diaryDate}T00:00:00Z`));
+  await results.getByText(`Possible repeat · ${date}`, { exact: true }).waitFor();
+  const openMeal = results.getByRole("link", { name: `Open meal: ${title}` });
+  assert.equal(await openMeal.getAttribute("href"), new URL(detail).pathname);
+  await openMeal.evaluate((link) => link.scrollIntoView({ block: "center" }));
+  await assertImage(results.getByRole("img", { name: `Meal photo: ${title}` }), photo);
+  assert.equal(await selected.getAttribute("src"), originalUrl, "matching preserves the selected original photo");
+  assert.equal(await field("Keep photo with logged meal").isChecked(), false);
+  assert.equal((await listMeals(context, api)).length, 1, "suggesting a match does not log or copy anything");
+
+  const updated = await context.newPage();
+  await updated.goto(detail);
+  await updated.getByRole("button", { name: "Edit meal", exact: true }).click();
+  await updated.getByLabel("Meal name", { exact: true }).fill("Updated synthetic plate");
+  const correction = waitForLog(updated, api);
+  await updated.getByRole("button", { name: "Save correction", exact: true }).click();
+  assert.deepEqual(await (await correction).json(), { mealId, version: version + 1 });
+  await updated.close();
+
+  const current = response(page, `/meals/${mealId}`, "GET", 200);
+  const repeat = response(page, `/meals/${mealId}/repeat-draft`, "POST", 201);
+  await results.getByRole("button", { name: `Use again: ${title}` }).click();
+  assert.equal((await (await current).json()).version, version + 1);
+  const opened = await repeat;
+  assert.deepEqual(opened.request().postDataJSON(), { expectedVersion: version + 1 });
+  const { draftId } = await opened.json();
+  await page.waitForURL((url) => url.searchParams.get("draft") === draftId);
+  await heading("Add Meal").waitFor();
+  assert.equal(await field("Meal name").inputValue(), "Updated synthetic plate");
+  assert.equal(await selected.count(), 0, "the repeat does not copy the query photo or the kept source photo");
+  assert.deepEqual((await listMeals(context, api)).map(({ mealId }) => mealId), [mealId], "the repeat is still an unlogged draft");
+  assert.ok(!writes.some(({ path }) => /\/(?:inference|analyze|chat)(?:\/|$)/.test(path)), "matching never calls Ollama");
+});
+
+function waitForLog(page, api) {
+  return page.waitForResponse((response) =>
+    response.url().startsWith(`${api}/drafts/`) && response.url().endsWith("/confirm") &&
+    response.request().method() === "POST" && response.status() === 200);
+}
+
 async function fixture(t) {
   const { app, prefix, browser, getCode } = await connectToLocalServices(t, {
     appVariable: "W5_URL", mailVariable: "W5_MAILPIT_URL",
@@ -327,12 +428,12 @@ function digest({ buffer }) {
   return createHash("sha256").update(buffer).digest("hex");
 }
 
-async function upload(page, request, index) {
+async function upload(page, request, index, fields = request.method() === "POST" ? ["baseRevision", "image"] : ["image"]) {
   assert.match(request.headers()["content-type"], /^multipart\/form-data; boundary=/);
   const entry = await page.evaluate((index) => window.testUploads[index], index);
   assert.equal(entry.path, new URL(request.url()).pathname);
   assert.equal(entry.key, request.headers()["idempotency-key"] ?? null);
-  if (request.method() === "POST") assert.deepEqual(entry.keys, ["baseRevision", "image"]);
+  assert.deepEqual(entry.keys, fields);
   return entry;
 }
 

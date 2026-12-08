@@ -2,11 +2,13 @@ import { useEffect, useEffectEvent, useId, useRef, useState, type ComponentRef, 
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, View, useWindowDimensions, type TextInput } from "react-native";
 import { ChoiceField } from "./choice-field";
 import { NutritionSummary } from "./diary";
+import type { HistoryRange } from "./diary-routes";
 import { isMealBreakdownRequest, mealSnapshot, type MealSnapshot } from "./draft-chat";
 import { inferenceGuidance, isProposal, type answersForDraft, type ChatRequest, type DraftInference, type InferenceTool } from "./draft-inference";
 import { decimalValue, Field } from "./fields";
 import type { DiaryDraftV1, DraftChatContextV1, InferenceQuestionV1 } from "./generated/types.gen";
 import { formatNutrition, formatPortion, nutrients, portionUnitLabel, type DisplayNutrition } from "./nutrition";
+import { PhotoMatches } from "./photo-matches";
 import { PhotoPicker, PhotoPreview, supportsPhoto, type PhotoAttachment } from "./photo-picker";
 import { ProposalReview } from "./proposal-review";
 import { createThemedStyles, usePalette } from "./appearance";
@@ -16,6 +18,7 @@ import { Action, ActionGroup, Body, Caption, focusInView, Heading, Kicker, Messa
 type Props = {
   inference: DraftInference;
   draft?: DiaryDraftV1;
+  range: HistoryRange;
   answers: ReturnType<typeof answersForDraft>;
   reviewing?: InferenceTool;
   dirty: boolean;
@@ -34,7 +37,7 @@ const progress = {
   apply: "Applying to the draft, not logging…",
 };
 
-export function DraftAssistant({ inference, draft, answers, reviewing, dirty, locked, blocked, manualFirst, preparePhotoDraft, onApplied, onManual }: Props) {
+export function DraftAssistant({ inference, draft, range, answers, reviewing, dirty, locked, blocked, manualFirst, preparePhotoDraft, onApplied, onManual }: Props) {
   const styles = useStyles();
   const color = usePalette();
   const wide = useWindowDimensions().width >= 820;
@@ -125,6 +128,7 @@ export function DraftAssistant({ inference, draft, answers, reviewing, dirty, lo
                 </View>
                 {photoError && <Message error>{photoError}</Message>}
                 {reviewing === "chat" && <Message>Return to Chat to apply or dismiss the edit review before analyzing another photo.</Message>}
+                {photo && <PhotoMatches key={photo.previewUrl} photo={photo} range={range} disabled={disabled || !!reviewing} />}
                 {photo && reviewing !== "photo" && (
                   <>
                     {!draft && preparePhotoDraft && <Caption>Analyze starts an empty, unlogged draft. The photo rows won’t be added until you apply.</Caption>}

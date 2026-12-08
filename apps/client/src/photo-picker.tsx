@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 export type PhotoAttachment = {
   previewUrl: string;
   upload: (baseRevision: number) => { method: "POST"; multipart: FormData };
-  mealUpload: () => { method: "PUT"; multipart: FormData };
+  imageUpload: (method: "PUT" | "POST") => { method: "PUT" | "POST"; multipart: FormData };
   release: () => void;
 };
 

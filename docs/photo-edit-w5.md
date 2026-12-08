@@ -15,6 +15,8 @@
    server to process with its local Ollama model. There is no cloud fallback,
    and analysis does not keep the image. On a new meal, Analyze creates an
    empty, unlogged draft first if analysis is available.
+   You can also choose [**Find similar saved meals**](photo-matching.md)
+   before Analyze to compare against your own kept photos without using Ollama.
 3. Check the itemized estimates, ranges, and projected draft total. Background
    foods and alternative wholes are separate from foods counted on the plate.
    Open **Chat about this meal** to see working totals and ask questions like
@@ -120,6 +122,8 @@ calling the model, default photo analysis and logging do not retain it, and
 an interrupted confirmation retries the original media, revision and key.
 They use synthetic Mailpit accounts and images to check replacement,
 removal, and private retrieval on the same mounted route in a second session.
+The matcher case checks an empty result, unavailable-state fallback, a
+real CPU-backed candidate, and explicit reuse of the current meal version.
 
 The meal Chat case checks that a typed nutrition question sends no request,
 shows all four nutrients from a known rice estimate, and works when the model

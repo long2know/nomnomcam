@@ -191,7 +191,7 @@ function attachment(file: File, format: Format): PhotoAttachment {
       const { image, baseRevision: revision }: DiaryDraftPhotoConfirmationV1 = { image: file, baseRevision };
       return { method: "POST", multipart: form(image, revision) };
     },
-    mealUpload: () => ({ method: "PUT", multipart: form(file) }),
+    imageUpload: (method) => ({ method, multipart: form(file) }),
     release: () => URL.revokeObjectURL(previewUrl),
   };
 }

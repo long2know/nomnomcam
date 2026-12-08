@@ -195,7 +195,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   };
 
   const assistant = (
-    <DraftAssistant key={assistantVersion} inference={inference} draft={draft} answers={answers} reviewing={reviewing}
+    <DraftAssistant key={assistantVersion} inference={inference} draft={draft} range={range} answers={answers} reviewing={reviewing}
       dirty={dirty} locked={locked || dialog !== null}
       blocked={staleDraft ? "draft" : staleMeal ? "meal" : undefined}
       preparePhotoDraft={preparePhotoDraft ? startPhoto : undefined} onApplied={accept}
