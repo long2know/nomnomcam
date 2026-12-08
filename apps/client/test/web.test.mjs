@@ -10,7 +10,8 @@ import { appearanceButton, assertAppearance, assertBuildStamp, assertReadable, a
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const screenshots = fileURLToPath(new URL(`../.cache/screenshots/${process.env.NOMNOMCAM_TEST_BROWSER ?? "chromium"}/`, import.meta.url));
 const routes = new Set(["/", "/add-meal", "/history", "/sample", "/account"]);
-const contentTypes = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+const favicon = "/favicon.ico";
+const contentTypes = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".ico": "image/x-icon" };
 
 test("build base normalizes a path and rejects non-path inputs", () => {
   assert.equal(resolveBaseUrl(), "/nomnomcam");
@@ -220,6 +221,14 @@ test("the exported guest notebook is responsive, keyboard-accessible, and read-o
   await screenshot(desktop, "sample-desktop.png");
   await desktop.goto(`${origin}${prefix}/add-meal`);
   await pageHeading(desktop, "Add Meal").waitFor();
+  const icon = desktop.locator('head link[rel="icon"]');
+  assert.equal(await icon.getAttribute("href"), `${prefix}${favicon}`);
+  assert.ok(await icon.evaluate(async (link) => {
+    const image = new Image();
+    image.src = link.href;
+    await image.decode();
+    return image.naturalWidth >= 16 && image.naturalWidth === image.naturalHeight;
+  }), "the linked tab icon must decode as a square image");
   await assertNoOverflow(desktop);
   await screenshot(desktop, "editor-desktop.png");
   if (process.env.W3_SCREENSHOTS === "1") {
@@ -241,7 +250,8 @@ test("the exported guest notebook is responsive, keyboard-accessible, and read-o
       const url = new URL(request.url());
       const type = request.resourceType();
       const route = url.pathname === baseUrl || (url.pathname.startsWith(prefix) && routes.has(url.pathname.slice(prefix.length)));
-      const asset = ["script", "stylesheet"].includes(type) && url.pathname.startsWith(`${prefix}/_expo/`);
+      const asset = url.pathname === `${prefix}${favicon}` ||
+        (["script", "stylesheet"].includes(type) && url.pathname.startsWith(`${prefix}/_expo/`));
       return url.origin !== origin || request.method() !== "GET" || !(type === "document" ? route : asset);
     }).map((request) => `${request.method()} ${request.url()}`),
     [],
@@ -427,7 +437,7 @@ async function serveExport(t, prefix) {
     const scoped = path === prefix || path.startsWith(`${prefix}/`);
     const relative = path.slice(prefix.length) || "/";
     const file = routes.has(relative) ? "index.html" : relative.slice(1);
-    if (scoped && (routes.has(relative) || relative.startsWith("/_expo/"))) {
+    if (scoped && (routes.has(relative) || relative === favicon || relative.startsWith("/_expo/"))) {
       const content = await readFile(join(dist, file)).catch(() => undefined);
       if (content) {
         response.writeHead(200, { "Content-Type": contentTypes[extname(file)] ?? "application/octet-stream" });

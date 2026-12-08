@@ -12,6 +12,7 @@ module.exports = {
   web: {
     bundler: "metro",
     output: "single",
+    favicon: "./assets/nomnomcam-favicon.png",
   },
   extra: { apiMount: baseUrl === "/" ? "" : baseUrl },
   // Expo prepends this to both Router links and exported asset URLs.
