@@ -1,18 +1,71 @@
-import type { AnalyzeDiaryDraftPhotoData, CopilotReasoningEffortV1, GetInferenceAvailabilityData } from "./generated/types.gen";
+import type { AnalyzeDiaryDraftPhotoData, CopilotModelCatalogV1, CopilotProvenanceV1, CopilotReasoningEffortV1,
+  CopilotSourceV1, CopilotStatusV1, GetCopilotModelsData, GetInferenceAvailabilityData, NotebookCopilotV1 } from "./generated/types.gen";
 
 const efforts = ["low", "medium", "high", "xhigh", "max"] as const;
 export type ReasoningEffort = CopilotReasoningEffortV1;
 export const validEffort = (value: unknown): value is ReasoningEffort => efforts.some((e) => e === value);
 export const validModelId = (value: unknown): value is string => typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}$/.test(value);
-export type HostedSelection = { provider: "github-copilot"; model: string; reasoningEffort?: ReasoningEffort };
+export type CopilotSource = CopilotSourceV1;
+export type Connection = { source: "personal" } | { source: "notebook"; billing: NonNullable<NotebookCopilotV1["billing"]> };
+export type HostedSelection = Connection & { provider: "github-copilot"; model: string; reasoningEffort?: ReasoningEffort };
 export type InferenceSelection = { provider: "ollama"; model?: string } | HostedSelection;
 export const localModel: InferenceSelection = { provider: "ollama" };
 export const validLocalTag = (tag: unknown): tag is string => typeof tag === "string" && tag.length <= 120 &&
   /^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)?:[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(tag);
 
+export const sourceNames = { personal: "My Copilot", notebook: "Notebook Copilot" } as const;
+export const notebookUnavailable = "Notebook Copilot isn’t available to this account. Ask the notebook operator about access, or explicitly choose another source.";
+export const personalSetup = "For My Copilot in stock Compose, the operator sets NOMNOMCAM_COPILOT_ENABLED=true and NOMNOMCAM_COPILOT_CLIENT_ID to the GitHub App’s public Client ID (not the App ID), then recreates the app container.";
+
+export function connectionFor(status: CopilotStatusV1, source: CopilotSource): Connection | undefined {
+  if (source === "personal") return status.status === "connected" ? { source } : undefined;
+  const notebook = status.notebook;
+  if (notebook?.available === true && (notebook.billing === "organization" || notebook.billing === "operator_personal"))
+    return { source, billing: notebook.billing };
+}
+
+export function connectionHelp(status: CopilotStatusV1, source: CopilotSource) {
+  if (source === "notebook") return notebookUnavailable;
+  if (status.reason === "configuration_missing" || status.status === "disabled") return `My Copilot isn’t enabled or configured. ${personalSetup}`;
+  if (status.reason === "sso_required") return "GitHub requires organization sign-in. Complete SSO and reconnect My Copilot in Account.";
+  if (status.status === "pending") return "Finish connecting your own GitHub account in Account, then check models again.";
+  return "Open Account to connect or reconnect your own GitHub account for My Copilot, then check models again.";
+}
+
+export function connectionLabel(connection: Connection) {
+  return `${sourceNames[connection.source]} · ${connection.source === "personal" ? "your plan" :
+    connection.billing === "organization" ? "organization plan" : "notebook owner’s individual plan"}`;
+}
+
+export function sameConnection(a: Connection, b?: Connection) {
+  return a.source === b?.source && (a.source === "personal" || b?.source === "notebook" && a.billing === b.billing);
+}
+
+export function checkedModels(catalog: CopilotModelCatalogV1, source: CopilotSource) {
+  if ((catalog?.source === undefined ? "personal" : catalog.source) !== source ||
+      !Array.isArray(catalog?.models) || catalog.models.length > 100 || !catalog.models.every(m =>
+        m && validModelId(m.id) && typeof m.name === "string" && m.name.trim() && m.name.length <= 120 &&
+        typeof m.supportsCompletion === "boolean" && typeof m.supportsVision === "boolean" &&
+        Array.isArray(m.reasoningEfforts) && m.reasoningEfforts.length <= efforts.length &&
+        m.reasoningEfforts.every(validEffort) && new Set(m.reasoningEfforts).size === m.reasoningEfforts.length) ||
+      new Set(catalog.models.map(m => m.id)).size !== catalog.models.length) throw new Error("invalid_catalog");
+  return catalog.models;
+}
+
 export function selectionLabel(selection: InferenceSelection) {
   return selection.provider === "ollama" ? "Local · Ollama" :
-    `GitHub-hosted · ${selection.model}${selection.reasoningEffort ? ` · ${selection.reasoningEffort} reasoning` : ""}`;
+    `${connectionLabel(selection)} · ${selection.model}${selection.reasoningEffort ? ` · ${selection.reasoningEffort} reasoning` : ""}`;
+}
+
+export function matchesProvenance(selection: InferenceSelection, hosted?: CopilotProvenanceV1) {
+  return hosted === undefined || !!hosted && selection.provider === "github-copilot" &&
+    hosted.source === selection.source && hosted.model === selection.model && hosted.reasoningEffort === selection.reasoningEffort;
+}
+
+// A selected connection is permission for one request, not evidence that a generation happened.
+export function replyLabel(selection: InferenceSelection, reply: { hosted?: CopilotProvenanceV1; decision?: string }) {
+  if (!reply.hosted && reply.decision === "answer") return "Notebook answer · No hosted generation reported";
+  return !reply.hosted && selection.provider === "github-copilot" ? `No hosted generation reported · Requested: ${selectionLabel(selection)}` : selectionLabel(selection);
 }
 
 export function sameModel(a: InferenceSelection, b: InferenceSelection) {
@@ -24,7 +77,8 @@ export type ComparisonAttempt = { count: 1 | 2; selection: InferenceSelection; r
 export function retryMatches(attempt: ComparisonAttempt, current?: InferenceSelection): attempt is ComparisonAttempt & { count: 1; retryAt: number } {
   const prior = attempt.selection;
   return attempt.count === 1 && attempt.retryAt !== undefined && !!current && sameModel(prior, current) &&
-    (prior.provider === "ollama" || current.provider === "github-copilot" && current.reasoningEffort === prior.reasoningEffort);
+    (prior.provider === "ollama" || current.provider === "github-copilot" && sameConnection(prior, current) &&
+      current.reasoningEffort === prior.reasoningEffort);
 }
 
 export function comparisonRetryAt(failure: { status: number; code: string; retryAt?: number } | "canceled", now = Date.now()) {
@@ -36,7 +90,13 @@ export function comparisonRetryAt(failure: { status: number; code: string; retry
   return Math.max(now, retryAt ?? now + (quota ? 60_000 : 2_000));
 }
 
-export function inferenceHeaders(path: string, method: string, selection?: InferenceSelection) {
+export function inferenceHeaders(path: string, method: string, selection?: InferenceSelection, source?: CopilotSource) {
+  if (source !== undefined) {
+    const allowed = method === "GET" && ["/api/v1/account/copilot/models", "/api/v1/food-research/copilot"].includes(path) ||
+      method === "POST" && ["/api/v1/food-research/copilot/references", "/api/v1/food-research/copilot/compare"].includes(path);
+    if (selection || !allowed || source !== "personal" && source !== "notebook") throw new Error("invalid_inference_selection");
+    return { "X-NomNomCam-Copilot-Source": source } satisfies NonNullable<GetCopilotModelsData["headers"]>;
+  }
   if (!selection) return;
   if (selection.provider === "ollama") {
     if (selection.model === undefined) return;
@@ -48,13 +108,14 @@ export function inferenceHeaders(path: string, method: string, selection?: Infer
     /^\/api\/v1\/drafts\/[a-zA-Z0-9-]+\/(?:analyze|chat|review-comparison)$/.test(path) ||
     ["/api/v1/inference/menu-photo", "/api/v1/inference/recipe-photo", "/api/v1/inference/recipe-text",
       "/api/v1/inference/food-aliases"].includes(path));
-  if (!allowed || selection.provider !== "github-copilot" || !validModelId(selection.model) ||
+  if (!allowed || selection.provider !== "github-copilot" || selection.source !== "personal" && selection.source !== "notebook" || !validModelId(selection.model) ||
       selection.reasoningEffort !== undefined && !validEffort(selection.reasoningEffort)) {
     throw new Error("invalid_inference_selection");
   }
   const headers: NonNullable<GetInferenceAvailabilityData["headers"]> = {
     "X-NomNomCam-Inference-Provider": selection.provider,
     "X-NomNomCam-Inference-Model": selection.model,
+    "X-NomNomCam-Copilot-Source": selection.source,
   };
   if (selection.reasoningEffort) headers["X-NomNomCam-Reasoning-Effort"] = selection.reasoningEffort;
   return headers;
@@ -62,10 +123,11 @@ export function inferenceHeaders(path: string, method: string, selection?: Infer
 
 export const connectionEvent = "nomnomcam:copilot-connection-changed";
 
-export function copilotGuidance(code: string) {
+export function copilotGuidance(code: string, source?: CopilotSource) {
   switch (code) {
-    case "copilot_not_connected": return "GitHub Copilot isn’t connected. Open Account → Connect GitHub Copilot, then check models again.";
-    case "copilot_disabled": return "GitHub Copilot isn’t enabled for this notebook. Ask the notebook operator, or choose Local · Ollama.";
+    case "copilot_notebook_unavailable": return notebookUnavailable;
+    case "copilot_not_connected": return source === "notebook" ? notebookUnavailable : "My Copilot isn’t connected. Open Account to connect your own GitHub account, then check models again.";
+    case "copilot_disabled": return source === "notebook" ? notebookUnavailable : `My Copilot isn’t enabled. ${personalSetup}`;
     case "copilot_model_unavailable": return "This model isn’t available to this account. Check GitHub models again.";
     case "copilot_vision_required": return "This model doesn’t support this image. Choose a model with vision.";
     case "copilot_reasoning_effort_unsupported": return "This model doesn’t support that reasoning effort. Check GitHub models again.";

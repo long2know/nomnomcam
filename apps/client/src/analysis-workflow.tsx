@@ -2,12 +2,16 @@ import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { StyleSheet, View } from "react-native";
 import { planModel, stepNames, type AnalysisPlan, type AnalysisSlot, type PreparePhotoDraft } from "./analysis-plan";
 import { ConfirmationDialog } from "./confirmation-dialog";
-import type { DraftInference } from "./draft-inference";
+import type { DraftInference, PhotoAnswer } from "./draft-inference";
 import type { DiaryDraftV1 } from "./generated/types.gen";
+import { replyLabel } from "./inference-selection";
 import { ModelSettings } from "./model-settings";
 import { PhotoComparison } from "./photo-comparison";
 import { space } from "./tokens";
 import { Action, Body, Caption, focusInView, Heading, Message } from "./ui";
+
+const heldModel = (answer: PhotoAnswer) => answer.selection.provider === "ollama"
+  ? planModel(answer.selection) : replyLabel(answer.selection, answer.reply);
 
 function PlanConfirmation({ plan, chatChoice, cancel, run }: {
   plan: AnalysisPlan; chatChoice: string; cancel: () => void; run: (allowed: ReadonlySet<AnalysisSlot>) => void;
@@ -20,7 +24,7 @@ function PlanConfirmation({ plan, chatChoice, cancel, run }: {
     confirmLabel={count === 1 ? "Run 1 step" : `Run these ${count} steps`} confirmDisabled={hosted.some((s) => !allowed.has(s.slot))}
     onCancel={cancel} onConfirm={() => run(allowed)}>
     <Caption>{plan.draft ? `This photo · Current unlogged draft · Revision ${plan.draft.revision}.` : "This photo · Create one empty, unlogged draft first."}</Caption>
-    {[plan.first, plan.second].map((c, i) => c && <Caption key={i}>{`Reuse ${i ? "B" : "A"} · ${planModel(c.selection)}. No rerun.`}</Caption>)}
+    {[plan.first, plan.second].map((c, i) => c && <Caption key={i}>{`Reuse ${i ? "B" : "A"} · ${heldModel(c)}. No rerun.`}</Caption>)}
     {plan.steps.map(({ slot, selection, input }, i) => <View key={slot} style={styles.step}>
       <Body>{`${i + 1}. ${stepNames[slot]} · ${planModel(selection)}`}</Body>
       <Caption>{`${slot === "reviewer" ? "Image + structured text" : "Image"}: send ${input}. ${selection.provider === "ollama" ? "No GitHub credits." : "May use Copilot credits."}`}</Caption>
@@ -64,7 +68,7 @@ export function AnalysisWorkflow({ inference, prepare, draft, locked, blocked, o
   return <View style={styles.group} role="group" accessibilityLabel="One-run analysis workflow">
     <Heading level={3}>Plan this photo analysis</Heading>
     <Caption>Choose actions and models now; review exactly what each will receive before anything is sent.</Caption>
-    {first ? <Body>{`Held response A · ${planModel(first.selection)}. No new send.`}</Body> : <ModelSettings control={a} disabled={busy} />}
+    {first ? <Body>{`Held response A · ${heldModel(first)}. No new send.`}</Body> : <ModelSettings control={a} disabled={busy} />}
     {!second && <>
       <Action variant="secondary" selected={wantB} disabled={busy} onPress={() => {
         inference.invalidatePlan();
@@ -73,7 +77,7 @@ export function AnalysisWorkflow({ inference, prepare, draft, locked, blocked, o
       }}>Include independent estimate B</Action>
       {wantB && <ModelSettings control={b} disabled={busy} expanded />}
     </>}
-    {second && <Body>{`Held response B · ${planModel(second.selection)}. No new send.`}</Body>}
+    {second && <Body>{`Held response B · ${heldModel(second)}. No new send.`}</Body>}
     {(wantB || second) && !inference.reviews.advisory && <>
       <Action variant="secondary" selected={wantReviewer} disabled={busy} onPress={() => {
         inference.invalidatePlan();

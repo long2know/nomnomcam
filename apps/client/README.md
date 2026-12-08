@@ -31,8 +31,17 @@ today without a photo or model request; check the portions before logging.
 
 Signed-in users can optionally [review a photo or an edit suggestion](../../docs/photo-edit-w5.md)
 in the same editor. Local Ollama is the default. Signed-in editors can explicitly
-compare two photo models and use a separate Chat model; each GitHub-hosted call
-requires confirmation. The guest routes remain local, and Apply to draft never logs
+compare two photo models and use a separate Chat model. **My Copilot** uses your
+own GitHub device approval and plan. The operator or publisher registers one
+device-flow GitHub App, not one per person. **Notebook Copilot**, if available to
+your account, uses the operator’s individual seat (one authorized owner, no GitHub
+App registration) or a paying organization’s eligible GitHub App installation. Account
+shows which is available without contacting GitHub. See the
+[operator setup guide](../../docs/github-copilot-connection.md#set-up-notebook-copilot).
+Choose a connection to check its models; there is no default hosted model.
+Each hosted action identifies its inputs, connection, payer and model and needs
+your approval. Switching connections cannot replay an approval, retry or USDA
+comparison ticket. The guest routes remain local, and Apply to draft never logs
 or changes a confirmed meal.
 
 The shared header shows the build version on guest and signed-in pages. The

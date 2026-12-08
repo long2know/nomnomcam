@@ -1,11 +1,14 @@
 import Constants from "expo-constants";
 import { getBrowserOrigin } from "./browser-origin";
 import type { ApiProblemV1, CsrfToken } from "./generated/types.gen";
-import { connectionEvent, inferenceHeaders, type InferenceSelection } from "./inference-selection";
+import { connectionEvent, inferenceHeaders, type Connection, type CopilotSource, type InferenceSelection } from "./inference-selection";
 import { photoReviewHint } from "./photo-review-problem";
 
 export type ApiPath = `/api/v1/${string}`;
-export type ApiOptions = { signal?: AbortSignal; inference?: InferenceSelection } & (
+type SelectionOptions = { inference?: InferenceSelection; copilotSource?: never; copilotConnection?: never } |
+  { method?: "GET"; inference?: never; copilotSource: CopilotSource; copilotConnection?: never } |
+  { method: "POST"; inference?: never; copilotSource?: never; copilotConnection: Connection };
+export type ApiOptions = { signal?: AbortSignal } & SelectionOptions & (
   | { method?: "GET"; response?: "jpeg"; body?: never; multipart?: never; idempotencyKey?: never }
   | { method: "POST" | "PATCH" | "DELETE"; response?: never; body?: unknown; multipart?: never; idempotencyKey?: string }
   | { method: "POST" | "PUT"; response?: never; body?: never; multipart: FormData; idempotencyKey?: string }
@@ -32,7 +35,7 @@ export async function webApi<T>(path: ApiPath, options: ApiOptions = {}, csrf?: 
   const { method = "GET", signal, body, multipart, idempotencyKey } = options;
   const headers = new Headers({ Accept: options.response === "jpeg" ? "image/jpeg, application/problem+json" : "application/json, application/problem+json" });
   try {
-    for (const [key, value] of Object.entries(inferenceHeaders(path, method, options.inference) ?? {})) headers.set(key, value);
+    for (const [key, value] of Object.entries(inferenceHeaders(path, method, options.inference, options.copilotSource ?? options.copilotConnection?.source) ?? {})) headers.set(key, value);
   } catch {
     throw new ApiError(400, "invalid_inference_selection");
   }
@@ -56,7 +59,8 @@ export async function webApi<T>(path: ApiPath, options: ApiOptions = {}, csrf?: 
     if (!response.ok) {
       const problem: Partial<ApiProblemV1> | null = await response.json().catch(() => null);
       requestSignal.throwIfAborted();
-      if (problem?.code === "copilot_not_connected" && typeof window !== "undefined") window.dispatchEvent(new Event(connectionEvent));
+      if (method !== "GET" && (problem?.code === "copilot_not_connected" || problem?.code === "copilot_notebook_unavailable") && typeof window !== "undefined")
+        window.dispatchEvent(new Event(connectionEvent));
       throw new ApiError(response.status, typeof problem?.code === "string" ? problem.code : "request_failed",
         retryDeadline(response.headers.get("Retry-After")), photoReviewHint(response.status, problem?.code, problem?.type));
     }

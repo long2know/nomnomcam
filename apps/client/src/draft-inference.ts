@@ -7,7 +7,7 @@ import type {
   InferenceQuestionV1, PhotoComparisonSourceV1, ProposeDiaryDraftEditResponse, ReviewDraftComparisonResponse, UpdateDiaryDraftData, UpdateDiaryDraftResponse,
 } from "./generated/types.gen";
 import type { PhotoAttachment } from "./photo-picker";
-import { comparisonRetryAt, copilotGuidance, localModel, retryMatches, sameModel, validLocalTag, type ComparisonAttempt, type InferenceSelection } from "./inference-selection";
+import { comparisonRetryAt, copilotGuidance, localModel, matchesProvenance, replyLabel, retryMatches, sameModel, validLocalTag, type ComparisonAttempt, type InferenceSelection } from "./inference-selection";
 import { useModelSettings } from "./model-settings";
 import { formatPortion } from "./nutrition";
 import { useSession } from "./session";
@@ -53,7 +53,7 @@ const emptyReviews: PhotoReviews = { candidates: [], selected: 0, attempts: {} }
 type Notice = { tool: InferenceTool | "all"; text: string; error?: boolean };
 export type ChatMessage = { id: number; time: number } & (
   | { speaker: "you"; text: string }
-  | { speaker: "assistant"; text?: string; selection?: InferenceSelection; question?: InferenceQuestionV1; snapshot?: MealSnapshot; breakdown?: boolean; proposed?: boolean; nutrition?: NutritionDetails }
+  | { speaker: "assistant"; text?: string; modelLabel?: string; question?: InferenceQuestionV1; snapshot?: MealSnapshot; breakdown?: boolean; proposed?: boolean; nutrition?: NutritionDetails }
 );
 type ChatEntry = Omit<Extract<ChatMessage, { speaker: "you" }>, "id" | "time"> | Omit<Extract<ChatMessage, { speaker: "assistant" }>, "id" | "time">;
 const recentMessageLimit = 12;
@@ -330,8 +330,9 @@ export function useDraftInference() {
       }
     }
   };
-  const validateReply = (draft: DiaryDraftV1, reply: Reply, signal: AbortSignal) => {
+  const validateReply = (draft: DiaryDraftV1, reply: Reply, signal: AbortSignal, selection: InferenceSelection) => {
     signal.throwIfAborted();
+    if (!matchesProvenance(selection, reply.hosted)) throw new ApiError(502, "ai_invalid_output");
     if (reply.baseRevision !== draft.revision) throw new ApiError(409, "draft_revision_conflict");
     if (!isProposal(reply) && !(reply.decision === "clarification" && reply.question) &&
         !(reply.decision === "answer" && reply.answer?.message?.trim())) {
@@ -370,7 +371,7 @@ export function useDraftInference() {
       const reply = await privateRequest<AnalyzeDiaryDraftPhotoResponse>(`/api/v1/drafts/${draft.draftId}/analyze`, {
         ...selected.upload(draft.revision), inference: chosen, signal,
       });
-      validateReply(draft, reply, signal);
+      validateReply(draft, reply, signal, chosen);
       if (first && !currentPhoto(first, draft)) throw new ApiError(422, "invalid_proposal_token");
       const proposal = isProposal(reply);
       if (reply.schemaVersion !== "photo-proposal.v1" || proposal && (
@@ -423,7 +424,7 @@ export function useDraftInference() {
         { ...upload, signal, inference: selection });
       signal.throwIfAborted();
       if (!activeProposal(a, draft) || !activeProposal(b, draft)) throw new ApiError(422, "invalid_proposal_token");
-      if (!result || !["a", "b", "uncertain"].includes(result.recommendation) || typeof result.reason !== "string" ||
+      if (!result || !matchesProvenance(selection, result.hosted) || !["a", "b", "uncertain"].includes(result.recommendation) || typeof result.reason !== "string" ||
           !result.reason.trim() || result.reason.length > 160 || !Array.isArray(result.checks) || result.checks.length > 3 ||
           !result.checks.every((c) => typeof c === "string" && c.length <= 120)) throw new ApiError(502, "ai_invalid_output");
       setReviews((r) => ({ ...r, advisory: { result, selection } }));
@@ -453,7 +454,7 @@ export function useDraftInference() {
       const control = models.forOperation(slot, slot === "second" ? firstModel : undefined);
       let selection = control.selection;
       if (!selection || !control.ready || slot === "second" && firstModel && sameModel(firstModel, selection))
-        return { problem: slot === "second" ? "Estimate B needs a different eligible vision model. GitHub requires an operator-enabled connection and a model available to this account. Leave B off to use just A."
+        return { problem: slot === "second" ? "Estimate B needs a different eligible vision model. Check models for Notebook Copilot or My Copilot, or leave B off to use just A."
           : `Choose an available vision model for ${stepNames[slot]}.` };
       if (selection.provider === "ollama") {
         const status = availability?.analyzePhoto;
@@ -576,7 +577,8 @@ export function useDraftInference() {
       const reply = await privateRequest<ProposeDiaryDraftEditResponse>(`/api/v1/drafts/${draft.draftId}/chat`, {
         method: "POST", body, signal, inference: selection,
       });
-      validateReply(draft, reply, signal);
+      validateReply(draft, reply, signal, selection);
+      const modelLabel = replyLabel(selection, reply);
       if (source && !activeProposal(source, draft)) throw new ApiError(422, "invalid_proposal_token");
       if (isProposal(reply)) {
         const context = contextFor(draft, validUntil, source);
@@ -584,14 +586,14 @@ export function useDraftInference() {
         setLookup(undefined);
         setChatQuestion(undefined);
         if (context.basis === "photo") settlePhoto("superseded");
-        addChatMessages({ speaker: "assistant", selection, proposed: true, text: editDescription(reply, context.before), snapshot: {
+        addChatMessages({ speaker: "assistant", modelLabel, proposed: true, text: editDescription(reply, context.before), snapshot: {
           source: "chat", title: "Proposed total", description: "Not applied.", document: reply.preview,
         } });
       } else if (reply.decision === "answer" && reply.answer) {
-        addChatMessages({ speaker: "assistant", selection, text: reply.answer.message });
+        addChatMessages({ speaker: "assistant", modelLabel, text: reply.answer.message });
       } else if (reply.question) {
         if (!source || activeProposal(source, draft)) setChatQuestion({ draftId: draft.draftId, reply, selection });
-        addChatMessages({ speaker: "assistant", selection, text: reply.question.message, question: reply.question });
+        addChatMessages({ speaker: "assistant", modelLabel, text: reply.question.message, question: reply.question });
       }
     } catch (error) {
       if (!signal.aborted && source && error instanceof ApiError && error.code === "invalid_proposal_token") {
@@ -693,7 +695,7 @@ export function inferenceGuidance(code: string) {
 
 function inferenceError(error: unknown, kind: RequestKind, selection: InferenceSelection) {
   if (error instanceof ApiError) {
-    if (selection.provider === "github-copilot" && copilotGuidance(error.code)) return copilotGuidance(error.code);
+    if (selection.provider === "github-copilot" && copilotGuidance(error.code, selection.source)) return copilotGuidance(error.code, selection.source);
     if ((kind === "photo" || kind === "second") && error.photoHint) return error.photoHint;
     if (kind === "chat" && error.status === 413) return "The note is too long. Send a shorter edit.";
     if (kind === "nutrition" && error.code === "invalid_nutrition_choice")

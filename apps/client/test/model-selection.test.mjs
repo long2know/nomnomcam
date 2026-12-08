@@ -8,6 +8,7 @@ import { connectToLocalServices } from "./e2e-helpers.mjs";
 import { syntheticCard } from "./intake-fixtures.mjs";
 
 const provider = "x-nomnomcam-inference-provider", model = "x-nomnomcam-inference-model", effort = "x-nomnomcam-reasoning-effort";
+const sourceHeader = "x-nomnomcam-copilot-source";
 const catalog = [
   { id: "fixture-vision-a", name: "Synthetic camera A", supportsVision: true, supportsCompletion: true, reasoningEfforts: ["low"] },
   { id: "fixture-vision-b", name: "Synthetic camera B", supportsVision: true, supportsCompletion: true, reasoningEfforts: ["high", "max"] },
@@ -37,7 +38,7 @@ async function editor(t, shareAccount = false) {
   page.setDefaultTimeout(8_000);
   const base = `${app.origin}${prefix}`, api = `${base}/api/v1`;
   const records = [], external = [], errors = [];
-  const fixture = { connection: "connected", failure: false };
+  const fixture = { connection: "connected", notebook: { available: true, billing: "organization" }, failure: false };
   page.on("pageerror", (e) => errors.push(e.message));
   const scope = /^https?:/;
   const handle = async (route) => {
@@ -45,11 +46,21 @@ async function editor(t, shareAccount = false) {
     if (url.origin !== app.origin) { external.push(url.origin); return route.abort(); }
     if (!req.url().startsWith(`${api}/`)) return route.continue();
     const path = url.pathname.slice(`${prefix}/api/v1`.length), headers = req.headers();
-    records.push({ path, method: req.method(), provider: headers[provider], model: headers[model], effort: headers[effort],
+    const source = headers[sourceHeader];
+    records.push({ path, method: req.method(), source, provider: headers[provider], model: headers[model], effort: headers[effort],
       expectedLocal: headers["x-nomnomcam-expected-local-model"] });
-    if (path === "/account/copilot") return fixture.connection === "actual" ? route.continue() :
-      route.fulfill({ json: { status: fixture.connection, canDisconnect: fixture.connection === "connected" } });
-    if (path === "/account/copilot/models") return route.fulfill({ json: { models: catalog } });
+    if (path === "/account/copilot" && req.method() === "GET" && fixture.connection !== "actual") {
+      const signed = await route.fetch();
+      if (!signed.ok()) return route.fulfill({ response: signed });
+      const { accountId } = await signed.json();
+      return route.fulfill({ response: signed, json: { accountId, notebook: fixture.notebook,
+        status: fixture.connection, canDisconnect: fixture.connection === "connected" } });
+    }
+    if (path === "/account/copilot/models") {
+      if (fixture.listHold?.source === source) await fixture.listHold.promise;
+      const models = catalog.map(m => source === "notebook" && m.id === "fixture-vision-a" ? { ...m, reasoningEfforts: ["medium"] } : m);
+      return route.fulfill({ json: { source: fixture.wrongEcho ? "personal" : source, models } }).catch(() => undefined);
+    }
     if (headers[provider]) {
       if (fixture.onHosted) await fixture.onHosted(path);
       if (fixture.hold) {
@@ -63,8 +74,15 @@ async function editor(t, shareAccount = false) {
       if (req.method() !== "POST" || !/^\/drafts\/[^/]+\/(?:analyze|chat|review-comparison)$/.test(path) &&
           !/^\/inference\/(?:menu-photo|recipe-photo|recipe-text|food-aliases)$/.test(path)) return route.abort();
       const local = { ...headers };
-      delete local[provider]; delete local[model]; delete local[effort];
-      return route.continue({ headers: local });
+      delete local[provider]; delete local[model]; delete local[effort]; delete local[sourceHeader];
+      // Let the browser send multipart bodies unchanged (Playwright's WebKit network events are not binary-safe).
+      // These actual Ollama responses correctly lack hosted provenance; only a fixture Chat generation reports it.
+      if (!path.endsWith("/chat")) return route.continue({ headers: local });
+      const response = await route.fetch({ headers: local, maxRedirects: 0 });
+      if (!response.ok() || fixture.omitProvenance) return route.fulfill({ response });
+      // Simulate only the provider metadata on an actual, server-authored and signed fixture response.
+      return route.fulfill({ response, json: { ...await response.json(), hosted: { source, model: headers[model],
+        ...(headers[effort] ? { reasoningEffort: headers[effort] } : {}) } } });
     }
     return route.continue();
   };
@@ -101,9 +119,9 @@ async function editor(t, shareAccount = false) {
     const disclosure = group(slot).getByRole("button").first();
     if (await disclosure.getAttribute("aria-pressed") !== "true") await disclosure.click();
   };
-  const hosted = async (slot, id) => {
+  const hosted = async (slot, id, source = "My Copilot") => {
     await open(slot);
-    await button("GitHub Copilot", group(slot)).click();
+    await button(source, group(slot)).click();
     await field(`${slot} GitHub model`).selectOption(id);
   };
   const consent = (yes = true) => page.getByRole("dialog").getByRole("button", { name: yes ? "Send once to GitHub" : "Cancel", exact: true }).click();
@@ -116,8 +134,9 @@ async function editor(t, shareAccount = false) {
   t.after(() => {
     assert.deepEqual(external, [], "no request left the named synthetic origin");
     assert.deepEqual(errors, []);
-    assert.ok(records.every((r) => !r.provider && !r.model && !r.effort ||
-      r.provider === "github-copilot" && catalog.some((m) => m.id === r.model) && r.method === "POST" &&
+    assert.ok(records.every((r) => r.path === "/account/copilot/models" ? ["personal", "notebook"].includes(r.source) && r.method === "GET" && !r.provider && !r.model && !r.effort && !r.expectedLocal :
+      !r.provider && !r.model && !r.effort && !r.source ||
+      ["personal", "notebook"].includes(r.source) && !r.expectedLocal && r.provider === "github-copilot" && catalog.some((m) => m.id === r.model) && r.method === "POST" &&
         /\/(?:analyze|chat|review-comparison|recipe-text|recipe-photo|menu-photo|food-aliases)$/.test(r.path)),
     "provider selection never leaks into private reads, Apply, Log or catalog operations");
   });
@@ -129,6 +148,95 @@ async function form(response) {
   const body = await new Response(request.postDataBuffer(), { headers: { "content-type": request.headers()["content-type"] } }).formData();
   return { form: body, bytes: Buffer.from(await body.get("image").arrayBuffer()) };
 }
+
+test("switching Copilot sources isolates model lists, payer consent and signed sessions", { timeout: 65_000 }, async (t) => {
+  const { page, main, button, field, group, fixture, records, posted, count, pick, open, consent, result, base } = await editor(t);
+  await pick();
+  await open("Photo");
+  const notebook = button("Notebook Copilot", group("Photo"));
+  const personal = button("My Copilot", group("Photo"));
+  const models = field("Photo GitHub model"), levels = field("Photo reasoning effort");
+  const attach = main.getByRole("img", { name: "Selected meal photo" });
+  const original = await attach.getAttribute("src");
+  let release;
+  fixture.listHold = { source: "notebook", promise: new Promise(done => { release = done; }) };
+  const held = page.waitForRequest(r => r.url().endsWith("/models") && r.headers()[sourceHeader] === "notebook");
+  await notebook.click();
+  await held;
+  await personal.click();
+  await models.selectOption("fixture-vision-a");
+  await levels.selectOption("low");
+  release();
+  fixture.listHold = undefined;
+  assert.equal(await levels.locator('option[value="medium"]').count(), 0, "a late notebook catalog cannot replace personal efforts");
+  await button("Analyze photo").click();
+  await page.getByRole("dialog").getByText(/one sanitized copy.*My Copilot · your plan · fixture-vision-a · low reasoning/).waitFor();
+  await consent(false);
+  assert.deepEqual(posted(), []);
+
+  fixture.wrongEcho = true;
+  await notebook.click();
+  await main.getByText(/Couldn’t verify models for Notebook Copilot/).waitFor();
+  assert.equal(await models.count(), 0, "a mismatched source echo must not unlock an overlapping model ID");
+  assert.ok(await button("Analyze photo").isDisabled());
+  fixture.wrongEcho = false;
+  fixture.connection = "disabled";
+  await button("Check GitHub models again", group("Photo")).click();
+  await models.waitFor();
+  assert.equal(await models.inputValue(), "", "an identical model ID is not a selection for another payer");
+  await models.selectOption("fixture-vision-a");
+  assert.equal(await levels.locator('option[value="low"]').count(), 0);
+  await levels.selectOption("medium");
+  await button("Analyze photo").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText(/Notebook Copilot · organization plan · fixture-vision-a · medium reasoning/).waitFor();
+  fixture.notebook = { available: true, billing: "operator_personal" };
+  await consent();
+  await main.getByText(/Check this connection’s models again before sending anything/).waitFor();
+  assert.equal(count("/analyze"), 0, "a changed payer cannot redeem consent even when the source ID is still notebook");
+  await button("Check GitHub models again", group("Photo")).click();
+  await models.selectOption("fixture-vision-a");
+  await levels.selectOption("medium");
+  await button("Analyze photo").click();
+  await dialog.getByText(/Notebook Copilot · notebook owner’s individual plan · fixture-vision-a · medium reasoning/).waitFor();
+  await consent(false);
+  assert.equal(count("/analyze"), 0);
+  assert.equal(await attach.getAttribute("src"), original);
+  const sent = result("/analyze");
+  await button("Analyze photo").click();
+  await consent();
+  const signed = await sent;
+  assert.ok((await signed.json()).proposalToken, "the loopback API authored a signed draft preview");
+  assert.deepEqual([...(await form(signed)).form.keys()].sort(), ["baseRevision", "image"]);
+  assert.deepEqual(posted().map(r => [r.provider, r.source, r.model, r.effort]), [["github-copilot", "notebook", "fixture-vision-a", "medium"]]);
+  await main.getByTestId("proposal-review").getByText(/No hosted generation reported · Requested: Notebook Copilot · notebook owner’s individual plan · fixture-vision-a/).waitFor();
+  await button("Back to chat").click();
+  await open("Chat");
+  await button("Notebook Copilot", group("Chat")).click();
+  await field("Chat GitHub model").selectOption("fixture-text");
+  fixture.omitProvenance = true;
+  await field("Meal message").fill("Recalculate nutrition.");
+  const calculated = result("/chat");
+  await button("Send").click();
+  await consent();
+  const deterministic = await (await calculated).json();
+  assert.equal(deterministic.decision, "answer");
+  assert.equal(deterministic.hosted, undefined);
+  await main.getByRole("log").getByText("Notebook answer · No hosted generation reported").waitFor();
+  fixture.omitProvenance = false;
+  await field("Meal message").fill("I ate only 120 g of the rice.");
+  await button("Send").click();
+  await dialog.getByText(/no photo, transcript or saved history.*Notebook Copilot · notebook owner’s individual plan · fixture-text/).waitFor();
+  await dialog.getByText(/Message: “I ate only 120 g of the rice\.”/).waitFor();
+  const other = await page.context().newPage();
+  await other.goto(`${base}/account`);
+  await other.getByRole("button", { name: "Sign out", exact: true }).click();
+  await dialog.waitFor({ state: "hidden" });
+  await other.close();
+  assert.equal(count("/chat"), 1, "signing out in another tab cannot commit an open consent");
+  assert.equal(records.some(r => r.method === "PATCH" || r.path.endsWith("/confirm")), false);
+  assert.equal(await main.getByTestId("proposal-review").count(), 0);
+});
 
 test("one reviewed workflow runs A then B then one signed advisory and hands only B to independently chosen Chat", { timeout: 65_000 }, async (t) => {
   const { page, main, button, field, fixture, records, posted, mode, pick, hosted, result, consent } = await editor(t);
@@ -149,7 +257,7 @@ test("one reviewed workflow runs A then B then one signed advisory and hands onl
   assert.equal(await addB.getAttribute("aria-pressed"), "false");
   await addB.click();
   await main.getByText(/Estimate B needs a different eligible vision model/).waitFor();
-  await hosted("Second opinion", "fixture-vision-b");
+  await hosted("Second opinion", "fixture-vision-b", "Notebook Copilot");
   await field("Second opinion reasoning effort").selectOption("max");
   const includeR = button("Include advisory on A and B");
   assert.equal(await includeR.getAttribute("aria-pressed"), "false");
@@ -162,9 +270,9 @@ test("one reviewed workflow runs A then B then one signed advisory and hands onl
   const run = button("Run these 3 steps", dialog);
   await dialog.getByText(/Up to 3 new model generations; 2 may use Copilot credits/).waitFor();
   await dialog.getByText("1. Estimate A · Local · Ollama · qwen3-vl:2b-instruct · reasoning off").waitFor();
-  await dialog.getByText("2. Estimate B · GitHub Copilot · fixture-vision-b · max reasoning").waitFor();
-  await dialog.getByText("3. Advisory · GitHub Copilot · fixture-vision-a · model default reasoning").waitFor();
-  await dialog.getByText(/Chat later: GitHub Copilot · fixture-text.*sends no message/).waitFor();
+  await dialog.getByText("2. Estimate B · Notebook Copilot · organization plan · fixture-vision-b · max reasoning").waitFor();
+  await dialog.getByText("3. Advisory · My Copilot · your plan · fixture-vision-a · model default reasoning").waitFor();
+  await dialog.getByText(/Chat later: My Copilot · your plan · fixture-text.*sends no message/).waitFor();
   await dialog.getByText(/Image \+ structured text.*both candidates; no chat or diary history/).waitFor();
   const allowB = button("Allow Estimate B to GitHub for this run", dialog);
   const allowR = button("Allow Advisory to GitHub for this run", dialog);
@@ -190,10 +298,10 @@ test("one reviewed workflow runs A then B then one signed advisory and hands onl
   assert.deepEqual(empty.document.items, []);
   assert.equal(empty.document.title, "Synthetic workflow supper");
   const path = `/drafts/${empty.draftId}`;
-  assert.deepEqual(posted().map(({ path, model, effort, expectedLocal }) => [path, model, effort, expectedLocal]), [
-    [`${path}/analyze`, undefined, undefined, "qwen3-vl:2b-instruct"],
-    [`${path}/analyze`, "fixture-vision-b", "max", undefined],
-    [`${path}/review-comparison`, "fixture-vision-a", undefined, undefined],
+  assert.deepEqual(posted().map(({ path, source, model, effort, expectedLocal }) => [path, source, model, effort, expectedLocal]), [
+    [`${path}/analyze`, undefined, undefined, undefined, "qwen3-vl:2b-instruct"],
+    [`${path}/analyze`, "notebook", "fixture-vision-b", "max", undefined],
+    [`${path}/review-comparison`, "personal", "fixture-vision-a", undefined, undefined],
   ]);
   const [a, b] = await Promise.all([first.json(), second.json()]);
   assert.notEqual(a.proposalToken, b.proposalToken);
@@ -235,6 +343,7 @@ test("one reviewed workflow runs A then B then one signed advisory and hands onl
   assert.deepEqual(edit.preview.items[0].portion, { quantity: 120, unit: "g" });
   assert.deepEqual(edit.preview.items.slice(1), b.preview.items.slice(1), "only B’s measured rice changed");
   assert.equal(posted().at(-1).model, "fixture-text");
+  assert.equal(posted().at(-1).source, "personal");
   assert.equal(records.some((r) => r.method === "PATCH" || r.path.endsWith("/confirm")), false);
   assert.deepEqual(await page.evaluate(async (url) => (await fetch(url)).json(), `${created.url()}/${empty.draftId}`), empty);
 });
@@ -375,8 +484,8 @@ test("one second photo, optional advisory and independently consented text chat 
   const extra = button("Get a second opinion");
   assert.ok(await extra.isDisabled(), "the original provider/model cannot be used twice");
   fixture.connection = "actual"; // The W5 stack is connector-disabled, not a real GitHub account.
-  await button("GitHub Copilot", group("Second opinion")).click();
-  await main.getByText(/GitHub Copilot isn’t enabled for this notebook/).waitFor();
+  await button("My Copilot", group("Second opinion")).click();
+  await main.getByText(/My Copilot isn’t enabled or configured/).waitFor();
   assert.equal(count("/models"), 0);
   fixture.connection = "connected";
   await button("Check GitHub models again", group("Second opinion")).click();
@@ -468,7 +577,7 @@ test("one second photo, optional advisory and independently consented text chat 
   await button("Use second opinion").click();
   await review.getByRole("heading", { name: "Rice plate" }).waitFor();
   await button("Use B in chat").press("Enter");
-  await main.getByText("Using estimate B · GitHub-hosted · fixture-vision-b · max reasoning · Not applied").waitFor();
+  await main.getByText("Using estimate B · No hosted generation reported · Requested: My Copilot · your plan · fixture-vision-b · max reasoning · Not applied").waitFor();
   const composer = field("Meal message"), send = button("Send");
   assert.ok(await composer.evaluate((e) => e === document.activeElement), "using B in Chat focuses the composer");
   await composer.fill("deliberate unsent note");
@@ -498,7 +607,7 @@ test("one second photo, optional advisory and independently consented text chat 
     sourceProposal: { document: second.document, proposalToken: second.proposalToken },
   }, "only the selected signed document and new correction go to the server, no prior turn or photo");
   assert.deepEqual(posted().map(({ model }) => model), [undefined, "fixture-vision-b", "fixture-vision-b", "fixture-vision-a", "fixture-vision-a", "fixture-text"]);
-  await review.getByText("GitHub-hosted · fixture-text").waitFor();
+  await review.getByText("My Copilot · your plan · fixture-text").waitFor();
   const applied = page.waitForResponse((r) => r.request().method() === "PATCH");
   await button("Apply to draft").click();
   const saved = await applied;
@@ -555,7 +664,7 @@ test("canceling an in-flight comparison and disconnecting never replace the phot
   await dialog.waitFor({ state: "hidden" });
   await other.close();
   assert.equal(await note.inputValue(), "A deliberate note that has not been sent");
-  await main.getByRole("button", { name: "Chat model · Local · Ollama" }).waitFor();
+  await main.getByRole("button", { name: "Chat model · My Copilot · Choose a model" }).waitFor();
   await button("Review original photo").click();
   const review = main.getByTestId("proposal-review");
   await review.getByText(/Out of date · Read-only/).waitFor();
@@ -609,7 +718,7 @@ test("menu and recipe inference require one confirmation while catalog and porti
   await ask.click(); await consent();
   assert.deepEqual((await alias).request().postDataJSON(), { query: "Synthetic public pork dumpling" });
   assert.equal((await local).request().headers()[provider], undefined);
-  await main.getByText("Local catalog · Search wording from GitHub-hosted · fixture-text", { exact: true }).waitFor();
+  await main.getByText("Local catalog · Search wording from My Copilot · your plan · fixture-text", { exact: true }).waitFor();
   assert.equal(count("/inference/food-aliases"), 1);
   assert.equal(await field("Menu dish name").inputValue(), "a private synthetic meal name", "Auto retains the original local search");
   await button("Read menu photo", menu).click();
@@ -619,7 +728,7 @@ test("menu and recipe inference require one confirmation while catalog and porti
   await button("Read menu photo", menu).click();
   await consent();
   assert.deepEqual([...(await form(await extracted)).form.keys()], ["image"]);
-  await menu.getByText("Menu reading · GitHub-hosted · fixture-vision-b").waitFor();
+  await menu.getByText("Menu reading · My Copilot · your plan · fixture-vision-b").waitFor();
 
   await button("Recipe").click();
   await button("Paste recipe text").click();
@@ -629,9 +738,10 @@ test("menu and recipe inference require one confirmation while catalog and porti
   const read = result("/inference/recipe-text");
   await button("Read recipe").click();
   await page.getByRole("dialog").getByText(/only the recipe text in the field; no photo or diary history/).waitFor();
+  await page.getByRole("dialog").getByText(/Recipe text: “Pantry supper\s+Zemara powder to taste”/).waitFor();
   await consent();
   assert.deepEqual((await read).request().postDataJSON(), { text });
-  await main.getByText("Recipe reading · GitHub-hosted · fixture-text").waitFor();
+  await main.getByText("Recipe reading · My Copilot · your plan · fixture-text").waitFor();
   await field("Portions made").fill("4");
   await field("Portions eaten").fill("1");
   const calculated = result("/recipes/review");
@@ -655,7 +765,7 @@ test("hosted photo comparison excludes duplicate models and retains the signed f
   assert.equal(count("/analyze"), 0, "canceling and replacing the photo needs fresh consent");
   const first = await (await analyze(true)).json();
   await button("Compare with another model").click();
-  await button("GitHub Copilot", group("Second opinion")).click();
+  await button("My Copilot", group("Second opinion")).click();
   const next = field("Second opinion GitHub model");
   assert.equal(await next.locator('option[value="fixture-vision-a"]').count(), 0);
   await next.selectOption("fixture-vision-b");
@@ -670,7 +780,7 @@ test("hosted photo comparison excludes duplicate models and retains the signed f
   await main.getByText(/Retry available after/).waitFor();
   await button("Close comparison").click();
   const review = main.getByTestId("proposal-review");
-  await review.getByText("GitHub-hosted · fixture-vision-a").waitFor();
+  await review.getByText(/No hosted generation reported · Requested: My Copilot · your plan · fixture-vision-a/).waitFor();
   await button("Compare with another model").click();
   await retry.click();
   await page.getByRole("dialog").getByText(/Last manual retry.*additional Copilot credits/).waitFor();

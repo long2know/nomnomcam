@@ -100,8 +100,10 @@ entry** and the guest sample do not require a model.
 ## Optional GitHub-hosted models and comparisons
 
 **Local · Ollama** is the default even when GitHub Copilot is connected in Account.
-Open **Photo model** or **Chat model**, then choose **GitHub Copilot** to check
-the current account’s connection and available models. Opening the editor or
+Open **Photo model** or **Chat model**, then choose **My Copilot** (your plan)
+or **Notebook Copilot** (the notebook owner’s individual seat or the paying
+organization) to check that connection’s available models. [Account setup](github-copilot-connection.md)
+explains the difference. Opening the editor or
 opening model settings does not fetch models. Only eligible models and their
 reported reasoning levels (including Max only if listed) are offered; **Model
 default** sends no effort override. Changing a model never runs it.
@@ -114,7 +116,7 @@ default** sends no effort override. Changing a model never runs it.
   estimate A. Pick a different model and choose **Get a second opinion** for
   estimate B on the *same* image and draft revision. A timeout, cancellation
   after sending, quota or temporary failure can offer **Retry estimate B** once.
-  Wait for any cooldown, then explicitly retry the same model and reasoning
+  Wait for any cooldown, then explicitly retry the same source, model and reasoning
   effort. A hosted retry needs fresh consent and may cost additional credits.
   It never reruns A or automatically chooses B. Compare foods by
   name, portions, counted/excluded foods, unknown nutrition, assumptions and
@@ -150,7 +152,7 @@ B, and optionally one advisory on A and B. B sees the same photo, not A's
 answer. The advisory uses the original photo and differing food estimates
 from the two signed results. Current results in this tab are reused.
 
-Choose **Review one-run plan** to see the ordered models, reasoning, inputs
+Choose **Review one-run plan** to see each step’s source, payer, model, reasoning, inputs
 and maximum new generations. Allow each GitHub step separately, then choose
 **Run these … steps** once. Nothing is sent just by choosing models or
 declining the plan. Approvals do not carry over. A new meal needs one empty,

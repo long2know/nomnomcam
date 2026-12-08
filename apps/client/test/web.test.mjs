@@ -41,6 +41,8 @@ test("the mounted Account shows the private GitHub approval, cancel, connect, an
   const csrf = "web-test-csrf-token";
   const humanCode = "TEST-CODE";
   const path = "/account/copilot";
+  const accountId = "11111111-2222-4333-8444-555555555555";
+  let notebook = { available: false, billing: null };
   let state = { status: "disabled", canDisconnect: false };
   let starts = 0;
   let polls = 0;
@@ -65,10 +67,11 @@ test("the mounted Account shows the private GitHub approval, cancel, connect, an
       assert.equal(request.postData(), null);
     }
     assert.equal(request.headers().authorization, undefined);
+    assert.ok(Object.keys(request.headers()).every(h => !h.startsWith("x-nomnomcam-")), "Account does not select a model or payer");
     if (endpoint === "/auth/session") {
       return route.fulfill({ json: { authenticated: true, available: true, csrfToken: csrf, timeZone: "Etc/UTC" } });
     }
-    if (endpoint === path && method === "GET") return route.fulfill({ json: state });
+    if (endpoint === path && method === "GET") return route.fulfill({ json: { ...state, accountId, notebook } });
     if (endpoint === `${path}/connect` && method === "POST") {
       starts++;
       state = {
@@ -94,52 +97,80 @@ test("the mounted Account shows the private GitHub approval, cancel, connect, an
   });
 
   await page.goto(`${origin}${prefix}/account`);
-  const connect = page.getByRole("button", { name: "Connect GitHub Copilot", exact: true });
-  await page.getByText("GitHub Copilot isn’t enabled for this notebook.", { exact: false }).waitFor();
+  const connect = page.getByRole("button", { name: "Connect my GitHub account", exact: true });
+  await page.getByText(/My Copilot isn’t enabled.*NOMNOMCAM_COPILOT_ENABLED=true.*NOMNOMCAM_COPILOT_CLIENT_ID.*recreates/).waitFor();
+  await page.getByText(/Notebook Copilot isn’t available to this account/).waitFor();
+  assert.equal(await page.getByText(accountId, { exact: true }).count(), 0);
+  await page.setViewportSize({ width: 320, height: 760 });
+  const setup = page.getByRole("button", { name: "Notebook operator setup" });
+  await setup.press("Enter");
+  assert.equal(await setup.getAttribute("aria-expanded"), "true");
+  await page.getByText(accountId, { exact: true }).waitFor();
+  assert.match(await page.getByRole("link", { name: "Notebook Copilot operator guide" }).getAttribute("href"), /github-copilot-connection\.md#set-up-notebook-copilot$/);
+  assert.match(await page.getByRole("link", { name: "Choose models in Add Meal" }).getAttribute("href"), /\/add-meal\?diary=1$/);
+  assert.ok(await page.getByRole("main").evaluate(e => e.scrollWidth <= 320), "public setup names and own ID fit at phone width");
   assert.equal(await connect.count(), 0);
 
   state = { status: "disabled", canDisconnect: false, reason: "configuration_missing" };
+  notebook = { available: true, billing: "operator_personal" };
   await page.reload();
-  await page.getByRole("alert").getByText(/NomNomCam__Copilot__ClientId.*public Client ID/).waitFor();
-  assert.equal(await page.getByText("GitHub Copilot isn’t enabled for this notebook.", { exact: false }).count(), 0);
+  await page.getByRole("alert").getByText(/NOMNOMCAM_COPILOT_CLIENT_ID.*public Client ID/).waitFor();
+  await page.getByText(/Notebook Copilot · notebook owner’s individual plan/).waitFor();
+  assert.equal(await page.getByText(/My Copilot isn’t enabled\./).count(), 0);
   assert.equal(await connect.count(), 0);
   assert.equal(starts, 0);
 
   state = { status: "not_connected", canDisconnect: false };
+  notebook = { available: true, billing: "organization" };
   await page.reload();
   await page.getByText(/local Ollama model.*no automatic cloud fallback/).waitFor();
   await page.getByText(/only the inputs listed for that action.*Copilot credits/).waitFor();
   await connect.click();
   await page.getByText(humanCode, { exact: true }).waitFor();
+  const organization = page.getByText(/Notebook Copilot · organization plan/);
+  await organization.waitFor();
   const link = page.getByRole("link", { name: "Open github.com/login/device" });
   assert.equal(await link.getAttribute("href"), "https://github.com/login/device");
   assert.equal(await link.getAttribute("target"), "_blank");
   assert.match(await link.getAttribute("rel"), /noreferrer/);
+  state.challenge.pollAfterSeconds = 1;
   await page.reload();
   await page.getByText(humanCode, { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Check GitHub approval" }).waitFor();
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  assert.equal(polls, 0, "opening Account with a pending challenge must not contact GitHub");
   assert.equal(starts, 1, "reloading the originating session must not issue another device code");
   await page.getByRole("button", { name: "Cancel GitHub approval" }).click();
   await connect.waitFor();
   assert.equal(await page.getByText(humanCode, { exact: true }).count(), 0);
   assert.equal(cancels, 1);
   assert.equal(polls, 0);
+  await organization.waitFor();
 
   await connect.click();
-  await page.getByText("GitHub authorization is connected.").waitFor();
+  await page.getByText("Your GitHub account is connected to My Copilot.").waitFor();
+  await organization.waitFor();
   assert.equal(await page.evaluate(() => window.testCopilotChanges), 1);
   assert.equal(await page.getByText(humanCode, { exact: true }).count(), 0);
   assert.equal(polls, 1);
-  await page.getByRole("button", { name: "Disconnect GitHub Copilot" }).click();
+  await page.getByRole("button", { name: "Disconnect My Copilot" }).click();
   await connect.waitFor();
+  await organization.waitFor();
   assert.equal(disconnects, 1);
   assert.equal(await page.evaluate(() => window.testCopilotChanges), 2);
   assert.match(await page.getByRole("link", { name: "GitHub’s revocation instructions" }).getAttribute("href"),
     /^https:\/\/docs\.github\.com\/.*\/reviewing-and-revoking-authorization-of-github-apps$/);
 
   state = { status: "reconnect_required", canDisconnect: true, reason: "connection_expired" };
+  notebook = { available: false, billing: null };
   await page.evaluate(() => window.dispatchEvent(new Event("nomnomcam:copilot-connection-changed")));
   await page.getByText("Your GitHub authorization expired. Connect again to continue.").waitFor();
-  await page.getByRole("button", { name: "Reconnect GitHub Copilot" }).waitFor();
+  await page.getByRole("button", { name: "Reconnect my GitHub account" }).waitFor();
+  await page.getByText(/Notebook Copilot isn’t available to this account/).waitFor();
+  state = { status: "connected", canDisconnect: true };
+  await page.reload();
+  await page.getByText(/Notebook Copilot isn’t available to this account/).waitFor();
+  await page.getByText("Your GitHub account is connected to My Copilot.").waitFor();
   assert.ok(!(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, location.href]))).includes(humanCode));
   assert.deepEqual(unexpected, []);
   assert.deepEqual(outside, []);

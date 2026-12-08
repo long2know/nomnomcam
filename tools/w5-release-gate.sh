@@ -104,6 +104,7 @@ for browser in chromium webkit; do
         'Add Meal name searches offer sourced alternatives and scale only explicitly selected label pieces'
       );;
       model-selection) scenarios=(
+        'switching Copilot sources isolates model lists, payer consent and signed sessions'
         'one reviewed workflow runs A then B then one signed advisory and hands only B to independently chosen Chat'
         'declining or replacing a workflow photo sends nothing and a local-only run never checks GitHub'
         'a reused A survives a denied workflow B without replay, fallback or advisory'

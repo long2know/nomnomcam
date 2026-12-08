@@ -1,6 +1,6 @@
 import type { PhotoAnswer } from "./draft-inference";
 import type { DiaryDraftV1 } from "./generated/types.gen";
-import type { InferenceSelection } from "./inference-selection";
+import { connectionLabel, type InferenceSelection } from "./inference-selection";
 import type { PhotoAttachment } from "./photo-picker";
 
 export const stepNames = { photo: "Estimate A", second: "Estimate B", reviewer: "Advisory" } as const;
@@ -14,5 +14,5 @@ export type AnalysisPlan = {
 
 export function planModel(selection: InferenceSelection) {
   return selection.provider === "ollama" ? `Local · Ollama · ${selection.model ?? "operator-configured model"} · reasoning off`
-    : `GitHub Copilot · ${selection.model} · ${selection.reasoningEffort ?? "model default"} reasoning`;
+    : `${connectionLabel(selection)} · ${selection.model} · ${selection.reasoningEffort ?? "model default"} reasoning`;
 }
