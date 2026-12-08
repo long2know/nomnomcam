@@ -96,6 +96,11 @@ require the session, same `Origin` and `X-CSRF-Token`.
 | `POST /drafts/{draftId}/chat` | JSON `{ baseRevision, message, context?, sourceProposal? }`. Message ≤600 characters; body ≤8 KiB without a source proposal and ≤256 KiB with one. See below. |
 | `POST /drafts/{draftId}/nutrition-review` | JSON `{ baseRevision, sourceProposal?, choices? }`, ≤256 KiB. Private, read-only calculation using the bundled food references; no model, photo, outside service or conversation history. |
 
+These are **still-only REST contracts**. The [web picker](photo-edit-w5.md#which-still-is-selected)
+can prepare a single still locally from supported phone/animation formats. Raw
+clients must do their own selection: appending a movie to a JPEG, or uploading
+an animated PNG/WebP directly, still returns `422 invalid_image`.
+
 For local Analyze or comparison review, `X-NomNomCam-Expected-Local-Model`
 can require the exact tag shown in the one-run plan. This **precondition**
 cannot route a request or select another profile. A mismatch returns `412
