@@ -51,8 +51,8 @@ test("menu photo reads only by request and fills one unlogged row with a chosen 
   await field("Meal name").fill("Synthetic menu lunch");
   await assertAppearance(page, "System", "light");
 
-  const chickpeas = await image(page, "Chickpeas", "Cooked with lemon and herbs.");
-  await field("Meal photo file").setInputFiles(chickpeas);
+  const menuPhoto = await image(page, "8 oz. Pad Thai with chicken", "Rice noodles, chicken and peanuts.");
+  await field("Meal photo file").setInputFiles(menuPhoto);
   await mealPreview.waitFor();
   const plateUrl = await mealPreview.getAttribute("src");
   await button("Food lookup", row).press("Enter");
@@ -71,7 +71,7 @@ test("menu photo reads only by request and fills one unlogged row with a chosen 
   assert.deepEqual(posts(), [], "opening it neither uploads nor creates a draft");
   const chooser = page.waitForEvent("filechooser");
   await button("Upload menu photo", group).press("Enter");
-  await (await chooser).setFiles(chickpeas);
+  await (await chooser).setFiles(menuPhoto);
   await menuPreview.waitFor();
   const attached = await menuPreview.getAttribute("src");
   assert.match(attached, /^blob:/);
@@ -86,13 +86,14 @@ test("menu photo reads only by request and fills one unlogged row with a chosen 
   assert.ok(await reply.request().headerValue("x-csrf-token"), "menu upload uses the private session and CSRF header");
   const { schemaVersion, item, foods } = await reply.json();
   assert.equal(schemaVersion, "menu-extraction.v1");
-  assert.deepEqual(item, { name: "Chickpeas", description: "Cooked with lemon and herbs." });
-  await group.getByText("Read from the menu: Chickpeas", { exact: true }).waitFor();
+  assert.deepEqual(item, { name: "Pad Thai with chicken", description: "Rice noodles, chicken and peanuts." });
+  await group.getByText("Read from the menu: Pad Thai with chicken", { exact: true }).waitFor();
   await group.getByText(item.description, { exact: true }).waitFor();
   await group.getByText(/reference foods, not the restaurant’s nutrition or serving size/).waitFor();
-  const reference = foods.find((food) => food.foodId === "fdc-173757");
-  assert.ok(reference, "menu lookup uses the existing cooked chickpea reference");
-  await group.getByText(`${reference.source.publisher} · ${reference.source.dataset} · ${reference.foodId} · Version ${reference.version}`,
+  const reference = foods.find((food) => food.foodId === "fdc-2708806");
+  assert.ok(reference, "menu lookup uses the FNDDS Pad Thai reference");
+  assert.equal(reference.version, 1);
+  await group.getByText(`${reference.source.publisher} · FoodData Central FNDDS 2021–2023 · fdc-2708806 · Version 1`,
     { exact: true }).waitFor();
   assert.equal(await menuPreview.getAttribute("src"), attached);
   assert.equal(await field("Quantity", row).count(), 0, "reading does not select a match or estimate its amount");
@@ -141,13 +142,15 @@ test("menu photo reads only by request and fills one unlogged row with a chosen 
   assert.equal(savedDocument.items[0].foodId, reference.foodId);
   assert.equal(savedDocument.items[0].foodVersion, reference.version);
   assert.deepEqual(savedDocument.items[0].portion, { quantity: 125, unit: "g" });
-  await page.waitForURL((value) => value.searchParams.has("draft"));
+  const { draftId } = await save.json();
+  await main.getByText("Draft saved. No meal has been logged by this draft.", { exact: true }).waitFor();
   const history = await context.request.get(`${base}/api/v1/meals`);
   assert.equal(history.status(), 200);
   assert.deepEqual((await history.json()).meals, []);
   assert.deepEqual(posts().map(({ path }) => path), [menuPath, menuPath, "/drafts"]);
-  await page.reload();
+  await page.goto(`${base}/add-meal?diary=1&draft=${draftId}`);
   await field("Meal name").waitFor();
+  assert.equal(await quantity.inputValue(), "125");
   assert.equal(await menuPreview.count(), 0);
   assert.deepEqual(await page.evaluate(async () => [
     localStorage.length, sessionStorage.length, (await indexedDB.databases()).length, (await caches.keys()).length,

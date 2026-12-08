@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "NomNomCam menu extraction v1",
-  "description": "Copy one readable printed dish name and its brief printed description. An empty pair means no single readable item; an empty description alone means none is printed.",
+  "description": "Copy one readable printed dish name and its brief printed description, omitting weights, serving sizes and nutrition claims. An empty pair means no single readable item; an empty description alone means none is printed.",
   "type": "object",
   "additionalProperties": false,
   "required": ["name", "description"],

@@ -63,7 +63,7 @@ const server = createServer(async (req, res) => {
       const jpeg = Buffer.from(images[0], "base64");
       assert.ok(jpeg[0] === 255 && jpeg[1] === 216 && jpeg.length > 200, "Menu lookup must sanitize the browser PNG to JPEG");
       return complete(mode === "menu-no-match" ? { name: "Moonlight special XJ04", description: "" } :
-        { name: "Chickpeas", description: "Cooked with lemon and herbs." });
+        { name: "8 oz. Pad Thai with chicken", description: "Rice noodles, chicken and peanuts." });
     }
     let output;
     if (images) {

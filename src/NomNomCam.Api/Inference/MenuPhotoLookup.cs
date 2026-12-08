@@ -10,6 +10,8 @@ internal sealed record MenuPhotoLookupV1(string SchemaVersion, MenuExtractionV1?
 
 internal static partial class InferenceEndpoints
 {
+    private const string MenuWeightUnit = "kg|grams?|g|ounces?|oz|pounds?|lbs?";
+
     private static Task<IResult> ReadMenuPhoto(HttpContext http, InferenceRuntime runtime, InferenceAdmission admission,
         InferenceLimits limits, ProposalContracts contracts) => DiaryEndpoints.Handle(http, async (owner, disconnected) =>
     {
@@ -49,8 +51,9 @@ internal static partial class InferenceEndpoints
         if (extracted is { Name: "", Description: "" })
             return new(version, null, []);
 
-        var (name, description) = extracted;
-        if (name.Length > 120 || description.Length > 240 || !name.EnumerateRunes().Any(Rune.IsLetter) ||
+        var (printedName, description) = extracted;
+        var name = LeadingMenuWeight().Replace(printedName, "", 1);
+        if (printedName.Length > 120 || description.Length > 240 || !name.EnumerateRunes().Any(Rune.IsLetter) ||
             !MenuText(name) || !MenuText(description))
             throw InferenceFailure.InvalidOutput(InferenceOutputStage.Semantic);
 
@@ -61,7 +64,12 @@ internal static partial class InferenceEndpoints
     private static bool MenuText(string text) => !text.Any(c => char.IsControl(c) || c is '<' or '>' or '\u2028' or '\u2029') &&
         !NumericClaim().IsMatch(text);
 
-    [GeneratedRegex(@"(?:\p{N}\s*(?:kcal|cal(?:ories)?|kJ|g|mg|kg|grams?|ounces?|oz|lbs?|ml|cups?|tbsp|tsp|portions?|servings?)\b|\b(?:calories|kcal|serves|servings?|portion(?: size)?)\s*[:=]?\s*\p{N})",
+    [GeneratedRegex(@"\A\p{Zs}*\p{Nd}+(?:[.,]\p{Nd}+)?\p{Zs}*(?:[-\u2010\u2011]\p{Zs}*)?(?:" + MenuWeightUnit + @")\.?\p{Zs}+",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex LeadingMenuWeight();
+
+    [GeneratedRegex(@"(?:\p{N}\s*(?:[-\u2010\u2011]\s*)?(?:kcal|cal(?:ories)?|kJ|mg|ml|cups?|tbsp|tsp|portions?|servings?|" + MenuWeightUnit +
+        @")\b|\b(?:calories|kcal|serves|servings?|portion(?: size)?)\s*[:=]?\s*\p{N})",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex NumericClaim();
 }

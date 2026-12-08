@@ -15,17 +15,18 @@ namespace NomNomCam.Api.Tests;
 public sealed class MenuPhotoApiTests(ITestOutputHelper output)
 {
     private const string Route = "/inference/menu-photo";
-    private const string Title = "Chickpeas";
-    private const string Description = "Cooked with lemon and herbs.";
+    private const string FoodName = "Pad Thai with chicken";
+    private const string PrintedTitle = "8 oz. " + FoodName;
+    private const string Description = "Rice noodles, chicken and peanuts.";
     private const string Model = "local-model:small";
     private const string Endpoint = "http://127.0.0.1:11434";
     private static readonly byte[] Metadata = "synthetic-tag"u8.ToArray();
 
     [Fact]
-    public async Task MenuReadsSanitizedImageAndReturnsCatalogReferencesWithoutDiaryWrites()
+    public async Task MenuReadsAnnotatedPhotoAndReturnsFnddsReferenceWithoutDiaryWrites()
     {
         var live = Environment.GetEnvironmentVariable("NOMNOMCAM_TEST_MENU_OLLAMA") == "1";
-        using var provider = new OllamaHttp(JsonSerializer.Serialize(new { name = Title, description = Description }));
+        using var provider = new OllamaHttp(JsonSerializer.Serialize(new { name = PrintedTitle, description = Description }));
         using var site = new IdentityTestSite();
         using var app = site.StartWith(live ? null : Services(provider), Config(live ? "qwen3.5:9b-q4_K_M" : Model));
         using var browser = IdentityTestSite.Browser(app);
@@ -39,15 +40,20 @@ public sealed class MenuPhotoApiTests(ITestOutputHelper output)
         Assert.Equal("menu-extraction.v1", reply.GetProperty("schemaVersion").GetString());
         var item = reply.GetProperty("item");
         Assert.Equal(new[] { "description", "name" }, item.EnumerateObject().Select(field => field.Name).Order());
-        Assert.Equal(Title, item.GetProperty("name").GetString(), ignoreCase: live);
+        Assert.Equal(FoodName, item.GetProperty("name").GetString(), ignoreCase: live);
         Assert.Equal(Description, item.GetProperty("description").GetString());
-        var typed = await JsonAsync(browser.SendAsync(HttpMethod.Get, "/foods?query=Chickpeas&limit=6"));
+        var typed = await JsonAsync(browser.SendAsync(HttpMethod.Get, $"/foods?query={Uri.EscapeDataString(FoodName)}&limit=6"));
         Assert.True(JsonElement.DeepEquals(typed.GetProperty("foods"), reply.GetProperty("foods")));
         var reference = Assert.Single(reply.GetProperty("foods").EnumerateArray(),
-            food => food.GetProperty("foodId").GetString() == "fdc-173757");
+            food => food.GetProperty("foodId").GetString() == "fdc-2708806");
+        Assert.Equal(FoodName, reference.GetProperty("name").GetString());
         Assert.Equal(1, reference.GetProperty("version").GetInt32());
-        Assert.Equal("FoodData Central SR Legacy", reference.GetProperty("source").GetProperty("dataset").GetString());
-        Assert.Equal(164000, reference.GetProperty("per100Grams").GetProperty("kcalMilli").GetInt32());
+        Assert.Equal("FoodData Central FNDDS 2021–2023", reference.GetProperty("source").GetProperty("dataset").GetString());
+        var nutrition = reference.GetProperty("per100Grams");
+        Assert.Equal(154000, nutrition.GetProperty("kcalMilli").GetInt32());
+        Assert.Equal(14400, nutrition.GetProperty("carbsMg").GetInt32());
+        Assert.Equal(8130, nutrition.GetProperty("proteinMg").GetInt32());
+        Assert.Equal(7500, nutrition.GetProperty("fatMg").GetInt32());
 
         using var command = database.CreateCommand();
         command.CommandText = "SELECT (SELECT count(*) FROM diary_drafts) + (SELECT count(*) FROM diary_meals)";
@@ -116,6 +122,8 @@ public sealed class MenuPhotoApiTests(ITestOutputHelper output)
     [Theory]
     [InlineData("""{"name":"Chickpeas","description":"synthetic-private","kcal":400,"portion":{"quantity":2,"unit":"cup"}}""")]
     [InlineData("""{"name":"Chickpeas","description":"synthetic-private, serves 2 and contains 400 kcal."}""")]
+    [InlineData("""{"name":"8 oz. Pad Thai with chicken","description":"synthetic-private, served as an 8-ounce portion."}""")]
+    [InlineData("""{"name":"8 oz. 400 kcal Pad Thai with chicken","description":"synthetic-private"}""")]
     [InlineData("""{"name":"Chickpeas","name":"synthetic-private","description":""}""")]
     [InlineData("""{"name":"","description":"synthetic-private"}""")]
     public async Task MenuRejectsUnsafeOrNoncanonicalModelRepliesWithRedactedProblem(string generated)
@@ -167,7 +175,7 @@ public sealed class MenuPhotoApiTests(ITestOutputHelper output)
         using var paint = new SKPaint { Color = SKColors.Black, IsAntialias = true };
         using var font = new SKFont(SKTypeface.Default, 108);
         canvas.Clear(SKColors.White);
-        canvas.DrawText(Title, 105, 179, SKTextAlign.Left, font, paint);
+        canvas.DrawText(PrintedTitle, 105, 179, SKTextAlign.Left, font, paint);
         font.Size = 61;
         canvas.DrawText(Description, 105, 275, SKTextAlign.Left, font, paint);
         canvas.Flush();
