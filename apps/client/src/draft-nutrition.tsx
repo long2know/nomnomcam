@@ -21,18 +21,18 @@ function NutrientFacts({ values, bounds, precision, summary = false }: {
   values: DisplayNutrition; bounds?: Bounds | null; precision: Precision; summary?: boolean;
 }) {
   const styles = useStyles();
+  const facts = nutrients.filter(({ key }) => values[key] !== null);
   return <View style={styles.grid}>
-    {nutrients.map(({ key, label, unit }) => {
-      const value = values[key];
-      if (value === null) return null;
-      const low = bounds?.low?.[key], high = bounds?.high?.[key];
-      return <View key={key} style={styles.fact} testID={`${summary ? "summary" : "food"}-${key}`}>
-        <Caption>{label}</Caption>
-        <Text style={[styles.value, summary && styles.summaryValue]}>{`${amount(value, unit, precision)} ${unit}`}</Text>
-        {low != null && high != null && low !== high &&
-          <Text style={styles.range}>{`${amount(low, unit, "rough")}–${amount(high, unit, "rough")} ${unit}`}</Text>}
-      </View>;
-    })}
+    {[facts.slice(0, 2), facts.slice(2)].filter((pair) => pair.length).map((pair) =>
+      <View key={pair[0].key} style={styles.pair}>{pair.map(({ key, label, unit }) => {
+        const low = bounds?.low?.[key], high = bounds?.high?.[key];
+        return <View key={key} style={styles.fact} testID={`${summary ? "summary" : "food"}-${key}`}>
+          <Caption>{label}</Caption>
+          <Text style={[styles.value, summary && styles.summaryValue]}>{`${amount(values[key]!, unit, precision)} ${unit}`}</Text>
+          {low != null && high != null && low !== high &&
+            <Text style={styles.range}>{`${amount(low, unit, "rough")}–${amount(high, unit, "rough")} ${unit}`}</Text>}
+        </View>;
+      })}</View>)}
   </View>;
 }
 
@@ -46,7 +46,7 @@ export function DraftRowNutrition({ row }: { row: DiaryItemV1 }) {
     : row.food ? `${row.food.source.publisher} · Catalog nutrition` : "Manual nutrition";
   return <View style={styles.copy}>
     <Kicker tone={ai ? "review" : undefined}>{source}</Kicker>
-    <NutrientFacts values={row.nutrition} bounds={row.nutritionEstimate}
+    <NutrientFacts values={row.nutrition} bounds={ai ? row.nutritionEstimate : undefined}
       precision={ai ? "rough" : row.origins.portion.kind === "estimated" ? "reference" : "exact"} />
     {known.length < nutrients.length && <Caption>Incomplete nutrition · Not in subtotal</Caption>}
   </View>;
@@ -85,7 +85,8 @@ const useStyles = createThemedStyles((color) => StyleSheet.create({
   },
   copy: { gap: space.xs, minWidth: 0 },
   grid: { flexDirection: "row", flexWrap: "wrap", columnGap: space.s, rowGap: space.xs },
-  fact: { flexGrow: 1, flexBasis: 74, minWidth: 0 },
+  pair: { flexDirection: "row", flexGrow: 1, flexBasis: 156, minWidth: 0, gap: space.s },
+  fact: { flex: 1, minWidth: 0 },
   value: { color: color.neutralForeground1, fontSize: 15, lineHeight: 20, fontWeight: "600", fontVariant: ["tabular-nums"] },
   summaryValue: { fontSize: 18, lineHeight: 24 },
   range: { color: color.neutralForeground2, fontSize: 13, lineHeight: 18, fontVariant: ["tabular-nums"] },

@@ -19,7 +19,7 @@ import type {
 import { EatenAtEditor, ManualItemEditor } from "./meal-editor";
 import { rejectedPhotoUpload } from "./meal-photo-requests";
 import { MenuIntake } from "./menu-intake";
-import { formatPortion, portionUnitLabel } from "./nutrition";
+import { formatPortion, hasAiNutrition, portionUnitLabel } from "./nutrition";
 import { KeepPhotoChoice, supportsPhoto } from "./photo-picker";
 import { RecipeIntake } from "./recipe-intake";
 import { RestaurantIntake, RestaurantMetadataFields } from "./restaurant-intake";
@@ -399,7 +399,8 @@ function ItemEditor({ item, index, disabled, saved, onChange, onRemove }: {
   return (
     <LedgerSection testID={`draft-item-${index + 1}`}>
       <Heading level={3}>{`Item ${index + 1}`}</Heading>
-      {estimate && <Caption>{saved.name} · From a suggestion</Caption>}
+      {estimate && <Caption>{saved.name} · {hasAiNutrition(saved)
+        ? "Saved AI estimate. Enter your own nutrition only to replace it." : "From a suggestion"}</Caption>}
       <ActionGroup>
         <Action variant="secondary" selected={item.mode === "manual"} onPress={() => update({ ...item, mode: "manual" })} disabled={disabled}>Manual</Action>
         <Action variant="secondary" selected={item.mode === "lookup"} onPress={() => update({ ...item, mode: "lookup" })} disabled={disabled}>Food lookup</Action>

@@ -833,6 +833,9 @@ test("meal chat answers from and revises an unapplied photo without writing", { 
   assert.equal(firstPhoto.preview.items[0].portion.quantity, 160);
   assert.deepEqual((await read(path)).document.items, []);
   await review.getByRole("heading", { name: "Rice plate" }).waitFor();
+  const firstTotals = review.getByTestId("projected-totals");
+  await firstTotals.getByRole("heading", { name: "Projected draft total" }).waitFor();
+  await assertFacts(firstTotals, "summary", ["208 kcal", "45.1 g", "4.3 g", "0.4 g"]);
   const photoUrl = await main.getByRole("img", { name: "Selected meal photo" }).getAttribute("src");
   await mode("offline");
   await chatToggle.click();
@@ -1104,7 +1107,7 @@ test("initial photo macros distinguish estimated and catalog nutrition from an u
   };
   await noOverflow(main);
   await visibleInFirstView(summary);
-  await visibleInFirstView(rough.getByRole("heading"));
+  await visibleInFirstView(rough.getByTestId("food-kcalMilli").getByText("200 kcal", { exact: true }));
   await assertReadable(next, "dark");
   await capture("320-dark");
   await page.setViewportSize({ width: 1440, height: 1000 });
