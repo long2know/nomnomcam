@@ -293,6 +293,142 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
   assert.deepEqual(errors, []);
 });
 
+test("private History searches and reuses a saved dish without logging until confirmation", {
+  skip: !runLive && "set W3_URL and W3_MAILPIT_URL for the local live services",
+  timeout: 100_000,
+}, async (t) => {
+  const { app, prefix, browser, getCode } = await connectToLocalServices(t);
+  const context = await browser.newContext({ viewport: { width: 320, height: 740 }, locale: "en-US" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10_000);
+  const main = page.getByRole("main");
+  const button = (name) => main.getByRole("button", { name, exact: true });
+  const field = (name) => main.getByLabel(name, { exact: true });
+  const heading = (name) => main.getByRole("heading", { name, level: 1, exact: true }).waitFor();
+  const api = (path, method, status) => apiResponse(page, app, prefix, path, method, status);
+  const requests = [];
+  page.on("request", (request) => requests.push(new URL(request.url()).pathname));
+
+  const root = `${app.origin}${prefix}`;
+  await page.goto(`${root}/account`);
+  const email = `${randomUUID()}@example.test`;
+  await field("Email address").fill(email);
+  await button("Request email code").click();
+  await field("Six-digit code").fill((await getCode(email)).code);
+  await button("Verify and sign in").click();
+  await main.getByRole("link", { name: "Open diary" }).waitFor();
+
+  const apiBase = `${root}/api/v1`;
+  const read = async (path) => {
+    const response = await context.request.get(`${apiBase}${path}`);
+    assert.equal(response.status(), 200);
+    return response.json();
+  };
+  const { csrfToken } = await read("/auth/session");
+  assert.ok(csrfToken);
+  const headers = { origin: app.origin, "x-csrf-token": csrfToken };
+  const zone = "Pacific/Kiritimati";
+  const zoneChange = await context.request.patch(`${apiBase}/account/preferences`, { headers, data: { timeZone: zone } });
+  assert.equal(zoneChange.status(), 200);
+  const confirm = async (draft) => {
+    const response = await context.request.post(`${apiBase}/drafts/${draft.draftId}/confirm`, {
+      headers: { ...headers, "idempotency-key": randomUUID() }, data: { expectedRevision: draft.revision },
+    });
+    assert.equal(response.status(), 200);
+    return response.json();
+  };
+  const seed = async (title, diaryDate, eatenAtUtc, name = "Garlic") => {
+    const response = await context.request.post(`${apiBase}/drafts`, { headers, data: {
+      title, diaryDate, eatenAtUtc, items: [{ name, included: true, portion: { quantity: 1, unit: "portion" },
+        manualPerUnit: { kcalMilli: 120_000, carbsMg: 18_000, proteinMg: 5_000, fatMg: 4_000 } }],
+    } });
+    assert.equal(response.status(), 201);
+    return confirm(await response.json());
+  };
+  const oldDay = "2026-01-01";
+  const recentDay = "2026-01-02";
+  const olderTitle = "Sésame Noodles";
+  const newerTitle = "Sesame, noodles!";
+  const older = await seed(olderTitle, oldDay, "2026-01-01T04:30:00Z");
+  const newer = await seed(newerTitle, recentDay, "2026-01-02T03:30:00Z");
+  await seed("Olive toast", recentDay, "2026-01-02T03:00:00Z", "Olives");
+
+  await page.goto(`${root}/history?diary=1&from=${oldDay}&to=${recentDay}`);
+  const search = field("Search saved dishes");
+  await main.getByRole("link", { name: "Olive toast" }).waitFor();
+  const terms = "NOODLES garlic";
+  await search.fill(terms);
+  await search.focus();
+  await assertVisibleFocus(search);
+  const searched = api(`/meals?from=${oldDay}&to=${recentDay}&query=NOODLES+garlic`, "GET", 200);
+  await page.keyboard.press("Enter");
+  assert.deepEqual((await (await searched).json()).meals.map(({ mealId }) => mealId), [newer.mealId, older.mealId]);
+  assert.equal(await main.getByRole("link", { name: "Olive toast" }).count(), 0);
+  assert.equal(new URL(page.url()).searchParams.has("query"), false);
+  await main.getByRole("link", { name: newerTitle, exact: true }).click();
+  await heading(newerTitle);
+  const similar = main.getByRole("list", { name: "Similar saved dishes" });
+  await similar.getByRole("link", { name: olderTitle, exact: true }).click();
+  await heading(olderTitle);
+  await main.getByRole("link", { name: "Back to history" }).click();
+  assert.equal(await search.inputValue(), terms);
+  assert.equal(await field("From date").inputValue(), oldDay);
+  assert.equal(await field("To date").inputValue(), recentDay);
+  await main.getByRole("link", { name: olderTitle, exact: true }).click();
+  await heading(olderTitle);
+
+  const correction = await context.request.post(`${apiBase}/meals/${older.mealId}/edit-draft`, {
+    headers, data: { expectedVersion: older.version },
+  });
+  assert.equal(correction.status(), 201);
+  assert.deepEqual(await confirm(await correction.json()), { mealId: older.mealId, version: 2 });
+  const source = await read(`/meals/${older.mealId}`);
+  const repeat = `/meals/${source.mealId}/repeat-draft`;
+  const conflict = api(repeat, "POST", 409);
+  await button("Use again").click();
+  assert.equal((await (await conflict).json()).code, "meal_version_conflict");
+  await main.getByRole("alert").getByText(/changed elsewhere/).waitFor();
+  await button("Reload meal").click();
+  await heading(olderTitle);
+  const originallyToday = await read("/diary");
+  assert.equal(originallyToday.mealCount, 0);
+
+  const opened = api(repeat, "POST", 201);
+  const atReuse = requests.length;
+  const useAgain = button("Use again");
+  await useAgain.focus();
+  await assertVisibleFocus(useAgain);
+  await page.keyboard.press("Enter");
+  const response = await opened;
+  assert.deepEqual(response.request().postDataJSON(), { expectedVersion: 2 });
+  const draft = await response.json();
+  assert.equal(draft.correction, null);
+  assert.equal(draft.document.entryTimeZone, zone);
+  assert.equal(draft.document.diaryDate, originallyToday.diaryDate);
+  assert.deepEqual(draft.document.totals, source.document.totals);
+  assert.notEqual(draft.document.items[0].id, source.document.items[0].id);
+  await heading("Add Meal");
+  assert.equal(await field("Eaten date").inputValue(), originallyToday.diaryDate);
+  await main.getByText("Draft saved. No meal has been logged by this draft.", { exact: true }).waitFor();
+  await field("Quantity").fill("0.5");
+  const saved = api(`/drafts/${draft.draftId}`, "PATCH", 200);
+  await button("Save unlogged draft").click();
+  const adjusted = await (await saved).json();
+  assert.equal(adjusted.document.totals.kcalMilli, 60_000);
+  assert.equal((await read("/diary")).mealCount, 0);
+  assert.deepEqual(await read(`/meals/${older.mealId}`), source);
+
+  const logged = api(`/drafts/${draft.draftId}/confirm`, "POST", 200);
+  await button("Log meal").click();
+  assert.notEqual((await (await logged).json()).mealId, source.mealId);
+  await heading(olderTitle);
+  const today = await read("/diary");
+  assert.equal(today.mealCount, 1);
+  assert.equal(today.totals.kcalMilli, 60_000);
+  assert.equal((await read(`/diary?date=${oldDay}`)).totals.kcalMilli, 120_000);
+  assert.deepEqual(requests.slice(atReuse).filter((path) => /\/(?:inference\/|analyze$|chat$|photo$)/.test(path)), []);
+});
+
 async function visual(page, engine, name) {
   if (process.env.W3_SCREENSHOTS !== "1" || process.env.CI) return;
   const directory = new URL(`../.cache/screenshots/${engine}/`, import.meta.url);

@@ -4,8 +4,9 @@ import { DateTimeField } from "../src/date-time-field";
 import { DiaryNotice } from "../src/diary";
 import { diaryError, historyPath, useDiaryAction, useDiaryRead } from "../src/diary-requests";
 import { diaryHref, historyRange, type HistoryRange } from "../src/diary-routes";
+import { Field } from "../src/fields";
 import type { ListDiaryMealsResponse } from "../src/generated/types.gen";
-import { DiaryReadNotice, MealSummaries, PrivateDiary } from "../src/private-diary";
+import { DiaryReadNotice, MealSummaries, PrivateDiary, useHistorySearch } from "../src/private-diary";
 import { useSession } from "../src/session";
 import { Action, ActionGroup, Heading, LedgerSection, Message, NotebookGrid, Page, accountHref } from "../src/ui";
 
@@ -33,15 +34,29 @@ export default function History() {
 
 function PrivateHistory({ range }: { range: HistoryRange }) {
   const router = useRouter();
+  const { query, setQuery } = useHistorySearch();
+  const [searchText, setSearchText] = useState(query);
   const [from, setFrom] = useState(range.from ?? "");
   const [to, setTo] = useState(range.to ?? "");
   const invalid = !!from && !!to && from > to;
   const reversed = !!range.from && !!range.to && range.from > range.to;
-  const read = useDiaryRead<ListDiaryMealsResponse>(reversed ? null : historyPath(range));
+  const path = historyPath({ ...range, query: query || undefined });
+  const read = useDiaryRead<ListDiaryMealsResponse>(reversed ? null : path);
+  const search = () => setQuery(searchText.trim());
   return (
     <Page title="History" eyebrow="Kitchen notebook" description="Browse only confirmed meals.">
       <NotebookGrid summary={(
         <LedgerSection>
+          <Heading level={2}>Saved dishes</Heading>
+          <Field label="Search saved dishes" hint="Try a dish, ingredient or restaurant. Search up to eight words."
+            value={searchText} onChangeText={setSearchText} maxLength={120} returnKeyType="search" onSubmitEditing={search} />
+          <ActionGroup>
+            <Action onPress={search}>Search</Action>
+            <Action variant="secondary" disabled={!searchText && !query} onPress={() => {
+              setSearchText("");
+              setQuery("");
+            }}>Clear search</Action>
+          </ActionGroup>
           <Heading level={2}>Date range</Heading>
           <DateTimeField kind="date" label="From date" value={from} onChange={setFrom} />
           <DateTimeField kind="date" label="To date" value={to} onChange={setTo} />
@@ -52,13 +67,13 @@ function PrivateHistory({ range }: { range: HistoryRange }) {
           </ActionGroup>
         </LedgerSection>
       )} detail={reversed ? <DiaryNotice kind="unavailable" detail="Choose a valid date range to view meals." /> :
-        read.value ? <HistoryEntries first={read.value} range={range} /> :
+        read.value ? <HistoryEntries key={path} first={read.value} range={range} query={query} /> :
           <DiaryReadNotice loading={read.loading} error={read.error} retry={read.reload} />} />
     </Page>
   );
 }
 
-function HistoryEntries({ first, range }: { first: ListDiaryMealsResponse; range: HistoryRange }) {
+function HistoryEntries({ first, range, query }: { first: ListDiaryMealsResponse; range: HistoryRange; query: string }) {
   const { privateRequest } = useSession();
   const { pending, failure, run } = useDiaryAction();
   const [page, setPage] = useState(first);
@@ -66,7 +81,7 @@ function HistoryEntries({ first, range }: { first: ListDiaryMealsResponse; range
     if (!page.nextCursor) return;
     const cursor = page.nextCursor;
     void run(async () => {
-      const next = await privateRequest<ListDiaryMealsResponse>(historyPath({ ...range, cursor }));
+      const next = await privateRequest<ListDiaryMealsResponse>(historyPath({ ...range, query: query || undefined, cursor }));
       setPage((previous) => ({
         meals: [...new Map([...previous.meals, ...next.meals].map((meal) => [meal.mealId, meal])).values()],
         nextCursor: next.nextCursor,
@@ -74,7 +89,8 @@ function HistoryEntries({ first, range }: { first: ListDiaryMealsResponse; range
     });
   };
 
-  if (!page.meals.length) return <DiaryNotice kind="empty" detail="No confirmed meals match these dates." />;
+  if (!page.meals.length) return <DiaryNotice kind="empty"
+    detail={query ? "No confirmed meals match this search and date range." : "No confirmed meals match these dates."} />;
   return (
     <MealSummaries meals={page.meals} range={range} groupByDate showMealPhotos>
       {failure ? <Message error>{diaryError(failure)}</Message> : null}

@@ -47,26 +47,17 @@ test("kept photos need explicit consent and remain private across sessions and c
   assert.deepEqual(await listMeals(context, api), [], "there is no persisted photo or meal before Log");
   await keep.check();
 
-  const first = Promise.withResolvers();
-  const release = Promise.withResolvers();
-  t.after(() => release.resolve());
   const confirms = `${api}/drafts/*/confirm`;
-  await page.route(confirms, async (route) => {
-    try {
-      const acknowledged = await route.fetch();
-      assert.equal(acknowledged.status(), 200, "the real app committed before the wait was stopped");
-      first.resolve({ request: route.request(), receipt: await acknowledged.json() });
-      await release.promise;
-    } catch (error) {
-      first.reject(error);
-    } finally {
-      await route.abort("connectionreset").catch(() => undefined);
-    }
-  }, { times: 1 });
+  const first = page.waitForResponse((response) =>
+    response.url().startsWith(`${api}/drafts/`) && response.url().endsWith("/confirm") && response.request().method() === "POST");
+  await page.evaluate(() => { window.testPausePhotoConfirm = true; });
   const draftCreated = response(page, "/drafts", "POST", 201);
   await button("Log meal").click();
   const { draftId, revision } = await (await draftCreated).json();
-  const { request, receipt } = await first.promise;
+  const acknowledged = await first;
+  assert.equal(acknowledged.status(), 200, "the real app committed before the wait was stopped");
+  const request = acknowledged.request();
+  const receipt = await page.evaluate(() => window.testHeldReceipt);
   assert.equal(receipt.version, 1);
   const photoConfirm = `/drafts/${draftId}/confirm`;
   const firstForm = await upload(page, request, 0);
@@ -74,15 +65,11 @@ test("kept photos need explicit consent and remain private across sessions and c
   assert.equal(firstForm.revision, String(revision));
   assert.equal(firstForm.image, digest(original));
   assert.ok(firstForm.key);
-  try {
-    await button("Stop waiting").click();
-    await button("Retry confirmation").waitFor();
-    assert.ok(await keep.isDisabled());
-    assert.equal(await button("Log without photo").count(), 0);
-    assert.equal(await selected.getAttribute("src"), selectedUrl, "cancelling the wait doesn’t discard the retry target");
-  } finally {
-    release.resolve();
-  }
+  await button("Stop waiting").click();
+  await button("Retry confirmation").waitFor();
+  assert.ok(await keep.isDisabled());
+  assert.equal(await button("Log without photo").count(), 0);
+  assert.equal(await selected.getAttribute("src"), selectedUrl, "cancelling the wait doesn’t discard the retry target");
 
   // Exercise an upload rejected by the proxy before the receipt lookup on retry.
   await page.route(confirms, (route) => route.fulfill({ status: 413 }), { times: 1 });
@@ -134,11 +121,19 @@ test("kept photos need explicit consent and remain private across sessions and c
 
   const updatedUrl = await saved.getAttribute("src");
   const thumb = main.getByRole("img", { name: `Meal photo: ${title}` });
+  const revealRow = () => main.getByRole("link", { name: title }).evaluate((row) => row.scrollIntoView({ block: "center" }));
   await main.getByRole("link", { name: "Back to history" }).click();
-  await main.getByRole("link", { name: title }).scrollIntoViewIfNeeded();
+  await revealRow();
   assert.equal(await thumb.getAttribute("loading"), "lazy");
   const thumbUrl = await assertImage(thumb, replacement);
   await assertReleased(page, updatedUrl);
+  await field("Search saved dishes").fill("synthetic tray");
+  const filtered = response(page, "/meals?query=synthetic+tray", "GET", 200);
+  await button("Search").click();
+  assert.equal((await (await filtered).json()).meals[0].hasPhoto, true);
+  await revealRow();
+  const filteredUrl = await assertImage(thumb, replacement);
+  await assertReleased(page, thumbUrl);
 
   // Email sign-in enforces one code per address per minute across browser contexts.
   await delay(Math.max(0, signedIn.requestedAt + 61_000 - Date.now()));
@@ -146,6 +141,14 @@ test("kept photos need explicit consent and remain private across sessions and c
   await signIn(second.page, address, signedIn.messageId);
   await second.page.goto(detail);
   await assertImage(second.main.getByRole("img", { name: "Saved meal photo" }), replacement);
+  const repeated = response(second.page, `/meals/${receipt.mealId}/repeat-draft`, "POST", 201);
+  await second.button("Use again").click();
+  await repeated;
+  await second.heading("Add Meal").waitFor();
+  assert.equal(await second.field("Keep photo with logged meal").count(), 0);
+  assert.equal(await second.main.getByRole("img", { name: "Selected meal photo" }).count(), 0);
+  await second.page.goBack();
+  const lastSavedUrl = await assertImage(second.main.getByRole("img", { name: "Saved meal photo" }), replacement);
   await second.button("Remove photo").click();
   const modal = second.page.getByRole("dialog");
   await modal.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -155,6 +158,7 @@ test("kept photos need explicit consent and remain private across sessions and c
   await modal.getByRole("button", { name: "Remove photo", exact: true }).click();
   await removed;
   await second.button("Attach photo").waitFor();
+  await assertReleased(second.page, lastSavedUrl);
   assert.equal(await second.main.getByRole("img", { name: "Saved meal photo" }).count(), 0);
   assert.equal((await second.context.request.get(`${api}${photoPath}`)).status(), 404);
   await second.main.getByRole("link", { name: "Back to history" }).click();
@@ -164,7 +168,7 @@ test("kept photos need explicit consent and remain private across sessions and c
   await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Account" }).click();
   await button("Sign out").click();
   await heading("Sign in with email").waitFor();
-  await assertReleased(page, thumbUrl);
+  await assertReleased(page, filteredUrl);
   await page.goto(detail);
   await main.getByText("Sign in to open your private diary.").waitFor();
   assert.equal(await saved.count(), 0);
@@ -244,6 +248,7 @@ async function fixture(t) {
       const fetch = window.fetch;
       window.testUploads = [];
       window.fetch = (input, options) => {
+        const send = fetch(input, options);
         const form = options?.body;
         if (form instanceof FormData) {
           const image = form.get("image");
@@ -252,8 +257,18 @@ async function fixture(t) {
             keys: [...form.keys()], revision: form.get("baseRevision"),
             image: Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join(""),
           })));
+          if (window.testPausePhotoConfirm && new URL(input).pathname.endsWith("/confirm")) {
+            window.testPausePhotoConfirm = false;
+            // Hold delivery to the editor without re-encoding a real browser upload.
+            const signal = options.signal;
+            window.testHeldReceipt = send.then((response) => response.json());
+            return window.testHeldReceipt.then(() => new Promise((_, reject) => {
+              if (signal.aborted) reject(signal.reason);
+              else signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+            }));
+          }
         }
-        return fetch(input, options);
+        return send;
       };
     });
     const main = page.getByRole("main");

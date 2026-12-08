@@ -23,6 +23,12 @@ starting a draft or asking for a photo. History groups entries by their stored
 diary date and shows the time in the recorded entry zone. Repeated local times
 require a choice.
 
+In private History, search confirmed meals by dish, included ingredient, or
+restaurant and combine that search with the date range. Search text stays in
+memory while browsing, not in the page URL or browser storage. A saved meal can
+link to similar confirmed dishes. **Use again** opens a new, editable draft for
+today without a photo or model request; check the portions before logging.
+
 Signed-in users can optionally [review a photo or an edit suggestion](../../docs/photo-edit-w5.md)
 in the same editor. The guest routes remain local, and Apply to draft never logs
 or changes a confirmed meal.
@@ -72,7 +78,9 @@ W3_URL=http://127.0.0.1:8920/nomnomcam W3_MAILPIT_URL=http://127.0.0.1:8025 npm 
 The test uses synthetic `example.test` addresses. It skips unless configured and
 requires both services to be reachable at `127.0.0.1`. It saves and reloads an
 unlogged draft, retries confirmation after a dropped response, then verifies
-history, rice correction, discard and removal against the actual API.
+history, rice correction, discard and removal against the actual API. It also
+searches for a saved dish, follows a similar-dish link, and verifies that using
+it again doesn't change today's totals until it is explicitly logged.
 
 Run `npm run typegen` to regenerate the checked-in TypeScript API types after
 editing `../../contracts/openapi.v1.json`.

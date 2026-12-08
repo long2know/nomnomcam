@@ -1433,7 +1433,11 @@ export type ListDiaryMealsData = {
          */
         to?: string;
         /**
-         * Opaque continuation returned by the prior page. Use the same date bounds; a diary-day cursor requires from=to=diaryDate.
+         * Up to eight distinct whole words across the confirmed title, included ingredient and catalog source names, and saved dish, restaurant and description when present. Punctuation separates words; matching ignores case, accents, and term order. Blank means no search.
+         */
+        query?: string;
+        /**
+         * Opaque continuation returned by the prior page. Keep the same date bounds and normalized search terms. A diary-day cursor requires from=to=diaryDate and no search.
          */
         cursor?: string;
         limit?: number;
@@ -1442,6 +1446,10 @@ export type ListDiaryMealsData = {
 };
 
 export type ListDiaryMealsErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
     /**
      * Typed request failure
      */
@@ -1723,6 +1731,47 @@ export type PutDiaryMealPhotoResponses = {
 
 export type PutDiaryMealPhotoResponse = PutDiaryMealPhotoResponses[keyof PutDiaryMealPhotoResponses];
 
+export type ListSimilarDiaryMealsData = {
+    body?: never;
+    path: {
+        mealId: string;
+    };
+    query?: never;
+    url: '/api/v1/meals/{mealId}/similar';
+};
+
+export type ListSimilarDiaryMealsErrors = {
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * not_found: unavailable or not owned by the current account
+     */
+    404: unknown;
+    /**
+     * diary_busy: bounded SQLite lock wait exhausted; retry confirmation with the same idempotency key
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type ListSimilarDiaryMealsError = ListSimilarDiaryMealsErrors[keyof ListSimilarDiaryMealsErrors];
+
+export type ListSimilarDiaryMealsResponses = {
+    /**
+     * Most recent likely repeats by stored date, instant, and meal ID
+     */
+    200: {
+        meals: Array<DiaryMealSummaryV1>;
+    };
+};
+
+export type ListSimilarDiaryMealsResponse = ListSimilarDiaryMealsResponses[keyof ListSimilarDiaryMealsResponses];
+
 export type OpenMealEditDraftData = {
     body: DiaryMealVersionV1;
     headers: {
@@ -1779,3 +1828,64 @@ export type OpenMealEditDraftResponses = {
 };
 
 export type OpenMealEditDraftResponse = OpenMealEditDraftResponses[keyof OpenMealEditDraftResponses];
+
+export type OpenMealRepeatDraftData = {
+    body: DiaryMealVersionV1;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path: {
+        mealId: string;
+    };
+    query?: never;
+    url: '/api/v1/meals/{mealId}/repeat-draft';
+};
+
+export type OpenMealRepeatDraftErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * not_found: unavailable or not owned by the current account
+     */
+    404: unknown;
+    /**
+     * draft_revision_conflict, meal_version_conflict, or idempotency_conflict
+     */
+    409: unknown;
+    /**
+     * diary_busy: bounded SQLite lock wait exhausted; retry confirmation with the same idempotency key
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type OpenMealRepeatDraftError = OpenMealRepeatDraftErrors[keyof OpenMealRepeatDraftErrors];
+
+export type OpenMealRepeatDraftResponses = {
+    /**
+     * Unconfirmed draft created; no intake has changed
+     */
+    201: DiaryDraftV1;
+};
+
+export type OpenMealRepeatDraftResponse = OpenMealRepeatDraftResponses[keyof OpenMealRepeatDraftResponses];

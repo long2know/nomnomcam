@@ -32,7 +32,7 @@ public sealed partial class DiaryIdentityApiTests
         using var bob = IdentityTestSite.Browser(app);
         using var guest = IdentityTestSite.Browser(app);
         Assert.False((await guest.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
-        foreach (var path in new[] { "/foods?query=rice", "/diary", "/meals" })
+        foreach (var path in new[] { "/foods?query=rice", "/diary", "/meals?query=beans" })
         {
             await ProblemAsync(guest.SendAsync(HttpMethod.Get, path), HttpStatusCode.Unauthorized, "authentication_required");
         }
@@ -71,9 +71,20 @@ public sealed partial class DiaryIdentityApiTests
         await ProblemAsync(bob.SendAsync(HttpMethod.Get, $"/meals/{mealId}"), HttpStatusCode.NotFound, "not_found");
         await ProblemAsync(bob.SendAsync(HttpMethod.Post, $"/meals/{mealId}/edit-draft", new { expectedVersion = 1 }),
             HttpStatusCode.NotFound, "not_found");
+        var repeatPath = $"/meals/{mealId}/repeat-draft";
+        var repeatBody = new { expectedVersion = 1 };
+        await ProblemAsync(bob.SendAsync(HttpMethod.Get, $"/meals/{mealId}/similar"), HttpStatusCode.NotFound, "not_found");
+        await ProblemAsync(bob.SendAsync(HttpMethod.Post, repeatPath, repeatBody), HttpStatusCode.NotFound, "not_found");
+        await ProblemAsync(alice.SendAsync(HttpMethod.Post, repeatPath, repeatBody,
+            request => request.Headers.Remove("X-CSRF-Token")), HttpStatusCode.Forbidden, "invalid_csrf");
+        await ProblemAsync(alice.SendAsync(HttpMethod.Post, repeatPath, repeatBody, request =>
+        {
+            request.Headers.Remove("Origin");
+            request.Headers.Add("Origin", "https://unrelated.test");
+        }), HttpStatusCode.Forbidden, "invalid_origin");
         await ProblemAsync(bob.SendAsync(HttpMethod.Delete, $"/meals/{mealId}?expectedVersion=1"),
             HttpStatusCode.NotFound, "not_found");
-        var bobsHistory = await JsonAsync(bob.SendAsync(HttpMethod.Get, "/meals?from=2026-12-04&to=2026-12-05"));
+        var bobsHistory = await JsonAsync(bob.SendAsync(HttpMethod.Get, "/meals?from=2026-12-04&to=2026-12-05&query=beans"));
         Assert.Empty(bobsHistory.GetProperty("meals").EnumerateArray());
         var owned = await JsonAsync(alice.SendAsync(HttpMethod.Get, $"/meals/{mealId}"));
         Assert.Equal("Synthetic lunch", Text(owned.GetProperty("document"), "title"));
@@ -83,6 +94,10 @@ public sealed partial class DiaryIdentityApiTests
 
         await JsonAsync(alice.SendAsync(HttpMethod.Patch, "/account/preferences", new { timeZone = "Asia/Tokyo" }));
         Assert.Equal("2026-12-05", Text(await JsonAsync(alice.SendAsync(HttpMethod.Get, "/diary")), "diaryDate"));
+        var repeat = await JsonAsync(alice.SendAsync(HttpMethod.Post, repeatPath, repeatBody), HttpStatusCode.Created);
+        Assert.Equal("Asia/Tokyo", Text(repeat.GetProperty("document"), "entryTimeZone"));
+        Assert.Equal("2026-12-05", Text(repeat.GetProperty("document"), "diaryDate"));
+        Assert.Equal(0L, (await JsonAsync(alice.SendAsync(HttpMethod.Get, "/diary"))).GetProperty("mealCount").GetInt64());
         var selected = await JsonAsync(alice.SendAsync(HttpMethod.Get, "/diary?date=2026-12-04"));
         Assert.Equal("Asia/Tokyo", Text(selected, "timeZone"));
         Assert.Equal(1L, selected.GetProperty("mealCount").GetInt64());
@@ -154,7 +169,10 @@ public sealed partial class DiaryIdentityApiTests
         await ProblemAsync(alice.SendAsync(HttpMethod.Get, "/diary"), HttpStatusCode.Unauthorized, "authentication_required");
         await ProblemAsync(alice.SendAsync(HttpMethod.Get, $"/meals/{aliceMeal}/photo"), HttpStatusCode.Unauthorized,
             "authentication_required");
+        await ProblemAsync(alice.SendAsync(HttpMethod.Get, "/meals?query=beans"), HttpStatusCode.Unauthorized, "authentication_required");
         Assert.False((await alice.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
+        await ProblemAsync(alice.SendAsync(HttpMethod.Post, $"/meals/{aliceMeal}/repeat-draft", new { expectedVersion = 1 }),
+            HttpStatusCode.Unauthorized, "authentication_required");
         await ProblemAsync(RequestConfirm(alice, aliceDraft, "same-key"), HttpStatusCode.Unauthorized, "authentication_required");
         Assert.Equal(bobMeal, Text(await JsonAsync(bob.SendAsync(HttpMethod.Get, $"/meals/{bobMeal}")), "mealId"));
         Assert.Equal(bobPhoto, await FetchPhotoAsync(bob, bobMeal));

@@ -550,15 +550,20 @@
     "/api/v1/meals": {
       "get": {
         "operationId": "listDiaryMeals",
-        "summary": "List owned meals in descending diary date, UTC instant, and meal ID order",
+        "summary": "Browse or search owned confirmed meals in descending diary date, UTC instant, and meal ID order",
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "in": "query", "name": "from", "description": "Inclusive earliest diary date.", "schema": { "type": "string", "format": "date" } },
           { "in": "query", "name": "to", "description": "Inclusive latest diary date.", "schema": { "type": "string", "format": "date" } },
           {
+            "in": "query", "name": "query",
+            "description": "Up to eight distinct whole words across the confirmed title, included ingredient and catalog source names, and saved dish, restaurant and description when present. Punctuation separates words; matching ignores case, accents, and term order. Blank means no search.",
+            "schema": { "type": "string", "maxLength": 120 }
+          },
+          {
             "in": "query", "name": "cursor",
-            "description": "Opaque continuation returned by the prior page. Use the same date bounds; a diary-day cursor requires from=to=diaryDate.",
-            "schema": { "type": "string", "minLength": 1, "maxLength": 128 }
+            "description": "Opaque continuation returned by the prior page. Keep the same date bounds and normalized search terms. A diary-day cursor requires from=to=diaryDate and no search.",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 192 }
           },
           { "$ref": "#/components/parameters/DiaryPageLimit" }
         ],
@@ -571,6 +576,7 @@
             },
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DiaryHistoryPageV1" } } }
           },
+          "400": { "$ref": "#/components/responses/ApiProblem" },
           "401": { "$ref": "#/components/responses/ApiProblem" },
           "default": { "$ref": "#/components/responses/ApiProblem" }
         }
@@ -692,6 +698,39 @@
         }
       }
     },
+    "/api/v1/meals/{mealId}/similar": {
+      "get": {
+        "operationId": "listSimilarDiaryMeals",
+        "summary": "Find up to five recent similar saved dishes in the owner's confirmed diary",
+        "description": "Based on saved dish identity and included ingredients, not photos or a guarantee of matching recipes or portions. Does not include the selected entry.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/MealId" }],
+        "responses": {
+          "200": {
+            "description": "Most recent likely repeats by stored date, instant, and meal ID",
+            "headers": {
+              "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["meals"],
+                  "properties": {
+                    "meals": { "type": "array", "maxItems": 5, "items": { "$ref": "#/components/schemas/DiaryMealSummaryV1" } }
+                  }
+                }
+              }
+            }
+          },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "404": { "$ref": "#/components/responses/DiaryNotFound" },
+          "503": { "$ref": "#/components/responses/DiaryBusy" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
     "/api/v1/meals/{mealId}/edit-draft": {
       "post": {
         "operationId": "openMealEditDraft",
@@ -708,6 +747,33 @@
         },
         "responses": {
           "201": { "$ref": "#/components/responses/DiaryDraftCreated" },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "403": { "$ref": "#/components/responses/ApiProblem" },
+          "404": { "$ref": "#/components/responses/DiaryNotFound" },
+          "409": { "$ref": "#/components/responses/DiaryConflict" },
+          "503": { "$ref": "#/components/responses/DiaryBusy" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
+    "/api/v1/meals/{mealId}/repeat-draft": {
+      "post": {
+        "operationId": "openMealRepeatDraft",
+        "summary": "Start a new unlogged draft from the expected confirmed meal version",
+        "description": "Uses the account's current date and time zone with fresh IDs and no correction target. Copies confirmed portions and nutrition, never a photo. Does not log intake or change the original meal.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/MealId" },
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DiaryMealVersionV1" } } }
+        },
+        "responses": {
+          "201": { "$ref": "#/components/responses/DiaryDraftCreated" },
+          "400": { "$ref": "#/components/responses/ApiProblem" },
           "401": { "$ref": "#/components/responses/ApiProblem" },
           "403": { "$ref": "#/components/responses/ApiProblem" },
           "404": { "$ref": "#/components/responses/DiaryNotFound" },

@@ -80,6 +80,7 @@ export function diaryError(error: unknown) {
       case "meal_version_conflict":
         return "This entry changed elsewhere. Reload the server version before making changes.";
       case "invalid_diary": return "The diary didn’t accept these details. Check the date, time and portions.";
+      case "invalid_search_query": return "Search with 1–8 different words, up to 120 characters.";
       case "diary_busy": return "The diary is busy. Wait a moment, then try again.";
       case "authentication_required": return "Sign in again to view your diary.";
       case "offline": return "The diary couldn’t be reached. Check your connection and try again.";

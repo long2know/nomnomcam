@@ -37,7 +37,7 @@ export function FieldLayout({ label, hint, error, children }: FieldLayoutProps) 
 
 type FieldProps = Pick<TextInputProps,
   "value" | "onChangeText" | "placeholder" | "inputMode" | "autoComplete" | "autoFocus" | "maxLength" | "editable" | "multiline" |
-  "enterKeyHint" | "submitBehavior" | "onSubmitEditing"> &
+  "enterKeyHint" | "submitBehavior" | "onSubmitEditing" | "returnKeyType"> &
   Omit<FieldLayoutProps, "children"> & { inputRef?: Ref<ComponentRef<typeof TextInput>> };
 
 export function Field({ label, hint, error, inputRef, autoComplete = "off", ...input }: FieldProps) {

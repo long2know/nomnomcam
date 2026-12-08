@@ -23,7 +23,9 @@ function SavedPhoto({ mealId, alt, thumbnail = false }: { mealId: string; alt: s
     let download: AbortController | undefined;
     let url: string | undefined;
     let observer: IntersectionObserver | undefined;
+    let active = false;
     const fetchPhoto = () => {
+      if (!active || download) return;
       observer?.disconnect();
       download = new AbortController();
       const { signal } = download;
@@ -37,6 +39,8 @@ function SavedPhoto({ mealId, alt, thumbnail = false }: { mealId: string; alt: s
       );
     };
     const start = () => {
+      if (active) return;
+      active = true;
       if (thumbnail && holder.current && typeof IntersectionObserver !== "undefined") {
         observer = new IntersectionObserver((entries) => {
           if (entries.some((entry) => entry.isIntersecting)) fetchPhoto();
@@ -45,8 +49,10 @@ function SavedPhoto({ mealId, alt, thumbnail = false }: { mealId: string; alt: s
       } else fetchPhoto();
     };
     const release = () => {
+      active = false;
       observer?.disconnect();
       download?.abort();
+      download = undefined;
       if (url) URL.revokeObjectURL(url);
       url = undefined;
       setResult(undefined);
@@ -64,7 +70,7 @@ function SavedPhoto({ mealId, alt, thumbnail = false }: { mealId: string; alt: s
 
   const url = result && "url" in result ? result.url : undefined;
   return (
-    <div ref={holder} style={thumbnail ? { alignSelf: "flex-start", minHeight: 64 } : undefined}>
+    <div ref={holder} style={thumbnail ? { alignSelf: "flex-start", width: 64, minHeight: 64 } : undefined}>
       {url ? <img src={url} alt={alt} loading={thumbnail ? "lazy" : undefined} decoding="async"
         onError={() => { URL.revokeObjectURL(url); setResult({ error: undefined }); }}
         style={{ display: "block", width: thumbnail ? 64 : "100%", height: thumbnail ? 64 : "auto", maxHeight: thumbnail ? 64 : 420,

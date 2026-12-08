@@ -1,6 +1,7 @@
 import { Slot, useGlobalSearchParams, usePathname } from "expo-router";
 import { AppearanceProvider } from "../src/appearance";
 import { isResourceId } from "../src/diary-routes";
+import { HistorySearchScope } from "../src/private-diary";
 import { SessionProvider, useSession } from "../src/session";
 import { SiteFrame } from "../src/ui";
 
@@ -19,5 +20,9 @@ function Notebook() {
   const signedIn = session.kind === "signedIn";
   const badge = signedIn && (path === "/account" || path.startsWith("/meal/") || diary === "1") && path !== "/sample"
     ? "Private notebook" : "Guest preview · Nothing is logged";
-  return <SiteFrame badge={badge} diary={signedIn}><Slot key={privateEpoch} /></SiteFrame>;
+  return (
+    <SiteFrame badge={badge} diary={signedIn}>
+      <HistorySearchScope key={privateEpoch}><Slot /></HistorySearchScope>
+    </SiteFrame>
+  );
 }

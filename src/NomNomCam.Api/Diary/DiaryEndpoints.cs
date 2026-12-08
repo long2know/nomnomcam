@@ -38,7 +38,9 @@ public static class DiaryEndpoints
         diary.MapGet("/meals/{mealId}/photo", GetMealPhoto);
         diary.MapPut("/meals/{mealId}/photo", PutMealPhoto);
         diary.MapDelete("/meals/{mealId}/photo", DeleteMealPhoto);
+        diary.MapGet("/meals/{mealId}/similar", GetSimilarMeals);
         diary.MapPost("/meals/{mealId}/edit-draft", OpenCorrection);
+        diary.MapPost("/meals/{mealId}/repeat-draft", OpenRepeat);
         diary.MapDelete("/meals/{mealId}", DeleteMeal);
         return diary;
     }
@@ -117,15 +119,16 @@ public static class DiaryEndpoints
 
     private static Task<IResult> GetHistory(HttpContext http, DiaryStore store) => Handle(http, async (owner, ct) =>
     {
-        OnlyQuery(http, "from", "to", "cursor", "limit");
+        OnlyQuery(http, "from", "to", "query", "cursor", "limit");
         var range = new DiaryDateRange(DateQuery(http, "from"), DateQuery(http, "to"));
         if (range.From > range.To)
         {
             throw new DiaryFailure(400, "invalid_request", "from must not be after to.");
         }
 
-        var cursor = HistoryPosition.Decode(Query(http, "cursor"), range);
-        return Results.Ok(await store.HistoryAsync(owner, range, cursor, Limit(http, 50), ct));
+        var query = SavedDishQuery.Parse(Query(http, "query"), owner);
+        var cursor = HistoryPosition.Decode(Query(http, "cursor"), range, query?.CursorScope);
+        return Results.Ok(await store.HistoryAsync(owner, range, query, cursor, Limit(http, 50), ct));
     });
 
     private static Task<IResult> GetMeal(HttpContext http, string mealId, DiaryStore store) => Handle(http,
@@ -182,12 +185,29 @@ public static class DiaryEndpoints
 
     private static DiaryFailure SlowPhotoUpload() => new(408, "photo_upload_timeout", "Sending or processing the photo took too long.");
 
+    private static Task<IResult> GetSimilarMeals(HttpContext http, string mealId, DiaryStore store) => Handle(http,
+        async (owner, ct) =>
+        {
+            OnlyQuery(http);
+            var meals = await store.SimilarAsync(owner, ResourceId(mealId), ct);
+            return Results.Ok(new { meals });
+        });
+
     private static Task<IResult> OpenCorrection(HttpContext http, string mealId, DiaryStore store) => Handle(http,
         async (owner, ct) =>
         {
             var input = await ReadBody<CorrectionInput>(http, ct);
             return CreatedDraft(http, await store.OpenCorrectionAsync(owner, ResourceId(mealId),
                 Positive(input.ExpectedVersion, "expectedVersion"), ct));
+        });
+
+    private static Task<IResult> OpenRepeat(HttpContext http, string mealId, DiaryStore store) => Handle(http,
+        async (owner, ct) =>
+        {
+            var (zoneId, zone) = AccountZone(http);
+            var input = await ReadBody<RepeatInput>(http, ct);
+            return CreatedDraft(http, await store.OpenRepeatAsync(owner, ResourceId(mealId),
+                Positive(input.ExpectedVersion, "expectedVersion"), zoneId, zone, ct));
         });
 
     private static Task<IResult> DeleteMeal(HttpContext http, string mealId, DiaryStore store) => Handle(http,
@@ -329,4 +349,5 @@ public static class DiaryEndpoints
     private sealed record UpdateDraftInput(int ExpectedRevision, DiaryDocumentInput Document, string? ProposalToken = null);
     private sealed record ConfirmDraftInput(int ExpectedRevision);
     private sealed record CorrectionInput(int ExpectedVersion);
+    private sealed record RepeatInput(int ExpectedVersion);
 }

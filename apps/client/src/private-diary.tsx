@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { formatStoredDiaryDate } from "./date-time";
 import { DiaryNotice, MealRow } from "./diary";
@@ -29,6 +29,19 @@ export function PrivateDiary({ title, children }: { title: string; children: (ti
       )}
     </Page>
   );
+}
+
+const HistorySearchContext = createContext<{ query: string; setQuery: (query: string) => void } | null>(null);
+
+export function HistorySearchScope({ children }: { children: ReactNode }) {
+  const [query, setQuery] = useState("");
+  return <HistorySearchContext.Provider value={{ query, setQuery }}>{children}</HistorySearchContext.Provider>;
+}
+
+export function useHistorySearch() {
+  const state = useContext(HistorySearchContext);
+  if (!state) throw new Error("Missing History search scope.");
+  return state;
 }
 
 export function DiaryReadNotice({ loading, error, retry }: { loading: boolean; error: unknown; retry: () => void }) {

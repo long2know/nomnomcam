@@ -91,6 +91,31 @@ internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
             return AddDraft(owner, meal.Document, new CorrectionTarget(meal.MealId, meal.Version));
         }, ct);
 
+    public Task<Draft> OpenRepeatAsync(string owner, string mealId, int expectedVersion, string zoneId, TimeZoneInfo zone,
+        CancellationToken ct) => WriteAsync(async () =>
+        {
+            var meal = await GetMealAsync(owner, mealId, ct);
+            if (meal.Version != expectedVersion)
+                throw DiaryFailure.VersionConflict();
+
+            var now = clock.GetUtcNow();
+            var groups = meal.Document.Items.Where(item => item.GroupId is not null).Select(item => item.GroupId!)
+                .Distinct(StringComparer.Ordinal).ToDictionary(id => id, _ => NewId(), StringComparer.Ordinal);
+            return AddDraft(owner, meal.Document with
+            {
+                EatenAtUtc = now,
+                EntryTimeZone = zoneId,
+                DiaryDate = DiaryCalendar.DateAt(now, zone),
+                Items = meal.Document.Items.Select(item => item with
+                {
+                    Id = NewId(),
+                    GroupId = item.GroupId is { } groupId ? groups[groupId] : null
+                }).ToArray(),
+                Assumptions = [],
+                Questions = []
+            });
+        }, ct);
+
     public Task<ConfirmationResult> ConfirmAsync(string owner, string draftId, int expectedRevision, string key,
         CancellationToken ct, byte[]? jpeg = null) =>
         WriteAsync(async () =>
@@ -229,8 +254,26 @@ internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
             return true;
         }, ct);
 
-    public Task<HistoryPage> HistoryAsync(string owner, DiaryDateRange range, HistoryPosition? after, int limit,
-        CancellationToken ct) => PageAsync(OwnedMeals(owner, range), range, after, limit, ct);
+    public Task<HistoryPage> HistoryAsync(string owner, DiaryDateRange range, SavedDishQuery? search,
+        HistoryPosition? after, int limit, CancellationToken ct) =>
+        PageAsync(OwnedMeals(owner, range, search is null ? null : SavedDishes.Search(db, search)),
+            range, after, limit, ct, search?.CursorScope);
+
+    public async Task<IReadOnlyList<MealSummary>> SimilarAsync(string owner, string mealId, CancellationToken ct)
+    {
+        // The reference and candidates must be the same view of the confirmed diary.
+        await db.Database.OpenConnectionAsync(ct);
+        var connection = (SqliteConnection)db.Database.GetDbConnection();
+        await using var read = connection.BeginTransaction(deferred: true);
+        await using var transaction = await db.Database.UseTransactionAsync(read, ct);
+        var snapshot = await OwnedMeals(owner, default).Where(meal => meal.Id == mealId)
+            .Select(meal => meal.DocumentJson).SingleOrDefaultAsync(ct) ?? throw DiaryFailure.NotFound();
+        if (SavedDishes.RepeatKey(snapshot) is not { } key)
+            return [];
+
+        var matches = OwnedMeals(owner, default, SavedDishes.Similar(db, key)).Where(meal => meal.Id != mealId);
+        return (await PageAsync(matches, default, null, 5, ct)).Meals;
+    }
 
     public async Task<DiaryDay> DayAsync(string owner, DateOnly? selectedDate, string zoneId, TimeZoneInfo zone, int limit,
         CancellationToken ct)
@@ -265,9 +308,9 @@ internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
         return result;
     }
 
-    private IQueryable<MealRow> OwnedMeals(string owner, DiaryDateRange range)
+    private IQueryable<MealRow> OwnedMeals(string owner, DiaryDateRange range, IQueryable<MealRow>? meals = null)
     {
-        var query = db.Meals.AsNoTracking().Where(meal => meal.OwnerId == owner);
+        var query = (meals ?? db.Meals).AsNoTracking().Where(meal => meal.OwnerId == owner);
         if (range.From is { } from)
         {
             query = query.Where(meal => meal.DiaryDate >= from);
@@ -280,7 +323,7 @@ internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
     }
 
     private async Task<HistoryPage> PageAsync(IQueryable<MealRow> query, DiaryDateRange range,
-        HistoryPosition? after, int limit, CancellationToken ct)
+        HistoryPosition? after, int limit, CancellationToken ct, string? searchScope = null)
     {
         if (after is { } position)
         {
@@ -299,7 +342,7 @@ internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
         if (meals.Count > limit)
         {
             meals.RemoveAt(limit);
-            cursor = HistoryPosition.Encode(range, meals[^1]);
+            cursor = HistoryPosition.Encode(range, meals[^1], searchScope);
         }
 
         return new HistoryPage(meals, cursor);

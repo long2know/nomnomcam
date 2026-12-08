@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Data.Sqlite;
@@ -68,12 +69,13 @@ public sealed partial class DiaryIdentityApiTests
         site.Clock.Advance(TimeSpan.FromMinutes(1));
         using var nextDevice = IdentityTestSite.Browser(app);
         await SignInAsync(nextDevice, site.Mail, Alice);
-        var firstPage = await JsonAsync(nextDevice.SendAsync(HttpMethod.Get, "/meals?limit=1"));
+        const string search = "/meals?query=synthetic%20beans&limit=1";
+        var firstPage = await JsonAsync(nextDevice.SendAsync(HttpMethod.Get, search));
         var plainSummary = Assert.Single(firstPage.GetProperty("meals").EnumerateArray());
         Assert.Equal(repeatedMealId, Text(plainSummary, "mealId"));
         Assert.False(plainSummary.GetProperty("hasPhoto").GetBoolean());
         var secondPage = await JsonAsync(nextDevice.SendAsync(HttpMethod.Get,
-            $"/meals?limit=1&cursor={Uri.EscapeDataString(Text(firstPage, "nextCursor"))}"));
+            $"{search}&cursor={Uri.EscapeDataString(Text(firstPage, "nextCursor"))}"));
         var keptSummary = Assert.Single(secondPage.GetProperty("meals").EnumerateArray());
         Assert.Equal(mealId, Text(keptSummary, "mealId"));
         Assert.True(keptSummary.GetProperty("hasPhoto").GetBoolean());
@@ -85,6 +87,14 @@ public sealed partial class DiaryIdentityApiTests
         Assert.Equal(stored, await FetchPhotoAsync(nextDevice, mealId));
         await ProblemAsync(nextDevice.SendAsync(HttpMethod.Get, PhotoPath(repeatedMealId)),
             HttpStatusCode.NotFound, "not_found");
+        using var repeat = await nextDevice.SendAsync(HttpMethod.Post, $"/meals/{mealId}/repeat-draft", new { expectedVersion = 1 });
+        Assert.Equal(HttpStatusCode.Created, repeat.StatusCode);
+        var copyDraft = Text(await repeat.Content.ReadFromJsonAsync<JsonElement>(), "draftId");
+        var copiedMealId = Text(await ConfirmAsync(nextDevice, copyDraft, "use-again"), "mealId");
+        Assert.False((await JsonAsync(nextDevice.SendAsync(HttpMethod.Get, $"/meals/{copiedMealId}")))
+            .GetProperty("hasPhoto").GetBoolean());
+        await ProblemAsync(nextDevice.SendAsync(HttpMethod.Get, PhotoPath(copiedMealId)), HttpStatusCode.NotFound, "not_found");
+        Assert.Equal(stored, await FetchPhotoAsync(nextDevice, mealId));
 
         using var removed = await nextDevice.SendAsync(HttpMethod.Delete, PhotoPath(mealId));
         Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);

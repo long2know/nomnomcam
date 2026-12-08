@@ -15,12 +15,14 @@ with `npm --prefix apps/client run typegen`.
 | `DELETE /drafts/{draftId}` | `?expectedRevision=N` | `204` |
 | `POST /drafts/{draftId}/confirm` | JSON `{ expectedRevision }` or multipart `baseRevision` + `image`; `Idempotency-Key` header | `200 { mealId, version }`, including on a replay |
 | `GET /diary` | Optional `date` (`YYYY-MM-DD`, defaults to today in the account's zone), `limit` (1–50, default 20) | `200 { diaryDate, timeZone, mealCount, totals, meals: MealSummary[], nextCursor }` |
-| `GET /meals` | Optional inclusive `from` and `to` (`YYYY-MM-DD`), `cursor`, `limit` (1–50, default 20) | `200 { meals: MealSummary[], nextCursor }` |
+| `GET /meals` | Optional inclusive `from` and `to` (`YYYY-MM-DD`), `query`, `cursor`, `limit` (1–50, default 20) | `200 { meals: MealSummary[], nextCursor }` |
 | `GET /meals/{mealId}` | — | `200 Meal` |
 | `GET /meals/{mealId}/photo` | — | `200 image/jpeg`, `404` if no owned photo |
 | `PUT /meals/{mealId}/photo` | Multipart `image` only | `204`, attaches or replaces |
-| `DELETE /meals/{mealId}/photo` | — | `204`, removes photo only; `404` if no owned photo |
+| `DELETE /meals/{mealId}/photo` | — | `204`, removes photo only; `404` if no owned meal |
+| `GET /meals/{mealId}/similar` | — | `200 { meals: MealSummary[] }` (up to five, not including the selected meal) |
 | `POST /meals/{mealId}/edit-draft` | `{ expectedVersion }` | `201 Draft`, mounted draft URL in `Location` |
+| `POST /meals/{mealId}/repeat-draft` | `{ expectedVersion }` | `201 Draft`, mounted draft URL in `Location` |
 | `DELETE /meals/{mealId}` | `?expectedVersion=N` | `204` |
 
 `Draft = { draftId, revision, expiresAtUtc, correction, document }` where
@@ -106,6 +108,34 @@ catalog weight or manual quantity before summing. Source records are copied
 into snapshots; do not edit an already published food version. The W0
 illustrative rice fixture remains unchanged and is independent of the USDA data.
 
+### Saved dishes and reuse
+
+History search matches all supplied whole words across the confirmed meal
+title, included item names, and the included catalog items' publisher,
+dataset, and restaurant when present. Optional saved `metadata.dishName`,
+`metadata.restaurantName`, and `metadata.description` are also searched; older
+snapshots can omit `metadata`. For example, `lemon chickpeas` can find
+`Lémon Bowl` with an included `Chickpeas` item. Punctuation separates words;
+matching ignores case, accents, repeated words, and term order. The query accepts
+up to 120 characters and eight distinct words; blank means no search. IDs,
+source URLs, excluded ingredients, draft notes, and unconfirmed meals are
+not searchable. Avoid retaining query strings in any reverse-proxy access logs.
+
+Similar saved dishes come only from the same confirmed diary. Matching uses a
+specific restaurant listing, a saved restaurant and dish name, a single
+catalog food identity, or a specific title and the same included ingredient
+identities. Generic titles such as “Meal from photo” do not match without an
+explicit dish name. Different restaurant listings are kept separate. Results are
+suggestions, not evidence that portions or recipes are identical.
+
+**Use again** requires the latest meal version; reload a stale entry before
+retrying. It copies the confirmed portions, nutrition, included choices,
+catalog snapshots and any saved dish metadata into a separate draft with new
+IDs. The new draft uses the current instant and the account's current time
+zone. It has no correction target, photo, or prior inference notes and does
+not call a model. Only explicit confirmation logs it as a new meal. Neither
+editing the draft nor confirming it alters the source meal.
+
 ### Confirm, errors and paging
 
 Use one idempotency key per intended `(draftId, expectedRevision)`; keys have
@@ -130,7 +160,7 @@ leaves any existing photo alone when confirming a correction.
 
 Module errors are `application/problem+json` with `{ type, title, status, code,
 requestId, detail? }`. Malformed input is `400` (`invalid_request`,
-`invalid_idempotency_key`, `invalid_cursor` as applicable); invalid diary
+`invalid_idempotency_key`, `invalid_search_query`, `invalid_cursor` as applicable); invalid diary
 content is `422 invalid_diary`. Ordinary diary write bodies require a JSON content type
 (`415 unsupported_media_type`) and are capped at 256 KiB (`413 request_too_large`).
 A missing, discarded, expired or unowned
@@ -142,7 +172,8 @@ with the same key.
 
 History sorts by stored diary date, UTC instant, then meal ID, descending.
 The `from` and `to` bounds are inclusive; pass both as the same date for one day.
-Pass `nextCursor` unchanged with the same bounds; null means the end.
+Pass `nextCursor` unchanged with the same bounds and normalized search terms;
+null means the end. Date-only cursors still work without search.
 The diary response includes totals/count for the chosen day, not just the page.
 Use its `nextCursor` with `/meals?from=<diaryDate>&to=<diaryDate>` for the
 remaining summaries. Newer inserts don't shift the continuation; a correction
@@ -179,7 +210,10 @@ keys enabled per diary connection and a five-second maximum SQLite timeout.
 The diary migration references but never creates W1's `accounts` table. All
 private rows cascade on account deletion. Non-deferred write transactions
 serialize revision/receipt reads and updates with SQLite's single writer;
-reads use WAL, with a deferred snapshot for a diary day's aggregate and page.
+reads use WAL, with a deferred snapshot for a diary day's aggregate and page
+or a similar-dish reference and its matches. Text search and similar-dish
+queries use the owner/date index and filter snapshots before returning a
+limited page; no search table or migration is needed.
 The indexed live meal row holds the current confirmed snapshot and totals.
 One optional JPEG lives in `diary_meal_photos`, tied to the meal by a composite
 owner/meal foreign key. Deleting a meal removes its snapshot, photo and open
