@@ -4,8 +4,8 @@ NomNomCam continues to sign users in with email codes. Connecting GitHub in
 **Account** gives the notebook a separate authorization owned by that
 NomNomCam account. Connecting alone does not send diary inputs or activate hosted
 inference. Users must explicitly choose GitHub Copilot and approve the hosted
-request; GitHub processing and the user's Copilot billing or usage limits
-apply. The [local Ollama profile](inference-w4.md) retains its existing
+request. GitHub processes only the inputs listed for that action, which can use
+Copilot credits or count toward plan usage limits. The [local Ollama profile](inference-w4.md) retains its existing
 `NomNomCam:AI:CloudAllowed=false` setting and never falls back to GitHub.
 
 ## Operator setup

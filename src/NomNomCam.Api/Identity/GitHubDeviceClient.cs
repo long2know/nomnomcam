@@ -123,7 +123,7 @@ internal sealed class GitHubDeviceClient(IHttpClientFactory factory, TimeProvide
                     (int)Math.Clamp(Math.Ceiling(retry.TotalSeconds), 0, MaxDeviceSeconds));
             }
 
-            if (response.Content.Headers.ContentType?.MediaType != "application/json")
+            if (!string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))
                 return (null, GitHubGrantState.InvalidResponse, 0);
             using var body = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct),
                 new JsonDocumentOptions { MaxDepth = 8 });

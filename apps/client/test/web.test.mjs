@@ -25,9 +25,17 @@ test("build base normalizes a path and rejects non-path inputs", () => {
 test("the mounted Account shows the private GitHub approval, cancel, connect, and disconnect states", {
   timeout: 60_000,
 }, async (t) => {
-  const { baseUrl } = JSON.parse(await readFile(join(dist, "build-base.json"), "utf8"));
+  const target = process.env.W0_URL ? new URL(process.env.W0_URL) : undefined;
+  const baseUrl = resolveBaseUrl(target?.pathname ?? process.env.BASE_URL);
   const prefix = baseUrl === "/" ? "" : baseUrl;
-  const origin = await serveExport(t, prefix);
+  if (target) {
+    assert.ok(["http:", "https:"].includes(target.protocol) && !target.search && !target.hash);
+    if (process.env.BASE_URL !== undefined)
+      assert.equal(baseUrl, resolveBaseUrl(process.env.BASE_URL), "W0_URL must match BASE_URL");
+  } else {
+    assert.deepEqual(JSON.parse(await readFile(join(dist, "build-base.json"), "utf8")), { baseUrl });
+  }
+  const origin = target?.origin ?? await serveExport(t, prefix);
   const browser = await launchTestBrowser(t, process.env.W0_BROWSER ?? process.env.CHROMIUM_PATH);
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const csrf = "web-test-csrf-token";
@@ -92,13 +100,17 @@ test("the mounted Account shows the private GitHub approval, cancel, connect, an
 
   state = { status: "not_connected", canDisconnect: false };
   await page.reload();
-  await page.getByText(/There is no automatic cloud fallback/).first().waitFor();
+  await page.getByText(/local Ollama model.*no automatic cloud fallback/).waitFor();
+  await page.getByText(/only the inputs listed for that action.*Copilot credits/).waitFor();
   await connect.click();
   await page.getByText(humanCode, { exact: true }).waitFor();
   const link = page.getByRole("link", { name: "Open github.com/login/device" });
   assert.equal(await link.getAttribute("href"), "https://github.com/login/device");
   assert.equal(await link.getAttribute("target"), "_blank");
   assert.match(await link.getAttribute("rel"), /noreferrer/);
+  await page.reload();
+  await page.getByText(humanCode, { exact: true }).waitFor();
+  assert.equal(starts, 1, "reloading the originating session must not issue another device code");
   await page.getByRole("button", { name: "Cancel GitHub approval" }).click();
   await connect.waitFor();
   assert.equal(await page.getByText(humanCode, { exact: true }).count(), 0);
@@ -114,6 +126,8 @@ test("the mounted Account shows the private GitHub approval, cancel, connect, an
   await connect.waitFor();
   assert.equal(disconnects, 1);
   assert.equal(await page.evaluate(() => window.testCopilotChanges), 2);
+  assert.match(await page.getByRole("link", { name: "GitHub’s revocation instructions" }).getAttribute("href"),
+    /^https:\/\/docs\.github\.com\/.*\/reviewing-and-revoking-authorization-of-github-apps$/);
 
   state = { status: "reconnect_required", canDisconnect: true, reason: "connection_expired" };
   await page.evaluate(() => window.dispatchEvent(new Event("nomnomcam:copilot-connection-changed")));

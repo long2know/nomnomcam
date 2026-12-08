@@ -249,6 +249,71 @@ public sealed class CopilotAuthorizationApiTests
         Assert.Equal(DBNull.Value, Scalar(database, "SELECT protected_access || protected_refresh FROM copilot_connections"));
     }
 
+    [Fact]
+    public async Task ConnectionCiphertextCannotMoveToAnotherOwnerOrToAReplacementClientId()
+    {
+        using var site = new IdentityTestSite();
+        var upstream = new FakeGitHub();
+        var probe = new CredentialsProbe();
+        var app = Start(site, upstream, probe);
+        using var owner = IdentityTestSite.Browser(app);
+        using var other = IdentityTestSite.Browser(app);
+        await IdentityApiTests.SignInAsync(owner, site.Mail, Address);
+        await IdentityApiTests.SignInAsync(other, site.Mail, "cipher-test@example.test");
+        await Link(site, owner, upstream);
+        using (var database = IdentityTestSite.OpenDatabase(app))
+        {
+            using var move = database.CreateCommand();
+            move.CommandText = """
+                INSERT INTO copilot_connections
+                   (account_id, client_id, revision, protected_access, protected_refresh, access_expires_at, refresh_expires_at, refresh_after)
+                SELECT other.id, linked.client_id, linked.revision, linked.protected_access, linked.protected_refresh,
+                       linked.access_expires_at, linked.refresh_expires_at, linked.refresh_after
+                FROM copilot_connections linked CROSS JOIN accounts other WHERE other.id != linked.account_id;
+                """;
+            Assert.Equal(1, move.ExecuteNonQuery());
+        }
+        Assert.Equal("authorization_invalid",
+            (await Status(other, HttpMethod.Get, Path, "reconnect_required")).GetProperty("reason").GetString());
+        Assert.Equal((409, "copilot_not_connected", null), await probe.RequireAsync(other));
+        await app.DisposeAsync();
+
+        const string replacement = "Iv23replacementApp";
+        var restarted = Start(site, upstream, probe, clientId: replacement);
+        using var browser = IdentityTestSite.Browser(restarted, cookies: owner.Cookies);
+        Assert.True((await browser.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
+        Assert.Equal("configuration_changed",
+            (await Status(browser, HttpMethod.Get, Path, "reconnect_required")).GetProperty("reason").GetString());
+        using var moved = IdentityTestSite.OpenDatabase(restarted);
+        using var changeClient = moved.CreateCommand();
+        changeClient.CommandText = "UPDATE copilot_connections SET client_id = $id WHERE reconnect_reason IS NULL";
+        changeClient.Parameters.AddWithValue("$id", replacement);
+        Assert.Equal(1, changeClient.ExecuteNonQuery());
+        Assert.Equal("authorization_invalid",
+            (await Status(browser, HttpMethod.Get, Path, "reconnect_required")).GetProperty("reason").GetString());
+        Assert.Equal((409, "copilot_not_connected", null), await probe.RequireAsync(browser));
+        Assert.Equal(2, upstream.Calls);
+    }
+
+    [Fact]
+    public async Task ExpiredAccessAndRefreshAreNotSentToGitHub()
+    {
+        using var site = new IdentityTestSite();
+        var upstream = new FakeGitHub();
+        var probe = new CredentialsProbe();
+        var app = Start(site, upstream, probe);
+        using var browser = IdentityTestSite.Browser(app);
+        await IdentityApiTests.SignInAsync(browser, site.Mail, Address);
+        await Link(site, browser, upstream, Tokens(accessSeconds: 30, refreshSeconds: 60));
+        site.Clock.Advance(TimeSpan.FromSeconds(60));
+        var state = await Status(browser, HttpMethod.Get, Path, "reconnect_required");
+        Assert.Equal("connection_expired", state.GetProperty("reason").GetString());
+        Assert.Equal((409, "copilot_not_connected", null), await probe.RequireAsync(browser));
+        Assert.Equal(2, upstream.Calls);
+        using var database = IdentityTestSite.OpenDatabase(app);
+        Assert.Equal(DBNull.Value, Scalar(database, "SELECT protected_access || protected_refresh FROM copilot_connections"));
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.Unauthorized, false, "authorization_invalid")]
     [InlineData(HttpStatusCode.Forbidden, true, "sso_required")]

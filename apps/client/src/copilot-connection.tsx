@@ -115,7 +115,7 @@ export function CopilotConnectionSettings({ disabled }: { disabled: boolean }) {
   return (
     <Card>
       <Heading level={2}>GitHub Copilot</Heading>
-      <Body>Connecting is optional and does not send diary data. GitHub only receives diary inputs for requests where you explicitly choose Copilot. GitHub processes those inputs and separate Copilot billing or usage limits may apply. There is no automatic cloud fallback.</Body>
+      <Body>Connecting does not send diary data. GitHub authorization stays on this notebook’s server. If you choose and approve a Copilot request, GitHub processes only the inputs listed for that action. The request may use Copilot credits or count toward your plan’s usage limits.</Body>
       {status?.status === "disabled" && <Message>GitHub Copilot isn’t enabled for this notebook. Your usual email sign-in and local options are unchanged.</Message>}
       {status?.status === "connected" && <Message>GitHub authorization is connected.</Message>}
       {status?.status === "reconnect_required" && <Message>Reconnect GitHub Copilot to use it again.</Message>}
@@ -152,9 +152,9 @@ export function CopilotConnectionSettings({ disabled }: { disabled: boolean }) {
           <Action variant="secondary" onPress={() => void run("status")} disabled={busy}>Check connection again</Action>
         )}
       </ActionGroup>
-      {status?.canDisconnect && status.status !== "pending" && (
+      {status && status.status !== "pending" && (status.status !== "disabled" || status.canDisconnect) && (
         <Body>
-          Disconnect clears authorization in this notebook only. To revoke access at GitHub, see{" "}
+          Disconnect clears authorization in this notebook only. It does not erase prior backups. To revoke access at GitHub, see{" "}
           <Link href={revocationHelp} target="_blank" rel="noopener noreferrer"
             style={{ color: colors.brandForeground, textDecorationLine: "underline" }}>GitHub’s revocation instructions</Link>.
         </Body>
