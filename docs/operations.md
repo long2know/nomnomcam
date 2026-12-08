@@ -566,7 +566,9 @@ do not rebuild, and clean up even on failure.
   chat corrections, explicit confirmation, offline inference and manual
   fallback in Chromium and WebKit. Its kept-photo cases exercise a retry
   after a lost response and owner-only view, replacement and removal with
-  synthetic accounts. The release preview uses this exact-image gate, not
+  synthetic accounts. Model-selection cases use synthetic same-origin browser
+  fixtures to check consent and signed review selection, not GitHub authorization.
+  The release preview uses this exact-image gate, not
   the standalone W5 PR smoke mode.
 - **W6 / Proof:** `tools/w6-production-gate.sh` renders the production Compose
   plans with the candidate manifest and synthetic mounts; it also renders the
@@ -590,6 +592,33 @@ do not rebuild, and clean up even on failure.
   account's history. Test data, logs, certificate keys and ledgers are cleaned
   up and never uploaded. The tag job checks the exact tested manifest again
   before publication.
+- **W6 offline inference:** On a separate copy of the stopped synthetic bind,
+  the release gate runs the production candidate with `network_mode: none`.
+  A test client and the W5 local-model fixture share only its loopback; the app
+  has neither host credentials nor a mounted home. Using a real W6 sign-in,
+  the gate checks default local photo and chat proposals, then explicit Copilot
+  selection with no login (`401 authentication_required`), with the connector
+  off (`503 copilot_unavailable`), and enabled but not connected
+  (`409 copilot_not_connected`). A
+  successful hosted response **or any local-model request** on those rejected
+  paths fails qualification. CI does not initiate a device flow or test a
+  GitHub entitlement.
+- **Offline Copilot runtime gate:** W0 and both release paths also invoke
+  `tools/w6/copilot-runtime-probe.sh` with the loaded image ID. It runs the
+  candidate's own `--copilot-runtime-probe` as UID/GID 1000 with
+  `--network none`, no binds, and a disposable empty home. Missing or unloadable native
+  assets, a timeout, or the wrong reported runtime version block the candidate.
+
+**Optional entitlement check (operator only; never CI):** For an approved
+candidate, use a separate disposable install, synthetic mailbox and dedicated
+GitHub test account with an eligible plan and permission to incur usage.
+Follow the [connection setup](github-copilot-connection.md), list models and
+select a supported model for one explicitly approved synthetic photo and edit.
+Verify both return reviewable, unlogged proposals. Disconnect, confirm a new
+Copilot request is refused, revoke the test authorization upstream and discard
+the test install. Record only the candidate digest and outcomes, not account
+identifiers, codes, photos, messages or model replies. Without an authorized
+test entitlement, leave this check **not run**, not passed.
 
 For kept-photo deployment, run W5 on the exact candidate and verify the W6
 TLS mount forwards multipart confirmation, photo matching, and photo `PUT` without the old

@@ -7,6 +7,7 @@ from pathlib import Path
 LABELS = {
     "build base normalizes a path and rejects non-path inputs": "build-base",
     "the exported guest notebook is responsive, keyboard-accessible, and read-only": "guest-browser",
+    "the mounted Account shows the private GitHub approval, cancel, connect, and disconnect states": "account-connector",
     "the private browser diary drafts, logs, corrects and deletes against the real API": "private-diary",
 }
 PHASES = (
