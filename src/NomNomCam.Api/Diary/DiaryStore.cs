@@ -63,9 +63,7 @@ internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
             var row = await ActiveDraftAsync(owner, draftId, now, ct);
             EnsureRevision(row, expectedRevision);
             var prior = ReadSnapshot<DiaryDocument>(row.DocumentJson);
-            var document = DiaryEditor.Save(input, prior.EntryTimeZone, prior);
-            if (acceptProposal is not null)
-                document = acceptProposal(document);
+            var document = acceptProposal is null ? DiaryEditor.Save(input, prior.EntryTimeZone, prior) : acceptProposal(prior);
             row.DocumentJson = WriteSnapshot(document);
             row.Revision = checked(row.Revision + 1);
             row.ExpiresAtUtcTicks = now.AddDays(7).UtcTicks;

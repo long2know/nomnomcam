@@ -33,7 +33,8 @@ public sealed record DiaryItemInput(
     bool Included, Portion Portion,
     string? Id = null, string? Name = null, string? FoodId = null, int? FoodVersion = null,
     NutritionFields? ManualPerUnit = null, string? GroupId = null, string? GroupRole = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Preparation = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Preparation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PhotoEstimateBasis? EstimateBasis = null);
 
 public sealed record MealMetadata(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DishName = null,
@@ -61,19 +62,35 @@ public sealed record DiaryItem(
     string Id, string Name, bool Included, Portion Portion, long? WeightMg,
     string? GroupId, string? GroupRole, FoodSnapshot? Food, NutritionFields? ManualPerUnit,
     NutritionFields Nutrition, ItemOrigins Origins,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Preparation = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Preparation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PhotoEstimateBasis? EstimateBasis = null)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NutritionRange? NutritionEstimate => EstimateBasis?.Project(Portion, ManualPerUnit?.Scale(Portion.Quantity) ?? new());
+}
 
 public sealed record DiaryDocument(
     string Title, DateTimeOffset EatenAtUtc, string EntryTimeZone, DateOnly DiaryDate,
     IReadOnlyList<DiaryItem> Items, IReadOnlyList<string> Assumptions, IReadOnlyList<string> Questions,
     NutritionFields Totals,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MealMetadata? Metadata = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MealMetadata? Metadata = null)
+{
+    public NutritionCoverage NutritionCoverage => NutritionCoverage.From(Items);
+}
 
 public sealed class DiaryValidationException(string message) : Exception(message);
 
 public static class DiaryEditor
 {
-    public static DiaryDocument Save(DiaryDocumentInput input, string timeZoneId, DiaryDocument? previous = null)
+    public static DiaryDocument Save(DiaryDocumentInput input, string timeZoneId, DiaryDocument? previous = null) =>
+        Save(input, timeZoneId, previous, trustedProposal: false);
+
+    // Only the proposal author or verifier may introduce an estimate. Ordinary writes can carry forward
+    // a matching saved row's basis, never one supplied in the request.
+    public static DiaryDocument SaveProposal(DiaryDocumentInput input, DiaryDocument basis) =>
+        Save(input, basis.EntryTimeZone, basis, trustedProposal: true);
+
+    private static DiaryDocument Save(DiaryDocumentInput input, string timeZoneId, DiaryDocument? previous, bool trustedProposal)
     {
         var zoneId = previous?.EntryTimeZone ?? timeZoneId;
         if (!DiaryCalendar.TryFindZone(zoneId, out var zone))
@@ -110,7 +127,7 @@ public static class DiaryEditor
                 throw new DiaryValidationException("An item ID must belong to this draft and only appear once.");
             }
 
-            var saved = SaveItem(item, before);
+            var saved = SaveItem(item, before, trustedProposal);
             items.Add(saved);
             if (saved.Included)
             {
@@ -149,7 +166,7 @@ public static class DiaryEditor
         return new Nutrition(kcal, carbs, protein, fat);
     }
 
-    internal static DiaryItem SaveItem(DiaryItemInput item, DiaryItem? before)
+    internal static DiaryItem SaveItem(DiaryItemInput item, DiaryItem? before, bool trustedProposal = false)
     {
         if (item.Portion is not { Quantity: > 0 and <= 10000 } portion ||
             decimal.Round(portion.Quantity, 3) != portion.Quantity)
@@ -170,6 +187,7 @@ public static class DiaryEditor
 
         FoodSnapshot? food = null;
         NutritionFields? manual = null;
+        PhotoEstimateBasis? basis = null;
         long? weight = null;
         NutritionFields nutrition;
         string name;
@@ -222,26 +240,35 @@ public static class DiaryEditor
 
             weight = unit == "g" ? RoundWeight(portion.Quantity, 1000) : null;
             nutrition = manual.Scale(portion.Quantity);
+            if (nutrition is not { KcalMilli: not null, CarbsMg: not null, ProteinMg: not null, FatMg: not null })
+            {
+                var candidate = trustedProposal ? item.EstimateBasis :
+                    before?.Name == name && before.Preparation == preparation ? before.EstimateBasis : null;
+                if (candidate?.Project(portion, nutrition) is { } range)
+                {
+                    basis = candidate;
+                    nutrition = NutritionFields.From(range.Midpoint());
+                }
+            }
         }
 
         var origins = new ItemOrigins(KeepEstimate(before?.Origins.Name,
-                before?.Name == name && before.Food?.FoodId == food?.FoodId && before.Food?.Version == food?.Version,
+                before?.Name == name && before.Preparation == preparation &&
+                before.Food?.FoodId == food?.FoodId && before.Food?.Version == food?.Version,
                 food is null ? FieldOrigin.Manual : FieldOrigin.Catalog),
             KeepEstimate(before?.Origins.Portion, before?.Portion == new Portion(portion.Quantity, unit), FieldOrigin.Manual),
             KeepEstimate(before?.Origins.Included, before?.Included == item.Included, FieldOrigin.Manual),
             KeepEstimate(before?.Origins.Group, before?.GroupId == item.GroupId && before?.GroupRole == item.GroupRole, FieldOrigin.Manual),
-            Origin(nutrition.KcalMilli, food), Origin(nutrition.CarbsMg, food),
-            Origin(nutrition.ProteinMg, food), Origin(nutrition.FatMg, food));
+            Origin(manual?.KcalMilli), Origin(manual?.CarbsMg), Origin(manual?.ProteinMg), Origin(manual?.FatMg));
         return new DiaryItem(before?.Id ?? Guid.NewGuid().ToString("D"), name, item.Included, new(portion.Quantity, unit),
-            weight, item.GroupId, item.GroupRole, food, manual, nutrition, origins, preparation);
+            weight, item.GroupId, item.GroupRole, food, manual, nutrition, origins, preparation, basis);
+
+        FieldOrigin Origin(long? entered) => food is not null ? FieldOrigin.Catalog : entered is not null ?
+            FieldOrigin.Manual : basis is not null ? FieldOrigin.Estimated : FieldOrigin.Unknown;
     }
 
     private static FieldOrigin KeepEstimate(FieldOrigin? before, bool unchanged, FieldOrigin next) =>
         unchanged && before == FieldOrigin.Estimated ? FieldOrigin.Estimated : next;
-
-    private static FieldOrigin Origin(long? value, FoodSnapshot? food) => food is not null
-        ? FieldOrigin.Catalog
-        : value is null ? FieldOrigin.Unknown : FieldOrigin.Manual;
 
     private static long RoundWeight(decimal quantity, long milligramsPerUnit) =>
         (long)decimal.Round(quantity * milligramsPerUnit, 0, MidpointRounding.AwayFromZero);

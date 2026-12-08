@@ -120,13 +120,15 @@ internal static class DraftNutritionReview
     {
         var estimate = selected?.FoodId switch
         {
+            "fdc-169768" => "Generic ready-to-eat mashed potato reference; added milk, butter or oil is not known.",
             "fdc-173592" => "Generic regular ranch dressing estimate; the actual recipe can differ.",
             "fdc-173591" => "Generic fat-free ranch dressing estimate; the actual recipe can differ.",
             "fdc-173593" => "Generic reduced-fat ranch dressing estimate; the actual recipe can differ.",
             _ => "Bundled USDA reference estimate; check the food, preparation and amount."
         };
         var (status, note) = !item.Included ? ("excluded", "Excluded from the subtotal.") :
-            useReference || Complete(item.Nutrition) ? ("known", selected is not null ? estimate :
+            useReference || Complete(item.Nutrition) ? ("known", item.EstimateBasis is not null && !useReference ?
+                "Rough nutrition from the photo for this portion, not a verified food match." : selected is not null ? estimate :
                 item.Food is null ? "Calculated from the entered nutrition." : "Calculated from the linked food and its documented portion.") :
             item.ManualPerUnit?.HasKnownValue() == true ? ("partial", "Some nutrition was entered manually. Fill the missing fields in the editor.") :
             selected is not null && !Supports(selected, amount) ? ("needsPortion", $"{estimate} Enter the amount eaten in grams or a listed serving unit. The reference serving is not counted.") :

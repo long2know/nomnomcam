@@ -117,8 +117,8 @@ public static class DiaryEndpoints
             var id = ResourceId(draftId);
             var revision = Positive(input.ExpectedRevision, "expectedRevision");
             Func<DiaryDocument, DiaryDocument>? accept = input.ProposalToken is { } token
-                ? document => (http.RequestServices.GetService<ProposalProof>() ?? throw ProposalProof.Invalid())
-                    .Apply(token, owner, id, revision, input.Document, document)
+                ? prior => (http.RequestServices.GetService<ProposalProof>() ?? throw ProposalProof.Invalid())
+                    .Apply(token, owner, id, revision, input.Document, prior)
                 : null;
             return Results.Ok(await store.UpdateDraftAsync(owner, id, revision, input.Document, ct, accept));
         });
