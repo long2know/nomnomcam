@@ -1603,6 +1603,12 @@
         "required": ["schemaVersion", "baseRevision", "decision", "proposal", "preview", "document", "proposalToken", "question"],
         "properties": {
           "schemaVersion": { "const": "photo-proposal.v1" },
+          "nutritionEstimateIssues": {
+            "type": "array", "maxItems": 24, "description": "Per-preview-row notice when the optional photo bounds were unusable. Catalog matches remain authoritative.",
+            "items": { "type": "object", "additionalProperties": false, "required": ["itemId", "status"], "properties": {
+              "itemId": { "type": "string", "format": "uuid" }, "status": { "enum": ["invalid", "unavailable"] }
+            } }
+          },
           "baseRevision": { "type": "integer", "minimum": 1 },
           "decision": { "enum": ["proposal", "clarification"] },
           "proposal": { "oneOf": [{ "$ref": "#/components/schemas/PhotoProposalV1" }, { "type": "null" }] },
@@ -1665,10 +1671,6 @@
               "low": { "$ref": "#/components/schemas/PhotoNutrientVectorV1" },
               "high": { "$ref": "#/components/schemas/PhotoNutrientVectorV1" }
             }
-          },
-          "nutritionEstimateStatus": {
-            "enum": ["invalid", "unavailable"], "readOnly": true,
-            "description": "Server assessment when optional model nutrition is discarded or unavailable. Use preview rows for authoritative values."
           },
           "portion": {
             "type": "object", "additionalProperties": false, "required": ["quantity", "unit"],

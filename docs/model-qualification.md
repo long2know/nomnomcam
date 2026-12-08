@@ -263,18 +263,27 @@ NOMNOMCAM_TEST_PHOTO_NUTRITION_OLLAMA=1 dotnet test tests/NomNomCam.Api.Tests -c
 
 DevBox private relay `127.0.0.1:11434`, installed `qwen3.5:9b-q4_K_M`, tag
 digest `56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90`
-(Ollama `/api/tags`, Q4_K_M). One `/api/chat`, 19.84 s, 4,096 context,
+(Ollama `/api/tags`, Q4_K_M; `/api/ps` reported ~4.98 GB of model VRAM).
+Final prompt: one `/api/chat`, 17.87 s, 4,096 context,
 1,400 output-token limit, thinking off. All four included rows had estimated
 nutrient origins; the saved synthetic draft was unchanged and there was no meal:
 
 | Model row | Portion | kcal | Carbs g | Protein g | Fat g |
 |---|---:|---:|---:|---:|---:|
-| Toast | 30 g | 140 | 17.5 | 5 | 3 |
-| Fried egg | 50 g | 80 | 1.5 | 7 | 5.5 |
-| Green peas | 80 g | 70 | 13.5 | 4.5 | 1.5 |
-| Cherry tomatoes | 30 g | 17.5 | 2.5 | 1 | 0 |
+| Toast | 30 g | 82.5 | 13 | 4.5 | 1.5 |
+| Egg | 50 g | 75 | 0.5 | 6.5 | 5.5 |
+| Green peas | 60 g | 40 | 9 | 2.5 | 0.75 |
+| Tomato halves | 40 g | 17.5 | 2.5 | 1 | 0.4 |
 
 This checks one complete accepted generation, **not nutritional accuracy**.
 The items were recognizable, but no scale, food weights, tomato variety or
-cooking fats were supplied. The quantities, composition and even zero fat
-for the tomatoes are approximations, not measured facts.
+cooking fats were supplied. Earlier independent single-call controls took
+19.84 and 30.88 s; one repeated peas and tomatoes. The final prompt asks not to
+repeat sides and did not repeat them in this run. Check portions, preparation
+and duplicate suggestions rather than treating a plausible result as measured.
+
+A separate deterministic API regression replays the reported three-component
+description with authored bounds. Against `62bb2ad` it failed at initial Analyze
+with HTTP 502 `ai_invalid_output`; it now returns a rough mixed row, FDC 169768
+potatoes and an unresolved sauce. The fixture verifies the subtotal, provenance,
+and Apply/edit/Log boundaries; its nutrient numbers are not a model-quality result.

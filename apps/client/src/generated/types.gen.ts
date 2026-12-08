@@ -153,6 +153,13 @@ export type ComparisonReviewV1 = {
 
 export type PhotoDraftProposalV1 = {
     schemaVersion: 'photo-proposal.v1';
+    /**
+     * Per-preview-row notice when the optional photo bounds were unusable. Catalog matches remain authoritative.
+     */
+    nutritionEstimateIssues?: Array<{
+        itemId: string;
+        status: 'invalid' | 'unavailable';
+    }>;
     baseRevision: number;
     decision: 'proposal' | 'clarification';
     proposal: PhotoProposalV1 | null;
@@ -200,10 +207,6 @@ export type PhotoComponentV1 = {
         low: PhotoNutrientVectorV1;
         high: PhotoNutrientVectorV1;
     } | null;
-    /**
-     * Server assessment when optional model nutrition is discarded or unavailable. Use preview rows for authoritative values.
-     */
-    readonly nutritionEstimateStatus?: 'invalid' | 'unavailable';
     portion: {
         quantity: number;
         unit: 'g' | 'cup' | 'cup_cooked' | 'tbsp' | 'tbsp_cooked' | 'tsp' | 'piece' | 'portion';
@@ -815,45 +818,6 @@ export type ApiProblemV1 = {
     code: string;
     requestId: string;
     detail?: string;
-};
-
-export type PhotoDraftProposalV1Writable = {
-    schemaVersion: 'photo-proposal.v1';
-    baseRevision: number;
-    decision: 'proposal' | 'clarification';
-    proposal: PhotoProposalV1Writable | null;
-    preview: DiaryDocumentV1 | null;
-    document: DiaryDocumentInputV1 | null;
-    proposalToken: string | null;
-    question: InferenceQuestionV1 | null;
-};
-
-export type PhotoProposalV1Writable = {
-    groups: Array<{
-        label: string;
-        components: Array<PhotoComponentV1Writable>;
-    }>;
-    assumptions: Array<string>;
-    questions: Array<string>;
-};
-
-export type PhotoComponentV1Writable = {
-    name: string;
-    preparation: string;
-    placement: 'plate' | 'background';
-    role: 'whole' | 'component';
-    nutritionEstimate?: {
-        low: PhotoNutrientVectorV1;
-        high: PhotoNutrientVectorV1;
-    } | null;
-    portion: {
-        quantity: number;
-        unit: 'g' | 'cup' | 'cup_cooked' | 'tbsp' | 'tbsp_cooked' | 'tsp' | 'piece' | 'portion';
-        range?: {
-            min: number;
-            max: number;
-        };
-    };
 };
 
 /**

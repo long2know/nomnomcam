@@ -35,15 +35,14 @@ export function ProposalReview(props: Props) {
     <View ref={region} role="region" aria-labelledby={titleId} tabIndex={-1} testID="proposal-review" style={[styles.review, wide && styles.roomy]}>
       <View style={styles.copy}>
         <Kicker tone="review">Photo review · {status}</Kicker>
-        <Caption>{selectionLabel(props.answer.selection)}</Caption>
+        <Caption>{selectionLabel(props.answer.selection)}{!readOnly ? " · Not logged" : ""}</Caption>
         <Heading level={2} id={titleId}>Check what’s on the plate</Heading>
-        <Body>{readOnly ? "These are the original photo estimates, not your current draft. This review can no longer be applied."
-          : "Check the portions below. Apply adds these foods to your draft, not your diary."}</Body>
+        {readOnly && <Body>These are the original photo estimates, not your current draft. This review can no longer be applied.</Body>}
       </View>
       <View style={[styles.sheet, wide && styles.split]}>
         <View style={[styles.copy, wide && styles.totals]}>
           <DraftNutritionSummary title={readOnly ? "Original projected draft total" : "Projected draft total"}
-            document={reply.preview} testID="projected-totals" readOnly={readOnly} />
+            document={reply.preview} testID="projected-totals" readOnly={readOnly} showContext={readOnly} />
         </View>
         <View style={[styles.copy, wide && styles.changes]}>
           <PhotoReview groups={reply.proposal.groups} added={reply.preview.items.slice(photo.answer.baseItemCount)} />

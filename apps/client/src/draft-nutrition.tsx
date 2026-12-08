@@ -10,6 +10,16 @@ type Bounds = { low: DisplayNutrition | null; high: DisplayNutrition | null };
 const whole = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 const tenth = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
+// Older documents omit coverage. Add only their already-projected, complete rows; do not calculate portions here.
+function sumCovered(rows: DiaryItemV1[], bound?: "low" | "high") {
+  const total = { kcalMilli: 0, carbsMg: 0, proteinMg: 0, fatMg: 0 };
+  for (const row of rows) {
+    const values = bound && row.nutritionEstimate ? row.nutritionEstimate[bound] : row.nutrition;
+    for (const { key } of nutrients) total[key] += values[key]!;
+  }
+  return total;
+}
+
 function amount(value: number, unit: "g" | "kcal", precision: Precision) {
   if (precision === "exact") return formatNutritionAmount(value);
   const integer = precision === "rough" && unit === "kcal";
@@ -52,8 +62,8 @@ export function DraftRowNutrition({ row }: { row: DiaryItemV1 }) {
   </View>;
 }
 
-export function DraftNutritionSummary({ document, title, testID, readOnly = false, announce = false }: {
-  document: DiaryDocumentV1; title: string; testID?: string; readOnly?: boolean; announce?: boolean;
+export function DraftNutritionSummary({ document, title, testID, readOnly = false, announce = false, showContext = true }: {
+  document: DiaryDocumentV1; title: string; testID?: string; readOnly?: boolean; announce?: boolean; showContext?: boolean;
 }) {
   const styles = useStyles();
   const included = document.items.filter((row) => row.included);
@@ -61,19 +71,23 @@ export function DraftNutritionSummary({ document, title, testID, readOnly = fals
   const ai = covered.filter(hasAiNutrition).length;
   const portionEstimated = covered.some((row) => row.origins.portion.kind === "estimated");
   const coverage = document.nutritionCoverage;
-  const { coveredCount, missingNames } = coverage;
+  const coveredCount = coverage?.coveredCount ?? covered.length;
+  const missingNames = coverage?.missingNames ?? included.filter((row) => !covered.includes(row)).map((row) => row.name);
   const partial = missingNames.length > 0;
-  const values = coveredCount ? partial ? coverage.subtotal : document.totals : null;
+  const values = !coveredCount ? null : !partial ? document.totals : coverage ? coverage.subtotal : sumCovered(covered);
+  const bounds = coverage ?? (covered.some((row) => row.nutritionEstimate)
+    ? { low: sumCovered(covered, "low"), high: sumCovered(covered, "high") } : undefined);
   const heading = !included.length ? "No included foods" : !values ? "Nutrition needs a reference"
     : partial ? `${ai || portionEstimated ? "Estimated" : "Known"} subtotal · ${coveredCount} of ${included.length} foods` : title;
   return <View style={styles.summary} testID={testID} role={announce ? "status" : undefined} aria-live={announce ? "polite" : undefined}>
-    {heading !== title && <Kicker>{title.replace(/ totals?$/i, "")}</Kicker>}
+    {showContext && heading !== title && <Kicker>{title.replace(/ totals?$/i, "")}</Kicker>}
     <Heading level={3}>{heading}</Heading>
-    {values && <NutrientFacts values={values} bounds={coverage} precision={ai ? "rough" : portionEstimated ? "reference" : "exact"} summary />}
+    {values && <NutrientFacts values={values} bounds={bounds} precision={ai ? "rough" : portionEstimated ? "reference" : "exact"} summary />}
     {values && (ai ? <Caption>{`Includes ${ai} AI estimate${ai === 1 ? "" : "s"}.`}</Caption>
       : portionEstimated ? <Caption>Based on estimated portions.</Caption> : null)}
     {partial && <Caption>{`Not counted: ${missingNames.join(", ")}. ${readOnly ? "This is the original review, not the current draft."
-      : "Identify the food and portion in Chat, add nutrition by hand, or exclude it before logging."}`}</Caption>}
+      : missingNames.length === 1 ? "Identify it in Chat or exclude it before logging."
+        : "Identify them in Chat, add nutrition by hand, or exclude them before logging."}`}</Caption>}
     {!included.length && <Caption>Include a food to see its nutrition.</Caption>}
   </View>;
 }

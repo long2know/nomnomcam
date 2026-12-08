@@ -47,6 +47,7 @@ internal sealed class InferencePrompts(ProposalContracts contracts)
         not the schema itself or Markdown.
         Identify the likely dish first as a tentative group label. Use a general label when unsure; don't guess a cuisine or restaurant.
         A group label is not evidence for ingredients. List only visible food and drink, grouping items that belong together.
+        List each serving only once across all groups. Combine identical pieces on the plate; never repeat a side dish.
         Ignore non-food objects entirely, including rulers, utensils, dishes, packaging and the table. Never list them as background.
         Use placement "plate" for the serving being estimated and "background" for actual food or drink outside that serving.
         Set role to "component" for each row, even a mixed dish. Never use role "whole" or add a summary row for a group.

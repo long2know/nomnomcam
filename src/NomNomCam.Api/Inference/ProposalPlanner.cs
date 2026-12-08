@@ -7,7 +7,24 @@ namespace NomNomCam.Api.Inference;
 internal sealed record DraftProposal<T>(string SchemaVersion, int BaseRevision, string Decision,
     T? Proposal, DiaryDocument? Preview, DiaryDocumentInput? Document, string? ProposalToken, InferenceQuestion? Question,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MealAnswer? Answer = null)
-    where T : class;
+    where T : class
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PhotoNutritionIssue[]? NutritionEstimateIssues
+    {
+        get
+        {
+            if (Proposal is not PhotoProposalV1 photo || Preview is null)
+                return null;
+            var components = photo.Groups.SelectMany(group => group.Components).ToArray();
+            var issues = components.Zip(Preview.Items.TakeLast(components.Length))
+                .Where(pair => pair.First.NutritionEstimateStatus is not null)
+                .Select(pair => new PhotoNutritionIssue(pair.Second.Id, pair.First.NutritionEstimateStatus!)).ToArray();
+            return issues.Length == 0 ? null : issues;
+        }
+    }
+}
+internal sealed record PhotoNutritionIssue(string ItemId, string Status);
 internal sealed record MealAnswer(string Message, string? ItemId = null);
 internal sealed record ProposalPlan<T>(T? Proposal, DiaryDocumentInput? Document, Dictionary<int, EstimateFields> Estimates,
     InferenceQuestion? Question, MealAnswer? Answer = null) where T : class

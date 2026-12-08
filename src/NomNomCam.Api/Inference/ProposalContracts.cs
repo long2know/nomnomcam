@@ -11,8 +11,7 @@ internal sealed record PhotoGroup(string Label, PhotoComponent[] Components);
 internal sealed record PhotoComponent(string Name, string Preparation, string Placement, string Role, PhotoPortion Portion,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PhotoNutrientBounds? NutritionEstimate = null)
 {
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? NutritionEstimateStatus { get; init; }
+    internal string? NutritionEstimateStatus { get; init; }
 }
 internal sealed record PhotoPortion(decimal Quantity, string Unit,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PortionRange? Range = null);
@@ -87,7 +86,6 @@ internal sealed class ProposalContracts
                 return proposal;
             }
         }
-
         catch (JsonException)
         {
             throw InferenceFailure.InvalidOutput(stage);
