@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace NomNomCam.Api.Inference;
 
-internal enum InferenceRoute { AnalyzePhoto, ProposeEdit, ReadMenuPhoto, ReadRecipePhoto, ReadRecipeText, ReviewComparison }
+internal enum InferenceRoute { AnalyzePhoto, ProposeEdit, ReadMenuPhoto, ReadRecipePhoto, ReadRecipeText, ReviewComparison, SuggestFoodAliases }
 internal enum InferenceCapability { Vision, Completion }
 internal enum InferenceReason
 {
@@ -67,6 +67,7 @@ internal sealed partial class InferenceProfiles
             routes.Add(route, new(profile, capability, state));
         }
         routes.Add(InferenceRoute.ReadMenuPhoto, routes[InferenceRoute.AnalyzePhoto]);
+        routes.Add(InferenceRoute.SuggestFoodAliases, routes[InferenceRoute.ProposeEdit]);
         routes.Add(InferenceRoute.ReviewComparison, routes[InferenceRoute.AnalyzePhoto]);
         var recipe = routes[InferenceRoute.AnalyzePhoto];
         routes.Add(InferenceRoute.ReadRecipePhoto, recipe);

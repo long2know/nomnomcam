@@ -9,6 +9,7 @@ const profile = await json("./profile.json");
 const photoFormat = await json("../../contracts/schemas/photo-proposal.v1.schema.json");
 const editFormat = await json("../../contracts/schemas/edit-proposal.v1.schema.json");
 const menuFormat = await json("../../contracts/schemas/menu-extraction.v1.schema.json");
+const aliasFormat = await json("../../contracts/schemas/food-aliases.v1.schema.json");
 const recipeFormat = await json("../../contracts/schemas/recipe-extraction.v1.schema.json");
 const reviewerFormat = await json("../../contracts/schemas/comparison-review.v1.schema.json");
 const controlDir = process.env.W5_FIXTURE_CONTROL;
@@ -68,6 +69,13 @@ export const server = createServer(async (req, res) => {
     const { images, content } = input.messages[1];
     const complete = (output) => respond(200, { model: profile.model, done: true, done_reason: "stop",
       message: { role: "assistant", content: JSON.stringify(output) } });
+    if (input.format?.title === aliasFormat.title) {
+      assert.deepEqual(input.format, aliasFormat);
+      assert.equal(images, undefined);
+      assert.equal(input.options.num_predict, 120);
+      assert.equal(content, "Synthetic public dumpling");
+      return complete({ terms: ["pork soup dumplings"] });
+    }
     if (images && input.format?.title === reviewerFormat.title) {
       assert.deepEqual(input.format, reviewerFormat);
       assert.equal(images.length, 1);

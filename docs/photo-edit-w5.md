@@ -111,9 +111,10 @@ default** sends no effort override. Changing a model never runs it.
   correction requires fresh confirmation for the new note and relevant
   structured food fields—not an image, previous turns or saved history. Apply
   saves only the current signed preview; Log is still separate.
-- **Menu and recipe:** Only explicit menu/recipe *reading* can use a hosted
+- **Menu and recipe:** Explicit menu/recipe *reading* can use a hosted
   model. It receives the selected sanitized image or the recipe text in the
-  field. Exact menu search, ingredient lookup, portion calculation, barcode
+  field. Separately, [name suggestions](food-reference-search.md) can send an explicitly entered public food
+  query to the selected text model after confirmation. Ranked local search, ingredient lookup, portion calculation, barcode
   decoding, restaurant catalog, history and private saved-photo matching do
   not use these model choices.
 
@@ -162,7 +163,7 @@ local, ignored synthetic screenshots; CI does not collect them.
 The browser gate checks the camera hint, normal picker, and paste behavior,
 including the narrow-screen fallback. It doesn't operate a physical phone
 camera or the phone's clipboard menu. On the real signed-in Add Meal route,
-synthetic cases verify menu photo review and exact typed lookup, on-device
+synthetic cases verify menu photo review, ranked typed lookup, label-backed piece counts and optional model rephrasing, on-device
 barcode decoding against the bundled USDA catalog, and recipe photo/text
 review and portion calculation. A restaurant case checks a published half
 serving without invented grams and that the optional description survives

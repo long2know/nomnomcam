@@ -32,6 +32,7 @@ internal static partial class InferenceEndpoints
         api.MapGet("/account/copilot/models", CopilotModels);
         api.MapPost("/inference/menu-photo", ReadMenuPhoto);
         MapRecipeIntake(api);
+        api.MapPost("/inference/food-aliases", SuggestFoodAliases);
         api.MapPost("/drafts/{draftId}/analyze", Analyze);
         api.MapPost("/drafts/{draftId}/review-comparison", ReviewComparison);
         api.MapPost("/drafts/{draftId}/chat", Chat);

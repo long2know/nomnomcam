@@ -14,7 +14,7 @@ server validates it again and returns a private, non-cacheable exact match or
 `match: null`. There is no third-party lookup, image upload, inferred match,
 or write to a draft or the diary. As for private food search, reverse proxies
 should not log private request URLs (the repository's example disables their
-access logs). Use Food lookup by name or enter the label manually if the
+access logs). Use [Food lookup by name or brand](food-reference-search.md) or enter the label manually if the
 barcode has no supported match.
 
 The card shows the product, brand, source, FDC ID, and the four published
@@ -70,7 +70,7 @@ FNDDS foods cannot match a barcode.
 
 ## Reproduce and test
 
-The only packaged data is `src/NomNomCam.Core/Diary/branded-us-2026-10-29.tsv.gz`
+The canonical packaged label data is `src/NomNomCam.Core/Diary/branded-us-2026-10-29.tsv.gz`
 (6,996,708 bytes compressed, 29,013,953 bytes UTF-8 TSV). Rows are sorted by
 GTIN and contain the canonical GTIN, FDC ID, publication date, label serving
 milligrams, energy milli-kcal, carbohydrate/protein/fat milligrams, name, and

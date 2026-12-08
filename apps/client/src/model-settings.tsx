@@ -23,6 +23,7 @@ const operations = {
   menu: { title: "Menu", image: true, input: "one sanitized copy of this menu photo" },
   recipePhoto: { title: "Recipe photo", image: true, input: "one sanitized copy of this recipe photo" },
   recipeText: { title: "Recipe text", image: false, input: "only the recipe text in the field; no photo or diary history" },
+  aliases: { title: "Search terms", image: false, input: "only the public food query you enter separately; no previous search, photo, draft or diary history" },
 } as const;
 type Operation = keyof typeof operations;
 type Choice = { id?: string; effort?: ReasoningEffort };
@@ -148,14 +149,18 @@ export function useModelSettings(onConnectionChange?: () => void) {
 }
 
 export type ModelControl = ReturnType<ReturnType<typeof useModelSettings>["forOperation"]>;
-export function HostedConfirmation({ control: c, retry = false }: { control: ModelControl; retry?: boolean }) {
+export function HostedConfirmation({ control: c, retry = false, publicQuery }: {
+  control: ModelControl; retry?: boolean; publicQuery?: string;
+}) {
   if (!c.confirming || !c.selection || c.selection.provider !== "github-copilot") return null;
   return <ConfirmationDialog open title="Send once to GitHub?" confirmLabel="Send once to GitHub" confirmVariant="primary"
-    description={`${retry ? "Last manual retry. " : ""}Send ${c.input} to ${selectionLabel(c.selection)}. ${retry
+    description={`${retry ? "Last manual retry. " : ""}Send ${c.input} to ${selectionLabel(c.selection)}.${publicQuery ? ` Public query: “${publicQuery}”.` : ""} ${retry
       ? "This is another request and may use additional Copilot credits." : "This single request may use Copilot credits."} Cancel sends nothing.`}
     onCancel={c.cancel} onConfirm={c.confirm} />;
 }
-export function ModelSettings({ control: c, disabled, expanded = false }: { control: ModelControl; disabled: boolean; expanded?: boolean }) {
+export function ModelSettings({ control: c, disabled, expanded = false, publicQuery }: {
+  control: ModelControl; disabled: boolean; expanded?: boolean; publicQuery?: string;
+}) {
   const [open, setOpen] = useState(expanded);
   const label = c.selection ? selectionLabel(c.selection) : "GitHub-hosted · Choose a model";
   return (
@@ -184,7 +189,7 @@ export function ModelSettings({ control: c, disabled, expanded = false }: { cont
       </>}
       {c.hosted && c.model && <>
         <Caption>{`GitHub-hosted: sends ${c.input} to ${c.model.name}. This may use Copilot credits. No automatic retry or fallback.`}</Caption>
-        <HostedConfirmation control={c} />
+        <HostedConfirmation control={c} publicQuery={publicQuery} />
       </>}
     </View>
   );

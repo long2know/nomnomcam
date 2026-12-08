@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { assertAppearance, assertReadable, assertVisibleFocus } from "./browser-helpers.mjs";
 import { apiResponse, connectToLocalServices } from "./e2e-helpers.mjs";
 
-test("Add Meal menu photo and exact typed fallback review an unlogged reference", { timeout: 65_000 }, async (t) => {
+test("Add Meal menu photo and ranked typed search review an unlogged reference", { timeout: 65_000 }, async (t) => {
   const control = process.env.W5_FIXTURE_CONTROL;
   assert.ok(control, "Set W5_FIXTURE_CONTROL to the isolated Ollama fixture");
   const mode = (value) => writeFile(join(control, "mode"), value);
@@ -140,11 +140,14 @@ test("Add Meal menu photo and exact typed fallback review an unlogged reference"
   assert.equal(await query.evaluate((element) => document.activeElement === element), true);
   assert.equal(await canReadBlob(page, unmatched), false, "handoff also releases the preview");
   await query.fill("lentils");
-  const similar = response("/foods?query=lentils&limit=30", "GET", 200);
+  const similar = response("/foods/references?query=lentils&limit=30", "GET", 200);
   await button("Search menu names", typed).click();
-  assert.ok((await (await similar).json()).foods.length > 0, "the real catalog finds similar food names");
-  await typed.getByText(/No exact catalog name matches/).waitFor();
-  assert.equal(await typed.getByRole("button", { name: /^Select / }).count(), 0, "typed search never suggests nutrition for a nonexact result");
+  const { matches } = await (await similar).json();
+  const lentils = matches.find(hit => hit.match === "similar" && hit.kind === "prepared");
+  assert.ok(lentils);
+  await button(`Select ${lentils.food.name}`, typed).waitFor();
+  await typed.getByText(/Similar reference · Prepared food/).first().waitFor();
+  assert.equal(await quantity.inputValue(), "125", "ranked results do not replace the chosen reference");
   await query.fill(reference.name);
   await button("Search menu names", typed).click();
   await button(`Select ${reference.name}`, typed).press("Enter");
