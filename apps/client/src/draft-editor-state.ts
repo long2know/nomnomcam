@@ -41,8 +41,13 @@ export function blankDiaryDraft(timeZone: string): DraftFields {
 
 export function hasOnlyBlankItems(fields: DraftFields) {
   const [item] = fields.items;
-  return !item || (fields.items.length === 1 && item.included && item.mode === "manual" && !item.id && !item.catalog.food &&
-    (Object.keys(emptyManual) as (keyof typeof emptyManual)[]).every((key) => item.manual[key] === emptyManual[key]));
+  return !item || (fields.items.length === 1 && isUntouchedItem(item));
+}
+
+export function isUntouchedItem(item: ItemFields) {
+  return item.included && item.mode === "manual" && !item.id && !item.catalog.food &&
+    item.catalog.quantity === "1" && item.catalog.unit === "" &&
+    (Object.keys(emptyManual) as (keyof typeof emptyManual)[]).every((key) => item.manual[key] === emptyManual[key]);
 }
 
 export function editDiaryDraft(document: DiaryDocumentV1): DraftFields {

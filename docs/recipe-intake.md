@@ -1,7 +1,7 @@
 # Recipe intake and eaten portions
 
-Recipe intake reads one recipe's **title, explicitly stated serving count, and ingredient list**.
-Take or upload a clear still photo cropped to that list, paste up to 3,000 characters, or enter
+In **Add Meal → Recipe**, read one recipe's **title, explicitly stated serving count, and ingredient list**.
+Take, upload or paste a clear still photo cropped to that list, paste up to 3,000 characters of text, or enter
 ingredients manually. Read recipe is explicit; choosing a file only opens a local preview.
 The model may misread a fact. Check the original list, including any unresolved amounts such as
 “to taste,” and enter the actual batch measurements and number of portions made and eaten.

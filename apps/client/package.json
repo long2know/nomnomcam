@@ -17,7 +17,7 @@
     "test:web": "node --test test/web.test.mjs",
     "test:barcode": "node --test test/barcode.test.mjs",
     "test:e2e": "node --test test/account.test.mjs test/diary.test.mjs",
-    "test:w5": "node --test --test-concurrency=1 test/inference.test.mjs test/menu-photo.test.mjs"
+    "test:w5": "node --test --test-concurrency=1 test/inference.test.mjs test/menu-photo.test.mjs test/meal-intake.test.mjs"
   },
   "dependencies": {
     "@expo/metro-runtime": "58.0.18",

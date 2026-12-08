@@ -14,21 +14,23 @@ import { space } from "./tokens";
 import { Action, ActionGroup, Caption, focusInView, Heading, Message } from "./ui";
 
 const route = "/api/v1/foods/barcode" satisfies LookupBarcodeData["url"];
+export const supportsBarcode = true;
 
-export function BarcodeIntake({ disabled, onUse }: BarcodeIntakeProps) {
+export function BarcodeIntake({ disabled, inline, onUse }: BarcodeIntakeProps) {
   const [open, setOpen] = useState(false);
   useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
+  if (inline) return <BarcodeReader disabled={disabled} onUse={onUse} />;
   return (
     <>
       <Action variant="secondary" disabled={disabled} selected={open} onPress={() => setOpen(!open)}>
         {open ? "Close barcode lookup" : "Scan barcode"}
       </Action>
-      {open && !disabled && <BarcodeReader onUse={(items) => { setOpen(false); onUse(items); }} />}
+      {open && !disabled && <BarcodeReader disabled={disabled} onUse={(items) => { setOpen(false); onUse(items); }} />}
     </>
   );
 }
 
-function BarcodeReader({ onUse }: Pick<BarcodeIntakeProps, "onUse">) {
+function BarcodeReader({ disabled, onUse }: Pick<BarcodeIntakeProps, "disabled" | "onUse">) {
   const { privateRequest } = useSession();
   const active = useRef<AbortController | null>(null);
   const quantityInput = useRef<ComponentRef<typeof TextInput>>(null);
@@ -38,6 +40,7 @@ function BarcodeReader({ onUse }: Pick<BarcodeIntakeProps, "onUse">) {
   const [unit, setUnit] = useState<string>();
   const [error, setError] = useState<string>();
   const [looking, setLooking] = useState(false);
+  const [decoded, setDecoded] = useState(false);
   const abort = useCallback(() => {
     active.current?.abort();
     active.current = null;
@@ -51,8 +54,10 @@ function BarcodeReader({ onUse }: Pick<BarcodeIntakeProps, "onUse">) {
     setUnit(undefined);
     setError(undefined);
     setLooking(false);
+    setDecoded(false);
   };
   const lookup = async (input: string) => {
+    if (disabled || active.current) return;
     reset();
     const gtin = normalizeGtin(input);
     if (!gtin) {
@@ -84,19 +89,20 @@ function BarcodeReader({ onUse }: Pick<BarcodeIntakeProps, "onUse">) {
   const food = match?.food;
   const basis = food?.per100Grams;
   useEffect(() => {
-    if (food) focusInView(quantityInput.current);
-  }, [food]);
+    if (food && !disabled) focusInView(quantityInput.current);
+  }, [disabled, food]);
   const amount = decimalValue(quantity);
   const validAmount = amount !== undefined && amount > 0 && amount <= 10_000 && Number(amount.toFixed(3)) === amount;
 
   return (
     <View style={styles.group} role="group" accessibilityLabel="Packaged food barcode lookup">
-      <Caption>Point the camera at one UPC or EAN barcode, upload a barcode photo, or enter its digits.</Caption>
+      <Caption>Point the camera at one UPC or EAN barcode, choose a barcode photo, or enter its digits.</Caption>
       <Caption>Images stay in this browser. Only the validated code goes to your private NomNomCam server.</Caption>
-      <BarcodeCapture disabled={looking} onStart={reset} onRead={(read) => { setCode(read); void lookup(read); }} />
-      <Field label="Barcode digits" inputMode="numeric" value={code}
-        onChangeText={(text) => { setCode(text); reset(); }} />
-      <Action variant="secondary" disabled={looking} onPress={() => void lookup(code)}>Find product</Action>
+      <BarcodeCapture disabled={disabled || looking} onStart={reset} onRead={(read) => { setCode(read); setDecoded(true); }} />
+      <Field label="Barcode digits" inputMode="numeric" value={code} editable={!disabled}
+        onChangeText={(text) => { setCode(text); reset(); }} onSubmitEditing={() => void lookup(code)} enterKeyHint="search" />
+      {decoded && <Message>Barcode read on this device. Choose Find product to look it up.</Message>}
+      <Action variant="secondary" disabled={disabled || looking || !code.trim()} onPress={() => void lookup(code)}>Find product</Action>
       {looking && <Message>Looking up the exact barcode…</Message>}
       {error && <Message error>{error}</Message>}
       {result && !basis && (
@@ -115,11 +121,11 @@ function BarcodeReader({ onUse }: Pick<BarcodeIntakeProps, "onUse">) {
             ))}
           </View>
           <ChoiceField label="Amount unit" options={food.servings.map((serving) => ({ label: serving.label, value: serving.unit }))}
-            value={unit} onChange={setUnit} />
-          <Field label="Amount eaten" inputMode="decimal" inputRef={quantityInput} value={quantity} onChangeText={setQuantity}
+            value={unit} onChange={setUnit} disabled={disabled} />
+          <Field label="Amount eaten" inputMode="decimal" inputRef={quantityInput} value={quantity} onChangeText={setQuantity} editable={!disabled}
             hint="Choose what you ate. We do not set an amount from the package or label serving."
             error={quantity && !validAmount ? "Enter a positive amount up to 10,000 with up to three decimal places." : undefined} />
-          <Action disabled={!validAmount || !unit} onPress={() => {
+          <Action disabled={disabled || !validAmount || !unit} onPress={() => {
             if (validAmount && unit) {
               onUse([{ ...newDiaryItem(), mode: "lookup", catalog: { food, quantity, unit } }]);
             }

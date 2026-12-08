@@ -1,13 +1,14 @@
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
 import { StyleSheet, View, type TextInput } from "react-native";
+import { BarcodeIntake, supportsBarcode } from "./barcode-intake";
 import { ConfirmationDialog } from "./confirmation-dialog";
 import { resolveDiaryTime } from "./date-time";
 import { MealRow, NutritionSummary } from "./diary";
 import { diaryError, foodPath, queryPath, useDiaryAction, useDiaryRead } from "./diary-requests";
 import { diaryHref, mealHref, type HistoryRange } from "./diary-routes";
 import { DraftAssistant } from "./draft-assistant";
-import { blankDiaryDraft, diaryDocumentInput, DraftInputError, editDiaryDraft, hasOnlyBlankItems, newDiaryItem, type DraftFields, type ItemFields } from "./draft-editor-state";
+import { blankDiaryDraft, diaryDocumentInput, DraftInputError, editDiaryDraft, hasOnlyBlankItems, isUntouchedItem, newDiaryItem, type DraftFields, type ItemFields } from "./draft-editor-state";
 import { answersForDraft, useDraftInference } from "./draft-inference";
 import { decimalValue, Field, PortionControl } from "./fields";
 import type {
@@ -15,14 +16,25 @@ import type {
   GetDiaryDraftResponse, MealConfirmationV1, SearchFoodsResponse, UpdateDiaryDraftResponse,
 } from "./generated/types.gen";
 import { EatenAtEditor, ManualItemEditor } from "./meal-editor";
-import { MenuPhotoLookup } from "./menu-photo-lookup";
+import { MenuIntake } from "./menu-intake";
 import { formatPortion, portionUnitLabel } from "./nutrition";
+import { supportsPhoto } from "./photo-picker";
+import { RecipeIntake } from "./recipe-intake";
 import { useSession } from "./session";
 import { space } from "./tokens";
 import { Action, ActionGroup, Body, Caption, focusInView, Heading, LedgerSection, Message, NotebookGrid, Page } from "./ui";
 import { ApiError } from "./web-api";
 
 type ConfirmIntent = { draftId: string; revision: number; key: string };
+const modes = [
+  { value: "photo", text: "Meal photo" },
+  { value: "menu", text: "Menu photo or text" },
+  { value: "barcode", text: "Barcode" },
+  { value: "recipe", text: "Recipe" },
+  { value: "manual", text: "Manual entry" },
+  { value: "chat", text: "Chat", label: "Chat about this meal" },
+] as const;
+type IntakeMode = (typeof modes)[number]["value"];
 
 export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = false }: {
   startingDraft?: DiaryDraftV1; timeZone: string; range: HistoryRange; manualFirst?: boolean;
@@ -32,17 +44,23 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   const { pending, failure, run } = useDiaryAction();
   const inference = useDraftInference();
   const mealName = useRef<ComponentRef<typeof TextInput>>(null);
+  const manualIntro = useRef<ComponentRef<typeof View>>(null);
   const [draft, setDraft] = useState(startingDraft);
   const [fields, setFields] = useState(() => startingDraft ? editDiaryDraft(startingDraft.document) : blankDiaryDraft(timeZone));
   const [dirty, setDirty] = useState(false);
   const [intent, setIntent] = useState<ConfirmIntent>();
   const [dialog, setDialog] = useState<"discard" | "reload" | null>(null);
   const [assistantVersion, resetAssistant] = useState(0);
-  const [startManually] = useState(manualFirst);
+  const [mode, setMode] = useState<IntakeMode>(manualFirst || startingDraft?.correction || !supportsPhoto ? "manual" : "photo");
+  const [intakeNotice, setIntakeNotice] = useState<{ error: boolean; message: string }>();
+  useEffect(() => {
+    if (mode === "manual" && intakeNotice && !intakeNotice.error) focusInView(manualIntro.current);
+  }, [mode, intakeNotice]);
   const { resetWorkspace } = inference;
   const clearWorkspace = useCallback(() => {
     resetWorkspace();
     resetAssistant((value) => value + 1);
+    setIntakeNotice(undefined);
   }, [resetWorkspace]);
   useEffect(() => {
     // A browser can keep the editor alive when navigating away from the document.
@@ -58,6 +76,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   const answers = answersForDraft(inference, !dirty && !staleDraft && !staleMeal ? draft : undefined);
   const reviewing = answers.chat ? "chat" : answers.photo ? "photo" : undefined;
   const suggesting = inference.working === "photo" || inference.working === "chat" || inference.working === "apply";
+  const intakeDisabled = locked || dialog !== null || !!inference.working;
   const clock = resolveDiaryTime(fields.eatenAt, zone);
   const status = intent ? "Confirmation pending" : "Draft — not logged";
 
@@ -65,6 +84,26 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
     inference.invalidateDraft();
     setFields(next);
     setDirty(true);
+  };
+  const chooseMode = (next: IntakeMode) => {
+    setIntakeNotice(undefined);
+    setMode(next);
+    if (next === "manual") focusInView(mealName.current);
+  };
+  const useIntake = (items: ItemFields[], title?: string) => {
+    if (intakeDisabled || staleDraft || staleMeal || !items.length) return;
+    const existing = fields.items;
+    const placeholder = existing.findIndex(isUntouchedItem);
+    if (existing.length + items.length - (placeholder >= 0 ? 1 : 0) > 100) {
+      setIntakeNotice({ error: true, message: "There’s not enough room in this draft. Remove unused items before adding this selection." });
+      return;
+    }
+    change({
+      ...fields, title: fields.title.trim() ? fields.title : title || fields.title,
+      items: placeholder < 0 ? [...existing, ...items] : [...existing.slice(0, placeholder), ...items, ...existing.slice(placeholder + 1)],
+    });
+    setMode("manual");
+    setIntakeNotice({ error: false, message: `Added ${items.length === 1 ? "one item" : `${items.length} items`} to the draft. Nothing has been saved or logged.` });
   };
   const preparePhotoDraft = draft ? !dirty : hasOnlyBlankItems(fields);
   const startPhoto = async (signal: AbortSignal) => {
@@ -145,18 +184,33 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
     });
   };
 
-  const assistant = (
-    <DraftAssistant key={assistantVersion} inference={inference} draft={draft} answers={answers} reviewing={reviewing}
-      dirty={dirty} locked={locked || dialog !== null}
-      blocked={staleDraft ? "draft" : staleMeal ? "meal" : undefined}
-      preparePhotoDraft={preparePhotoDraft ? startPhoto : undefined} onApplied={accept}
-      manualFirst={startManually} onManual={() => focusInView(mealName.current)} />
-  );
   return (
     <Page title={correction ? "Edit meal" : "Add Meal"} eyebrow={status}
       description={intent ? "Waiting for acknowledgement from the diary." :
         correction ? "The confirmed meal won’t change until you save the correction." : "Only Log meal adds this draft to your diary."}>
-      {!startManually && assistant}
+      <View style={styles.lookup}>
+        <View role="group" accessibilityLabel="Add items to this draft">
+          <ActionGroup>
+            {modes.filter(({ value }) => !(value === "photo" && !supportsPhoto || value === "barcode" && !supportsBarcode)).map((option) => (
+              <Action key={option.value} variant="secondary" selected={mode === option.value} disabled={intakeDisabled}
+                label={"label" in option ? option.label : undefined} onPress={() => chooseMode(option.value)}>{option.text}</Action>
+            ))}
+          </ActionGroup>
+        </View>
+        {intakeNotice && <Message error={intakeNotice.error}>{intakeNotice.message}</Message>}
+        {mode !== "photo" && mode !== "chat" && mode !== "manual" && (
+          <LedgerSection key={assistantVersion}>
+            {mode === "menu" && <MenuIntake disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
+            {mode === "barcode" && <BarcodeIntake inline disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
+            {mode === "recipe" && <RecipeIntake inline disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
+          </LedgerSection>
+        )}
+        <DraftAssistant key={assistantVersion} inference={inference} draft={draft} answers={answers} reviewing={reviewing}
+          dirty={dirty} locked={locked || dialog !== null}
+          blocked={staleDraft ? "draft" : staleMeal ? "meal" : undefined}
+          preparePhotoDraft={preparePhotoDraft ? startPhoto : undefined} onApplied={accept}
+          tool={mode === "photo" || mode === "chat" ? mode : null} onToolChange={setMode} onManual={() => chooseMode("manual")} />
+      </View>
       <NotebookGrid summary={(
         <>
           <LedgerSection>
@@ -186,7 +240,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
         </>
       )} detail={(
         <>
-          <View style={styles.editorIntro}>
+          <View ref={manualIntro} tabIndex={-1} style={styles.editorIntro}>
             <Heading level={2}>Edit by hand</Heading>
             <Caption>These are the items in your draft. Add nutrition or exclude anything that shouldn’t count.</Caption>
           </View>
@@ -200,7 +254,6 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
             onPress={() => change({ ...fields, items: [...fields.items, newDiaryItem()] })}>Add item</Action>
         </>
       )} />
-      {startManually && assistant}
       <LedgerSection>
         <Heading level={2}>{status}</Heading>
         {draft && !dirty && !intent && <Message>Draft saved. No meal has been logged by this draft.</Message>}
@@ -296,33 +349,24 @@ function ItemEditor({ item, index, disabled, saved, onChange, onRemove }: {
 }
 
 function FoodPicker({ item, disabled, onChange }: { item: ItemFields["catalog"]; disabled: boolean; onChange: (item: ItemFields["catalog"]) => void }) {
-  const queryInput = useRef<ComponentRef<typeof TextInput>>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<string>();
-  const [fromMenu, setFromMenu] = useState(false);
   const read = useDiaryRead<SearchFoodsResponse>(filter === undefined ? null : foodPath({ query: filter }));
-  const select = (food: FoodV1, quantity: string) => {
+  const select = (food: FoodV1) => {
     if (item.food?.foodId === food.foodId && item.food.version === food.version) return;
-    onChange({ food, quantity, unit: food.servings[0]?.unit ?? "" });
+    onChange({ food, quantity: "1", unit: food.servings[0]?.unit ?? "" });
   };
   return (
     <View style={styles.lookup}>
-      <Field label="Catalog food name" inputRef={queryInput} value={query} onChangeText={setQuery} maxLength={120} editable={!disabled} />
+      <Field label="Catalog food name" value={query} onChangeText={setQuery} maxLength={120} editable={!disabled} />
       <Action variant="secondary" onPress={() => filter === query.trim() ? read.reload() : setFilter(query.trim())}
         disabled={disabled || read.loading}>Search foods</Action>
-      <MenuPhotoLookup disabled={disabled} selected={item.food} onSelect={(food) => select(food, "")}
-        onUseName={(name) => {
-          setQuery(name);
-          setFilter(undefined);
-          setFromMenu(true);
-          focusInView(queryInput.current);
-        }} />
       {read.loading && <Message>Searching the food catalog…</Message>}
       {read.error ? <Message error>{diaryError(read.error)}</Message> : null}
       {read.value && (!read.value.foods.length ? <Message>No catalog foods match.</Message> : (
         <ActionGroup>
           {read.value.foods.map((food) => (
-            <Action key={`${food.foodId}-${food.version}`} variant="secondary" onPress={() => select(food, fromMenu ? "" : "1")} disabled={disabled}
+            <Action key={`${food.foodId}-${food.version}`} variant="secondary" onPress={() => select(food)} disabled={disabled}
               selected={food.foodId === item.food?.foodId && food.version === item.food.version}>{food.name}</Action>
           ))}
         </ActionGroup>

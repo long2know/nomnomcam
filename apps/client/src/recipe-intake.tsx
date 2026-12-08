@@ -22,7 +22,7 @@ const textRoute = "/api/v1/inference/recipe-text" satisfies ReadRecipeTextData["
 const searchRoute = "/api/v1/recipes/ingredients" satisfies SearchRecipeIngredientsData["url"];
 const reviewRoute = "/api/v1/recipes/review" satisfies ReviewRecipePortionData["url"];
 
-type Props = { disabled: boolean; onUse: (items: ItemFields[], title?: string) => void };
+type Props = { disabled: boolean; inline?: boolean; onUse: (items: ItemFields[], title?: string) => void };
 type Mode = "photo" | "text" | "manual";
 type Row = {
   id: number;
@@ -43,12 +43,13 @@ const mass = [
   { value: "lb", label: "Pounds (lb)" },
 ];
 
-export function RecipeIntake({ disabled, onUse }: Props) {
+export function RecipeIntake({ disabled, inline, onUse }: Props) {
   const [open, setOpen] = useState(false);
+  if (inline) return <RecipeReader disabled={disabled} onUse={onUse} />;
   return (
     <>
       <Action variant="secondary" selected={open && !disabled} disabled={disabled} onPress={() => setOpen(!open)}>Recipe intake</Action>
-      {open && !disabled && <RecipeReader onUse={(items, title) => {
+      {open && !disabled && <RecipeReader disabled={disabled} onUse={(items, title) => {
         setOpen(false);
         onUse(items, title);
       }} />}
@@ -56,7 +57,7 @@ export function RecipeIntake({ disabled, onUse }: Props) {
   );
 }
 
-function RecipeReader({ onUse }: Pick<Props, "onUse">) {
+function RecipeReader({ disabled, onUse }: Pick<Props, "disabled" | "onUse">) {
   const { privateRequest } = useSession();
   const active = useRef<AbortController | null>(null);
   const attachment = useRef<PhotoAttachment | null>(null);
@@ -133,7 +134,7 @@ function RecipeReader({ onUse }: Pick<Props, "onUse">) {
     }
   };
   const read = () => {
-    if (active.current || mode === "manual" || (mode === "photo" ? !photo : !text.trim())) return;
+    if (disabled || active.current || mode === "manual" || (mode === "photo" ? !photo : !text.trim())) return;
     clearExtracted();
     const body: ReadRecipeTextData["body"] = { text };
     void run<RecipeIntakeV1>("reading", mode === "photo" ? photoRoute : textRoute,
@@ -144,7 +145,7 @@ function RecipeReader({ onUse }: Pick<Props, "onUse">) {
       });
   };
   const calculate = () => {
-    if (active.current || !rows.length) return;
+    if (disabled || active.current || !rows.length) return;
     clearReview();
     try {
       const body: ReviewRecipePortionData["body"] = {
@@ -170,7 +171,7 @@ function RecipeReader({ onUse }: Pick<Props, "onUse">) {
     setRows((current) => current.map((row, i) => i === index ? { ...row, ...patch } : row));
   };
   const usePortion = () => {
-    if (active.current || !review?.readyToUse) return;
+    if (disabled || active.current || !review?.readyToUse) return;
     const items = review.rows.flatMap((row) => {
       const saved = asDraftItem(row);
       return saved ? [saved] : [];
@@ -178,27 +179,28 @@ function RecipeReader({ onUse }: Pick<Props, "onUse">) {
     if (items.length === rows.length && items.length) onUse(items, title.trim() || undefined);
   };
   const rowInputs = mode === "manual" || !!extraction?.ingredients.length;
+  const locked = disabled || !!busy;
   return (
     <View role="group" accessibilityLabel="Review one recipe" style={styles.group}>
       <Caption>Crop to the title and ingredient list of one recipe. Only Read recipe sends your photo or pasted text to your private server and local model. Nothing here is saved. Clear or close to remove your input and review.</Caption>
       <ActionGroup>
-        {supportsPhoto && <Action variant="secondary" selected={mode === "photo"} onPress={() => changeMode("photo")}>Recipe photo</Action>}
-        <Action variant="secondary" selected={mode === "text"} onPress={() => changeMode("text")}>Paste recipe text</Action>
-        <Action variant="secondary" selected={mode === "manual"} onPress={() => changeMode("manual")}>Enter ingredients</Action>
+        {supportsPhoto && <Action variant="secondary" selected={mode === "photo"} disabled={disabled} onPress={() => changeMode("photo")}>Recipe photo</Action>}
+        <Action variant="secondary" selected={mode === "text"} disabled={disabled} onPress={() => changeMode("text")}>Paste recipe text</Action>
+        <Action variant="secondary" selected={mode === "manual"} disabled={disabled} onPress={() => changeMode("manual")}>Enter ingredients</Action>
       </ActionGroup>
       {mode === "photo" && (
         <>
-          <PhotoPicker purpose="recipe" hasPhoto={!!photo} disabled={!!busy} onChoose={choose} onClear={() => choose(null)} />
+          <PhotoPicker purpose="recipe" hasPhoto={!!photo} disabled={locked} onChoose={choose} onClear={() => choose(null)} />
           {photo && <PhotoPreview purpose="recipe" photo={photo} compact={false} onError={() => choose(null, "This recipe photo could not be previewed.")} />}
         </>
       )}
       {mode === "text" && (
         <Field label="Recipe text" hint="Paste one ingredient list (up to 3,000 characters)." maxLength={3000} multiline
-          value={text} editable={!busy} onChangeText={(value) => { clearExtracted(); setText(value); }} />
+          value={text} editable={!locked} onChangeText={(value) => { clearExtracted(); setText(value); }} />
       )}
       <ActionGroup>
-        {mode !== "manual" && <Action disabled={!!busy || (mode === "photo" ? !photo : !text.trim())} onPress={read}>Read recipe</Action>}
-        <Action variant="secondary" onPress={() => clear()}>Clear recipe</Action>
+        {mode !== "manual" && <Action disabled={locked || (mode === "photo" ? !photo : !text.trim())} onPress={read}>Read recipe</Action>}
+        <Action variant="secondary" disabled={disabled} onPress={() => clear()}>Clear recipe</Action>
       </ActionGroup>
       {busy && <Message>{busy === "reading" ? "Reading recipe facts locally…" : "Calculating the reviewed portion…"}</Message>}
       {error && <Message error>{error}</Message>}
@@ -208,22 +210,22 @@ function RecipeReader({ onUse }: Pick<Props, "onUse">) {
       ) : <Message>No single readable ingredient list was found. Try a tighter crop or enter ingredients yourself.</Message>)}
       {rowInputs && (
         <>
-          <Field label="Recipe title" value={title} onChangeText={setTitle} maxLength={120} editable={!busy} />
+          <Field label="Recipe title" value={title} onChangeText={setTitle} maxLength={120} editable={!locked} />
           <Caption>Choose only a reference with the right preparation (raw, cooked, or otherwise). A volume counts only if the selected reference lists that exact measure. Otherwise weigh the ingredient or enter your own nutrition per measured unit.</Caption>
-          {rows.map((row, i) => <Ingredient key={row.id} row={row} number={i + 1} disabled={!!busy} review={review?.rows[i]}
+          {rows.map((row, i) => <Ingredient key={row.id} row={row} number={i + 1} disabled={locked} review={review?.rows[i]}
             onChange={(patch) => update(i, patch)} onRemove={() => {
               clearReview();
               setRows((current) => current.filter((entry) => entry.id !== row.id));
             }} />)}
-          <Action variant="secondary" disabled={!!busy || rows.length >= maxIngredients} onPress={() => {
+          <Action variant="secondary" disabled={locked || rows.length >= maxIngredients} onPress={() => {
             clearReview();
             setRows([...rows, newRow()]);
           }}>Add recipe ingredient</Action>
           <Field label="Portions made" hint="The total number of portions in this batch." value={made} inputMode="decimal" maxLength={16}
-            onChangeText={(value) => { clearReview(); setMade(value); }} editable={!busy} />
+            onChangeText={(value) => { clearReview(); setMade(value); }} editable={!locked} />
           <Field label="Portions eaten" hint="Your share only; for example, 0.5 for half a portion." value={eaten} inputMode="decimal" maxLength={16}
-            onChangeText={(value) => { clearReview(); setEaten(value); }} editable={!busy} />
-          <Action onPress={calculate} disabled={!!busy || !rows.length}>Calculate portions</Action>
+            onChangeText={(value) => { clearReview(); setEaten(value); }} editable={!locked} />
+          <Action onPress={calculate} disabled={locked || !rows.length}>Calculate portions</Action>
         </>
       )}
       {review && (
@@ -233,7 +235,7 @@ function RecipeReader({ onUse }: Pick<Props, "onUse">) {
           {!review.readyToUse && <Caption>Set both portion counts and a usable amount for every ingredient before adding your share. Remove an ingredient only if it should not be counted.</Caption>}
           {review.readyToUse && Object.values(review.eaten).some((value) => value === null) &&
             <Caption>Unknown nutrition stays unknown in the draft. Complete it before logging your meal.</Caption>}
-          <Action disabled={!review.readyToUse || !!busy} onPress={usePortion}>Use reviewed portion</Action>
+          <Action disabled={!review.readyToUse || locked} onPress={usePortion}>Use reviewed portion</Action>
           <Caption>This only adds editable ingredients to your draft, not to the diary. Log the meal separately when it is ready.</Caption>
         </View>
       )}

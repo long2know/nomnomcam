@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { apiResponse, connectToLocalServices } from "./e2e-helpers.mjs";
+import { syntheticCard } from "./intake-fixtures.mjs";
 
 test("recipe photo and paste calculate a sourced share before adding editable local rows", { timeout: 55_000 }, async (t) => {
   const { app, prefix, browser, getCode } = await connectToLocalServices(t, {
@@ -124,20 +125,3 @@ test("recipe photo and paste calculate a sourced share before adding editable lo
   assert.equal(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes("Zemara powder")), false);
   assert.equal(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes("Buttered onions")), false);
 });
-
-async function syntheticCard(page) {
-  const base64 = await page.evaluate(() => {
-    const canvas = document.createElement("canvas");
-    canvas.width = 750;
-    canvas.height = 410;
-    const pen = canvas.getContext("2d");
-    pen.fillStyle = "white";
-    pen.fillRect(0, 0, 750, 410);
-    pen.fillStyle = "black";
-    pen.font = "42px sans-serif";
-    ["Buttered onions", "Serves 4", "Ingredients", "1 cup raw onions", "2 tbsp salted butter"]
-      .forEach((line, i) => pen.fillText(line, 30, 70 + 68 * i));
-    return canvas.toDataURL("image/png").split(",")[1];
-  });
-  return { name: "synthetic-recipe.png", mimeType: "image/png", buffer: Buffer.from(base64, "base64") };
-}
