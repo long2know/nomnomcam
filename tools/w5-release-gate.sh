@@ -78,7 +78,7 @@ printf 'Testing candidate %s with isolated W5 fixtures.\n' "$W6_CANDIDATE_ID"
 for browser in chromium webkit; do
   # Independent private accounts per browser, without weakening the notebook's network email-code limit.
   start_fixture
-  for spec in inference kept-photo menu-photo meal-intake model-selection; do
+  for spec in inference phone-photo kept-photo menu-photo meal-intake model-selection; do
     log="$work/$browser-$spec.tap"
     if ! NOMNOMCAM_TEST_BROWSER="$browser" node --test --test-reporter=tap "apps/client/test/$spec.test.mjs" 2>&1 |
          grep -E '^ok [0-9]+ - |^# (pass|skipped) [0-9]+$' > "$log"; then
@@ -91,6 +91,7 @@ for browser in chromium webkit; do
         'meal conversation copies turns and reviews sourced ranch calories without writing'
         'initial photo macros distinguish estimated and catalog nutrition from an unresolved sauce'
       );;
+      phone-photo) scenarios=('phone containers preview one local still and send only that still for matching, signed analysis and explicit keeping');;
       kept-photo) scenarios=(
         'kept photos need explicit consent and remain private across sessions and changes'
         'a rejected photo can be dropped explicitly, and attaching later needs its own save'

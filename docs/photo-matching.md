@@ -18,7 +18,9 @@ establish that a recipe, portion, ingredients or nutrients are the same.
 Nothing is logged or copied; confirm a new meal separately.
 
 In the signed-in Add Meal editor, select a photo and choose **Find similar
-saved meals** before analyzing. Choosing the photo does not upload it. Possible
+saved meals** before analyzing. Choosing the photo does not upload it. For
+[supported phone photos and animations](photo-edit-w5.md#which-still-is-selected),
+the query uses the exact still previewed for analysis, not a clip or other frames. Possible
 repeats show the saved photo, title and date. **Open meal** opens that confirmed
 entry, and **Use again** fetches its current version and starts an unlogged draft
 without copying a photo. If matching finds nothing or is unavailable, you can

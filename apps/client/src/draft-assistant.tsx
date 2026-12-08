@@ -86,9 +86,9 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
     }
   }, [tool, locked, reviewing, inference.working, inference.notice]);
 
-  const setAttachment = (next: PhotoAttachment | null, error?: string) => {
+  const setAttachment = (next: PhotoAttachment | null, error?: string, replacing = false) => {
     if (photo || !next) setWorkflowOpen(false);
-    inference.replacePhoto(next);
+    inference.replacePhoto(next, replacing);
     setPhotoError(error);
   };
   const switchingDisabled = locked || !!inference.working;
@@ -154,14 +154,14 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
             <View style={[styles.photoLayout, wide && !!photo && styles.photoLayoutWide]}>
               <View style={[styles.stack, wide && !!photo && styles.left]}>
                 <PhotoPicker hasPhoto={!!photo} disabled={switchingDisabled || photoInChat}
-                  onClear={() => setAttachment(null)} onChoose={setAttachment}>
+                  onClear={() => setAttachment(null)} onReplacing={() => setAttachment(null, undefined, true)} onChoose={setAttachment}>
                   <Action variant="nav" disabled={locked || photoInChat} onPress={closePhoto}>Close photo</Action>
                 </PhotoPicker>
                 <View style={styles.copy}>
                   {photo && <View role="status"><Heading level={3}>{reviewing === "photo" ? "Photo ready to review" : photoAnswer ? "Original photo" : "Photo selected"}</Heading></View>}
                   <Caption>{control.hosted ? "The photo stays in this tab until you request analysis. GitHub-hosted analysis sends one sanitized image. Chat doesn’t send the image."
                     : "The photo and its review stay in this tab while you edit. Analyze sends the photo to the local model without keeping it. Chat doesn’t send the image."}</Caption>
-                  {!photo && <Caption>Take photo opens a picker if capture isn’t available. Paste with Ctrl+V or Command+V outside a text field. JPEG, PNG or WebP up to 10 MB and 24 MP.</Caption>}
+                  {!photo && <Caption>Take photo opens a picker if capture isn’t available. Paste with Ctrl+V or Command+V outside a text field.</Caption>}
                 </View>
                 {photoError && <Message error>{photoError}</Message>}
                 {!workflowOpen && reviewing !== "photo" && <ModelSettings key="photo" control={control} disabled={switchingDisabled} />}

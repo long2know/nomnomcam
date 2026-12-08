@@ -13,6 +13,7 @@ export type PhotoPickerProps = {
   purpose?: "meal" | "menu" | "recipe" | "barcode";
   children?: ReactNode;
   onClear: () => void;
+  onReplacing?: () => void;
   onChoose: (photo: PhotoAttachment | null, error?: string) => void;
 };
 
