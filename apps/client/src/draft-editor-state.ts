@@ -137,7 +137,7 @@ function writeItem(item: ItemFields, number: number, confirming: boolean): Diary
   const original = item.original?.name === name && !item.original.food ? item.original : undefined;
   const blank = Object.values(nutrition).every((value) => value === null);
   // A signed estimate belongs to the saved row. Never copy its projected values into manual input.
-  const retainEstimate = blank && original && hasAiNutrition(original) && original.portion.unit === unit;
+  const retainEstimate = original && hasAiNutrition(original) && original.portion.unit === unit;
   if (confirming && item.included && !retainEstimate && Object.values(nutrition).some((value) => value === null)) {
     throw new DraftInputError(`Enter all nutrition values for included item ${number} before logging. Use 0 only for a known zero.`);
   }

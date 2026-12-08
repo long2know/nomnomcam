@@ -316,6 +316,8 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   assert.equal(await review.getByText(/Background · excluded/).count(), 2);
   const photoTotal = review.getByTestId("projected-totals");
   const riceSubtotal = ["205.4 kcal", "44.6 g", "4.3 g", "0.4 g"];
+  assert.equal(photoProposal.preview.nutritionCoverage.subtotal.kcalMilli, 205400);
+  assert.equal(photoProposal.preview.totals.kcalMilli, null, "the covered subtotal is not the meal total");
   await photoTotal.getByRole("heading", { name: "Estimated subtotal · 1 of 3 foods" }).waitFor();
   await assertFacts(photoTotal, "summary", riceSubtotal);
   await photoTotal.getByText(/Not counted: Vegetable curry, Mango chutney/).waitFor();
@@ -1065,6 +1067,10 @@ test("initial photo macros distinguish estimated and catalog nutrition from an u
   assert.equal(potato.food.foodId, "fdc-169768");
   assert.deepEqual(keys.map((key) => potato.nutrition[key]), [127200, 15960, 2364, 6012]);
   assert.deepEqual(keys.map((key) => sauce.nutrition[key]), [null, null, null, null]);
+  const coverage = proposal.preview.nutritionCoverage;
+  assert.equal(coverage.coveredCount, 2);
+  assert.deepEqual(coverage.missingNames, ["Sauce"]);
+  assert.deepEqual(keys.map((key) => coverage.subtotal[key]), [327200, 21960, 32364, 14012]);
   assert.equal((await read(diary)).mealCount, 0);
   assert.deepEqual(await read(path), stub);
   assert.deepEqual(requests, ["POST /drafts", `POST ${path}/analyze`], "no nutrition re-query, saved foods, edit, or confirmation");
@@ -1095,10 +1101,11 @@ test("initial photo macros distinguish estimated and catalog nutrition from an u
   await partial(summary);
   const next = summary.getByText(/Not counted: Sauce\..*in Chat/);
   await next.waitFor();
-  const visibleInFirstView = async (locator) => assert.ok(await locator.evaluate((element) => {
-    const { left, right, top, bottom } = element.getBoundingClientRect();
-    return left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight;
-  }), `${locator} must fit when the review first receives focus`);
+  const visibleInFirstView = async (locator) => {
+    const box = await locator.boundingBox(), view = page.viewportSize();
+    assert.ok(box && box.x >= 0 && box.x + box.width <= view.width && box.y >= 0 && box.y + box.height <= view.height,
+      `${locator} must fit on first review: ${JSON.stringify({ box, view })}`);
+  };
   const capture = async (name) => {
     if (engine !== "chromium" || process.env.W5_VISUALS !== "1" || process.env.CI) return;
     const directory = fileURLToPath(new URL("../../../artifacts/w5-visuals/chromium/", import.meta.url));
@@ -1106,10 +1113,10 @@ test("initial photo macros distinguish estimated and catalog nutrition from an u
     await page.screenshot({ path: join(directory, `08-initial-photo-macros-${name}.png`), animations: "disabled" });
   };
   await noOverflow(main);
+  await capture("320-dark");
   await visibleInFirstView(summary);
   await visibleInFirstView(rough.getByTestId("food-kcalMilli").getByText("200 kcal", { exact: true }));
   await assertReadable(next, "dark");
-  await capture("320-dark");
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.emulateMedia({ colorScheme: "light" });
   await page.waitForFunction(() => getComputedStyle(document.documentElement).colorScheme === "light");
@@ -1167,6 +1174,7 @@ test("initial photo macros distinguish estimated and catalog nutrition from an u
   const confirmed = response(`${path}/confirm`, "POST", 200);
   await button("Log meal").click();
   await confirmed;
+  await main.getByText("150 g · AI estimate", { exact: true }).waitFor();
   assert.equal((await read(diary)).mealCount, 1);
   assert.equal(requests.filter((entry) => entry.endsWith("/confirm")).length, 1);
 

@@ -445,7 +445,7 @@ function ChatNutrition({ snapshot, breakdown }: { snapshot: MealSnapshot; breakd
   if (!document) return <Body>{description}</Body>;
   const included = document.items.filter((row) => row.included);
   const excluded = document.items.filter((row) => !row.included);
-  const partial = document.nutritionCoverage.missingNames.length > 0;
+  const partial = included.some((row) => Object.values(row.nutrition).some((value) => value === null));
   return (
     <View style={styles.copy} testID="meal-chat-nutrition">
       <Body>{title}</Body>
