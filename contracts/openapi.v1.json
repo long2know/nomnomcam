@@ -1941,7 +1941,7 @@
           "included": { "type": "boolean", "default": true, "description": "False only for a named food the user explicitly did not eat." },
           "roughEstimate": {
             "type": "object", "additionalProperties": false, "required": ["source", "low", "high"],
-            "description": "Optional advisory range for the stated portion or an explicitly hypothetical comparison; identify the selected Chat model. Low <= high per field; energy <= 10000 kcal and each macro <= 1000 g. Not published nutrition and not transferred into the PATCH document or diary totals.",
+            "description": "Checked Chat-model range for a stated portion or an explicitly hypothetical comparison. Low <= high per field; energy <= 10000 kcal and each macro <= 1000 g. Never published or manual nutrition. A signed primary preview may project a stated amount; hypothetical ranges stay advisory by default. Only a separate server-signed suggestedPortions alternative may apply the named hypothetical portions.",
             "properties": {
               "source": { "const": "chat_model" },
               "portionAssumption": { "type": "string", "minLength": 1, "maxLength": 120, "description": "Required only without a stated portion. Label the conditional comparison, e.g. 'if a small side'. It is not an amount eaten or a listed serving." },
@@ -2010,6 +2010,15 @@
       "MealChatReplyV1": {
         "oneOf": [{ "$ref": "#/components/schemas/MealIntakeReplyV1" }, { "$ref": "#/components/schemas/EditDraftProposalV1" }]
       },
+      "MealSuggestedPortionsV1": {
+        "type": "object", "additionalProperties": false, "required": ["preview", "document", "proposalToken"],
+        "description": "Alternative signed by the same server in the same initial response, for the same owner/draft/baseRevision and Chat generation. Compared to the primary preview it keeps row IDs/order, stated amounts, explicit catalog references, context and time. Only eligible included hypothetical rows gain named, estimated portions and checked Chat ranges; other unknowns stay unknown. Choosing either complete pair locally does not infer a visit, call a provider, save or log. Use exclusively the selected pair for the next turn or explicit Apply. Once refined or edited, do not switch back to a superseded initial pair.",
+        "properties": {
+          "preview": { "$ref": "#/components/schemas/DiaryDocumentV1" },
+          "document": { "$ref": "#/components/schemas/DiaryDocumentInputV1" },
+          "proposalToken": { "type": "string", "minLength": 1, "maxLength": 8192 }
+        }
+      },
       "MealIntakeReplyV1": {
         "type": "object", "additionalProperties": false,
         "required": ["schemaVersion", "baseRevision", "decision", "proposal", "preview", "document", "proposalToken", "question"],
@@ -2017,6 +2026,7 @@
         "properties": {
           "schemaVersion": { "const": "meal-intake.v1" },
           "hosted": { "$ref": "#/components/schemas/CopilotProvenanceV1" },
+          "suggestedPortions": { "$ref": "#/components/schemas/MealSuggestedPortionsV1" },
           "baseRevision": { "type": "integer", "minimum": 1 },
           "decision": { "enum": ["proposal", "clarification"] },
           "proposal": { "oneOf": [{ "$ref": "#/components/schemas/MealIntakeChangeV1" }, { "type": "null" }] },
@@ -2025,6 +2035,15 @@
           "proposalToken": { "type": ["string", "null"], "minLength": 1, "maxLength": 8192 },
           "question": { "oneOf": [{ "$ref": "#/components/schemas/InferenceQuestionV1" }, { "type": "null" }] }
         },
+        "dependentSchemas": { "suggestedPortions": { "properties": {
+          "decision": { "const": "proposal" },
+          "proposal": { "type": "object", "required": ["foods"], "properties": {
+            "kind": { "const": "initialItems" },
+            "foods": { "contains": { "required": ["roughEstimate"], "not": { "required": ["statedPortion"] }, "properties": {
+              "included": { "const": true }, "roughEstimate": { "required": ["portionAssumption"] }
+            } } }
+          } }
+        } } },
         "if": { "properties": { "decision": { "const": "proposal" } } },
         "then": { "properties": { "proposal": { "type": "object" }, "preview": { "type": "object" }, "document": { "type": "object" }, "proposalToken": { "type": "string" }, "question": { "type": "null" } } },
         "else": { "properties": { "proposal": { "type": "null" }, "preview": { "type": "null" }, "document": { "type": "null" }, "proposalToken": { "type": "null" }, "question": { "type": "object" } } }
@@ -2767,8 +2786,9 @@
       },
       "PhotoEstimateBasisV1": {
         "type": "object", "additionalProperties": false, "required": ["quantityMilli", "unit", "low", "high"],
-        "description": "Server-authored bounds at the original portion. Only an authenticated proposal can introduce these values; ordinary writes use only the saved same-row basis.",
+        "description": "Server-authored bounds at the original portion. Only an authenticated proposal can introduce these values; ordinary writes use only the saved same-row basis. An absent source is the original photo estimate format.",
         "properties": {
+          "source": { "const": "chat_model", "description": "Text Chat estimate, not a catalog value or a camera observation." },
           "quantityMilli": { "type": "integer", "minimum": 1, "maximum": 10000000 },
           "unit": { "type": "string" },
           "low": { "$ref": "#/components/schemas/Nutrition" },
@@ -2778,7 +2798,10 @@
       "DiaryNutritionRangeV1": {
         "type": "object", "additionalProperties": false, "required": ["low", "high"],
         "description": "Rough bounds projected to the displayed portion. An entered nutrient overrides both its bounds.",
-        "properties": { "low": { "$ref": "#/components/schemas/Nutrition" }, "high": { "$ref": "#/components/schemas/Nutrition" } }
+        "properties": {
+          "low": { "$ref": "#/components/schemas/Nutrition" }, "high": { "$ref": "#/components/schemas/Nutrition" },
+          "source": { "const": "chat_model", "description": "Projected from a signed Chat estimate; absent for a photo estimate." }
+        }
       },
       "DiaryNutritionCoverageV1": {
         "type": "object", "additionalProperties": false, "required": ["subtotal", "low", "high", "coveredCount", "missingNames"],
