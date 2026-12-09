@@ -135,8 +135,13 @@ and nutrient bounds before constructing the public preview.
 
 Use `conversation` with the latest exact document/token (or the saved draft)
 for free-text follow-ups. A change to the dish, restaurant or town preserves the
-food rows; changing restaurant/locality clears a stale selected place. A mixed
-location-and-portion request asks which to change first. Row corrections and
+food rows unless the same turn independently grounds one explicit portion
+correction. For “the Renton location, and half the fries,” a verified 160 g
+fries row becomes 80 g in the same signed place preview. With an unknown
+amount, `portionReview.status: needsPortion` keeps the supported place change,
+leaves the row untouched, and asks about that row. Continue from that signed
+pair. Contradictions or multiple target rows do not authorize a partial
+rewrite. Changing restaurant/locality clears a stale selected place. Row corrections and
 questions retain their `edit-proposal.v1` review/answer behavior. `/meal-chat`
 sends only the current message and necessary bounded food labels with ephemeral
 handles, not a photograph, saved metadata, transcript, IDs, address or point.

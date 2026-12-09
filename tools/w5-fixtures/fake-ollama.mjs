@@ -153,7 +153,10 @@ export const server = createServer(async (req, res) => {
       assert.ok(Array.isArray(rows) && rows.length <= 6);
       assert.ok(rows.every((r) => Object.keys(r).every((key) => ["handle", "label"].includes(key))));
       const handle = (label) => rows.find((r) => label.test(r.label)).handle;
-      if (message === "Actually it was Renton, WA, not Kent.") output = { kind: "mealContext", context: { locality: "Renton, WA" } };
+      if (["Actually Renton, and half the fries.", "Actually Kent, and half the fries."].includes(message)) output = {
+        kind: "mealContext", context: { locality: message.includes("Renton") ? "Renton" : "Kent" }, portionClause: "half the fries",
+      };
+      else if (message === "Actually it was Renton, WA, not Kent.") output = { kind: "mealContext", context: { locality: "Renton, WA" } };
       else if (message === "This was a Cheeseburger Protein Style at In-N-Out in Kent, WA.") output = { kind: "mealContext",
         context: { dishName: "Cheeseburger Protein Style", restaurantName: "In-N-Out", locality: "Kent, WA" } };
       else if (message === "I ate 2 tablespoons of ranch.") output = { kind: "setPortion", row: handle(/ranch/i), targetText: "ranch", valueText: "2 tablespoons" };
@@ -172,6 +175,11 @@ export const server = createServer(async (req, res) => {
     } else {
       assert.deepEqual(input.format, editFormat);
       const edit = JSON.parse(content);
+      if (mode === "manual-meal-chat" && /fries/i.test(edit.target?.name)) {
+        assert.ok(edit.intent === "setPortion" && edit.itemId);
+        assert.deepEqual(edit.approvedPortion, { quantity: 100, unit: "g" });
+        return complete({ operations: [{ kind: edit.intent, itemId: edit.itemId, portion: edit.approvedPortion }] });
+      }
       if (mode === "photo-macros") {
         assert.ok(edit.intent === "exclude" && edit.itemId && edit.target.name === "Sauce");
         return complete({ operations: [{ kind: "exclude", itemId: edit.itemId }] });

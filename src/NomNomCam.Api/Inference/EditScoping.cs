@@ -173,6 +173,9 @@ internal static partial class EditScoping
     internal static Portion? StatedMeasure(string evidence) =>
         WholeMatch(Measures(), evidence) ? ReadMeasures(evidence, StandardUnits).SingleOrDefault() : null;
 
+    internal static Match[] QuotedMeasures(string message) =>
+        Measures().Matches(message).Concat(SpoonAmount().Matches(message)).OrderBy(m => m.Index).ToArray();
+
     private static (EditScope? Scope, InferenceQuestion? Question) AutoPortion(
         string amount, DiaryItem? target, DiaryDocument draft)
     {

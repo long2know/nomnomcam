@@ -8,7 +8,11 @@ namespace NomNomCam.Api.Inference;
 
 internal sealed record IntakeChange(string Kind,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DescribedFood[]? Foods = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, string?>? Context = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Dictionary<string, string?>? Context = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ContextPortionReview? PortionReview = null);
+internal sealed record ContextPortionReview(string Status, string ItemId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Portion? Portion = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] InferenceQuestion? Question = null);
 internal sealed record DescribedFood(string Name,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Portion? StatedPortion,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Included,
@@ -29,7 +33,7 @@ internal static partial class MealIntakePlanner
             .Select(m => m.Value).Where(word => !word.Any(char.IsDigit) && named.Contains(word)).Distinct(StringComparer.OrdinalIgnoreCase)) }).ToArray() };
     }
 
-    internal static ProposalPlan<IntakeChange> Read(DiaryDocument basis, MealTurn turn, JsonElement result)
+    internal static ProposalPlan<IntakeChange> Read(DiaryDocument basis, MealTurn turn, JsonElement result, MealDialogue dialogue)
     {
         var kind = result.GetProperty("kind").GetString();
         if (kind == "clarify") return result.GetProperty("reason").GetString() is "separateChanges"
@@ -87,8 +91,10 @@ internal static partial class MealIntakePlanner
         {
             var remaining = turn.Message.ToCharArray();
             foreach (var (start, end) in spaces) Array.Fill(remaining, ' ', start, end - start);
-            if (RowInstruction().IsMatch(ClearField().Replace(new string(remaining), "")))
-                return ProposalPlan<IntakeChange>.Clarify(SplitQuestion(turn, changes));
+            var hasClause = result.TryGetProperty("portionClause", out var quoted);
+            if (hasClause || RowInstruction().IsMatch(ClearField().Replace(new string(remaining), "")) ||
+                MealDialogue.HasIndependentFoodClause(new string(remaining), turn))
+                return dialogue.ContextPortion(document, changes!, hasClause ? quoted.GetString() : null);
             if (metadata == basis.Metadata) return ProposalPlan<IntakeChange>.Clarify(
                 new("no_change", "Those meal details are already in the current review. Which detail should change?"));
             return new(new("mealContext", Context: changes), document, [], null);
@@ -230,7 +236,7 @@ internal static partial class MealIntakePlanner
         var context = changes?.GetValueOrDefault("locality") is { Length: <= 45 } town ? $"change the town to {town}"
             : "update the meal’s dish or place";
         var row = turn.Rows is [var match] && match.Label.Length is > 0 and <= 45 ? match.Label : "the food";
-        return new("choose_intent", $"Should I {context} first, or adjust the portion or inclusion of {row}? Send one change; neither has been applied.");
+        return new("choose_intent", $"To {context} and adjust {row}, which one food and what amount do you mean? No change has been applied.");
     }
 
     private const RegexOptions Options = RegexOptions.CultureInvariant | RegexOptions.IgnoreCase;

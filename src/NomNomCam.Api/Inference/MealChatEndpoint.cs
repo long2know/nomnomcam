@@ -59,7 +59,7 @@ internal static partial class InferenceEndpoints
                             throw InferenceFailure.InvalidOutput(InferenceOutputStage.Semantic);
                         if (route == InferenceRoute.DescribeMeal || kind is "mealContext" or "clarify")
                         {
-                            var plan = MealIntakePlanner.Read(basis, turn, result);
+                            var plan = MealIntakePlanner.Read(basis, turn, result, dialogue);
                             await CheckCurrent(ct);
                             return Reply(contracts, proofs, InferenceRoute.DescribeMeal, owner, draft, plan, basis, hosted: selection?.Provenance);
                         }

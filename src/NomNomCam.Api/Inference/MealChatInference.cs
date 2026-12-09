@@ -39,7 +39,9 @@ internal sealed partial class InferencePrompts
             Copy only positively stated words verbatim into dishName, restaurantName and/or locality. Omit unchanged
             fields. Null only to explicitly clear one. No new foods, inferred branch, address, coordinates, ID or menu data.
             “The house soup at Maple Cafe in Auburn, not Seattle” names dish “house soup”, restaurant “Maple Cafe”, town “Auburn”.
-            For a recorded place/dish question use contextFact and field. For a mixed row and place change clarify: separateChanges.
+            If the same turn ALSO adjusts the portion of exactly one food, keep kind mealContext and copy that separate
+            clause verbatim into portionClause (e.g. "I ate two tablespoons of hummus"). Never calculate servings or grams.
+            Multiple row changes, negative or competing amounts need clarification. For a recorded place/dish question use contextFact and field.
             For one affirmative row correction use replaceFood, setPortion, include or exclude; removeItem only for explicit deletion.
             row is its handle, targetText quotes the old food from the MESSAGE, valueText quotes only the complete new food,
             measured amount or fraction. Empty valueText for inclusion/removal. Never guess a target or convert a scoop to grams.

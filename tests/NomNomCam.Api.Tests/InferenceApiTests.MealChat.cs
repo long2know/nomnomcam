@@ -92,7 +92,11 @@ public sealed partial class InferenceApiTests
         Assert.DoesNotContain("roughEstimate", result.GetProperty("document").GetRawText());
         await ProblemAsync(MealTurnRequest(browser, path, Narrative, source, mode: "initial"), HttpStatusCode.UnprocessableEntity, "initial_requires_empty");
         var both = await JsonAsync(MealTurnRequest(browser, path, "Actually the Renton location; only half the fries.", source));
-        Assert.Contains("portion", Text(AssertClarification(both, "choose_intent"), "message"));
+        var partial = both.GetProperty("proposal").GetProperty("portionReview");
+        Assert.Equal("needsPortion", Text(partial, "status"));
+        Assert.Equal(Text(rows[1], "id"), Text(partial.GetProperty("question"), "itemId"));
+        Assert.Equal("Renton", Source(both).Document.Metadata!.Locality);
+        Assert.Equal(rows.GetRawText(), both.GetProperty("preview").GetProperty("items").GetRawText());
         var move = await JsonAsync(MealTurnRequest(browser, path, "I meant Renton, not Kent.", source));
         Assert.Equal("Renton", Source(move).Document.Metadata!.Locality);
         Assert.Equal(rows.GetRawText(), move.GetProperty("preview").GetProperty("items").GetRawText());
