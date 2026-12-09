@@ -5,6 +5,11 @@ namespace NomNomCam.Api.Inference;
 
 internal sealed partial class MealDialogue
 {
+    // Recorded totals already exist on the verified basis. Don't charge for the released direct
+    // calculation, but don't let that shortcut swallow a place correction or other mixed request.
+    internal ProposalPlan<EditProposalV1>? RecordedTotalsOnly =>
+        Immediate?.Answer is not null && DirectCalculation().IsMatch(Turn.Message) ? Immediate : null;
+
     internal ProposalPlan<EditProposalV1> ReadConversation(ProposalContracts contracts, string output, JsonElement result)
     {
         var kind = result.GetProperty("kind").GetString()!;
@@ -89,4 +94,6 @@ internal sealed partial class MealDialogue
     private static partial Regex Removal();
     [GeneratedRegex(@"\b(?:not|never|don['’]t)\s+(?:count|remove|exclude|skip|include|delete|omit)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex NegatedAction();
+    [GeneratedRegex(@"\A\s*(?:re)?calculate\s+(?:(?:the|my|current|meal|draft|total)\s+)*(?:nutrition|nutrients|macros|calories|protein|carbs|fat)(?:\s+totals?)?[\s.!]*\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DirectCalculation();
 }

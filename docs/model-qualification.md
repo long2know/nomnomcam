@@ -424,3 +424,54 @@ in the optional public cache. Compare the logs with
 it verifies the frozen baseline bridge, identical images and non-format settings,
 and distinct prompt/format hashes. No photographed dish names or source metadata
 are sent as prompt text.
+
+## Described-meal text controls
+
+These are functional checks of two fictional messages, **not** evidence of
+nutritional accuracy or recognition of an actual restaurant, branch or meal.
+The first development control sent only the authored three-food narrative to
+the default-local route. With the original 45s chat budget, 4,096-token
+context and 1,000-token prediction ceiling, the API returned `504 ai_timeout`
+at **44,968 ms** in inference. There was no final envelope or token count,
+retry, fallback, saved change or hosted send. Afterward the selected tag was
+not resident; another model was resident. This does **not** establish how
+much of the timed-out request was queueing, cold load or generation.
+
+The candidate uses Ollama 0.40.19 on loopback with the same installed
+`qwen3.5:9b-q4_K_M`, digest
+`56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90`.
+Before qualification, tags and show completed in 63 ms and 30 ms; show
+reported 9.0B Q4_K_M and text completion. The candidate uses 2,048 context
+tokens, four threads, thinking off, a short instruction and up to 640 output
+tokens for an initial multi-food review (120s total); the independent
+conversation control has 240 output tokens and the regular 45s total.
+
+On `4e7a3ddd340d5f7a5ceb00afff4e264c64f9349e`, the two fixed turns each
+made one `/api/chat` request:
+
+| Authored control | Qualification (tags / show) | Generation / API result |
+|---|---|---|
+| Initial three foods | 68 / 25 ms | No final envelope in 119,743 ms; JSON `504 ai_timeout` at 120,180 ms. No token counts available. |
+| Independent dish/place correction | 38 / 20 ms | Signed `200 proposal` at 17,573 ms. Load 16.259 s; 396 prompt tokens in 0.332 s; 27 generated in 0.786 s. |
+
+The paired test **failed**, not passed: initial extraction was not live-qualified.
+The second turn returned a proposal, but the paired assertions stopped at
+the first failure. The target was again nonresident after the controls, with
+another model resident. That observation does not identify a scheduler or
+schema defect. Before release, reserve an idle test slot for the exact tag
+and repeat the fixed controls there, without changing inputs or retrying a
+failed answer. Do not evict other workloads, increase global timeouts, or
+switch to a hosted model. Fake-provider/API results do not replace this check.
+
+Reproduce only on an authorized local test instance. The opt-in test creates
+fictional accounts/drafts on loopback Kestrel. It sends exactly one fixed
+description of a mushroom burger, waffle fries and herb dip, then one fixed
+house-curry dish/restaurant/town correction against an independently saved
+synthetic draft. It checks row count, four-nutrient ranges, place fields,
+unchanged unrelated rows, signatures and no writes. The relay records only
+operation timing and model counters, never a transcript or credentials.
+
+```sh
+NOMNOMCAM_TEST_LOOPBACK_DIALOGUE=1 dotnet test tests/NomNomCam.Api.Tests \
+  --no-restore --filter FullyQualifiedName~MealChatPrivateLoopbackProducesFictionalInitialAndContextReviewsWithOneCallEach
+```

@@ -37,6 +37,11 @@ internal static partial class InferenceEndpoints
                 var dialogue = new MealDialogue(basis, new(draft.Revision, input.Message));
                 var turn = MealIntakePlanner.Project(dialogue.Turn);
                 await using var hosted = await runtime.Open(route, selection, http.RequestServices, owner, cancellation);
+                if (route == InferenceRoute.RefineMeal && dialogue.RecordedTotalsOnly is { } recorded)
+                {
+                    await CheckCurrent(cancellation);
+                    return Reply(contracts, proofs, InferenceRoute.ProposeEdit, owner, draft, recorded, basis);
+                }
                 if (hosted is not null) await CheckCurrent(cancellation);
                 return await runtime.Run(route, http.TraceIdentifier, selection, hosted,
                     async (provider, profile, ct) =>

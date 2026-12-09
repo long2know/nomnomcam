@@ -324,6 +324,32 @@ public sealed partial class InferenceApiTests
     }
 
     [Fact]
+    public async Task MealChatRecalculatesVerifiedWorkingTotalsWithoutAPaidGenerationOrProvenance()
+    {
+        using var site = new IdentityTestSite();
+        var fake = new FakeProvider { Photo = (_, _, _) => Task.FromResult(RicePhoto()) };
+        var sdk = new CopilotSpy { Generate = (_, _, _) => throw new InvalidOperationException("No generation was needed.") };
+        using var app = site.StartWith(HostedServices(fake, sdk, new CredentialsSpy()), CopilotConfig);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var draft = await CreateDraftAsync(browser, Lunch with { Items = [] });
+        var path = PathFor(draft);
+        var photo = await JsonAsync(Photo(browser, path, Encode(12, 12, SKEncodedImageFormat.Jpeg)));
+        var source = Source(photo);
+        var response = await JsonAsync(MealTurnRequest(browser, path, "Recalculate nutrition.", source, headers: request =>
+        {
+            Select("chat-text", "low")(request);
+            request.Headers.Add(InferenceSelection.SourceHeader, InferenceSelection.Personal);
+        }));
+        Assert.Contains("130 kcal", Text(AssertAnswer(response), "message"));
+        Assert.False(response.TryGetProperty("hosted", out _));
+        Assert.Single(sdk.Opened);
+        Assert.Empty(sdk.Turns);
+        Assert.Equal(1, fake.Generations);
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+    }
+
+    [Fact]
     public async Task MealChatOffersOnlyCompatiblePublishedServingsAndSeparateExplicitConfirmation()
     {
         using var site = new IdentityTestSite();
@@ -452,20 +478,27 @@ public sealed partial class InferenceApiTests
         var (status, reply) = await Observe(path, "initial", FictionalMeal);
         var (placeStatus, refined) = await Observe(savedPath, "conversation", FictionalPlace);
         Assert.Equal(2, relay.Calls);
-        Assert.Equal(HttpStatusCode.OK, status);
-        Assert.Equal(HttpStatusCode.OK, placeStatus);
-        Assert.Equal("proposal", Text(reply, "decision"));
-        Assert.Equal("proposal", Text(refined, "decision"));
-        var foods = reply.GetProperty("proposal").GetProperty("foods").EnumerateArray().ToArray();
-        Assert.Equal(new[] { "mushroom burger", "waffle fries", "herb dip" }, foods.Select(f => Text(f, "name")));
-        Assert.All(foods, food => Assert.Equal(4, food.GetProperty("roughEstimate").GetProperty("high").GetArrayLength()));
-        Assert.Equal("Lantern Cafe", Source(reply).Document.Metadata!.RestaurantName);
-        Assert.Contains("Auburn", Source(reply).Document.Metadata!.Locality);
-        Assert.Equal(new("house curry", "Sample Bistro", Locality: "Renton"), Source(refined).Document.Metadata);
-        Assert.Equal(saved.GetProperty("document").GetProperty("items").GetRawText(), refined.GetProperty("preview").GetProperty("items").GetRawText());
         Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
         Assert.Equal(saved.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, savedPath))).GetRawText());
         await AssertNoMeal(browser);
+        Assert.Multiple(() =>
+        {
+            Assert.Equal(HttpStatusCode.OK, status);
+            Assert.Equal("proposal", Text(reply, "decision"));
+            var foods = reply.GetProperty("proposal").GetProperty("foods").EnumerateArray().ToArray();
+            Assert.Equal(new[] { "mushroom burger", "waffle fries", "herb dip" }, foods.Select(f => Text(f, "name")));
+            Assert.All(foods, food => Assert.Equal(4, food.GetProperty("roughEstimate").GetProperty("high").GetArrayLength()));
+            Assert.Equal("Lantern Cafe", Source(reply).Document.Metadata!.RestaurantName);
+            Assert.Contains("Auburn", Source(reply).Document.Metadata!.Locality);
+            Console.WriteLine("Authored initial: three grounded rows, four-nutrient ranges and stated place verified.");
+        }, () =>
+        {
+            Assert.Equal(HttpStatusCode.OK, placeStatus);
+            Assert.Equal("proposal", Text(refined, "decision"));
+            Assert.Equal(new("house curry", "Sample Bistro", Locality: "Renton"), Source(refined).Document.Metadata);
+            Assert.Equal(saved.GetProperty("document").GetProperty("items").GetRawText(), refined.GetProperty("preview").GetProperty("items").GetRawText());
+            Console.WriteLine("Authored conversation: all three stated fields and every unchanged row verified.");
+        });
 
         async Task<(HttpStatusCode, JsonElement)> Observe(string target, string mode, string message)
         {

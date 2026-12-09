@@ -139,6 +139,8 @@ It uses the text profile by default; hosted sends require the explicit payer
 source and exact selected model/effort after consent. No external lookup,
 second classification, retry or automatic Apply/Log. The proof on a text
 revision cannot be used as evidence in a same-photo comparison.
+The direct “Recalculate nutrition.” shortcut still reads the verified
+working totals without a model generation or hosted attribution.
 The total initial request budget is 120s for cold startup and multi-row
 extraction; conversation and legacy row chat stay at 45s. The route's input
 read deadline remains 8s. The proxy example allows the API to return its own
