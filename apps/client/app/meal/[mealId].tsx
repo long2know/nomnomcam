@@ -91,7 +91,8 @@ function MealContent({ mealId, range }: { mealId: string; range: HistoryRange })
               <MealRow
                 key={item.id}
                 title={item.name}
-                detail={`${formatPortion(item.portion.quantity, item.portion.unit)}${hasAiNutrition(item) ? " · AI estimate" : ""}`}
+                detail={`${formatPortion(item.portion.quantity, item.portion.unit)}${hasAiNutrition(item) ?
+                  item.nutritionEstimate?.source === "chat_model" ? " · Chat estimate · not official nutrition" : " · AI estimate" : ""}`}
                 nutrition={item.nutrition}
                 excluded={!item.included}
               />

@@ -223,6 +223,34 @@ test("Manual launches the shared meal chat and reviews a complete description be
   await main.getByRole("heading", { name: "Review described meal" }).waitFor();
   await main.getByRole("log").getByText(/Rough subtotal.*Not a published value/).waitFor();
   assert.equal(records.some(r => r.path === "/venues/search" || r.path === "/restaurants/lookup"), false);
+  const suggested = first.suggestedPortions;
+  assert.ok(suggested?.document && suggested.proposalToken !== first.proposalToken);
+  assert.deepEqual(suggested.preview.items.map(r => r.id), first.preview.items.map(r => r.id));
+  assert.deepEqual(suggested.preview.items[2], first.preview.items[2], "the sourced ranch does not become a Chat estimate");
+  assert.ok(suggested.preview.items.slice(0, 2).every(r => r.nutritionEstimate?.source === "chat_model" && !r.food && r.portion.unit !== "unspecified"));
+  const choices = main.getByRole("group", { name: "Choose portion assumptions" });
+  const useSuggested = button("Use suggested portions", choices), reported = button("Use stated portions only", choices);
+  await choices.getByText(/rough Chat estimates, not measured portions or official menu nutrition/).waitFor();
+  assert.equal(await reported.getAttribute("aria-pressed"), "true");
+  const beforeChoice = records.length;
+  await useSuggested.click();
+  await choices.getByText(/Working preview uses the suggested portions/).waitFor();
+  await choices.getByTestId("suggested-portion-totals").waitFor();
+  await reported.click();
+  await choices.getByText(/Unstated amounts remain unknown/).waitFor();
+  assert.equal(await choices.getByTestId("suggested-portion-totals").count(), 0);
+  const selector = await useSuggested.elementHandle();
+  await composer.fill("Actually Renton, and half the fries.");
+  await button("Send").click();
+  const staleApproval = page.getByRole("dialog"); await staleApproval.waitFor();
+  const staleConfirm = await staleApproval.getByRole("button", { name: "Send once to GitHub" }).elementHandle();
+  await selector.evaluate(el => el.click()); await staleApproval.waitFor({ state: "hidden" });
+  await staleConfirm.evaluate(el => el.click());
+  assert.equal(await composer.inputValue(), "Actually Renton, and half the fries.");
+  await composer.fill("");
+  assert.equal(await useSuggested.getAttribute("aria-pressed"), "true");
+  assert.equal(records.length, beforeChoice, "selection and opting back out use no model, lookup or write");
+  assert.deepEqual(await read(), empty);
   const followup = async (text, basis) => {
     await composer.fill(text);
     const response = result("/meal-chat");
@@ -241,11 +269,19 @@ test("Manual launches the shared meal chat and reviews a complete description be
   assert.equal(records.some(r => r.path.endsWith("/venue")), false);
   const selectedResponse = result("/venue"); await button("Review selected venue").click();
   const signedVenue = await selectedResponse;
-  assert.deepEqual(signedVenue.request().postDataJSON(), { baseRevision: 1, placeId: kent.venues[0].venue.placeId, sourceProposal: proof(first) });
+  assert.deepEqual(signedVenue.request().postDataJSON(), { baseRevision: 1, placeId: kent.venues[0].venue.placeId, sourceProposal: proof(suggested) });
   const chosen = await signedVenue.json();
-  assert.deepEqual(chosen.preview.items, first.preview.items);
-  const moved = await followup("Actually it was Renton, WA, not Kent.", chosen);
-  assert.deepEqual(moved.preview.items, first.preview.items);
+  assert.deepEqual(chosen.preview.items, suggested.preview.items);
+  await choices.waitFor({ state: "detached" }); // An older sibling cannot overwrite subsequent refinements.
+  const moved = await followup("Actually Renton, and half the fries.", chosen);
+  const fries = chosen.preview.items[1], half = moved.preview.items[1];
+  assert.deepEqual([half.id, half.portion.unit, half.portion.quantity], [fries.id, fries.portion.unit, fries.portion.quantity / 2]);
+  assert.deepEqual(moved.preview.items.filter(r => r.id !== fries.id), chosen.preview.items.filter(r => r.id !== fries.id));
+  assert.equal(half.nutritionEstimate.source, "chat_model");
+  for (const key of ["kcalMilli", "carbsMg", "proteinMg", "fatMg"]) {
+    assert.ok(half.nutrition[key] > 0 && Math.abs(half.nutrition[key] * 2 - fries.nutrition[key]) <= 1);
+  }
+  await main.getByRole("heading", { name: "Review meal details and portion" }).waitFor();
   assert.match(moved.preview.metadata.locality, /Renton/i);
   assert.ok(!moved.preview.metadata.venue);
   assert.equal(await main.getByRole("group", { name: "Public venue matches" }).count(), 0);
@@ -265,7 +301,7 @@ test("Manual launches the shared meal chat and reviews a complete description be
   await main.getByText("Place or meal details dismissed. The previous signed food preview is still here.").waitFor();
   assert.equal(records.length, beforeDismiss);
   const revised = await followup("I ate 2 tablespoons of ranch.", renton);
-  assert.deepEqual(revised.preview.items.slice(0, 2), first.preview.items.slice(0, 2));
+  assert.deepEqual(revised.preview.items.slice(0, 2), moved.preview.items.slice(0, 2));
   assert.deepEqual(revised.preview.metadata, renton.preview.metadata);
   assert.equal(revised.preview.items[2].id, first.preview.items[2].id);
   assert.equal(revised.preview.items[2].portion.quantity, 2);
@@ -276,8 +312,8 @@ test("Manual launches the shared meal chat and reviews a complete description be
   const apply = await applying, applied = await apply.json();
   assert.deepEqual(apply.request().postDataJSON(), { expectedRevision: 1, ...proof(revised) });
   assert.equal(applied.document.items.length, 3);
-  // A published amount is not bundled for this chain. Explicitly supply the fixture's manual nutrition,
-  // not the model's rough comparison, before testing the existing confirmation path.
+  assert.deepEqual(applied.document.items, revised.preview.items);
+  assert.equal(applied.document.nutritionCoverage.coveredCount, 3);
   await button("Manual entry").click();
   await field("Meal name").fill("My unsaved title");
   await launch.click(); await composer.fill("I ate 2 tablespoons of ranch.");
@@ -288,15 +324,6 @@ test("Manual launches the shared meal chat and reviews a complete description be
   assert.equal(writes().length, writesBeforeDecision);
   assert.deepEqual(await read(), applied, "neither declining to save nor declining a hosted send saves a dirty edit");
   await button("Close chat").click(); assert.equal(await field("Meal name").inputValue(), "My unsaved title");
-  for (let n = 1; n <= 2; n++) {
-    const row = main.getByTestId(`draft-item-${n}`);
-    const expand = row.getByRole("button", { name: /^Edit item:/ });
-    if (await expand.count()) await expand.click();
-    for (const [label, value] of [["Calories (kcal)", "120"], ["Carbs (g)", "10"], ["Protein (g)", "10"], ["Fat (g)", "4"]])
-      await row.getByLabel(label, { exact: true }).fill(value);
-    await row.getByLabel("Portion unit", { exact: true }).fill("portion");
-    await row.getByLabel("Quantity", { exact: true }).fill("1");
-  }
   assert.equal(writes().filter(r => r.path.endsWith("/confirm")).length, 0);
   const confirmed = result("/confirm");
   await button("Log meal").click();
@@ -304,6 +331,9 @@ test("Manual launches the shared meal chat and reviews a complete description be
   assert.ok(receipt.mealId);
   assert.equal(writes().filter(r => r.path.endsWith("/confirm")).length, 1);
   await main.getByText(/Public venue: Red Robin.*Renton/).waitFor();
+  assert.equal(await main.getByText(/Chat estimate · not official nutrition/).count(), 2);
+  const logged = await (await page.request.get(`${api}/meals/${receipt.mealId}`)).json();
+  assert.deepEqual(logged.document.items, applied.document.items, "the meal logs the exact reviewed estimates and reference without hand-entering nutrients");
 });
 
 // WebKit's inspector omits binary File contents. Observe the actual FormData passed to fetch without rebuilding it.

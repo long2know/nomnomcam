@@ -23,6 +23,9 @@ Robin entries**. Never invent a menu match or listed serving from a venue.
   A public pin comes from an OSM POI node (`osm_node`) or the approximate
   bounding-box center of a closed mapped venue outline (`osm_way_bounds_center`),
   **not** an entrance, capture location or inferred visit.
+  On **Near this photo** results only, **Show local pins** also draws a coarse
+  photo-area marker from the current in-tab attachment. No coordinate is
+  printed or requested to draw it. Typed-area results have no capture marker.
 * Typed areas are not geocoded and have no distance. A known area without
   matching names returns `no_match`; an unindexed area or point outside the
   rectangle returns `outside_coverage`. A missing/broken directory is `503

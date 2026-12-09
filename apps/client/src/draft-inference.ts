@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { stepNames, type AnalysisPlan, type AnalysisSlot, type AnalysisStep, type PreparePhotoDraft } from "./analysis-plan";
 import { changedPortions, type MealSnapshot } from "./draft-chat";
 import { DraftInputError } from "./draft-editor-state";
 import type {
   AnalyzeDiaryDraftPhotoResponse, DiaryDocumentV1, DiaryDraftV1, DraftChatInputV1, DraftNutritionReviewInputV1, DraftNutritionReviewV1, GetInferenceAvailabilityResponse,
-  DraftVenueInputV1, DraftVenuePreviewV1, InferenceQuestionV1, MealChatInputV1, MealChatReplyV1, MealIntakeReplyV1,
+  DraftVenueInputV1, DraftVenuePreviewV1, InferenceQuestionV1, MealChatInputV1, MealChatReplyV1, MealIntakeReplyV1, MealSuggestedPortionsV1,
   PhotoComparisonSourceV1, ProposeDiaryDraftEditResponse, ReviewDraftComparisonResponse, UpdateDiaryDraftData, UpdateDiaryDraftResponse,
 } from "./generated/types.gen";
 import type { PhotoAttachment } from "./photo-picker";
@@ -29,7 +29,8 @@ type ChatContext = {
 };
 export type EditAnswer = ChatContext & DraftAnswer<ProposeDiaryDraftEditResponse> & { kind: "edit" };
 export type NutritionAnswer = ChatContext & { kind: "nutrition"; selection?: undefined; reply: DraftNutritionReviewV1 };
-type IntakeAnswer = ChatContext & DraftAnswer<MealIntakeReplyV1> & { kind: "intake" };
+type IntakeChoices = { reported: MealIntakeReplyV1 & { preview: DiaryDocumentV1 }; suggested: MealSuggestedPortionsV1 };
+type IntakeAnswer = ChatContext & DraftAnswer<MealIntakeReplyV1> & { kind: "intake"; choices?: IntakeChoices };
 type VenueAnswer = ChatContext & { kind: "venue"; selection?: undefined; reply: DraftVenuePreviewV1 };
 export type ChatAnswer = EditAnswer | NutritionAnswer | IntakeAnswer | VenueAnswer;
 export function nutritionChanges(answer: NutritionAnswer) {
@@ -96,6 +97,23 @@ function chatQuestionFor(reply?: MealChatReplyV1) {
   return refinement?.status === "needsPortion" ? refinement.question : reply?.decision === "clarification" ? reply.question : null;
 }
 
+function intakeChoices(reply: MealIntakeReplyV1 & ProposalShape): IntakeChoices | undefined {
+  const alt = reply.suggestedPortions;
+  if (reply.proposal.kind !== "initialItems" || !alt?.document || !alt.proposalToken || alt.proposalToken === reply.proposalToken ||
+    !Array.isArray(alt.preview?.items) || alt.preview.items.length !== reply.preview.items.length ||
+    alt.preview.title !== reply.preview.title || alt.preview.eatenAtUtc !== reply.preview.eatenAtUtc ||
+    alt.preview.diaryDate !== reply.preview.diaryDate || alt.preview.entryTimeZone !== reply.preview.entryTimeZone ||
+    alt.preview.items.some((row, i) => {
+      const original = reply.preview.items[i];
+      return row.id !== original.id || row.included !== original.included || row.name !== original.name ||
+        row.food?.foodId !== original.food?.foodId || row.food?.version !== original.food?.version;
+    })) return;
+  const assumed = changedPortions(reply.preview, alt.preview);
+  if (!assumed.length || assumed.some(({ old, item }) => !old.included || old.portion.unit !== "unspecified" ||
+    item.portion.unit === "unspecified" || item.nutritionEstimate?.source !== "chat_model")) return;
+  return { reported: reply, suggested: alt };
+}
+
 export function answersForDraft(inference: {
   photoAnswer?: PhotoAnswer; chatAnswer?: ChatAnswer; chatQuestion?: DraftAnswer<MealChatReplyV1>;
 }, draft: DiaryDraftV1 | undefined) {
@@ -120,6 +138,8 @@ export function useDraftInference() {
   const [reviews, setReviews] = useState<PhotoReviews>(emptyReviews);
   const photoAnswer = reviews.candidates[reviews.selected];
   const [chatAnswer, setChatAnswer] = useState<ChatAnswer>();
+  const pendingPortions = useRef<IntakeAnswer | undefined>(undefined);
+  useLayoutEffect(() => { pendingPortions.current = undefined; }, [chatAnswer]);
   const contextParent = useRef<{ child: ChatAnswer; parent: ChatBasis } | undefined>(undefined);
   const [chatQuestion, setChatQuestion] = useState<DraftAnswer<MealChatReplyV1>>();
   const [lookup, setLookup] = useState<{ details: NutritionDetails; basis?: ChatBasis; revision: number; draftId: string }>();
@@ -166,6 +186,7 @@ export function useDraftInference() {
 
   const dispose = useCallback(() => {
     contextParent.current = undefined;
+    pendingPortions.current = undefined;
     planScope.current.abort();
     planScope.current = new AbortController();
     chain.current = null;
@@ -310,7 +331,7 @@ export function useDraftInference() {
     setNotice({ tool: "chat", text: "New chat started. Your meal and any working preview are unchanged." });
   };
   const run = async (kind: RequestKind, tool: InferenceTool, work: (signal: AbortSignal, at: (stage: PhotoStage) => void) => Promise<void>, selection = localModel, hostedBasis = false, scope?: AbortSignal) => {
-    if (active.current || scope !== chain.current?.scope || scope?.aborted) return false;
+    if (active.current || pendingPortions.current || scope !== chain.current?.scope || scope?.aborted) return false;
     if (!scope) invalidatePlan();
     let attempt: ComparisonAttempt | undefined;
     if (kind === "second" || kind === "reviewer") {
@@ -614,7 +635,7 @@ export function useDraftInference() {
         const intake = reply.schemaVersion === "meal-intake.v1";
         const text = intake ? intakeDescription(reply, context.before) : editDescription(reply, context.before);
         const question = chatQuestionFor(reply) ?? undefined;
-        const answer: ChatAnswer = intake ? { ...shared, kind: "intake", reply } : { ...shared, kind: "edit", reply };
+        const answer: ChatAnswer = intake ? { ...shared, kind: "intake", reply, choices: intakeChoices(reply) } : { ...shared, kind: "edit", reply };
         contextParent.current = source && intake && reply.proposal.kind === "mealContext" ? { child: answer, parent: source } : undefined;
         setChatAnswer(answer);
         setLookup(undefined);
@@ -640,6 +661,22 @@ export function useDraftInference() {
     if (active.current) return false;
     const selection = models.forOperation("chat").take();
     return selection ? sendChat(prepare, request, display, selection, source) : false;
+  };
+  const chooseIntakePortions = (draft: DiaryDraftV1, suggested: boolean) => {
+    const answer = activeProposal(pendingPortions.current ?? chatAnswer, draft);
+    if (active.current || needsReload || answer?.kind !== "intake" || !answer.choices) return;
+    const choices = answer.choices;
+    if (suggested === (answer.reply.preview === choices.suggested.preview)) return;
+    const { preview, document, proposalToken } = choices.suggested;
+    const reply = suggested ? { ...choices.reported, preview, document, proposalToken } : choices.reported;
+    models.clearConsent("chat");
+    const next = { ...answer, reply };
+    // A rapid Apply/Send must not consume the old proof before React shows the newly selected preview.
+    pendingPortions.current = next;
+    setChatAnswer(next);
+    setChatQuestion(undefined);
+    setLookup(undefined);
+    setNotice(undefined);
   };
   const previewVenue = (draft: DiaryDraftV1, placeId: string | null, source?: ChatBasis) => run("venue", "chat", async (signal) => {
     const sourceProposal = currentProof(source, draft);
@@ -704,7 +741,7 @@ export function useDraftInference() {
   return {
     working, availability, photo, photoAnswer, chatAnswer, chatQuestion, conversation, thread, notice, needsReload, reviews, models, hasUnsent, composerText, setComposerText, choosePhoto,
     analysisPlan, runAnalysis, invalidatePlan, chainStatus, chainRunning: !!chain.current,
-    replacePhoto, clearChatQuestion, resetWorkspace, dismiss, cancel, refreshDraft, invalidateDraft, check, analyze, reviewComparison, answerMeal, chat, apply, newChat, lookup, nutritionReview, previewVenue,
+    replacePhoto, clearChatQuestion, resetWorkspace, dismiss, cancel, refreshDraft, invalidateDraft, check, analyze, reviewComparison, answerMeal, chat, apply, newChat, lookup, nutritionReview, previewVenue, chooseIntakePortions,
   };
 }
 
@@ -741,7 +778,8 @@ function intakeDescription(reply: MealIntakeReplyV1 & ProposalShape, before: Dia
       lines.push(`• ${food.name} · ${formatPortion(row.portion.quantity, row.portion.unit)}${row.included ? "" : " · excluded"}`);
       if (row.food) lines.push(`  ${row.food.restaurant ? "Published menu listing" : "Generic catalog reference, not a restaurant recipe"}: ${row.food.name} · ${row.food.source.publisher} · ${row.food.source.dataset}.
   ${nutrients.map(n => `${n.label}: ${formatNutrition(row.nutrition[n.key], n.unit)}`).join(" · ")}`);
-      if (range) lines.push(`  Rough model estimate${range.portionAssumption ? ` (${range.portionAssumption})` : ""}, not diary nutrition: ${["kcal", "g carbs", "g protein", "g fat"]
+      if (range) lines.push(`  Rough model estimate${range.portionAssumption ? ` (${range.portionAssumption})` : ""}, ${row.nutritionEstimate?.source === "chat_model"
+        ? "for your stated portion, not official nutrition" : "not included in the stated-only preview"}: ${["kcal", "g carbs", "g protein", "g fat"]
         .map((unit, j) => `${range.low[j]}–${range.high[j]} ${unit}`).join(" · ")}`);
       if (range && row.included) { estimated++; low += range.low[0]; high += range.high[0]; }
     }

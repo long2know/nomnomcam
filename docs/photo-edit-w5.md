@@ -13,15 +13,22 @@ Describe the meal in one message, for example “I had a burger, steak fries
 and ranch at Red Robin in Kent, WA.” Only Send starts an empty, unlogged
 draft if necessary. Unsaved manual work requires an explicit save decision.
 Review the individual foods, unknown amounts and any **rough model ranges**.
-A hypothetical comparison is not a measured serving or published nutrition;
-the ranges are not copied into diary totals. The restaurant/locality are meal
-details, not foods. A correction such as “Actually Renton, and half the fries”
+The default preview keeps unstated quantities unknown. If the notebook offers
+**Use suggested portions**, compare its named assumptions first. That button
+selects a second signed preview from the same response, with rough Chat
+estimates—not official menu nutrition or measured servings. **Use stated
+portions only** switches back before refining. Neither choice contacts a model,
+saves or logs anything. Only **Apply to draft** saves the selected preview.
+Eligible estimates for a stated amount can already appear in the default
+preview; genuinely unresolved foods stay unknown. The restaurant/locality are
+meal details, not foods. A correction such as “Actually Renton, and half the fries”
 can update the locality and one known portion together. If the fries’ original
 amount is unknown, the preview keeps Renton, leaves the rows alone, and asks
 how much you ate. Answer that question to refine the signed preview without
-saving between turns. **Apply to draft** saves only the preview you review.
-**Log meal** still requires a separate action and
-the usual complete nutrition for each included food. Manual editing works
+saving between turns. **Log meal** is always separate. When every included
+food has a checked estimate or sourced nutrition, you don’t have to re-enter
+the four nutrient values by hand. Otherwise, resolve or exclude the remaining
+foods before logging. Manual editing works
 without an available model.
 
 ## Optional places and menus

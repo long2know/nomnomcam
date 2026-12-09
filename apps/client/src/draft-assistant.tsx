@@ -140,6 +140,8 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
       onToolChange("chat");
     }),
     onDismiss: () => { focusChat.current = reviewing === "chat" ? "composer" : null; inference.dismiss(reviewing, draft); },
+    onPortions: reviewing === "chat" && answers.chat?.kind === "intake" && answers.chat.choices ?
+      (suggested: boolean) => inference.chooseIntakePortions(draft, suggested) : undefined,
   } : undefined;
   const previewError = () => setPhotoError("This browser couldn’t preview the photo. Try a different still image.");
   const activity = inference.working && (
@@ -480,8 +482,9 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
   if (!visible) return null;
   const { conversation } = inference;
   const followLatest = () => { if (conversation.length && atBottom.current) log.current?.scrollToEnd({ animated: false }); };
+  const originalTurn = answers.chat?.kind === "intake" ? answers.chat.choices?.reported.preview : undefined;
   const reviewEntry = answers.chat && conversation.findLast((entry) => entry.speaker === "assistant" && entry.proposed &&
-    entry.snapshot?.document === answers.chat?.reply.preview);
+    (entry.snapshot?.document === answers.chat?.reply.preview || originalTurn && entry.snapshot?.document === originalTurn));
   const review = answers.chat && reviewActions ? <ChatProposal answer={answers.chat} actions={reviewActions} expanded={!reviewEntry} /> : null;
   const detailedContext = currentInfo && (!currentInfo.coveredCount || currentInfo.partial || currentInfo.ai > 0);
   const model = inference.models.forOperation("chat");
