@@ -127,6 +127,11 @@ listed serving. A recognizable food can have advisory low/high bounds in
 these bounds are conditional on the displayed hypothetical portion. They
 are neither official menu data nor part of the PATCH document or diary totals.
 Only a compatible reference and supported stated portion supply catalog values.
+The [private generator format](../contracts/schemas/described-food-rows.v1.schema.json)
+has four required fields: food-row strings, dish, restaurant and locality.
+It is **not** the signed response. The server independently checks row
+structure, count, literal user evidence, quantities, reference compatibility
+and nutrient bounds before constructing the public preview.
 
 Use `conversation` with the latest exact document/token (or the saved draft)
 for free-text follow-ups. A change to the dish, restaurant or town preserves the

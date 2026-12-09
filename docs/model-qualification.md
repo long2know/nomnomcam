@@ -454,14 +454,12 @@ made one `/api/chat` request:
 | Initial three foods | 68 / 25 ms | No final envelope in 119,743 ms; JSON `504 ai_timeout` at 120,180 ms. No token counts available. |
 | Independent dish/place correction | 38 / 20 ms | Signed `200 proposal` at 17,573 ms. Load 16.259 s; 396 prompt tokens in 0.332 s; 27 generated in 0.786 s. |
 
-The paired test **failed**, not passed: initial extraction was not live-qualified.
+The paired test **failed**, not passed: this candidate's initial extraction was not live-qualified.
 The second turn returned a proposal, but the paired assertions stopped at
 the first failure. The target was again nonresident after the controls, with
 another model resident. That observation does not identify a scheduler or
-schema defect. Before release, reserve an idle test slot for the exact tag
-and repeat the fixed controls there, without changing inputs or retrying a
-failed answer. Do not evict other workloads, increase global timeouts, or
-switch to a hosted model. Fake-provider/API results do not replace this check.
+schema defect. Do not evict other workloads, increase global timeouts, or
+switch to a hosted model. Fake-provider/API results do not replace a live check.
 
 Reproduce only on an authorized local test instance. The opt-in test creates
 fictional accounts/drafts on loopback Kestrel. It sends exactly one fixed
@@ -474,4 +472,34 @@ operation timing and model counters, never a transcript or credentials.
 ```sh
 NOMNOMCAM_TEST_LOOPBACK_DIALOGUE=1 dotnet test tests/NomNomCam.Api.Tests \
   --no-restore --filter FullyQualifiedName~MealChatPrivateLoopbackProducesFictionalInitialAndContextReviewsWithOneCallEach
+```
+
+### Compact initial evidence — one new predeclared control
+
+`1cb7a56dbcdd4484c9a546841aa51a7a8015fb66` replaced the initial outbound
+grammar (1,554 minified bytes) with **279 bytes**, four required fields, no
+optional nested objects or numeric arrays, and a 480-token prediction ceiling.
+The server still expands and validates literal foods, portions, references
+and four lower/upper nutrient bounds before signing. Public wire, model,
+input projection, 120s initial deadline, no-retry policy and conversation
+mode are unchanged.
+
+A separate, predeclared fictional Kestrel control named a **bean burrito,
+tortilla chips and one tablespoon of ranch dressing at Cedar Kitchen in Kent**.
+One request, no retry: tags 75 ms; show 31 ms; `/api/chat` 32,754 ms; API
+`200 proposal` in **33,363 ms**. Ollama reported 27.453 s load, 298 prompt
+tokens in 0.351 s and 140 generated tokens in 4.944 s. The signed preview
+had the three editable named foods and both stated place fields, two
+hypothetical four-nutrient ranges (diary amounts/nutrients still unknown),
+and one compatible USDA ranch tablespoon. No restaurant listing was claimed.
+The original draft was unchanged and the diary remained empty.
+
+**Passed**, without changing the model or the fixture text after sending.
+This proves the compact path can work on that instance. Different startup and
+scheduling conditions preclude attributing the entire latency difference to
+the grammar; this is not a benchmark of accuracy, speed, or timeouts.
+
+```sh
+NOMNOMCAM_TEST_LOOPBACK_DIALOGUE=1 dotnet test tests/NomNomCam.Api.Tests \
+  --no-restore --filter FullyQualifiedName~MealChatCompactRowsQualifyOneVariedFictionalInitialOnLoopback
 ```
