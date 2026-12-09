@@ -121,11 +121,17 @@ selection headers.
 working preview to have no food rows. One call to the chosen text Chat model
 can propose up to eight named foods, separating sides from the entrée, plus
 stated dish, restaurant and locality. A name or town is not a verified branch.
-An unstated amount remains unknown (`1 unspecified` in the editor), never a
-listed serving. A recognizable food can have advisory low/high bounds in
+An unstated amount remains unknown in the primary preview (`1 unspecified`
+in the editor), never a listed serving. A recognizable food can have checked low/high bounds in
 `[kcal, carbohydrate g, protein g, fat g]` order. Without a stated portion,
-these bounds are conditional on the displayed hypothetical portion. They
-are neither official menu data nor part of the PATCH document or diary totals.
+these bounds are conditional on the displayed hypothetical portion. If the
+server also returns `suggestedPortions`, it is a separate signed preview of
+the same rows using named portion assumptions. Choosing it or restoring the
+primary pair is local: no second generation, save or log. Only the chosen
+exact document/token is continued or applied. Signed text estimates carry
+`source: "chat_model"` on their basis and projected range, not manual values
+or an official menu identity. Estimates on a stated amount need no assumed portion.
+After refining the chosen preview, do not restore an initial pair over those edits.
 Only a compatible reference and supported stated portion supply catalog values.
 The [private generator format](../contracts/schemas/described-food-rows.v1.schema.json)
 has four required fields: food-row strings, dish, restaurant and locality.
@@ -135,8 +141,10 @@ and nutrient bounds before constructing the public preview.
 
 Use `conversation` with the latest exact document/token (or the saved draft)
 for free-text follow-ups. A change to the dish, restaurant or town preserves the
-food rows; changing restaurant/locality clears a stale selected place. A mixed
-location-and-portion request asks which to change first. Row corrections and
+food rows unless the same turn also resolves one grounded portion; changing
+restaurant/locality clears a stale selected place. If that row's amount is
+unknown, `needsPortion` asks about it without changing it in the signed
+context preview. Other mixed edits must be split. Row corrections and
 questions retain their `edit-proposal.v1` review/answer behavior. `/meal-chat`
 sends only the current message and necessary bounded food labels with ephemeral
 handles, not a photograph, saved metadata, transcript, IDs, address or point.

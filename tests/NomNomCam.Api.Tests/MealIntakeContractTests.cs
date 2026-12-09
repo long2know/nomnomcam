@@ -4,6 +4,7 @@ using Json.Schema;
 using Microsoft.AspNetCore.DataProtection;
 using NomNomCam.Api.Diary;
 using NomNomCam.Api.Inference;
+using NomNomCam.Core;
 using NomNomCam.Core.Diary;
 using Xunit;
 
@@ -11,16 +12,20 @@ namespace NomNomCam.Api.Tests;
 
 public sealed class MealIntakeContractTests
 {
+    private static readonly Lazy<string> Definitions = new(() =>
+    {
+        var spec = JsonNode.Parse(InferenceApiTests.Example("openapi.v1"))!;
+        return spec["components"]!["schemas"]!.ToJsonString()
+            .Replace("#/components/schemas/", "#/$defs/", StringComparison.Ordinal);
+    });
+    private static JsonSchema Schema(string name) => JsonSchema.FromText(
+        $$"""{"$schema":"https://json-schema.org/draft/2020-12/schema","$defs":{{Definitions.Value}},"$ref":"#/$defs/{{name}}"}""");
+    private static bool Accepts(JsonSchema schema, object value) =>
+        schema.Evaluate(JsonSerializer.SerializeToElement(value, JsonSerializerOptions.Web)).IsValid;
+
     [Fact]
     public void SearchInputsAndAdvisoryPinsCannotCrossIntoDurableOrModelChanges()
     {
-        var spec = JsonNode.Parse(InferenceApiTests.Example("openapi.v1"))!;
-        var definitions = spec["components"]!["schemas"]!.ToJsonString()
-            .Replace("#/components/schemas/", "#/$defs/", StringComparison.Ordinal);
-        JsonSchema Schema(string name) => JsonSchema.FromText(
-            $$"""{"$schema":"https://json-schema.org/draft/2020-12/schema","$defs":{{definitions}},"$ref":"#/$defs/{{name}}"}""");
-        static bool Accepts(JsonSchema schema, object value) => schema.Evaluate(JsonSerializer.SerializeToElement(value)).IsValid;
-
         var search = Schema("VenueSearchInputV1");
         var point = new { latitude = 0, longitude = 0 };
         Assert.True(Accepts(search, new { point }));
@@ -64,6 +69,53 @@ public sealed class MealIntakeContractTests
         var comparison = new { estimate.source, estimate.low, estimate.high, portionAssumption = "if a small side" };
         Assert.True(Accepts(food, new { name = "Mint dip", included = false, roughEstimate = comparison }));
         Assert.False(Accepts(food, new { name = "Mint dip", statedPortion = new { quantity = 2, unit = "tsp" }, roughEstimate = comparison }));
+    }
+
+    [Fact]
+    public void SuggestedPortionRequiresASeparateInitialPreviewAndChatProvenanceSurvivesOnlyTrustedProjection()
+    {
+        var input = new DiaryDocumentInput("Lunch", "2026-12-05T12:31:45Z", new(2026, 12, 5),
+            [new(true, new(1, "unspecified"), Name: "Example fries")]);
+        var primary = DiaryEditor.Save(input, "UTC");
+        var basis = new PhotoEstimateBasis(1000, "side portion", new(100000, 11000, 3000, 1000),
+            new(200000, 21000, 5000, 4000), PhotoEstimateBasis.ChatModel);
+        var original = Assert.Single(primary.Items);
+        var row = ProposalPlanner.Editable(original) with { Portion = new(1, basis.Unit), EstimateBasis = basis };
+        var document = ProposalPlanner.Document(primary, [row]);
+        var adopted = DiaryEditor.SaveProposal(document, primary);
+        var roughEstimate = new { source = "chat_model", portionAssumption = "If eaten as a side portion.",
+            low = new[] { 100, 11, 3, 1 }, high = new[] { 200, 21, 5, 4 } };
+        var initial = new { kind = "initialItems", foods = new[] { new { name = original.Name, roughEstimate } } };
+        var alternative = new { preview = adopted, document, proposalToken = "alternative-proof" };
+        object Reply(object proposal, object suggestedPortions) => new { schemaVersion = "meal-intake.v1", baseRevision = 1,
+            decision = "proposal", proposal, preview = primary, document = input, proposalToken = "primary-proof", question = (object?)null, suggestedPortions };
+        var schema = Schema("MealIntakeReplyV1");
+        Assert.True(Accepts(schema, Reply(initial, alternative)));
+        Assert.False(Accepts(schema, Reply(initial, new { preview = adopted, document })));
+        Assert.False(Accepts(schema, Reply(new { kind = "mealContext", context = new { dishName = "Example" } }, alternative)));
+        Assert.False(Accepts(schema, Reply(new { kind = "initialItems", foods = new[] { new { name = original.Name } } }, alternative)));
+
+        Assert.Null(original.NutritionEstimate);
+        Assert.Throws<DiaryValidationException>(() => DiaryEditor.ConfirmedTotals(primary));
+        Assert.Null(Assert.Single(DiaryEditor.Save(document, "UTC", primary).Items).NutritionEstimate);
+        Assert.Equal(original.Id, adopted.Items[0].Id);
+        Assert.Equal("estimated", adopted.Items[0].Origins.KcalMilli.Kind);
+        Assert.Equal(150000L, DiaryEditor.ConfirmedTotals(adopted).KcalMilli);
+        var half = DiaryEditor.Save(document with { Items = [row with { Portion = new(0.5m, basis.Unit),
+            EstimateBasis = basis with { Source = null, High = default } }] }, "UTC", adopted);
+        Assert.Equal(basis, half.Items[0].EstimateBasis); // An unsigned input cannot relabel or replace the saved source.
+        Assert.Equal(PhotoEstimateBasis.ChatModel, half.Items[0].NutritionEstimate!.Source);
+        Assert.Equal(50000L, half.Items[0].NutritionEstimate!.Low.KcalMilli);
+        Assert.Equal(100000L, half.Items[0].NutritionEstimate!.High.KcalMilli);
+        Assert.Equal(75000L, DiaryEditor.ConfirmedTotals(half).KcalMilli);
+        var draft = new Draft(Guid.NewGuid().ToString(), 1, DateTimeOffset.MaxValue, null, half);
+        var review = DraftNutritionReview.Calculate(new(1), half, "owner", draft,
+            new ProposalProof(new EphemeralDataProtectionProvider(), new TestClock()), CancellationToken.None);
+        Assert.Contains("Chat model", Assert.Single(review.Resolutions).Note);
+        var legacy = DiaryEditor.SaveProposal(document with { Items = [row with { EstimateBasis = basis with { Source = null } }] }, primary);
+        var json = JsonSerializer.SerializeToElement(legacy.Items[0], JsonSerializerOptions.Web);
+        Assert.False(json.GetProperty("estimateBasis").TryGetProperty("source", out _));
+        Assert.False(json.GetProperty("nutritionEstimate").TryGetProperty("source", out _));
     }
 
     [Fact]

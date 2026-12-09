@@ -234,7 +234,7 @@ export type DescribedFoodV1 = {
      */
     included?: boolean;
     /**
-     * Optional advisory range for the stated portion or an explicitly hypothetical comparison; identify the selected Chat model. Low <= high per field; energy <= 10000 kcal and each macro <= 1000 g. Not published nutrition and not transferred into the PATCH document or diary totals.
+     * Checked Chat-model range for a stated portion or an explicitly hypothetical comparison. Low <= high per field; energy <= 10000 kcal and each macro <= 1000 g. Never published or manual nutrition. A signed primary preview may project a stated amount; hypothetical ranges stay advisory by default. Only a separate server-signed suggestedPortions alternative may apply the named hypothetical portions.
      */
     roughEstimate?: {
         source: 'chat_model';
@@ -281,11 +281,21 @@ export type MealIntakeChangeV1 = {
 export type MealChatReplyV1 = MealIntakeReplyV1 | EditDraftProposalV1;
 
 /**
+ * Alternative signed by the same server in the same initial response, for the same owner/draft/baseRevision and Chat generation. Compared to the primary preview it keeps row IDs/order, stated amounts, explicit catalog references, context and time. Only eligible included hypothetical rows gain named, estimated portions and checked Chat ranges; other unknowns stay unknown. Choosing either complete pair locally does not infer a visit, call a provider, save or log. Use exclusively the selected pair for the next turn or explicit Apply. Once refined or edited, do not switch back to a superseded initial pair.
+ */
+export type MealSuggestedPortionsV1 = {
+    preview: DiaryDocumentV1;
+    document: DiaryDocumentInputV1;
+    proposalToken: string;
+};
+
+/**
  * Reply envelope for new text intake/context. A proposal returns preview plus the exact document/token pair for continuation or explicit Apply. A clarification has only the question, no applicable payload; retain the prior source and ask again. No calories are required to review an unlogged draft.
  */
 export type MealIntakeReplyV1 = {
     schemaVersion: 'meal-intake.v1';
     hosted?: CopilotProvenanceV1;
+    suggestedPortions?: MealSuggestedPortionsV1;
     baseRevision: number;
     decision: 'proposal' | 'clarification';
     proposal: MealIntakeChangeV1 | null;
@@ -884,9 +894,13 @@ export type DiaryNutritionFieldsV1 = {
 export type DiaryNoteV1 = string;
 
 /**
- * Server-authored bounds at the original portion. Only an authenticated proposal can introduce these values; ordinary writes use only the saved same-row basis.
+ * Server-authored bounds at the original portion. Only an authenticated proposal can introduce these values; ordinary writes use only the saved same-row basis. An absent source is the original photo estimate format.
  */
 export type PhotoEstimateBasisV1 = {
+    /**
+     * Text Chat estimate, not a catalog value or a camera observation.
+     */
+    source?: 'chat_model';
     quantityMilli: number;
     unit: string;
     low: Nutrition;
@@ -899,6 +913,10 @@ export type PhotoEstimateBasisV1 = {
 export type DiaryNutritionRangeV1 = {
     low: Nutrition;
     high: Nutrition;
+    /**
+     * Projected from a signed Chat estimate; absent for a photo estimate.
+     */
+    source?: 'chat_model';
 };
 
 /**
