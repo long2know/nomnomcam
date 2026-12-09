@@ -129,7 +129,7 @@ export type InferenceAvailabilityV1 = {
 };
 
 /**
- * Exact document and token from an unexpired photo, edit or nutrition proposal for this account, draft and revision. Omit to use the saved draft.
+ * Exact document and token from an unexpired server proposal for this account, draft and revision. Omit to use the saved draft; never substitute an unsigned working document or the read-only original photo.
  */
 export type DraftSignedSourceV1 = {
     document: DiaryDocumentInputV1;
@@ -199,6 +199,72 @@ export type DraftChatInputV1 = {
     message: string;
     context?: DraftChatContextV1 | null;
     sourceProposal?: DraftSignedSourceV1;
+};
+
+/**
+ * 8 KiB without a source proposal; 256 KiB with one. Only the current message, not the transcript. Both modes use the selected Chat model. Mode is an editor choice, not a keyword in the message.
+ */
+export type MealChatInputV1 = {
+    /**
+     * initial is explicit permission to propose 1–8 named foods only when both the saved and working documents have zero rows. conversation interprets ordinary follow-ups (including dish/restaurant/locality corrections); it cannot initialize a batch of foods.
+     */
+    mode: 'initial' | 'conversation';
+    baseRevision: number;
+    message: string;
+    sourceProposal?: DraftSignedSourceV1;
+};
+
+/**
+ * Changes supported by the user's words only. Omitted fields are unchanged; null explicitly clears a field. Names and typed locality are distinct; neither is an identified branch or published menu item.
+ */
+export type StatedMealContextV1 = {
+    dishName?: string | null;
+    restaurantName?: string | null;
+    locality?: string | null;
+};
+
+/**
+ * One food actually named, not an inferred recipe component. Without a stated portion the unlinked preview row uses {quantity:1,unit:'unspecified'} solely as an editor placeholder; display 'amount unknown', not one serving. No inferred listed serving, manual nutrients or catalog link.
+ */
+export type DescribedFoodV1 = {
+    name: string;
+    statedPortion?: DiaryPortionV1;
+    /**
+     * Optional advisory range for the stated portion only; identify the selected Chat model. Low <= high per field; energy <= 10000 kcal and each macro <= 1000 g. Not published nutrition and not transferred into the PATCH document or diary totals.
+     */
+    roughEstimate?: {
+        source: 'chat_model';
+        low: ChatEstimateVectorV1;
+        high: ChatEstimateVectorV1;
+    };
+};
+
+export type ChatEstimateVectorV1 = PhotoNutrientVectorV1;
+
+export type MealIntakeChangeV1 = {
+    kind: 'initialItems';
+    foods: Array<DescribedFoodV1>;
+    context?: StatedMealContextV1;
+} | {
+    kind: 'mealContext';
+    context: StatedMealContextV1;
+};
+
+export type MealChatReplyV1 = MealIntakeReplyV1 | EditDraftProposalV1;
+
+/**
+ * Reply envelope for new text intake/context. A proposal returns preview plus the exact document/token pair for continuation or explicit Apply. A clarification has only the question, no applicable payload; retain the prior source and ask again. No calories are required to review an unlogged draft.
+ */
+export type MealIntakeReplyV1 = {
+    schemaVersion: 'meal-intake.v1';
+    hosted?: CopilotProvenanceV1;
+    baseRevision: number;
+    decision: 'proposal' | 'clarification';
+    proposal: MealIntakeChangeV1 | null;
+    preview: DiaryDocumentV1 | null;
+    document: DiaryDocumentInputV1 | null;
+    proposalToken: string | null;
+    question: InferenceQuestionV1 | null;
 };
 
 export type DraftChatContextV1 = {
@@ -574,6 +640,90 @@ export type RestaurantLookupV1 = {
     hasMore: boolean;
 };
 
+export type VenuePointV1 = {
+    latitude: number;
+    longitude: number;
+};
+
+/**
+ * OSM element type and positive decimal ID, never a food ID, address or coordinate.
+ */
+export type PublicPlaceIdV1 = string;
+
+/**
+ * Only this catalog-resolved public display snapshot can be retained after explicit selection and Apply. Attribute OSM when displayed. No capture/search point, distance, address, pin or search history.
+ */
+export type PublicVenueRefV1 = {
+    placeId: PublicPlaceIdV1;
+    label: string;
+    locality: string;
+};
+
+/**
+ * 4 KiB JSON. Exactly one of an explicitly chosen original-photo point or typed city/locality/ZIP; name is an optional additional public name filter. Never a URL query, current device position or implicit upload.
+ */
+export type VenueSearchInputV1 = {
+    point: VenuePointV1;
+    name?: string;
+} | {
+    area: string;
+    name?: string;
+};
+
+export type VenueHitV1 = {
+    venue: PublicVenueRefV1;
+    /**
+     * From the public restaurant record only, when available.
+     */
+    publicAddress?: string;
+    /**
+     * Public venue pin only. An opt-in local diagram can fit these pins without a tile request or capture marker.
+     */
+    publicPoint?: VenuePointV1;
+    /**
+     * Point search only; rounded up to 100 m, minimum 100 m. Omitted for text areas.
+     */
+    approximateDistanceMeters?: number;
+};
+
+/**
+ * Partial offline coverage, not a list of visited places. Unknown typed areas or points outside the installed region are outside_coverage. no_match means the searched area is covered but no indexed restaurant matched. Neither proves absence in the real world.
+ */
+export type VenueSearchV1 = {
+    status: 'matches' | 'no_match' | 'outside_coverage';
+    /**
+     * Installed dataset/region label, never a location derived from the query point.
+     */
+    coverage: string;
+    source: 'OpenStreetMap';
+    attribution: '© OpenStreetMap contributors';
+    attributionUrl: 'https://www.openstreetmap.org/copyright';
+    venues: Array<VenueHitV1>;
+    /**
+     * More than twelve hits; narrow the name or area.
+     */
+    hasMore: boolean;
+};
+
+/**
+ * 8 KiB without a sourceProposal or 256 KiB with one. Select by ID only; null explicitly clears the link. No display overrides or coordinates.
+ */
+export type DraftVenueInputV1 = {
+    baseRevision: number;
+    sourceProposal?: DraftSignedSourceV1;
+    placeId: PublicPlaceIdV1 | null;
+};
+
+/**
+ * Exact signed continuation/Apply pair, even for an already-selected or already-cleared link. Changes only metadata.venue, never the stated name/locality, rows or diary time.
+ */
+export type DraftVenuePreviewV1 = {
+    baseRevision: number;
+    preview: DiaryDocumentV1;
+    document: DiaryDocumentInputV1;
+    proposalToken: string;
+};
+
 export type MenuPhotoLookupV1 = {
     schemaVersion: 'menu-extraction.v1';
     /**
@@ -767,6 +917,14 @@ export type MealMetadataV1 = {
     dishName?: string | null;
     restaurantName?: string | null;
     description?: string | null;
+    /**
+     * User-stated area, separate from the restaurant name and any chosen venue; never reverse-geocoded photo location.
+     */
+    locality?: string | null;
+    /**
+     * Only a server proposal from explicit local catalog selection can introduce a link. Manual saves may retain the exact prior reference or clear it; changing the stated name or locality drops an echoed old link. Repeating a meal does not copy this link or the old locality to a new occasion.
+     */
+    venue?: PublicVenueRefV1 | null;
 };
 
 export type DiaryDocumentInputV1 = {

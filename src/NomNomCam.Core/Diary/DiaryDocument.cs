@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace NomNomCam.Core.Diary;
 
@@ -36,10 +37,29 @@ public sealed record DiaryItemInput(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Preparation = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PhotoEstimateBasis? EstimateBasis = null);
 
+public sealed partial record PublicVenueRef(string PlaceId, string Label, string Locality)
+{
+    public static bool IsValidPlaceId(string? value) => value is { Length: <= 31 } && PlaceIdPattern().IsMatch(value);
+
+    [GeneratedRegex(@"\Aosm:(node|way|relation):[1-9][0-9]{0,17}\z")]
+    private static partial Regex PlaceIdPattern();
+}
+
 public sealed record MealMetadata(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DishName = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RestaurantName = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Locality = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PublicVenueRef? Venue = null)
+{
+    public MealMetadata WithoutStaleVenue(MealMetadata? basis) =>
+        Venue is not null && basis is not null && Venue == basis.Venue &&
+        (!SameText(RestaurantName, basis.RestaurantName) || !SameText(Locality, basis.Locality))
+            ? this with { Venue = null } : this;
+
+    private static bool SameText(string? a, string? b) =>
+        string.Equals(a?.Trim() ?? "", b?.Trim() ?? "", StringComparison.OrdinalIgnoreCase);
+}
 
 public sealed record DiaryDocumentInput(
     string Title, string EatenAtUtc, DateOnly DiaryDate, IReadOnlyList<DiaryItemInput> Items,
@@ -147,7 +167,7 @@ public static class DiaryEditor
 
         return new DiaryDocument(RequiredText(input.Title, 120), instant, zoneId, input.DiaryDate, items.ToArray(),
             SaveNotes(input.Assumptions), SaveNotes(input.Questions), totals,
-            input.Metadata is null ? previous?.Metadata : SaveMetadata(input.Metadata));
+            input.Metadata is null ? previous?.Metadata : SaveMetadata(input.Metadata, previous?.Metadata, trustedProposal));
     }
 
     public static Nutrition ConfirmedTotals(DiaryDocument document)
@@ -285,13 +305,28 @@ public static class DiaryEditor
         return notes?.Select(note => RequiredText(note, 200)).ToArray() ?? [];
     }
 
-    private static MealMetadata? SaveMetadata(MealMetadata metadata)
+    private static MealMetadata? SaveMetadata(MealMetadata metadata, MealMetadata? previous, bool trustedProposal)
     {
+        if (!trustedProposal)
+        {
+            if (metadata.Venue is not null && metadata.Venue != previous?.Venue)
+                throw new DiaryValidationException("Select the venue from the local public catalog.");
+            metadata = metadata.WithoutStaleVenue(previous);
+        }
+
         var dishName = OptionalText(metadata.DishName, 160);
         var restaurantName = OptionalText(metadata.RestaurantName, 120);
         var description = OptionalText(metadata.Description, 240);
-        return dishName is null && restaurantName is null && description is null ? null :
-            new(dishName, restaurantName, description);
+        var locality = OptionalText(metadata.Locality, 120);
+        var venue = metadata.Venue;
+        if (venue is not null)
+        {
+            if (!PublicVenueRef.IsValidPlaceId(venue.PlaceId))
+                throw new DiaryValidationException("Select a valid public venue reference.");
+            venue = venue with { Label = RequiredText(venue.Label, 160), Locality = RequiredText(venue.Locality, 120) };
+        }
+        return dishName is null && restaurantName is null && description is null && locality is null && venue is null
+            ? null : new(dishName, restaurantName, description, locality, venue);
     }
 
     private static string? OptionalText(string? value, int maxLength) =>
