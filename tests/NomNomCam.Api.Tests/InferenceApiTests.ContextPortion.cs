@@ -28,6 +28,9 @@ public sealed partial class InferenceApiTests
             Assert.Equal(new("chat-text", "low", "personal"), selection);
             Assert.True(prompt.Image.IsEmpty);
             Assert.Contains("portionClause", prompt.AdditionalSchema);
+            using var format = JsonDocument.Parse(prompt.AdditionalSchema!);
+            Assert.Equal("MealContextPortionV1", Text(format.RootElement, "title"));
+            Assert.Equal(120, prompt.MaxTokens);
             using var payload = JsonDocument.Parse(prompt.User);
             Assert.Equal(message, Text(payload.RootElement, "message"));
             Assert.Equal("r1", Text(Assert.Single(payload.RootElement.GetProperty("rows").EnumerateArray()), "handle"));
@@ -141,27 +144,35 @@ public sealed partial class InferenceApiTests
     }
 
     [LoopbackDialogueFact]
-    public async Task MealChatLoopbackReviewsOneFictionalPlaceAndPortionInOneTurn()
+    public Task MealChatLoopbackReviewsOneFictionalPlaceAndPortionInOneTurn() =>
+        QualifyContextPortion(MoveAndHalve, "Steak fries", 160, "Renton");
+
+    private const string VariedContextPortion = "We were actually at the Auburn location; I ate half the onion rings.";
+    [LoopbackDialogueFact]
+    public Task MealChatCompactContextQualifiesOneVariedKnownRowOnLoopback() =>
+        QualifyContextPortion(VariedContextPortion, "Onion rings", 120, "Auburn");
+
+    private static async Task QualifyContextPortion(string message, string food, int grams, string locality)
     {
         using var site = new IdentityTestSite();
-        using var relay = new FictionalMealRelay(MoveAndHalve);
+        using var relay = new FictionalMealRelay(message);
         using var app = LoopbackMealApp(site, relay);
         using var browser = LoopbackMealBrowser(app);
         await SignInAsync(browser, site.Mail, Alice);
         var saved = await CreateDraftAsync(browser, Lunch with { Items = [
-            new(true, new(1, "piece"), Name: "Burger"), new(true, new(160, "g"), Name: "Steak fries"),
+            new(true, new(1, "piece"), Name: "Burger"), new(true, new(grams, "g"), Name: food),
             new(true, new(1, "tbsp"), FoodId: "fdc-173592", FoodVersion: 1)], Metadata = new(RestaurantName: "Fixture Cafe", Locality: "Kent") });
         var path = PathFor(saved);
-        var reply = await JsonAsync(MealTurnRequest(browser, path, MoveAndHalve));
+        var reply = await JsonAsync(MealTurnRequest(browser, path, message));
         Assert.Equal(1, relay.Calls);
         Assert.Equal("proposal", Text(reply, "decision"));
         Assert.Equal("changed", Text(reply.GetProperty("proposal").GetProperty("portionReview"), "status"));
-        Assert.Equal("Renton", Source(reply).Document.Metadata!.Locality);
-        Assert.Equal(new(80, "g"), Source(reply).Document.Items[1].Portion);
+        Assert.Equal(locality, Source(reply).Document.Metadata!.Locality);
+        Assert.Equal(new(grams / 2, "g"), Source(reply).Document.Items[1].Portion);
         foreach (var i in new[] { 0, 2 })
             Assert.Equal(Row(saved.GetProperty("document"), i).GetRawText(), Row(reply.GetProperty("preview"), i).GetRawText());
         Assert.Equal(saved.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
         await AssertNoMeal(browser);
-        Console.WriteLine("Authored compound: Renton and 160 g to 80 g on one signed preview; neighbors unchanged, no writes.");
+        Console.WriteLine($"Authored compound: {locality} and {grams} g to {grams / 2} g on one signed preview; neighbors unchanged, no writes.");
     }
 }

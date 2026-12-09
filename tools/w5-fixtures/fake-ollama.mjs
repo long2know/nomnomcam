@@ -147,7 +147,7 @@ export const server = createServer(async (req, res) => {
         "steak fries|-|side|170,20,2,6|440,60,6,25",
         "ranch|a tablespoon|stated|45,0,0,4|90,3,1,10",
       ], dish: "", restaurant: "Red Robin", locality: "Kent, WA" };
-    } else if (["MealDialogueV1", "MealConversationV1"].includes(input.format?.title)) {
+    } else if (["MealDialogueV1", "MealConversationV1", "MealContextPortionV1"].includes(input.format?.title)) {
       const { message, rows } = JSON.parse(content);
       assert.deepEqual(Object.keys(JSON.parse(content)).sort(), ["message", "rows"]);
       assert.ok(Array.isArray(rows) && rows.length <= 6);

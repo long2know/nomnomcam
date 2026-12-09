@@ -35,6 +35,8 @@ internal static partial class InferenceEndpoints
                 if (route == InferenceRoute.DescribeMeal && (basis.Items.Count != 0 || draft.Document.Items.Count != 0))
                     throw new DiaryFailure(422, "initial_requires_empty", "Describe a new meal only on an empty draft. Use conversation to refine these foods.");
                 var dialogue = new MealDialogue(basis, new(draft.Revision, input.Message));
+                if (route == InferenceRoute.RefineMeal && dialogue.HasSeparableContextPortion())
+                    route = InferenceRoute.ReviewContextPortion;
                 var turn = MealIntakePlanner.Project(dialogue.Turn);
                 await using var hosted = await runtime.Open(route, selection, http.RequestServices, owner, cancellation);
                 if (route == InferenceRoute.RefineMeal && dialogue.RecordedTotalsOnly is { } recorded)
