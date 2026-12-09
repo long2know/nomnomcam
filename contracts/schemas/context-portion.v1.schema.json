@@ -1,0 +1,11 @@
+{
+  "title": "MealContextPortionV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "context", "portionClause"],
+  "properties": {
+    "kind": { "const": "mealContext" },
+    "context": { "type": "object", "additionalProperties": { "type": "string" } },
+    "portionClause": { "type": "string" }
+  }
+}

@@ -604,6 +604,11 @@ public sealed partial class InferenceApiTests
                 var payload = JsonSerializer.Deserialize<JsonElement>(await request.Content!.ReadAsByteArrayAsync(ct));
                 Assert.Equal(LoopbackChatModel, Text(payload, "model"));
                 Assert.False(payload.TryGetProperty("tools", out _));
+                if (allowedMessages is [VariedContextPortion])
+                {
+                    Assert.Equal("MealContextPortionV1", Text(payload.GetProperty("format"), "title"));
+                    Assert.Equal(120, payload.GetProperty("options").GetProperty("num_predict").GetInt32());
+                }
                 var user = payload.GetProperty("messages")[1];
                 Assert.False(user.TryGetProperty("images", out _));
                 using var turn = JsonDocument.Parse(Text(user, "content"));

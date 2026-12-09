@@ -48,6 +48,7 @@ internal sealed class ProposalContracts
         [InferenceRoute.InterpretMeal] = Dialogue,
         [InferenceRoute.DescribeMeal] = Intake,
         [InferenceRoute.RefineMeal] = Conversation,
+        [InferenceRoute.ReviewContextPortion] = Conversation,
         [InferenceRoute.ReadMenuPhoto] = Load("menu-extraction.v1"),
         [InferenceRoute.SuggestFoodAliases] = Load("food-aliases.v1"),
         [InferenceRoute.ReadRecipePhoto] = Recipe,
@@ -57,6 +58,7 @@ internal sealed class ProposalContracts
     private static readonly Contract Dialogue = Load("meal-dialogue.v1");
     private static readonly Contract Intake = Load("meal-intake.v1");
     private static readonly Contract IntakeRows = Load("described-food-rows.v1");
+    private static readonly Contract ContextPortion = Load("context-portion.v1");
     private static readonly Contract Conversation = ConversationContract();
 
     // One generation can choose a grounded existing dialogue act OR a metadata-only change.
@@ -88,7 +90,12 @@ internal sealed class ProposalContracts
     }
 
     internal string Version(InferenceRoute route) => schemas[route].Version;
-    internal JsonElement Format(InferenceRoute route) => route == InferenceRoute.DescribeMeal ? IntakeRows.Format : schemas[route].Format;
+    internal JsonElement Format(InferenceRoute route) => route switch
+    {
+        InferenceRoute.DescribeMeal => IntakeRows.Format,
+        InferenceRoute.ReviewContextPortion => ContextPortion.Format,
+        _ => schemas[route].Format
+    };
     internal JsonElement DialogueFormat(MealTurn turn) => turn.Identification is { } stated
         ? IdentificationSchema(stated) : Dialogue.Format;
 
@@ -121,6 +128,7 @@ internal sealed class ProposalContracts
         var maxBytes = route switch
         {
             InferenceRoute.DescribeMeal or InferenceRoute.RefineMeal => 8 * 1024,
+            InferenceRoute.ReviewContextPortion => 2 * 1024,
             InferenceRoute.ReviewComparison or InferenceRoute.InterpretMeal => 2 * 1024,
             InferenceRoute.ReadMenuPhoto => 4 * 1024,
             InferenceRoute.SuggestFoodAliases => 1024,
@@ -143,6 +151,14 @@ internal sealed class ProposalContracts
                 if (!IntakeRows.Schema.Evaluate(root).IsValid || root.Deserialize<DescribedFoodRows>(StrictJson) is not { } rows)
                     throw InferenceFailure.InvalidOutput(stage);
                 root = rows.Expand();
+            }
+            if (route == InferenceRoute.ReviewContextPortion)
+            {
+                if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("kind", out var kind) || kind.ValueKind != JsonValueKind.String ||
+                    !kind.ValueEquals("mealContext") && !kind.ValueEquals("clarify")) throw InferenceFailure.InvalidOutput(stage);
+                if (root.TryGetProperty("context", out var context) && context.ValueKind == JsonValueKind.Object &&
+                    !context.EnumerateObject().Any() && ContextPortion.Schema.Evaluate(root).IsValid)
+                    root = JsonSerializer.SerializeToElement(new { kind = "clarify", reason = "separateChanges" });
             }
             if (schemas[route].Schema.Evaluate(root).IsValid && root.Deserialize<T>(StrictJson) is { } proposal)
             {

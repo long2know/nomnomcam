@@ -9,6 +9,24 @@ internal sealed partial class MealDialogue
         ClauseBoundary().IsMatch(remainder) && (FoodClauseCue().IsMatch(remainder) ||
             turn.Rows.Any(row => Terms(remainder).Intersect(Terms(row.Label)).Any()) && OtherRowCue().IsMatch(remainder));
 
+    // Narrow the MODEL'S output grammar only when the separate row clause already names
+    // one candidate. This never approves a place or edits a row; other turns get full dialogue.
+    internal bool HasSeparableContextPortion()
+    {
+        if (Turn.Identification is not null || candidates is not [var candidate] || IsReadOnly(Turn.Message)) return false;
+        foreach (Match separator in ClauseBoundary().Matches(Turn.Message))
+        {
+            var left = Turn.Message[..separator.Index].Trim();
+            var right = Turn.Message[(separator.Index + separator.Length)..].Trim();
+            if (Eligible(left, right) || Eligible(right, left)) return true;
+        }
+        return false;
+
+        bool Eligible(string context, string row) => ContextSignal().IsMatch(context) &&
+            EditScoping.Key(context).Split(' ').Any(word => word.Length > 0 && !ContextWords.Contains(word)) &&
+            ReadPortionPhrase(row.TrimEnd('.', '!').TrimEnd()) is { } p && GroundedRows(p.Target) is [var match] && candidate.Id == match.Id;
+    }
+
     // The model can identify two clauses in one turn, not issue an operation list. Account for
     // the whole message before signing: a separate grounded context and ONE positive row amount.
     internal ProposalPlan<IntakeChange> ContextPortion(DiaryDocumentInput contextDocument,
@@ -26,27 +44,17 @@ internal sealed partial class MealDialogue
             if (clause is null) continue;
             clause = clause.TrimEnd('.', '!').TrimEnd();
             if (quoted is not null && MealIntakePlanner.Quote(clause, quoted.TrimEnd('.', '!').TrimEnd()) is null ||
-                clause.Contains('§') || NegativeOrMultiple().IsMatch(clause)) continue;
-
-            var measures = EditScoping.QuotedMeasures(clause);
-            var fractions = FractionEvidence().Matches(clause).Where(f =>
-                !measures.Any(m => f.Index >= m.Index && f.Index + f.Length <= m.Index + m.Length)).ToArray();
-            if (measures.Length + fractions.Length != 1) continue;
-            var evidence = measures.Length == 1 ? measures[0] : fractions[0];
-            var skeleton = clause[..evidence.Index] + '§' + clause[(evidence.Index + evidence.Length)..];
-            var statement = PositivePortion().Match(skeleton);
-            if (!statement.Success) continue;
-            var target = statement.Groups["food"].Value.Trim();
+                ReadPortionPhrase(clause) is not { } parsed) continue;
+            var (target, amount, fraction) = parsed;
             if (GroundedRows(target) is not [var row] || !candidates.Contains(row) ||
                 MealIntakePlanner.Quote(clause, target) is null)
                 return ProposalPlan<IntakeChange>.Clarify(Choice(GroundedRows(target)));
             if (!row.Included)
                 return ProposalPlan<IntakeChange>.Clarify(new("choose_intent",
                     $"{Label(row)} is excluded. Are you changing its amount, or asking to include it?", row.Id));
-            var portion = EditScoping.GroundedPortion(evidence.Value, clause, row);
-            if (fractions.Length == 1 && MealIntakePlanner.Fraction(evidence.Value) is { } fraction &&
-                row.Portion.Unit != "unspecified" && EditScoping.ValidQuantity(row.Portion.Quantity * fraction))
-                portion = row.Portion with { Quantity = row.Portion.Quantity * fraction };
+            var portion = EditScoping.GroundedPortion(amount, clause, row);
+            if (fraction is { } scale && row.Portion.Unit != "unspecified" && EditScoping.ValidQuantity(row.Portion.Quantity * scale))
+                portion = row.Portion with { Quantity = row.Portion.Quantity * scale };
             if (portion is null || portion.Unit == "unspecified")
             {
                 var name = Label(row, 47);
@@ -92,6 +100,20 @@ internal sealed partial class MealDialogue
         }
     }
 
+    private static (string Target, string Amount, decimal? Fraction)? ReadPortionPhrase(string clause)
+    {
+        if (clause.Contains('§') || NegativeOrMultiple().IsMatch(clause)) return null;
+        var measures = EditScoping.QuotedMeasures(clause);
+        var fractions = FractionEvidence().Matches(clause).Where(f =>
+            !measures.Any(m => f.Index >= m.Index && f.Index + f.Length <= m.Index + m.Length)).ToArray();
+        if (measures.Length + fractions.Length != 1) return null;
+        var amount = measures.Length == 1 ? measures[0] : fractions[0];
+        var skeleton = clause[..amount.Index] + '§' + clause[(amount.Index + amount.Length)..];
+        var statement = PositivePortion().Match(skeleton);
+        return statement.Success ? (statement.Groups["food"].Value.Trim(), amount.Value,
+            fractions.Length == 1 ? MealIntakePlanner.Fraction(amount.Value) : null) : null;
+    }
+
     private static readonly HashSet<string> ContextWords = new(StringComparer.Ordinal)
     {
         "actually", "it", "s", "was", "is", "at", "from", "in", "the", "a", "an", "our", "my", "this", "that", "to", "we", "were",
@@ -99,6 +121,8 @@ internal sealed partial class MealDialogue
         "called", "named", "name", "please", "change", "set", "correct", "should", "be", "really", "for", "lunch", "dinner", "breakfast"
     };
     private const RegexOptions PortionOptions = RegexOptions.CultureInvariant | RegexOptions.IgnoreCase;
+    [GeneratedRegex(@"\b(?:location|branch|town|city|restaurant|dish|from|at|in|actually|meant)\b", PortionOptions)]
+    private static partial Regex ContextSignal();
     [GeneratedRegex(@"(?:[,;]\s*(?:(?:and|but|also)\s+)?|\s+(?:and|but|also)\s+|(?<=[.!])\s+)", PortionOptions)]
     private static partial Regex ClauseBoundary();
     [GeneratedRegex(@"\b(?:ate|eaten|consumed|finished|skipped|amount|portion|serving|scoops?|spoons?|drank|omit|quarter)\b|\d|[½¼¾]", PortionOptions)]

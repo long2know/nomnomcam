@@ -21,6 +21,7 @@
     <EmbeddedResource Include="../../contracts/schemas/meal-dialogue.v1.schema.json" LogicalName="meal-dialogue.v1" />
     <EmbeddedResource Include="../../contracts/schemas/meal-intake.v1.schema.json" LogicalName="meal-intake.v1" />
     <EmbeddedResource Include="../../contracts/schemas/described-food-rows.v1.schema.json" LogicalName="described-food-rows.v1" />
+    <EmbeddedResource Include="../../contracts/schemas/context-portion.v1.schema.json" LogicalName="context-portion.v1" />
     <EmbeddedResource Include="../../contracts/schemas/menu-extraction.v1.schema.json" LogicalName="menu-extraction.v1" />
     <EmbeddedResource Include="../../contracts/schemas/food-aliases.v1.schema.json" LogicalName="food-aliases.v1" />
     <EmbeddedResource Include="../../contracts/schemas/recipe-extraction.v1.schema.json" LogicalName="recipe-extraction.v1" />
