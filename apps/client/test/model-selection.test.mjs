@@ -353,8 +353,13 @@ test("Manual launches the shared meal chat and reviews a complete description be
   assert.ok(receipt.mealId);
   assert.equal(writes().filter(r => r.path.endsWith("/confirm")).length, 1);
   stage = "confirmed-estimates";
-  await main.getByText(/Public venue: Red Robin.*Renton/).waitFor();
-  assert.equal(await main.getByText(/Chat estimate · not official nutrition/).count(), 2);
+  const destination = new URL(`${base}/meal/${receipt.mealId}`);
+  await page.waitForURL(url => url.origin === destination.origin && url.pathname === destination.pathname);
+  // The unlogged editor shows the same venue. Wait for this receipt's fetched meal, not the editor or its loading shell.
+  const detail = main.filter({ has: page.getByText("Confirmed meal", { exact: true }) });
+  await detail.getByRole("heading", { name: "My unsaved title", exact: true, level: 1 }).waitFor();
+  await detail.getByText(/Public venue: Red Robin.*Renton/).waitFor();
+  assert.equal(await detail.getByText(/Chat estimate · not official nutrition/).count(), 2);
   const logged = await (await page.request.get(`${api}/meals/${receipt.mealId}`)).json();
   assert.deepEqual(logged.document.items, applied.document.items, "the meal logs the exact reviewed estimates and reference without hand-entering nutrients");
   stage = "teardown";
