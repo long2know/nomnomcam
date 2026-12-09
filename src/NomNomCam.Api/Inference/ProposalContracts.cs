@@ -72,7 +72,8 @@ internal sealed class ProposalContracts
         choices.Add(JsonNode.Parse("""{"$ref":"#/$defs/clarification"}"""));
         choices.Add(JsonNode.Parse("""
             {"type":"object","additionalProperties":false,"required":["kind","context"],
-             "properties":{"kind":{"const":"mealContext"},"context":{"$ref":"#/$defs/context"}}}
+             "properties":{"kind":{"const":"mealContext"},"context":{"$ref":"#/$defs/context"},
+                "portionClause":{"type":"string","minLength":1,"maxLength":240}}}
             """));
         choices.Add(JsonNode.Parse("""
             {"type":"object","additionalProperties":false,"required":["kind","field"],
