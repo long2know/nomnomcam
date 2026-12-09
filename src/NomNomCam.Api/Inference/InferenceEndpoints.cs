@@ -324,8 +324,20 @@ internal static partial class InferenceEndpoints
         try
         {
             var (authored, preview, rows) = ProposalProof.Author(document, basis ?? draft.Document, draft.Document, plan.Estimates);
+            SignedPortionReview? alternative = null;
+            if (plan.Proposal is IntakeChange { Kind: "initialItems" } && plan.Suggestions is { Count: > 0 } assumptions)
+            {
+                // Start with the newly authored IDs; rebase to the persisted draft for PATCH.
+                // Both choices are complete, distinct signed pairs. Neither issues a photo proof.
+                var inputs = preview.Items.Select((item, index) => assumptions.TryGetValue(index, out var choice)
+                    ? ProposalPlanner.Editable(item) with { Portion = choice.Portion, EstimateBasis = choice.Basis }
+                    : ProposalPlanner.Editable(item)).ToArray();
+                var (alternate, shown, evidence) = ProposalProof.Author(ProposalPlanner.Document(preview, inputs),
+                    preview, draft.Document, plan.Estimates);
+                alternative = new(shown, alternate, proofs.Issue(owner, draft, alternate, evidence));
+            }
             return Results.Ok(new DraftProposal<T>(version, draft.Revision, "proposal", plan.Proposal,
-                preview, authored, proofs.Issue(owner, draft, authored, rows, photoBasis), null, Hosted: hosted));
+                preview, authored, proofs.Issue(owner, draft, authored, rows, photoBasis), null, Hosted: hosted, SuggestedPortions: alternative));
         }
         catch (DiaryValidationException)
         {

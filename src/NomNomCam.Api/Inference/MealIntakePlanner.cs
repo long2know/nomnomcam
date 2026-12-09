@@ -103,6 +103,7 @@ internal static partial class MealIntakePlanner
         var stated = new List<DescribedFood>();
         var spans = new List<(int Start, int End)>();
         var estimates = new Dictionary<int, EstimateFields>();
+        var suggestions = new Dictionary<int, SuggestedPortion>();
         foreach (var entry in result.GetProperty("foods").EnumerateArray())
         {
             var model = entry.Deserialize<ModelFood>(ProposalContracts.StrictJson)!;
@@ -126,7 +127,15 @@ internal static partial class MealIntakePlanner
             if (!skipped && item.FoodId is null && !ProposalPlanner.Unidentified(name) && model.Bounds is { } bounds &&
                 bounds.ValidFor(new(item.Portion.Quantity, item.Portion.Unit)) && bounds.High[0] > bounds.Low[0] &&
                 (portion is not null || model.Assumption is not null))
+            {
                 rough = new("chat_model", bounds.Low, bounds.High, portion is null ? $"If eaten as a {model.Assumption}." : null);
+                var accepted = portion ?? new Portion(1, model.Assumption!);
+                var estimate = bounds.At(new(accepted.Quantity, accepted.Unit)) with { Source = PhotoEstimateBasis.ChatModel };
+                if (portion is not null)
+                    item = item with { EstimateBasis = estimate };
+                else
+                    suggestions.Add(items.Count, new(accepted, estimate));
+            }
             estimates[items.Count] = EstimateFields.Portion | EstimateFields.Included |
                 (item.FoodId is null ? EstimateFields.Name : EstimateFields.None);
             items.Add(item);
@@ -140,7 +149,8 @@ internal static partial class MealIntakePlanner
         var uncertain = stated.FirstOrDefault(f => f.Included != false && f.StatedPortion is null);
         if (uncertain is not null && basis.Questions.Count < 12)
             document = document with { Questions = [.. basis.Questions, $"How much {uncertain.Name} did you eat?"] };
-        return new(new("initialItems", stated.ToArray(), changes), document, estimates, null);
+        return new(new("initialItems", stated.ToArray(), changes), document, estimates, null,
+            Suggestions: suggestions.Count > 0 ? suggestions : null);
     }
 
     private static FoodSnapshot? Reference(string name, Portion portion, string? restaurant)

@@ -7,7 +7,8 @@ namespace NomNomCam.Api.Inference;
 internal sealed record DraftProposal<T>(string SchemaVersion, int BaseRevision, string Decision,
     T? Proposal, DiaryDocument? Preview, DiaryDocumentInput? Document, string? ProposalToken, InferenceQuestion? Question,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MealAnswer? Answer = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CopilotProvenance? Hosted = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CopilotProvenance? Hosted = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SignedPortionReview? SuggestedPortions = null)
     where T : class
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -26,9 +27,11 @@ internal sealed record DraftProposal<T>(string SchemaVersion, int BaseRevision, 
     }
 }
 internal sealed record PhotoNutritionIssue(string ItemId, string Status);
+internal sealed record SignedPortionReview(DiaryDocument Preview, DiaryDocumentInput Document, string ProposalToken);
+internal sealed record SuggestedPortion(Portion Portion, PhotoEstimateBasis Basis);
 internal sealed record MealAnswer(string Message, string? ItemId = null);
 internal sealed record ProposalPlan<T>(T? Proposal, DiaryDocumentInput? Document, Dictionary<int, EstimateFields> Estimates,
-    InferenceQuestion? Question, MealAnswer? Answer = null) where T : class
+    InferenceQuestion? Question, MealAnswer? Answer = null, Dictionary<int, SuggestedPortion>? Suggestions = null) where T : class
 {
     internal static ProposalPlan<T> Clarify(InferenceQuestion question) => new(null, null, [], question);
     internal static ProposalPlan<T> Inform(string message, string? itemId = null) => new(null, null, [], null, new(message, itemId));
