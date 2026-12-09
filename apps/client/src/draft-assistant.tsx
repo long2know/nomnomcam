@@ -346,9 +346,9 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
       : submittedBasis && submittedBasis.basis !== basis ? "The preview changed. Edit your message for the new preview before sending it again."
         : undefined;
   const selected = rows.find((row) => row.id === selectedId);
-  const portionQuestion = question?.code === "need_portion" && !!question.units?.length ? question : undefined;
+  const portionQuestion = question?.code === "need_portion" ? question : undefined;
   const target = rows.find((row) => row.id === portionQuestion?.itemId);
-  const measure = !!portionQuestion && (target || portionQuestion.itemId === null && intent === "addItem");
+  const measure = !!portionQuestion?.units?.length && (target || portionQuestion.itemId === null && intent === "addItem");
   const controlsLocked = fieldsLocked || !!inference.working;
   const correctionsDisabled = controlsLocked || !!correctionBlock || modelUnavailable;
   const notice = inference.notice?.tool === "chat" || inference.notice?.tool === "all" ? inference.notice : undefined;
@@ -399,9 +399,11 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
       return;
     }
     const previousOperation = answers.chat?.kind === "edit" ? answers.chat.reply.proposal?.operations[0] : undefined;
+    const combined = answers.chat?.kind === "intake" && answers.chat.reply.proposal?.kind === "mealContext" ?
+      answers.chat.reply.proposal.portionReview : undefined;
     const changed = answers.chat?.kind === "nutrition" ? nutritionChanges(answers.chat) : [];
     const prevTarget = previousOperation?.kind === "setPortion" || previousOperation?.kind === "replaceFood" ?
-      previousOperation.itemId : changed.length === 1 ? changed[0].id : undefined;
+      previousOperation.itemId : combined?.status === "changed" ? combined.itemId : changed.length === 1 ? changed[0].id : undefined;
     const followUpTarget = portionReply.test(text.replace(portionReference, "")) ? target?.id ?? prevTarget : undefined;
     const selectedItemId = intent === "addItem" ? undefined : selected?.id ?? followUpTarget;
     send({ message: text, ...(intent || selectedItemId ? { context: { intent, selectedItemId } } : {}) });
@@ -629,9 +631,10 @@ function MeasuredPortion({ question, disabled, submitDisabled, wide, onSubmit }:
 }) {
   const styles = useStyles();
   const units = question.units ?? [];
-  const [quantity, setQuantity] = useState(question.suggestedPortion ? String(question.suggestedPortion.quantity) : "");
-  const [unit, setUnit] = useState(question.suggestedPortion && units.includes(question.suggestedPortion.unit)
-    ? question.suggestedPortion.unit : units[0]);
+  const suggested = question.suggestedPortion && question.suggestedPortion.unit !== "unspecified" &&
+    units.includes(question.suggestedPortion.unit) ? question.suggestedPortion : undefined;
+  const [quantity, setQuantity] = useState(suggested ? String(suggested.quantity) : "");
+  const [unit, setUnit] = useState(suggested?.unit ?? units[0]);
   const amount = decimalValue(quantity);
   const valid = amount !== undefined && amount >= 0.001 && amount <= 10_000 &&
     Math.abs(amount * 1000 - Math.round(amount * 1000)) < 0.000001;
@@ -640,7 +643,7 @@ function MeasuredPortion({ question, disabled, submitDisabled, wide, onSubmit }:
       <View style={[styles.stack, wide && styles.split]}>
         <View style={wide && styles.left}>
           <Field label="Measured quantity" value={quantity} onChangeText={setQuantity} inputMode="decimal" editable={!disabled}
-            hint={question.suggestedPortion ? "Starts at the current quantity, not a conversion." : "Use a measured amount."}
+            hint={suggested ? "Starts at the current quantity, not a conversion." : "Use a measured amount."}
             error={valid ? undefined : "Enter 0.001 to 10,000 with up to three decimal places."} />
         </View>
         <View style={wide && styles.right}>

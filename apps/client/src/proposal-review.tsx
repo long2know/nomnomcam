@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ComponentRef } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { createThemedStyles } from "./appearance";
 import { MealRow } from "./diary";
+import { changedPortions } from "./draft-chat";
 import { isProposal, nutritionChanges, type ChatAnswer, type EditAnswer, type PhotoAnswer } from "./draft-inference";
 import { DraftNutritionSummary, DraftRowNutrition } from "./draft-nutrition";
 import type { DiaryItemV1, PhotoComponentV1 } from "./generated/types.gen";
@@ -136,10 +137,12 @@ export function ChatProposal({ answer, actions, expanded }: { answer: ChatAnswer
   const [details, setDetails] = useState(expanded);
   const preview = answer.reply.preview;
   if (!preview) return null;
+  const portionEdits = answer.kind === "intake" && answer.reply.proposal?.kind === "mealContext" ? changedPortions(answer.before, preview) : [];
   return <View style={styles.chatReview} role="region" aria-labelledby={titleId} testID="proposal-review">
     <View style={styles.reviewHead}>
       <Heading level={3} id={titleId}>{answer.kind === "edit" ? "Review one change" : answer.kind === "intake" ?
-        answer.reply.proposal?.kind === "initialItems" ? "Review described meal" : "Review meal details" : answer.kind === "venue" ? "Review venue" : "Review nutrition"}</Heading>
+        answer.reply.proposal?.kind === "initialItems" ? "Review described meal" : portionEdits.length ? "Review meal details and portion" : "Review meal details"
+          : answer.kind === "venue" ? "Review venue" : "Review nutrition"}</Heading>
       <Action variant="nav" label="Change details" selected={details} onPress={() => setDetails(!details)}>Details</Action>
     </View>
     {answer.selection && <Caption>{replyLabel(answer.selection, answer.reply)}</Caption>}
@@ -150,6 +153,10 @@ export function ChatProposal({ answer, actions, expanded }: { answer: ChatAnswer
       .filter(Boolean).join(" · ")}</Caption>}
     {details && answer.kind === "edit" && answer.reply.proposal &&
       <EditReview before={answer.before.items} after={preview.items} operation={answer.reply.proposal.operations[0]} />}
+    {details && portionEdits.map(({ old, item }) => <View key={item.id} style={styles.compare}>
+      <Compare label="Before" item={old} testID="proposal-before" fallback="" />
+      <Compare label="After" item={item} testID="proposal-after" fallback="" />
+    </View>)}
     {details && answer.kind === "nutrition" && nutritionChanges(answer).map((row) =>
       <Body key={row.id}>{row.name} · {portion(row)}{row.food ? ` · ${row.food.source.publisher}` : ""}</Body>)}
     {details && (answer.kind === "intake" || answer.kind === "venue") && preview.items.map(row =>

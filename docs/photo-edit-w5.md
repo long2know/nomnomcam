@@ -15,8 +15,12 @@ draft if necessary. Unsaved manual work requires an explicit save decision.
 Review the individual foods, unknown amounts and any **rough model ranges**.
 A hypothetical comparison is not a measured serving or published nutrition;
 the ranges are not copied into diary totals. The restaurant/locality are meal
-details, not foods. Refine the preview (for example “Actually it was Renton”)
-or use **Apply to draft**. **Log meal** still requires a separate action and
+details, not foods. A correction such as “Actually Renton, and half the fries”
+can update the locality and one known portion together. If the fries’ original
+amount is unknown, the preview keeps Renton, leaves the rows alone, and asks
+how much you ate. Answer that question to refine the signed preview without
+saving between turns. **Apply to draft** saves only the preview you review.
+**Log meal** still requires a separate action and
 the usual complete nutrition for each included food. Manual editing works
 without an available model.
 
@@ -28,9 +32,12 @@ On a meal photo with readable embedded coordinates, **Near this photo** sends
 the point in a private request body only when you choose that button. There is
 no live location permission or automatic place search. A typed area replaces
 the photo context. Check names, locality, public street and approximate
-distance, when available. **Show local pins** draws just the numbered public
-venue points, north up with an approximate scale. It makes no tile request
-and never draws the photo’s location. Choose **None of these** if no listed branch fits.
+distance, when available. **Show local pins** draws the numbered public venue
+points, north up with an approximate scale. Only when opened on results from
+**Near this photo**, a dashed **P** marks the approximate capture area. The
+diagram makes no network request and displays no coordinates. Changing the area
+or replacing/clearing the photo removes that marker; typed-area results never include it.
+Choose **None of these** if no listed branch fits.
 Choosing a branch is separate from **Review selected venue** and **Apply to
 draft**. Dismissing a place change restores its previous working meal preview
 if that preview is still valid. Only the public place reference is retained, not the capture point.

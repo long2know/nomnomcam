@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { stepNames, type AnalysisPlan, type AnalysisSlot, type AnalysisStep, type PreparePhotoDraft } from "./analysis-plan";
-import type { MealSnapshot } from "./draft-chat";
+import { changedPortions, type MealSnapshot } from "./draft-chat";
 import { DraftInputError } from "./draft-editor-state";
 import type {
   AnalyzeDiaryDraftPhotoResponse, DiaryDocumentV1, DiaryDraftV1, DraftChatInputV1, DraftNutritionReviewInputV1, DraftNutritionReviewV1, GetInferenceAvailabilityResponse,
@@ -91,13 +91,18 @@ function currentPhoto(answer: PhotoAnswer, draft?: DiaryDraftV1) {
   return answer.state === "pending" && !!activeProposal(answer, draft) && isProposal(answer.reply);
 }
 
+function chatQuestionFor(reply?: MealChatReplyV1) {
+  const refinement = reply?.schemaVersion === "meal-intake.v1" && reply.proposal?.kind === "mealContext" ? reply.proposal.portionReview : undefined;
+  return refinement?.status === "needsPortion" ? refinement.question : reply?.decision === "clarification" ? reply.question : null;
+}
+
 export function answersForDraft(inference: {
   photoAnswer?: PhotoAnswer; chatAnswer?: ChatAnswer; chatQuestion?: DraftAnswer<MealChatReplyV1>;
 }, draft: DiaryDraftV1 | undefined) {
   return {
     photo: inference.photoAnswer?.state === "pending" ? activeProposal(inference.photoAnswer, draft) : undefined,
     chat: activeProposal(inference.chatAnswer, draft),
-    question: answerForDraft(inference.chatQuestion, draft)?.reply.question ?? null,
+    question: chatQuestionFor(answerForDraft(inference.chatQuestion, draft)?.reply),
   };
 }
 
@@ -255,7 +260,7 @@ export function useDraftInference() {
       if (parent && "state" in parent) setReviews(r => ({ ...r, candidates: r.candidates.map(c =>
         c.reply === parent.reply && c.state === "superseded" ? { ...c, state: "pending" } : c) }));
     }
-    setChatQuestion(undefined);
+    setChatQuestion(parent && "kind" in parent && parent.kind === "intake" && chatQuestionFor(parent.reply) ? parent : undefined);
     setLookup(undefined);
     setNotice({ tool, text: parent ? "Place or meal details dismissed. The previous signed food preview is still here." : "Review dismissed. The draft is unchanged." });
   };
@@ -607,14 +612,15 @@ export function useDraftInference() {
         const context = contextFor(draft, validUntil, source);
         const shared = { ...context, selection, fromHosted: selection.provider === "github-copilot" || context.fromHosted };
         const intake = reply.schemaVersion === "meal-intake.v1";
-        const text = intake ? intakeDescription(reply) : editDescription(reply, context.before);
+        const text = intake ? intakeDescription(reply, context.before) : editDescription(reply, context.before);
+        const question = chatQuestionFor(reply) ?? undefined;
         const answer: ChatAnswer = intake ? { ...shared, kind: "intake", reply } : { ...shared, kind: "edit", reply };
         contextParent.current = source && intake && reply.proposal.kind === "mealContext" ? { child: answer, parent: source } : undefined;
         setChatAnswer(answer);
         setLookup(undefined);
-        setChatQuestion(undefined);
+        setChatQuestion(question ? { draftId: draft.draftId, reply, selection } : undefined);
         if (context.basis === "photo") settlePhoto("superseded");
-        addChatMessages({ speaker: "assistant", modelLabel, proposed: true, text, snapshot: {
+        addChatMessages({ speaker: "assistant", modelLabel, proposed: true, text: question ? `${text}\n${question.message}` : text, question, snapshot: {
           source: "chat", title: intake ? "Described meal preview" : "Proposed total", description: "Not applied.", document: reply.preview,
         } });
       } else if (reply.decision === "answer" && reply.answer) {
@@ -704,10 +710,28 @@ export function useDraftInference() {
 
 export type DraftInference = ReturnType<typeof useDraftInference>;
 
-function intakeDescription(reply: MealIntakeReplyV1 & ProposalShape) {
+function intakeDescription(reply: MealIntakeReplyV1 & ProposalShape, before: DiaryDocumentV1) {
   const { proposal, preview } = reply;
   const details = preview.metadata;
-  const lines = [proposal.kind === "initialItems" ? "Review the foods you described:" : "Updated the stated meal details. The foods and portions are unchanged."];
+  if (proposal.kind === "mealContext") {
+    const lines = ["Review the changes to your meal:"];
+    for (const [key, label] of [["dishName", "Dish"], ["restaurantName", "Stated restaurant"], ["locality", "Stated locality"]] as const) {
+      const old = before.metadata?.[key] ?? null, next = details?.[key] ?? null;
+      if (old !== next) lines.push(`${label}: ${old ?? "not set"} → ${next ?? "cleared"}.`);
+    }
+    if (before.metadata?.venue && !details?.venue) lines.push("The previous public venue is no longer selected.");
+    const portions = changedPortions(before, preview);
+    const claim = proposal.portionReview;
+    if (before.items.length !== preview.items.length || before.items.some((row, i) => row.id !== preview.items[i].id) ||
+      (claim?.status === "changed" ? portions.length !== 1 || portions[0].item.id !== claim.itemId ||
+        portions[0].item.portion.quantity !== claim.portion.quantity || portions[0].item.portion.unit !== claim.portion.unit : portions.length !== 0) ||
+      (claim?.status === "needsPortion" && (!preview.items.some(row => row.id === claim.itemId) ||
+        claim.question.code !== "need_portion" || claim.question.itemId !== claim.itemId))) throw new ApiError(502, "ai_invalid_output");
+    for (const { old, item } of portions) lines.push(`${item.name}: ${formatPortion(old.portion.quantity, old.portion.unit)} → ${formatPortion(item.portion.quantity, item.portion.unit)}.`);
+    lines.push(portions.length ? "No other portions changed." : "No portions changed.");
+    return lines.join("\n");
+  }
+  const lines = ["Review the foods you described:"];
   if (proposal.kind === "initialItems") {
     if (!Array.isArray(proposal.foods) || !proposal.foods.length || proposal.foods.length > 8 || preview.items.length !== proposal.foods.length)
       throw new ApiError(502, "ai_invalid_output");

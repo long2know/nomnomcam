@@ -265,7 +265,13 @@ test("Only an explicit photo venue search uses embedded coordinates and a chosen
   const [first, second] = nearby.venues;
   assert.equal(Math.sign(a.x - b.x), Math.sign(first.publicPoint.longitude - second.publicPoint.longitude), "east follows public longitude");
   assert.equal(Math.sign(a.y - b.y), Math.sign(second.publicPoint.latitude - first.publicPoint.latitude), "north follows public latitude");
-  assert.ok(await list.getByText(/No streets, map tiles or photo marker/).isVisible());
+  const marker = await diagram.getByTestId("approximate-photo-marker").boundingBox();
+  assert.ok(marker);
+  const fraction = (value, axis) => (value - first.publicPoint[axis]) / (second.publicPoint[axis] - first.publicPoint[axis]);
+  const expectedX = a.x + a.width / 2 + (b.x + b.width / 2 - a.x - a.width / 2) * fraction(-122.234, "longitude");
+  assert.ok(Math.abs(marker.x + marker.width / 2 - expectedX) < 3, "the capture marker shares the numbered venues' relative scale");
+  assert.ok(await list.getByText(/dashed square P marks the approximate photo area/).isVisible());
+  assert.doesNotMatch(await list.innerText(), /47\.382|-122\.23/);
   await button("Hide local pins").click(); assert.equal(await diagram.count(), 0);
   await list.getByRole("button", { name: /^Choose Starbucks/ }).first().click();
   assert.equal(traffic.length, before + 1);
@@ -284,6 +290,10 @@ test("Only an explicit photo venue search uses embedded coordinates and a chosen
   const [inTown] = await Promise.all([post("/venues/search"), button("Search this area").click()]);
   assert.deepEqual(inTown.request().postDataJSON(), { area: "Renton, Washington", name: "Red Robin" });
   assert.ok((await inTown.json()).venues.some(hit => hit.venue.placeId === "osm:way:222980659" && hit.approximateDistanceMeters === undefined));
+  const beforeTypedPins = traffic.length;
+  await button("Show local pins").click(); await list.getByText(/typed-area search has no photo marker/).waitFor();
+  assert.equal(await list.getByTestId("approximate-photo-marker").count(), 0);
+  assert.equal(traffic.length, beforeTypedPins);
   await field("Filter by restaurant name").fill("Synthetic absent cafe");
   const [unlisted] = await Promise.all([post("/venues/search"), button("Search this area").click()]);
   assert.equal((await unlisted.json()).status, "no_match");
@@ -292,7 +302,14 @@ test("Only an explicit photo venue search uses embedded coordinates and a chosen
   const [outside] = await Promise.all([post("/venues/search"), button("Search this area").click()]);
   assert.equal((await outside.json()).status, "outside_coverage");
   await page.getByText(/outside the installed coverage/).waitFor();
-  await button("Clear photo").click(); assert.equal(await near.count(), 0);
+  await area.fill(""); await field("Filter by restaurant name").fill("Starbucks");
+  await Promise.all([post("/venues/search"), near.click()]); await button("Show local pins").click();
+  await list.getByTestId("approximate-photo-marker").waitFor();
+  const beforeReplacement = traffic.length;
+  await select(await phoneFile("cover.jpg", "image/jpeg"));
+  assert.equal(await list.count(), 0); assert.equal(await page.getByTestId("approximate-photo-marker").count(), 0);
+  assert.equal(traffic.length, beforeReplacement, "a replacement neither inherits the capture marker nor launches a search");
+  await button("Clear photo").click(); assert.equal(await near.count(), 0); assert.equal(await diagram.count(), 0);
   await select(grid); await near.waitFor();
   const [created, analyzed] = await Promise.all([post("/drafts"), post("/analyze"), button("Analyze photo").click()]);
   const draft = await created.json(), photo = await analyzed.json(), path = `/drafts/${draft.draftId}`;
@@ -323,6 +340,42 @@ test("Only an explicit photo venue search uses embedded coordinates and a chosen
   const blank = await blankReply.json();
   assert.deepEqual([blank.preview.title, blank.preview.items.length], ["Meal from photo", 3]);
   assert.deepEqual(otherPosts, [`${api}${path}/meal-chat`], "a selected attachment on a saved blank photo parent is neither a prerequisite nor chat input");
+  const proof = r => ({ document: r.document, proposalToken: r.proposalToken });
+  const otherField = n => other.getByLabel(n, { exact: true });
+  const refine = async (message, basis) => {
+    await otherField("Meal message").fill(message);
+    const [received] = await Promise.all([other.waitForResponse(r => r.url() === `${api}${path}/meal-chat`), otherTool("Send").click()]);
+    assert.equal(received.status(), 200);
+    assert.deepEqual(received.request().postDataJSON(), { mode: "conversation", message, baseRevision: draft.revision, sourceProposal: proof(basis) });
+    return received.json();
+  };
+  const targetId = blank.preview.items[1].id;
+  const partial = await refine("Actually Renton, and half the fries.", blank);
+  assert.match(partial.preview.metadata.locality, /Renton/i);
+  assert.deepEqual(partial.preview.items, blank.preview.items, "half of an unknown serving is not a measurement");
+  const pending = partial.proposal.portionReview;
+  assert.deepEqual([pending.status, pending.itemId, pending.question.itemId, pending.question.code], ["needsPortion", targetId, targetId, "need_portion"]);
+  const partialTurn = other.getByRole("log").getByTestId("meal-chat-assistant").last();
+  await partialTurn.getByText(pending.question.message, { exact: false }).waitFor();
+  await partialTurn.getByText(/Stated locality: Kent.*→ Renton/).waitFor();
+  assert.equal(await otherField("Measured quantity").inputValue(), "");
+  assert.ok(await otherTool("Review this amount").isDisabled());
+  await otherField("Measured quantity").fill("100"); await otherField("Measured unit").selectOption("g");
+  const [measured] = await Promise.all([other.waitForResponse(r => r.url() === `${api}${path}/chat`), otherTool("Review this amount").click()]);
+  assert.equal(measured.status(), 200);
+  assert.deepEqual(measured.request().postDataJSON(), { baseRevision: draft.revision, message: "100", sourceProposal: proof(partial),
+    context: { selectedItemId: targetId, intent: "setPortion", portion: { quantity: 100, unit: "g" } } });
+  const withAmount = await measured.json();
+  assert.deepEqual(withAmount.preview.items[1].portion, { quantity: 100, unit: "g" });
+  assert.deepEqual(withAmount.preview.metadata, partial.preview.metadata, "the targeted answer does not lose the place correction");
+  const mixed = await refine("Actually Kent, and half the fries.", withAmount);
+  assert.match(mixed.preview.metadata.locality, /Kent/i);
+  assert.deepEqual(mixed.proposal.portionReview, { status: "changed", itemId: targetId, portion: { quantity: 50, unit: "g" } });
+  assert.deepEqual(mixed.preview.items[1].portion, mixed.proposal.portionReview.portion);
+  assert.deepEqual(mixed.preview.items.filter(r => r.id !== targetId), withAmount.preview.items.filter(r => r.id !== targetId));
+  await other.getByRole("log").getByText(/100 g → 50 g/).waitFor();
+  await other.getByRole("heading", { name: "Review meal details and portion" }).waitFor();
+  assert.deepEqual(otherPosts, ["meal-chat", "meal-chat", "chat", "meal-chat"].map(route => `${api}${path}/${route}`), "nothing was applied or logged");
   await otherTool("Dismiss").click(); await other.close();
   assert.deepEqual(await read(), draft);
   await button("Back to chat").click();
@@ -334,7 +387,7 @@ test("Only an explicit photo venue search uses embedded coordinates and a chosen
   assert.match(context.preview.metadata.locality, /Kent/i);
   assert.deepEqual(contextTurn.request().postDataJSON(), { mode: "conversation", baseRevision: draft.revision, message: statement,
     sourceProposal: { document: photo.document, proposalToken: photo.proposalToken } });
-  assert.equal(traffic.filter(r => r.url().endsWith("/venues/search")).length, 5, "photo and chat do not auto-search places");
+  assert.equal(traffic.filter(r => r.url().endsWith("/venues/search")).length, 6, "photo and chat do not auto-search places");
   await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
     writeText: async text => { window.copiedVenueTurn = text; },
   } }));

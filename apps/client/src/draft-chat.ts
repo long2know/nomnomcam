@@ -25,6 +25,15 @@ export function isMealBreakdownRequest(message: string) {
 
 type SnapshotSource = "chat" | "photo" | "saved" | "original-photo" | "empty";
 
+export function changedPortions(before: DiaryDocumentV1, after: DiaryDocumentV1) {
+  const prior = new Map(before.items.map(item => [item.id, item]));
+  return after.items.flatMap(item => {
+    const old = prior.get(item.id);
+    return old && (old.portion.quantity !== item.portion.quantity || old.portion.unit !== item.portion.unit)
+      ? [{ old, item }] : [];
+  });
+}
+
 export type MealSnapshot = {
   source: SnapshotSource;
   title: string;

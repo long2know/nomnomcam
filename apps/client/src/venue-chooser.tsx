@@ -24,13 +24,14 @@ export function VenueChooser({ document, metadata: meta, nearbyPoint, disabled, 
   const [result, setResult] = useState<SearchPublicVenuesResponse>();
   const [chosen, setChosen] = useState<PublicVenueRefV1>();
   const [pins, setPins] = useState(false);
+  const [fromPhoto, setFromPhoto] = useState(false);
   const [error, setError] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => { active.current?.abort(); }, []);
   const clear = () => {
     active.current?.abort(); active.current = null;
-    setResult(undefined); setChosen(undefined); setPins(false); setWaiting(false); setError(false);
+    setResult(undefined); setChosen(undefined); setPins(false); setFromPhoto(false); setWaiting(false); setError(false);
   };
   const search = async (target: VenueSearchInputV1) => {
     if (disabled || active.current) return;
@@ -41,7 +42,7 @@ export function VenueChooser({ document, metadata: meta, nearbyPoint, disabled, 
       const body: VenueSearchInputV1 = { ...target, ...(name.trim() ? { name: name.trim() } : {}) };
       const answer = await privateRequest<SearchPublicVenuesResponse>("/api/v1/venues/search" satisfies SearchPublicVenuesData["url"],
         { method: "POST", body, signal: request.signal });
-      if (!request.signal.aborted) setResult(answer);
+      if (!request.signal.aborted) { setFromPhoto("point" in target); setResult(answer); }
     } catch { if (!request.signal.aborted) setError(true); }
     finally { if (active.current === request) { active.current = null; setWaiting(false); } }
   };
@@ -80,7 +81,7 @@ export function VenueChooser({ document, metadata: meta, nearbyPoint, disabled, 
         <Action variant="nav" disabled={disabled} onPress={clear}>None of these</Action>
         {result.venues.some(hit => hit.publicPoint) && <Action variant="nav" expanded={pins}
           onPress={() => setPins(!pins)}>{pins ? "Hide local pins" : "Show local pins"}</Action>}
-        {pins && <VenuePins hits={result.venues} />}
+        {pins && <VenuePins hits={result.venues} capture={fromPhoto ? nearbyPoint?.() : undefined} />}
       </View>}
       {chosen && <>
         <Body>Selected: {chosen.label} · {chosen.locality}</Body>
