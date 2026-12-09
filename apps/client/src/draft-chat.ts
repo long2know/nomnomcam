@@ -57,6 +57,6 @@ export function mealSnapshot({ chat, photo, saved, original, dirty, stale }: {
   };
   return {
     source: "empty", title: "No meal nutrition yet",
-    description: "There are no analyzed or saved foods to show. Analyze a photo or add foods and save an unlogged draft.",
+    description: "There are no analyzed or saved foods to show. Describe the meal in Chat, analyze a photo or add foods by hand.",
   };
 }

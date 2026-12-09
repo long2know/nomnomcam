@@ -47,7 +47,7 @@ export async function webApi<T>(path: ApiPath, options: ApiOptions = {}, csrf?: 
   if (body !== undefined) headers.set("Content-Type", "application/json");
   if (idempotencyKey) headers.set("Idempotency-Key", idempotencyKey);
 
-  const timeout = AbortSignal.timeout(requestBudget(url.pathname, method, !!multipart));
+  const timeout = AbortSignal.timeout(requestBudget(path, method, !!multipart, body));
   // Keep the composed signal live through body consumption; WebKit can collect a fetch-only signal.
   const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   try {
@@ -120,9 +120,11 @@ async function readKeptPhoto(response: Response, signal: AbortSignal) {
   }
 }
 
-function requestBudget(path: string, method: string, multipart: boolean) {
-  // Give W4's 120s photo / 45s chat server deadlines time to return their problem response.
+function requestBudget(path: string, method: string, multipart: boolean, body: unknown) {
+  // Give the server time to return its bounded problem response, not an earlier browser timeout.
   if (method === "POST") {
+    if (/^\/api\/v1\/drafts\/[a-zA-Z0-9-]+\/meal-chat$/.test(path))
+      return body && typeof body === "object" && "mode" in body && body.mode === "initial" ? 125_000 : 50_000;
     if (path.endsWith("/api/v1/food-research/google")) return 25_000;
     if (path.endsWith("/api/v1/food-research/copilot/compare")) return 50_000;
     if (/\/api\/v1\/(?:drafts\/[^/]+\/(?:analyze|review-comparison)|inference\/(?:menu|recipe)-photo)$/.test(path)) return 125_000;

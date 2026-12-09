@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
+import type { VenuePointV1 } from "./generated/types.gen";
 
 export type PhotoAttachment = {
   previewUrl: string;
+  nearbyPoint?: () => VenuePointV1 | undefined;
   upload: (baseRevision: number) => { method: "POST"; multipart: FormData };
   imageUpload: (method: "PUT" | "POST") => { method: "PUT" | "POST"; multipart: FormData };
   release: () => void;

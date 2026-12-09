@@ -138,14 +138,22 @@ export function ChatProposal({ answer, actions, expanded }: { answer: ChatAnswer
   if (!preview) return null;
   return <View style={styles.chatReview} role="region" aria-labelledby={titleId} testID="proposal-review">
     <View style={styles.reviewHead}>
-      <Heading level={3} id={titleId}>{answer.kind === "edit" ? "Review one change" : "Review nutrition"}</Heading>
+      <Heading level={3} id={titleId}>{answer.kind === "edit" ? "Review one change" : answer.kind === "intake" ?
+        answer.reply.proposal?.kind === "initialItems" ? "Review described meal" : "Review meal details" : answer.kind === "venue" ? "Review venue" : "Review nutrition"}</Heading>
       <Action variant="nav" label="Change details" selected={details} onPress={() => setDetails(!details)}>Details</Action>
     </View>
     {answer.selection && <Caption>{replyLabel(answer.selection, answer.reply)}</Caption>}
+    {answer.kind === "venue" && <Caption>{preview.metadata?.venue ?
+      `Public venue: ${preview.metadata.venue.label} · ${preview.metadata.venue.locality} · © OpenStreetMap contributors` : "Remove the public venue link only."}</Caption>}
+    {details && preview.metadata && <Caption>{[preview.metadata.dishName && `Dish: ${preview.metadata.dishName}`,
+      preview.metadata.restaurantName && `Restaurant: ${preview.metadata.restaurantName}`, preview.metadata.locality && `Stated locality: ${preview.metadata.locality}`]
+      .filter(Boolean).join(" · ")}</Caption>}
     {details && answer.kind === "edit" && answer.reply.proposal &&
       <EditReview before={answer.before.items} after={preview.items} operation={answer.reply.proposal.operations[0]} />}
     {details && answer.kind === "nutrition" && nutritionChanges(answer).map((row) =>
       <Body key={row.id}>{row.name} · {portion(row)}{row.food ? ` · ${row.food.source.publisher}` : ""}</Body>)}
+    {details && (answer.kind === "intake" || answer.kind === "venue") && preview.items.map(row =>
+      <Body key={row.id}>{row.name} · {portion(row)}{row.included ? "" : " · excluded"}</Body>)}
     {details && <Caption>Apply saves this preview to the draft. It doesn’t log a meal.</Caption>}
     <ActionGroup>
       <Action disabled={actions.disabled} onPress={actions.onApply}>Apply to draft</Action>

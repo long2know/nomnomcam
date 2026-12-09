@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit",
     "typegen": "node scripts/typegen.mjs",
     "typegen:check": "node scripts/typegen.mjs --check",
-    "test:unit": "node --test test/date-time.test.mjs test/draft-chat.test.mjs test/photo-review-problem.test.mjs test/inference-selection.test.mjs",
+    "test:unit": "node --test test/date-time.test.mjs test/draft-chat.test.mjs test/photo-review-problem.test.mjs test/inference-selection.test.mjs test/photo-location.test.mjs",
     "test:models": "node --test test/model-selection.test.mjs",
     "test:web": "node --test test/web.test.mjs",
     "test:barcode": "node --test test/barcode.test.mjs",

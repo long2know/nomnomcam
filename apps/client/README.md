@@ -19,7 +19,11 @@ link (`?diary=1`); the bare guest routes do not need a session check. A saved
 draft is not a logged meal. Confirming retries the same draft revision with the
 same idempotency key; corrections and deletions never overwrite a stale version.
 Today’s shortcuts open the photo panel or put the manual form first without
-starting a draft or asking for a photo. History groups entries by their stored
+starting a draft or asking for a photo. **Manual entry → Describe meal in chat**
+opens the same model/payer chooser and conversation without a photo or hand-entered
+rows. Send prepares an unlogged parent, Apply saves a signed preview, and
+Log meal remains separate. See [optional photo location and menus](../../docs/photo-edit-w5.md#optional-places-and-menus).
+History groups entries by their stored
 diary date and shows the time in the recorded entry zone. Repeated local times
 require a choice.
 

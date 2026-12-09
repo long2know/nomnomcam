@@ -105,7 +105,7 @@ export function inferenceHeaders(path: string, method: string, selection?: Infer
     return { "X-NomNomCam-Expected-Local-Model": selection.model } satisfies Pick<AnalyzeDiaryDraftPhotoData["headers"], "X-NomNomCam-Expected-Local-Model">;
   }
   const allowed = method === "GET" && path === "/api/v1/inference/availability" || method === "POST" && (
-    /^\/api\/v1\/drafts\/[a-zA-Z0-9-]+\/(?:analyze|chat|review-comparison)$/.test(path) ||
+    /^\/api\/v1\/drafts\/[a-zA-Z0-9-]+\/(?:analyze|chat|meal-chat|review-comparison)$/.test(path) ||
     ["/api/v1/inference/menu-photo", "/api/v1/inference/recipe-photo", "/api/v1/inference/recipe-text",
       "/api/v1/inference/food-aliases"].includes(path));
   if (!allowed || selection.provider !== "github-copilot" || selection.source !== "personal" && selection.source !== "notebook" || !validModelId(selection.model) ||

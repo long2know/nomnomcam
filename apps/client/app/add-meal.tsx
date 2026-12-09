@@ -56,7 +56,7 @@ function PrivateEditor({ timeZone, draftId, entry, range }: { timeZone: string; 
   const read = useDiaryRead<GetDiaryDraftResponse>(isResourceId(draftId) ? `/api/v1/drafts/${draftId}` : null);
   if (!draftId) return <DiaryEditor key="new" timeZone={timeZone} range={range} manualFirst={entry === "manual"} />;
   if (!isResourceId(draftId)) return <Page title="Draft"><Message error>This draft link isn’t valid.</Message></Page>;
-  if (read.value) return <DiaryEditor key={draftId} timeZone={timeZone} range={range} startingDraft={read.value} />;
+  if (read.value) return <DiaryEditor key={draftId} timeZone={timeZone} range={range} startingDraft={read.value} manualFirst={entry === "manual"} />;
   return <Page title="Draft"><DiaryReadNotice loading={read.loading} error={read.error} retry={read.reload} /></Page>;
 }
 

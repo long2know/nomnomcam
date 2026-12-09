@@ -53,3 +53,44 @@ export function orientation(exif: Bytes) {
   }
   return 1;
 }
+
+// Inspect only IFD0 and its GPS IFD, never thumbnails, maker notes, EXIF strings or a sidecar.
+// Malformed metadata can require stripping but must not prevent use of the image itself.
+export function photoGps(exif: Bytes): { strip: boolean; point?: { latitude: number; longitude: number } } {
+  const b = tag(exif, 0, 6) === "Exif\0\0" ? exif.subarray(6) : exif;
+  const little = tag(b, 0, 2) === "II";
+  const short = little ? le16 : u16, long = little ? le32 : u32;
+  const invalid = { strip: true };
+  if ((!little && tag(b, 0, 2) !== "MM") || short(b, 2) !== 42) return invalid;
+  const entries = (offset: number) => {
+    const count = short(b, offset);
+    if (!(offset >= 8 && count <= 512 && offset + 2 + count * 12 + 4 <= b.length)) return;
+    return Array.from({ length: count }, (_, i) => offset + 2 + i * 12);
+  };
+  const first = long(b, 4), root = entries(first);
+  if (!root) return invalid;
+  const pointers = root.filter(p => short(b, p) === 0x8825);
+  if (!pointers.length) return { strip: long(b, first + 2 + root.length * 12) !== 0 ||
+    root.some(p => [0x014a, 0x8769, 0xa005].includes(short(b, p))) };
+  const [pointer] = pointers;
+  if (pointers.length !== 1 || short(b, pointer + 2) !== 4 || long(b, pointer + 4) !== 1) return invalid;
+  const gps = entries(long(b, pointer + 8));
+  if (!gps) return invalid;
+  const field = (id: number, type: number, count: number) => {
+    const matches = gps.filter(p => short(b, p) === id);
+    const [p] = matches;
+    return matches.length === 1 && short(b, p + 2) === type && long(b, p + 4) === count ? p + 8 : undefined;
+  };
+  const axis = (id: number, positive: string, negative: string, max: number) => {
+    const ref = field(id, 2, 2), values = field(id + 1, 5, 3);
+    if (!ref || !values || b[ref + 1] !== 0) return;
+    const direction = tag(b, ref, 1), offset = long(b, values);
+    if ((direction !== positive && direction !== negative) || offset < 8 || offset + 24 > b.length) return;
+    const [d, m, s] = [0, 8, 16].map(i => long(b, offset + i) / long(b, offset + i + 4));
+    const total = d + m / 60 + s / 3600;
+    if (!(m < 60 && s < 60 && total <= max)) return;
+    return direction === negative ? -total : total;
+  };
+  const latitude = axis(1, "N", "S", 90), longitude = axis(3, "E", "W", 180);
+  return latitude === undefined || longitude === undefined ? invalid : { strip: true, point: { latitude, longitude } };
+}

@@ -415,19 +415,19 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await assertFacts(chatTotals, "summary", riceSubtotal);
   await chatTotals.getByText(/Not counted: Vegetable curry, Mango chutney.*add nutrition by hand/i).waitFor();
   assert.equal(await field("Action").count(), 0, "the chat composer does not require choosing an action");
-  assert.ok(!watch.some(({ path }) => path.endsWith("/chat")), "the automatic handoff sends nothing");
+  assert.ok(!watch.some(({ path }) => /\/(?:meal-)?chat$/.test(path)), "the automatic handoff sends nothing");
   await visual(main.getByTestId("draft-tools"), "04-chat-handoff-phone");
 
-  const requestEdit = async (text) => {
+  const requestEdit = async (text, scoped = false) => {
     await composer.fill(text);
-    const pending = response(`${draftPath}/chat`, "POST", 200);
+    const pending = response(`${draftPath}/${scoped ? "chat" : "meal-chat"}`, "POST", 200);
     await button("Send").click();
     return pending;
   };
   const ownerNote = "It was two serving spoons of rice, not a cup.";
   const spoonResponse = await requestEdit(ownerNote);
   await assertSameOrigin(spoonResponse, origin);
-  assert.deepEqual(spoonResponse.request().postDataJSON(), { baseRevision: photoDraft.revision, message: ownerNote },
+  assert.deepEqual(spoonResponse.request().postDataJSON(), { mode: "conversation", baseRevision: photoDraft.revision, message: ownerNote },
     "plain chat sends only the note and revision, with no intent, row, or image");
   const spoon = await spoonResponse.json();
   assert.equal(spoon.decision, "clarification");
@@ -446,7 +446,7 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await dayUnchanged();
   await noOverflow(main);
   await visual(main.getByTestId("draft-tools"), "05-chat-question-phone");
-  const shortReply = await requestEdit("half a cup");
+  const shortReply = await requestEdit("half a cup", true);
   await assertSameOrigin(shortReply, origin);
   assert.deepEqual(shortReply.request().postDataJSON(), {
     baseRevision: photoDraft.revision, message: "half a cup", context: { selectedItemId: photoDraft.document.items[0].id },
@@ -511,14 +511,14 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   const selectRice = async () => { await selectAction(); await target.selectOption({ label: "1. Cooked rice" }); };
   const ambiguousNote = "Set rice and chutney to half a cup";
   const ambiguousReply = await requestEdit(ambiguousNote);
-  assert.deepEqual(ambiguousReply.request().postDataJSON(), { baseRevision: saved.revision, message: ambiguousNote },
+  assert.deepEqual(ambiguousReply.request().postDataJSON(), { mode: "conversation", baseRevision: saved.revision, message: ambiguousNote },
     "a new correction uses the new revision, without earlier context or history");
   const ambiguous = await ambiguousReply.json();
   assert.equal(ambiguous.question.code, "choose_item");
   await main.getByTestId("inference-question").getByText(ambiguous.question.message, { exact: true }).waitFor();
   await selectRice();
   assert.equal(await target.inputValue(), saved.document.items[0].id);
-  const explicitResponse = await requestEdit("Set rice to half a cup");
+  const explicitResponse = await requestEdit("Set rice to half a cup", true);
   assert.deepEqual(explicitResponse.request().postDataJSON(), {
     baseRevision: saved.revision, message: "Set rice to half a cup",
     context: { intent: "setPortion", selectedItemId: saved.document.items[0].id },
@@ -543,7 +543,7 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await review.waitFor({ state: "hidden" });
   await main.getByText("Review dismissed. The draft is unchanged.").waitFor();
   assert.equal(writes().length, beforeDismiss, "dismissing a proposal issues no write");
-  const freshReview = await requestEdit("Set rice to half a cup");
+  const freshReview = await requestEdit("Set rice to half a cup", true);
   assert.equal((await freshReview.json()).decision, "proposal");
   const { csrfToken } = await read("/auth/session");
   const external = await context.request.patch(`${apiBase}${draftPath}`, {
@@ -642,7 +642,7 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   assert.deepEqual(manuallyEdited.document.items, saved.document.items, "the late edit was not applied to the manual save");
   saved = manuallyEdited;
   await selectRice();
-  const current = await requestEdit("Set rice to half a cup");
+  const current = await requestEdit("Set rice to half a cup", true);
   const finalProposal = await current.json();
   assert.equal(finalProposal.baseRevision, saved.revision);
   const finalSaved = await apply(finalProposal);
@@ -802,7 +802,7 @@ test("meal chat answers from and revises an unapplied photo without writing", { 
   const totals = main.getByTestId("chat-draft-totals");
   const replies = main.getByTestId("meal-chat-assistant");
   const draftWrites = () => requests.filter(({ method, url }) => method !== "GET" && url.includes("/api/v1/drafts") &&
-    !/\/(?:analyze|chat)$/.test(url));
+    !/\/(?:analyze|(?:meal-)?chat)$/.test(url));
   const readOnly = async (text) => {
     const before = requests.length;
     await composer.fill(text);
@@ -916,13 +916,13 @@ test("meal chat answers from and revises an unapplied photo without writing", { 
 
   const request = async (text, source, context, { click = false, status = 200, retry = false } = {}) => {
     if (!retry) await composer.fill(text);
-    const received = response(`${path}/chat`, "POST", status);
+    const received = response(`${path}/${context ? "chat" : "meal-chat"}`, "POST", status);
     if (click) await send.click();
     else await composer.press("Enter");
     const result = await received;
     await assertSameOrigin(result, app.origin);
     assert.deepEqual(result.request().postDataJSON(), {
-      baseRevision: empty.revision, message: text, ...(context ? { context } : {}),
+      baseRevision: empty.revision, message: text, ...(context ? { context } : { mode: "conversation" }),
       sourceProposal: { document: source.document, proposalToken: source.proposalToken },
     }, "the exact server-authored edit input and proof are the only staged context");
     return result.json();
@@ -933,7 +933,7 @@ test("meal chat answers from and revises an unapplied photo without writing", { 
   await review.getByTestId("proposal-before").getByText("160 g · Included").waitFor();
   await review.getByTestId("proposal-after").getByText("120 g · Included").waitFor();
   await totals.getByText("156 kcal", { exact: true }).waitFor();
-  assert.equal(requests.filter(({ url }) => url.endsWith("/chat")).length, 1, "click Send issues one correction");
+  assert.equal(requests.filter(({ url }) => /\/(?:meal-)?chat$/.test(url)).length, 1, "click Send issues one correction");
   const clarified = await request("It was two serving spoons of rice, not a cup.", first);
   assert.equal(clarified.question.code, "need_portion");
   await review.getByTestId("proposal-after").getByText("120 g · Included").waitFor();
@@ -948,7 +948,7 @@ test("meal chat answers from and revises an unapplied photo without writing", { 
   await main.getByText("Your message is still here. Send again when you’re ready.").waitFor();
   assert.equal(await composer.inputValue(), followup, "a transient failure retains the unsent correction and its context");
   await review.getByTestId("proposal-after").getByText("120 g · Included").waitFor();
-  assert.equal(requests.filter(({ url }) => url.endsWith("/chat")).length, 3, "a transient failure does not retry by itself");
+  assert.equal(requests.filter(({ url }) => /\/(?:meal-)?chat$/.test(url)).length, 3, "a transient failure does not retry by itself");
   const last = await request(followup, first, contextRow, { retry: true });
   await showChangeDetails(review);
   await review.getByTestId("proposal-before").getByText("120 g · Included").waitFor();
@@ -1063,8 +1063,8 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   await page.setViewportSize({ width: 320, height: 760 });
   const correction = "The white sipping sauce is ranch.";
   await composer.fill(correction);
-  const [correctionReply] = await Promise.all([result("/chat"), composer.press("Enter")]);
-  assert.deepEqual(correctionReply.request().postDataJSON(), { baseRevision: draft.revision, message: correction, sourceProposal: source(photo) });
+  const [correctionReply] = await Promise.all([result("/meal-chat"), composer.press("Enter")]);
+  assert.deepEqual(correctionReply.request().postDataJSON(), { mode: "conversation", baseRevision: draft.revision, message: correction, sourceProposal: source(photo) });
   const edit = await correctionReply.json();
   assert.equal(edit.decision, "proposal");
   const ranch = edit.preview.items.find((i) => /ranch/i.test(i.name));
@@ -1110,9 +1110,9 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   const hypothetical = "What if I didn’t eat the rice?";
   const gate = Promise.withResolvers(), arrived = Promise.withResolvers();
   t.after(gate.resolve);
-  await page.route(`${api}${path}/chat`, async (route) => { arrived.resolve(); await gate.promise; await route.continue(); }, { times: 1 });
+  await page.route(`${api}${path}/meal-chat`, async (route) => { arrived.resolve(); await gate.promise; await route.continue(); }, { times: 1 });
   await composer.fill(hypothetical);
-  const pending = result("/chat");
+  const pending = result("/meal-chat");
   await button("Send").click();
   await arrived.promise;
   await copyUser.focus();
@@ -1120,7 +1120,7 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   assert.ok(await log.evaluate((e) => e.scrollHeight > e.clientHeight && e.scrollTop < 10));
   gate.resolve();
   const discussed = await pending, info = await discussed.json();
-  assert.deepEqual(discussed.request().postDataJSON(), { baseRevision: draft.revision, message: hypothetical, sourceProposal: source(edit) });
+  assert.deepEqual(discussed.request().postDataJSON(), { mode: "conversation", baseRevision: draft.revision, message: hypothetical, sourceProposal: source(edit) });
   assert.equal(info.decision, "answer", "a hypothetical reaches semantic interpretation without excluding rice");
   assert.equal(info.proposalToken, null);
   await answers.last().getByText(info.answer.message, { exact: true }).waitFor();
@@ -1132,9 +1132,9 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   // Reach the current tail immediately before Enter appends a turn, without waiting for a scroll event.
   await composer.evaluate((input, thread) => input.addEventListener("keydown", () => { thread.scrollTop = thread.scrollHeight; },
     { capture: true, once: true }), await log.elementHandle());
-  const [explained] = await Promise.all([result("/chat"), composer.press("Enter")]);
+  const [explained] = await Promise.all([result("/meal-chat"), composer.press("Enter")]);
   const explanation = await explained.json();
-  assert.deepEqual(explained.request().postDataJSON(), { baseRevision: draft.revision, message: comparison, sourceProposal: source(edit) });
+  assert.deepEqual(explained.request().postDataJSON(), { mode: "conversation", baseRevision: draft.revision, message: comparison, sourceProposal: source(edit) });
   assert.deepEqual(explanation.answer, { itemId: null,
     message: "Ranch often gets its creamy body from oil or dairy; soy sauce is usually water-based. Which preparation did you use?" });
   assert.equal(explanation.decision, "answer");
@@ -1437,10 +1437,10 @@ test("initial photo macros distinguish estimated and catalog nutrition from an u
   assert.deepEqual(requests, ["POST /drafts", `POST ${path}/analyze`], "reading and copying server-projected rough nutrition runs no model or write");
   const why = "Why are the sauce macros unknown?";
   await field("Meal message").fill(why);
-  const asked = response(`${path}/chat`, "POST", 200);
+  const asked = response(`${path}/meal-chat`, "POST", 200);
   await field("Meal message").press("Enter");
   const discussed = await asked;
-  assert.deepEqual(discussed.request().postDataJSON(), { baseRevision: stub.revision, message: why,
+  assert.deepEqual(discussed.request().postDataJSON(), { mode: "conversation", baseRevision: stub.revision, message: why,
     sourceProposal: { document: proposal.document, proposalToken: proposal.proposalToken } });
   const info = await discussed.json();
   assert.equal(info.decision, "answer");
@@ -1472,7 +1472,7 @@ test("initial photo macros distinguish estimated and catalog nutrition from an u
   assert.equal(await button("Apply to draft").count(), 0);
   await button("Back to chat").click();
   await field("Meal message").fill("Exclude the sauce");
-  const edited = response(`${path}/chat`, "POST", 200);
+  const edited = response(`${path}/meal-chat`, "POST", 200);
   await button("Send").click();
   const correction = await (await edited).json();
   assert.equal(correction.decision, "proposal");

@@ -15,6 +15,7 @@ import { formatPortion, hasAiNutrition } from "../../src/nutrition";
 import { useSession } from "../../src/session";
 import { Action, ActionGroup, Body, Heading, LedgerSection, Message, NotebookGrid, Page } from "../../src/ui";
 import { ApiError } from "../../src/web-api";
+import { VenueAttribution } from "../../src/venue-display";
 
 export default function MealDetail() {
   const params = useLocalSearchParams<{ mealId?: string; from?: string; to?: string }>();
@@ -68,6 +69,8 @@ function MealContent({ mealId, range }: { mealId: string; range: HistoryRange })
           <Heading level={2}>Meal details</Heading>
           {document.metadata.dishName && <Body>Dish: {document.metadata.dishName}</Body>}
           {document.metadata.restaurantName && <Body>Restaurant: {document.metadata.restaurantName}</Body>}
+          {document.metadata.locality && <Body>Stated locality: {document.metadata.locality}</Body>}
+          {document.metadata.venue && <><Body>Public venue: {document.metadata.venue.label} · {document.metadata.venue.locality}</Body><VenueAttribution /></>}
           {document.metadata.description && <Body>{document.metadata.description}</Body>}
         </LedgerSection>
       )}

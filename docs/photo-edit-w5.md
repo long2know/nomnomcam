@@ -1,5 +1,51 @@
 # Photo and portion review
 
+## Start without a photo
+
+In **Manual entry**, choose **Describe meal in chat** beside **Add item**.
+It opens the ordinary meal conversation, floating on a roomy desktop and inline
+on a phone. Choose **Chat model** to pick the local model or an eligible text
+model and payer. Nothing is sent just by opening Chat. A hosted send asks for
+fresh approval: your words may include a dish, restaurant and locality, but
+Chat never sends an image, embedded GPS or the transcript.
+
+Describe the meal in one message, for example “I had a burger, steak fries
+and ranch at Red Robin in Kent, WA.” Only Send starts an empty, unlogged
+draft if necessary. Unsaved manual work requires an explicit save decision.
+Review the individual foods, unknown amounts and any **rough model ranges**.
+A hypothetical comparison is not a measured serving or published nutrition;
+the ranges are not copied into diary totals. The restaurant/locality are meal
+details, not foods. Refine the preview (for example “Actually it was Renton”)
+or use **Apply to draft**. **Log meal** still requires a separate action and
+the usual complete nutrition for each included food. Manual editing works
+without an available model.
+
+## Optional places and menus
+
+**Find a venue** searches the notebook’s limited offline OpenStreetMap index,
+not the web. Type a city, area or ZIP and optionally filter by restaurant name.
+On a meal photo with readable embedded coordinates, **Near this photo** sends
+the point in a private request body only when you choose that button. There is
+no live location permission or automatic place search. A typed area replaces
+the photo context. Check names, locality, public street and approximate
+distance, when available. **Show local pins** draws just the numbered public
+venue points, north up with an approximate scale. It makes no tile request
+and never draws the photo’s location. Choose **None of these** if no listed branch fits.
+Choosing a branch is separate from **Review selected venue** and **Apply to
+draft**. Dismissing a place change restores its previous working meal preview
+if that preview is still valid. Only the public place reference is retained, not the capture point.
+You can keep your own restaurant/locality text without selecting a branch.
+
+**Check a published menu** looks up one selected food in the [bundled
+restaurant nutrition catalog](restaurant-catalog.md), not at the photographed
+location. A venue such as Red Robin can be listed without any published menu
+in this catalog. For a supported chain, verify the listing and enter the
+listed servings you ate. After applying any signed preview, **Replace this
+food with listed serving** changes just that editable row. It does not append
+another entrée, guess an amount or save the change.
+
+## Start with a photo
+
 1. In signed-in **Add Meal**, choose **Meal photo**. **Take photo** asks the browser to use the phone’s rear
    camera; a browser without capture support may open its picker instead.
    **Upload photo** always uses the ordinary file picker. To paste a copied
@@ -73,7 +119,13 @@
 ### Which still is selected?
 
 Take, Upload and Paste use the same local selection for meal, menu and recipe
-photos. Ordinary JPEG, PNG and WebP files are unchanged on upload. For these
+photos. The picker inspects bounded TIFF GPS data in JPEG APP1, PNG `eXIf`,
+and WebP `EXIF` (primary image only). Valid coordinates are optional, local
+to the meal attachment, and cleared with it; missing or invalid values do
+not invalidate food photos. GPS-bearing stills are re-encoded on the device
+before preview, matching, analysis or keeping. HEIC/GIF do not provide a
+location hint here. Ordinary JPEG, PNG and WebP without GPS are normally
+unchanged; the server always sanitizes images. For these
 additional formats, the browser prepares **one** still before showing the preview:
 
 - **JPEG Motion Photo:** use the primary shutter JPEG, not a decoded video
