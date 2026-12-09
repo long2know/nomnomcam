@@ -249,6 +249,25 @@ export type DescribedFoodV1 = {
 
 export type ChatEstimateVectorV1 = PhotoNutrientVectorV1;
 
+/**
+ * One server-resolved row of the same owned draft or signed working preview. Never a batch or a general edit. A question remains advisory: continue from the signed context preview, not the original photo or an unsigned document.
+ */
+export type MealContextPortionReviewV1 = {
+    status: 'changed';
+    itemId: string;
+    /**
+     * The absolute resulting portion supported by the user's words and verified basis. A fraction of an unknown amount is not a measurement.
+     */
+    portion: DiaryPortionV1;
+} | {
+    status: 'needsPortion';
+    itemId: string;
+    /**
+     * Target this same itemId. No portion or row changes are signed.
+     */
+    question: InferenceQuestionV1;
+};
+
 export type MealIntakeChangeV1 = {
     kind: 'initialItems';
     foods: Array<DescribedFoodV1>;
@@ -256,6 +275,7 @@ export type MealIntakeChangeV1 = {
 } | {
     kind: 'mealContext';
     context: StatedMealContextV1;
+    portionReview?: MealContextPortionReviewV1;
 };
 
 export type MealChatReplyV1 = MealIntakeReplyV1 | EditDraftProposalV1;
@@ -4044,7 +4064,7 @@ export type ProposeMealChatError = ProposeMealChatErrors[keyof ProposeMealChatEr
 
 export type ProposeMealChatResponses = {
     /**
-     * Initial foods or metadata-only change (meal-intake.v1), clarification, or the existing single-row/chat reply in conversation mode. Check schemaVersion. Only server-issued unexpired (15 minute) payloads can be applied or chained.
+     * Initial foods or stated meal context with at most one grounded portion review (meal-intake.v1), clarification, or the existing single-row/chat reply. Check schemaVersion. Only server-issued unexpired (15 minute) payloads can be applied or chained.
      */
     200: MealChatReplyV1;
 };

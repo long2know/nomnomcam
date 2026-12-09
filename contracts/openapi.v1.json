@@ -1484,7 +1484,7 @@
       "post": {
         "operationId": "proposeMealChat",
         "summary": "Describe an empty meal or talk about the current working meal",
-        "description": "Text only, no query. Opening chat or declining consent does not write. On explicit Send the editor may create an empty unlogged parent, preserving the user's date/time; never implicitly save dirty hand edits. Use the same per-operation Chat selection as /chat: Ollama by default; hosted requires fresh explicit consent for the exact model and payer source, with the source header explicit and hosted provenance only when generation contributed. No photo, capture point, venue pins/IDs, addresses or transcript from the basis in model input. The verified source document (or owned draft) is the authoritative basis, not model input to forward wholesale. Limit structured meal-intake model output to 8 KiB before server validation. In conversation mode interpret ordinary stated dish/restaurant/locality corrections as mealContext; for other questions and single-row changes retain existing edit-proposal.v1 safeguards. A mixed context and row change asks which to review first. Use the legacy /chat for explicitly scoped row controls. Never append foods in bulk outside initial mode, infer a branch, or replace a row as a side effect of a context correction. Only PATCH of the exact reviewed document/token at baseRevision saves the draft. Never confirms a meal.",
+        "description": "Text only, no query. Opening chat or declining consent does not write. On explicit Send the editor may create an empty unlogged parent, preserving the user's date/time; never implicitly save dirty hand edits. Use the same per-operation Chat selection as /chat: Ollama by default; hosted requires fresh explicit consent for the exact model and payer source, with the source header explicit and hosted provenance only when generation contributed. No photo, capture point, venue pins/IDs, addresses or transcript from the basis in model input. The verified source document (or owned draft) is the authoritative basis, not model input to forward wholesale. Limit structured meal-intake model output to 8 KiB before server validation. In conversation mode a stated dish/restaurant/locality correction may also review the portion of one unambiguously identified row. If its amount cannot be resolved, sign only the context change and ask about that row. Other mixed edits must be split; legacy /chat and its single-row safeguards remain available. Never append foods in bulk outside initial mode, infer a branch, or replace a row as a side effect of a context correction. Only PATCH of the exact reviewed document/token at baseRevision saves the draft. Never confirms a meal.",
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/DraftId" },
@@ -1504,7 +1504,7 @@
         } } },
         "responses": {
           "200": {
-            "description": "Initial foods or metadata-only change (meal-intake.v1), clarification, or the existing single-row/chat reply in conversation mode. Check schemaVersion. Only server-issued unexpired (15 minute) payloads can be applied or chained.",
+            "description": "Initial foods or stated meal context with at most one grounded portion review (meal-intake.v1), clarification, or the existing single-row/chat reply. Check schemaVersion. Only server-issued unexpired (15 minute) payloads can be applied or chained.",
             "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }, "X-Request-ID": { "$ref": "#/components/headers/RequestId" } },
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MealChatReplyV1" } } }
           },
@@ -1958,10 +1958,34 @@
         "$ref": "#/components/schemas/PhotoNutrientVectorV1",
         "prefixItems": [{}, { "maximum": 1000 }, { "maximum": 1000 }, { "maximum": 1000 }]
       },
+      "MealContextPortionReviewV1": {
+        "description": "One server-resolved row of the same owned draft or signed working preview. Never a batch or a general edit. A question remains advisory: continue from the signed context preview, not the original photo or an unsigned document.",
+        "oneOf": [
+          {
+            "type": "object", "additionalProperties": false, "required": ["status", "itemId", "portion"],
+            "properties": {
+              "status": { "const": "changed" },
+              "itemId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 },
+              "portion": { "$ref": "#/components/schemas/DiaryPortionV1", "description": "The absolute resulting portion supported by the user's words and verified basis. A fraction of an unknown amount is not a measurement.", "properties": { "unit": { "not": { "const": "unspecified" } } } }
+            }
+          },
+          {
+            "type": "object", "additionalProperties": false, "required": ["status", "itemId", "question"],
+            "properties": {
+              "status": { "const": "needsPortion" },
+              "itemId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 },
+              "question": { "$ref": "#/components/schemas/InferenceQuestionV1", "description": "Target this same itemId. No portion or row changes are signed.", "properties": {
+                "code": { "const": "need_portion" }, "itemId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }
+              } }
+            }
+          }
+        ]
+      },
       "MealIntakeChangeV1": {
         "examples": [
           { "kind": "initialItems", "foods": [{ "name": "Lantern Burger" }, { "name": "pepper fries" }, { "name": "herb dip" }], "context": { "restaurantName": "Sample Bistro", "locality": "Kent WA" } },
-          { "kind": "mealContext", "context": { "dishName": "house curry", "restaurantName": "Sample Bistro", "locality": "Renton" } }
+          { "kind": "mealContext", "context": { "dishName": "house curry", "restaurantName": "Sample Bistro", "locality": "Renton" } },
+          { "kind": "mealContext", "context": { "restaurantName": "Sample Bistro", "locality": "Renton" }, "portionReview": { "status": "changed", "itemId": "00000000-0000-4000-8000-000000000001", "portion": { "quantity": 0.5, "unit": "cup" } } }
         ],
         "oneOf": [
           {
@@ -1974,8 +1998,12 @@
           },
           {
             "type": "object", "additionalProperties": false, "required": ["kind", "context"],
-            "description": "Change only the stated meal metadata; all rows, portions, nutrition, time and other metadata come from the verified basis. Clear a prior branch on a change to the stated restaurant or locality. No model-supplied place IDs or addresses.",
-            "properties": { "kind": { "const": "mealContext" }, "context": { "$ref": "#/components/schemas/StatedMealContextV1" } }
+            "description": "Change only the stated metadata unless one grounded portion is explicitly changed. Preserve every other row, its amounts, pins and identity, the meal date/time and unrelated details. Clear a stale branch link on a stated restaurant/locality change. No model-supplied place IDs or addresses.",
+            "properties": {
+              "kind": { "const": "mealContext" },
+              "context": { "$ref": "#/components/schemas/StatedMealContextV1" },
+              "portionReview": { "$ref": "#/components/schemas/MealContextPortionReviewV1" }
+            }
           }
         ]
       },
