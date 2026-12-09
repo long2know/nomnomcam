@@ -39,6 +39,7 @@ internal static partial class InferenceEndpoints
         api.MapPost("/drafts/{draftId}/review-comparison", ReviewComparison);
         api.MapPost("/drafts/{draftId}/nutrition-review", ReviewNutrition);
         api.MapPost("/drafts/{draftId}/chat", Chat);
+        api.MapPost("/drafts/{draftId}/meal-chat", MealChat);
     }
 
     private static Task<IResult> CopilotModels(HttpContext http, CopilotInference copilot, InferenceAdmission admission) =>
@@ -189,7 +190,8 @@ internal static partial class InferenceEndpoints
 
     private static Task<IResult> ForDraft(HttpContext http, string draftId, InferenceRoute route, DiaryStore store,
         InferenceRuntime runtime, InferenceAdmission admission, TimeSpan total,
-        Func<string, Draft, InferenceSelection?, CancellationToken, CancellationToken, Task<IResult>> action) =>
+        Func<string, Draft, InferenceSelection?, CancellationToken, CancellationToken, Task<IResult>> action,
+        bool requireHostedSource = false) =>
         DiaryEndpoints.Handle(http, async (owner, disconnected) =>
         {
             RejectQuery(http);
@@ -200,6 +202,8 @@ internal static partial class InferenceEndpoints
                 var draft = await store.GetDraftAsync(owner, DiaryEndpoints.ResourceId(draftId), deadline.Token);
                 selection = InferenceSelection.Read(http.Request.Headers);
                 var headers = http.Request.Headers;
+                if (requireHostedSource && selection is not null && !headers.ContainsKey(InferenceSelection.SourceHeader))
+                    throw new DiaryFailure(400, "invalid_inference_selection", "Select the exact GitHub Copilot connection and model for this meal chat.");
                 runtime.RequireConfigured(route, selection, owner, headers.TryGetValue(InferenceSelection.LocalHeader, out var tag)
                     ? tag.ToString() : null);
                 using var lease = await admission.Enter(owner, route, deadline.Token);
@@ -238,7 +242,8 @@ internal static partial class InferenceEndpoints
         }
     }
 
-    private static async Task<T> ReadPrivateJson<T>(HttpRequest request, int maxBytes, CancellationToken cancellation) where T : class
+    private static async Task<T> ReadPrivateJson<T>(HttpRequest request, int maxBytes, CancellationToken cancellation,
+        Func<T, int>? bodyLimit = null) where T : class
     {
         if (!request.HasJsonContentType())
             throw new DiaryFailure(415, "unsupported_media_type", "Send the request as JSON.");
@@ -250,8 +255,9 @@ internal static partial class InferenceEndpoints
             using var bytes = new MemoryStream();
             if (!await BoundedRead.Copy(request.Body, bytes, maxBytes, cancellation))
                 throw TooLarge();
-            return JsonSerializer.Deserialize<T>(bytes.GetBuffer().AsSpan(0, (int)bytes.Length), ProposalContracts.StrictJson)
+            var input = JsonSerializer.Deserialize<T>(bytes.GetBuffer().AsSpan(0, (int)bytes.Length), ProposalContracts.StrictJson)
                 ?? throw Invalid();
+            return bodyLimit is not null && bytes.Length > bodyLimit(input) ? throw TooLarge() : input;
         }
         catch (JsonException)
         {
@@ -266,7 +272,10 @@ internal static partial class InferenceEndpoints
         static DiaryFailure TooLarge() => new(413, "request_too_large", "The request exceeds the size limit.");
     }
 
-    private static async Task<ChatInput> ReadChat(HttpRequest request, CancellationToken cancellation)
+    private static Task<ChatInput> ReadChat(HttpRequest request, CancellationToken cancellation) =>
+        ReadChatBody<ChatInput>(request, cancellation);
+
+    private static async Task<T> ReadChatBody<T>(HttpRequest request, CancellationToken cancellation) where T : class, IChatMessage
     {
         if (!request.HasJsonContentType())
             throw new DiaryFailure(415, "unsupported_media_type", "Send the message and baseRevision as JSON.");
@@ -287,7 +296,7 @@ internal static partial class InferenceEndpoints
                 throw ChatTooLarge();
             if (sourceKind is not (JsonValueKind.Undefined or JsonValueKind.Object))
                 throw InvalidChat();
-            var input = json.RootElement.Deserialize<ChatInput>(ProposalContracts.StrictJson);
+            var input = json.RootElement.Deserialize<T>(ProposalContracts.StrictJson);
             if (input is null || input.BaseRevision < 1 || string.IsNullOrWhiteSpace(input.Message) ||
                 input.Message.Length > MaxMessage || input.Message.Any(c => char.IsControl(c) && c is not ('\t' or '\n' or '\r')))
                 throw InvalidChat();
@@ -315,8 +324,20 @@ internal static partial class InferenceEndpoints
         try
         {
             var (authored, preview, rows) = ProposalProof.Author(document, basis ?? draft.Document, draft.Document, plan.Estimates);
+            SignedPortionReview? alternative = null;
+            if (plan.Proposal is IntakeChange { Kind: "initialItems" } && plan.Suggestions is { Count: > 0 } assumptions)
+            {
+                // Start with the newly authored IDs; rebase to the persisted draft for PATCH.
+                // Both choices are complete, distinct signed pairs. Neither issues a photo proof.
+                var inputs = preview.Items.Select((item, index) => assumptions.TryGetValue(index, out var choice)
+                    ? ProposalPlanner.Editable(item) with { Portion = choice.Portion, EstimateBasis = choice.Basis }
+                    : ProposalPlanner.Editable(item)).ToArray();
+                var (alternate, shown, evidence) = ProposalProof.Author(ProposalPlanner.Document(preview, inputs),
+                    preview, draft.Document, plan.Estimates);
+                alternative = new(shown, alternate, proofs.Issue(owner, draft, alternate, evidence));
+            }
             return Results.Ok(new DraftProposal<T>(version, draft.Revision, "proposal", plan.Proposal,
-                preview, authored, proofs.Issue(owner, draft, authored, rows, photoBasis), null, Hosted: hosted));
+                preview, authored, proofs.Issue(owner, draft, authored, rows, photoBasis), null, Hosted: hosted, SuggestedPortions: alternative));
         }
         catch (DiaryValidationException)
         {

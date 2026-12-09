@@ -1,6 +1,6 @@
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
-import { StyleSheet, View, type TextInput } from "react-native";
+import { StyleSheet, View, useWindowDimensions, type TextInput } from "react-native";
 import { BarcodeIntake, supportsBarcode } from "./barcode-intake";
 import { ConfirmationDialog } from "./confirmation-dialog";
 import { resolveDiaryTime } from "./date-time";
@@ -30,6 +30,7 @@ import { useSession } from "./session";
 import { space } from "./tokens";
 import { Action, ActionGroup, Body, Caption, focusInView, Heading, LedgerSection, Message, NotebookGrid, Page } from "./ui";
 import { ApiError } from "./web-api";
+import { VenueAttribution } from "./venue-display";
 
 type ConfirmTarget = { draftId: string; revision: number; key: string; multipart?: FormData };
 type ConfirmIntent = { target: ConfirmTarget } & (
@@ -58,10 +59,13 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   startingDraft?: DiaryDraftV1; timeZone: string; range: HistoryRange; manualFirst?: boolean;
 }) {
   const router = useRouter();
+  const narrow = useWindowDimensions().width < 820;
   const { privateRequest } = useSession();
   const { pending, failure, run } = useDiaryAction();
   const inference = useDraftInference();
   const mealName = useRef<ComponentRef<typeof TextInput>>(null);
+  const launcher = useRef<ComponentRef<typeof View>>(null);
+  const returningToLauncher = useRef(false);
   const manualIntro = useRef<ComponentRef<typeof View>>(null);
   const writeScope = useRef(new AbortController());
   const confirmRequest = useRef<AbortController | null>(null);
@@ -73,10 +77,13 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   const [dialog, setDialog] = useState<"discard" | "reload" | null>(null);
   const [assistantVersion, resetAssistant] = useState(0);
   const [mode, setMode] = useState<IntakeMode>(manualFirst || startingDraft?.correction || !supportsPhoto ? "manual" : "photo");
+  const [chatLaunch, setChatLaunch] = useState(0);
   const [intakeNotice, setIntakeNotice] = useState<{ error: boolean; message: string }>();
   const [metadataOpen, setMetadataOpen] = useState(Boolean(startingDraft?.document.metadata));
   useEffect(() => {
-    if (mode === "manual" && intakeNotice && !intakeNotice.error) focusInView(manualIntro.current);
+    if (mode !== "manual") return;
+    if (returningToLauncher.current) { returningToLauncher.current = false; focusInView(launcher.current); }
+    else if (intakeNotice && !intakeNotice.error) focusInView(manualIntro.current);
   }, [mode, intakeNotice]);
   const { resetWorkspace } = inference;
   const clearWorkspace = useCallback(() => {
@@ -134,8 +141,10 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
       ...fields, title: fields.title.trim() ? fields.title : title || fields.title,
       items: placeholder < 0 ? [...existing, ...items] : [...existing.slice(0, placeholder), ...items, ...existing.slice(placeholder + 1)],
       metadata: metadata ? {
+        ...fields.metadata,
         dishName: fields.metadata?.dishName?.trim() ? fields.metadata.dishName : metadata.dishName,
         restaurantName: fields.metadata?.restaurantName?.trim() ? fields.metadata.restaurantName : metadata.restaurantName,
+        locality: fields.metadata?.locality?.trim() ? fields.metadata.locality : metadata.locality,
         description: fields.metadata?.description?.trim() ? fields.metadata.description : metadata.description,
       } : fields.metadata,
     });
@@ -145,23 +154,24 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
     return true;
   };
   const preparePhotoDraft = draft ? !dirty : hasOnlyBlankItems(fields);
-  const startPhoto = async (signal: AbortSignal) => {
+  const startEmpty = async (signal: AbortSignal, fallbackTitle: string) => {
     if (draft) return draft;
-    const body = diaryDocumentInput({ ...fields, title: fields.title.trim() || "Meal from photo", items: [] }, zone, false);
+    const body = diaryDocumentInput({ ...fields, title: fields.title.trim() || fallbackTitle, items: [] }, zone, false);
     const saved = await privateRequest<CreateDiaryDraftResponse>("/api/v1/drafts", { method: "POST", body, signal, validateResponse: isNewPhotoDraft });
     signal.throwIfAborted();
     accept(saved);
     return saved;
   };
+  const startPhoto = (signal: AbortSignal) => startEmpty(signal, "Meal from photo");
   const accept = (updated: DiaryDraftV1) => {
     const nextFields = editDiaryDraft(updated.document);
     setDraft(updated);
     setFields(nextFields);
     setDirty(false);
   };
-  const save = async (confirming: boolean, signal: AbortSignal) => {
+  const save = async (confirming: boolean, signal: AbortSignal, input = fields) => {
     if (draft && !dirty) return draft;
-    const body = diaryDocumentInput(fields, zone, confirming);
+    const body = diaryDocumentInput(input, zone, confirming);
     let updated: DiaryDraftV1;
     if (draft) {
       const update: DiaryDraftUpdateV1 = { expectedRevision: draft.revision, document: body };
@@ -169,9 +179,14 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
     } else {
       updated = await privateRequest<CreateDiaryDraftResponse>("/api/v1/drafts", { method: "POST", body, signal });
     }
+    signal.throwIfAborted();
     accept(updated);
     return updated;
   };
+  const chatNeedsSave = draft ? dirty : !hasOnlyBlankItems(fields);
+  const prepareChatDraft = (signal: AbortSignal) => chatNeedsSave
+    ? save(false, signal, { ...fields, title: draft ? fields.title : fields.title.trim() || "Meal from chat", items: hasOnlyBlankItems(fields) ? [] : fields.items })
+    : startEmpty(signal, "Meal from chat");
   const confirm = async (target: ConfirmTarget, wasUncertain = false) => {
     setIntent({ target, outcome: "sending" });
     const controller = new AbortController();
@@ -210,6 +225,8 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
     if (confirming) {
       const included = saved.document.items.filter((item) => item.included);
       if (!included.length) throw new DraftInputError("Include at least one item to log the meal.");
+      if (included.some(item => item.portion.unit === "unspecified"))
+        throw new DraftInputError("An included food still has an unknown amount. Set the portion you ate or exclude it before logging.");
       if (!included.every((item) => Object.values(item.nutrition).every((value) => value !== null))) {
         throw new DraftInputError("An included item still has unknown nutrition. Fill it in before logging.");
       }
@@ -250,6 +267,11 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
     });
   };
 
+  const manualActions = mode === "manual" && <ActionGroup>
+    <Action ref={launcher} disabled={intakeDisabled} onPress={() => { chooseMode("chat"); setChatLaunch(n => n + 1); }}>Describe meal in chat</Action>
+    <Action variant="secondary" disabled={locked || fields.items.length >= 100}
+      onPress={() => change({ ...fields, items: [...fields.items, newDiaryItem()] })}>Add item</Action>
+  </ActionGroup>;
   return (
     <Page title={correction ? "Edit meal" : "Add Meal"} eyebrow={status}
       description={intent && !photoRejected ? "Waiting for acknowledgement from the diary." :
@@ -263,6 +285,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
             ))}
           </ActionGroup>
         </View>
+        {narrow && manualActions}
         {intakeNotice && <Message error={intakeNotice.error}>{intakeNotice.message}</Message>}
         {mode !== "photo" && mode !== "chat" && mode !== "manual" && (
           <LedgerSection key={`intake-${assistantVersion}`}>
@@ -276,8 +299,20 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
         <DraftAssistant key={assistantVersion} inference={inference} draft={draft} range={range} answers={answers} reviewing={reviewing}
           dirty={dirty} locked={locked || dialog !== null}
           blocked={staleDraft ? "draft" : staleMeal ? "meal" : undefined}
+          launch={chatLaunch} chatNeedsSave={chatNeedsSave} editedMetadata={fields.metadata} prepareChatDraft={prepareChatDraft}
           preparePhotoDraft={preparePhotoDraft ? startPhoto : undefined} onApplied={accept}
-          tool={mode === "photo" || mode === "chat" ? mode : null} onToolChange={setMode} onManual={() => chooseMode("manual")} />
+          onMenuReplace={(id, item) => {
+            if (dirty || intakeDisabled || staleDraft || staleMeal || reviewing || !fields.items.some(row => row.id === id)) return false;
+            change({ ...fields, items: fields.items.map(row => row.id !== id ? row : { ...row, mode: item.mode, catalog: item.catalog }) });
+            setMode("manual");
+            setIntakeNotice({ error: false, message: "Replaced one food and its portion with your menu selection. Nothing has been saved or logged." });
+            return true;
+          }}
+          tool={mode === "photo" || mode === "chat" ? mode : null} onToolChange={setMode}
+          onManual={() => {
+            if (mode !== "chat") { chooseMode("manual"); return; }
+            returningToLauncher.current = true; setIntakeNotice(undefined); setMode("manual");
+          }} />
       </View>
       <NotebookGrid summary={(
         <>
@@ -286,13 +321,17 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
             <Field label="Meal name" inputRef={mealName} value={fields.title} onChangeText={(title) => change({ ...fields, title })} maxLength={120} editable={!locked} />
             <EatenAtEditor value={fields.eatenAt} onChange={(eatenAt) => change({ ...fields, eatenAt, occurrence: null })} disabled={locked} />
             <Caption>Entry time zone: {zone}</Caption>
+            {fields.metadata?.venue && <><Body>Public venue: {fields.metadata.venue.label} · {fields.metadata.venue.locality}</Body><VenueAttribution /></>}
             {mode !== "restaurant" && (
               <>
                 <Action variant="secondary" selected={metadataOpen} onPress={() => setMetadataOpen(!metadataOpen)}>
                   Dish, restaurant and description
                 </Action>
-                {metadataOpen && <RestaurantMetadataFields value={fields.metadata ?? {}} disabled={locked}
-                  onChange={(metadata) => change({ ...fields, metadata })} />}
+                {metadataOpen && <>
+                  {reviewing && <Caption>To keep the working foods, describe a change to the restaurant or locality in Chat, or apply the preview before editing these details by hand.</Caption>}
+                  <RestaurantMetadataFields value={fields.metadata ?? {}} disabled={locked || !!reviewing}
+                    onChange={(metadata) => change({ ...fields, metadata })} />
+                </>}
               </>
             )}
             {clock.kind === "gap" && <Message error>This local time doesn’t exist in {zone}. Choose another time.</Message>}
@@ -320,6 +359,10 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
           <View ref={manualIntro} tabIndex={-1} style={styles.editorIntro}>
             <Heading level={2}>Edit by hand</Heading>
             <Caption>These are the items in your draft. Add nutrition or exclude anything that shouldn’t count.</Caption>
+            {mode === "manual" && <>
+              <Caption>Or describe the whole meal in your own words. No photo or calories needed to start. Choose your text model in Chat.</Caption>
+              {!narrow && manualActions}
+            </>}
           </View>
           {fields.items.map((item, index) => (
             <ItemEditor key={item.key} item={item} index={index} disabled={locked}
@@ -327,8 +370,8 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
               onChange={(next) => change({ ...fields, items: fields.items.map((value) => value.key === item.key ? next : value) })}
               onRemove={fields.items.length > 1 ? () => change({ ...fields, items: fields.items.filter((value) => value.key !== item.key) }) : undefined} />
           ))}
-          <Action variant="secondary" disabled={locked || fields.items.length >= 100}
-            onPress={() => change({ ...fields, items: [...fields.items, newDiaryItem()] })}>Add item</Action>
+          {mode !== "manual" && <Action variant="secondary" disabled={locked || fields.items.length >= 100}
+            onPress={() => change({ ...fields, items: [...fields.items, newDiaryItem()] })}>Add item</Action>}
         </>
       )} />
       <LedgerSection>
@@ -353,7 +396,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
           {intent?.outcome === "sending" && <Action variant="secondary" onPress={() => confirmRequest.current?.abort()}>Stop waiting</Action>}
           {photoRejected && <Action variant="secondary" onPress={logWithoutPhoto}>Log without photo</Action>}
           <Action variant="secondary" onPress={() => submit(false)}
-            disabled={locked || staleDraft || staleMeal || (!!draft && !dirty)}>Save unlogged draft</Action>
+            disabled={locked || staleDraft || staleMeal || (!draft && inference.working === "chat") || (!!draft && !dirty)}>Save unlogged draft</Action>
           <Action variant="secondary" onPress={() => setDialog("discard")} disabled={locked || staleDraft}>Discard draft</Action>
         </ActionGroup>
       </LedgerSection>
@@ -392,7 +435,9 @@ function ItemEditor({ item, index, disabled, saved, onChange, onRemove }: {
     else update({ ...item, catalog: { ...item.catalog, quantity } });
   };
   if (estimate && !expanded) {
-    const edited = editedAt === saved || item.included !== saved.included;
+    const edited = editedAt === saved || item.included !== saved.included || item.mode === "lookup" &&
+      (item.catalog.food?.foodId !== saved.food?.foodId || item.catalog.food?.version !== saved.food?.version ||
+        item.catalog.quantity !== String(saved.portion.quantity) || item.catalog.unit !== saved.portion.unit);
     const displayName = edited ? item.mode === "manual" ? item.manual.name.trim() : item.catalog.food?.name : saved.name;
     const quantity = decimalValue(active.quantity);
     const displayPortion = edited ? quantity && active.unit ? formatPortion(quantity, active.unit) : "Portion not set"
@@ -424,13 +469,13 @@ function ItemEditor({ item, index, disabled, saved, onChange, onRemove }: {
         <>
           <Caption>Enter nutrition for one unit. Use 1 portion to enter the full portion’s nutrition.</Caption>
           <ManualItemEditor value={item.manual} disabled={disabled} onChange={(manual) => update({ ...item, manual: { ...item.manual, ...manual } })} />
-          <Field label="Portion unit" value={item.manual.unit} maxLength={32} editable={!disabled}
-            onChangeText={(unit) => update({ ...item, manual: { ...item.manual, unit } })} />
+          <Field label="Portion unit" value={item.manual.unit === "unspecified" ? "" : item.manual.unit} maxLength={32} editable={!disabled}
+            onChangeText={(unit) => update({ ...item, manual: { ...item.manual, ...(item.manual.unit === "unspecified" && { quantity: "" }), unit } })} />
         </>
       ) : <FoodPicker item={item.catalog} disabled={disabled} onChange={(catalog) => update({ ...item, catalog })} />}
-      {(item.mode === "manual" || item.catalog.food) && (
-        <PortionControl value={active.quantity} unit={portionUnitLabel(active.unit || "portion")} onChange={changeQuantity} disabled={disabled} />
-      )}
+      {(item.mode === "manual" || item.catalog.food) && (active.unit === "unspecified"
+        ? <Caption>Amount unknown. Enter the portion unit and quantity you actually ate; no serving was assumed.</Caption>
+        : <PortionControl value={active.quantity} unit={portionUnitLabel(active.unit || "portion")} onChange={changeQuantity} disabled={disabled} />)}
       <ActionGroup>
         <Action variant="secondary" onPress={toggleIncluded} disabled={disabled}>
           {item.included ? "Exclude item" : "Include item"}

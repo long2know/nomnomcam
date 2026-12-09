@@ -12,6 +12,7 @@ const menuFormat = await json("../../contracts/schemas/menu-extraction.v1.schema
 const aliasFormat = await json("../../contracts/schemas/food-aliases.v1.schema.json");
 const recipeFormat = await json("../../contracts/schemas/recipe-extraction.v1.schema.json");
 const reviewerFormat = await json("../../contracts/schemas/comparison-review.v1.schema.json");
+const intakeFormat = await json("../../contracts/schemas/described-food-rows.v1.schema.json");
 const controlDir = process.env.W5_FIXTURE_CONTROL;
 assert.ok(controlDir, "W5 fixture requires a disposable control directory");
 await access(controlDir, constants.R_OK | constants.W_OK | constants.X_OK);
@@ -137,24 +138,48 @@ export const server = createServer(async (req, res) => {
       assert.ok(jpeg[0] === 255 && jpeg[1] === 216 && jpeg.length > 200, "W4 must sanitize the browser PNG to JPEG");
       output = mode === "ranch-chat" ? ranchPlate : mode === "meal-chat" ? measuredRice : mode === "photo-macros" ? supper
         : mode === "unresolved-photo" ? { ...supper, groups: [{ label: "Sauce dish", components: [supper.groups[0].components[2]] }] } : tray;
-    } else if (mode === "ranch-chat" || mode === "photo-macros" && input.format?.title === "MealDialogueV1") {
-      assert.equal(input.format?.title, "MealDialogueV1");
+    } else if (input.format?.title === intakeFormat.title) {
+      assert.deepEqual(input.format, intakeFormat);
+      assert.equal(mode, "manual-meal-chat");
+      assert.deepEqual(JSON.parse(content), { message: "I had a Royal Burger, steak fries and a tablespoon of ranch at Red Robin in Kent, WA.", rows: [] });
+      output = { foods: [
+        "Royal Burger|-|item|430,30,20,20|850,65,50,50",
+        "steak fries|-|side|170,20,2,6|440,60,6,25",
+        "ranch|a tablespoon|stated|45,0,0,4|90,3,1,10",
+      ], dish: "", restaurant: "Red Robin", locality: "Kent, WA" };
+    } else if (["MealDialogueV1", "MealConversationV1", "MealContextPortionV1"].includes(input.format?.title)) {
       const { message, rows } = JSON.parse(content);
+      assert.deepEqual(Object.keys(JSON.parse(content)).sort(), ["message", "rows"]);
       assert.ok(Array.isArray(rows) && rows.length <= 6);
       assert.ok(rows.every((r) => Object.keys(r).every((key) => ["handle", "label"].includes(key))));
       const handle = (label) => rows.find((r) => label.test(r.label)).handle;
-      if (message === "The white sipping sauce is ranch.") output = { kind: "replaceFood", row: handle(/sauce/i), targetText: "white sipping sauce", valueText: "ranch" };
+      if (["Actually Renton, and half the fries.", "Actually Kent, and half the fries."].includes(message)) output = {
+        kind: "mealContext", context: { locality: message.includes("Renton") ? "Renton" : "Kent" }, portionClause: "half the fries",
+      };
+      else if (message === "Actually it was Renton, WA, not Kent.") output = { kind: "mealContext", context: { locality: "Renton, WA" } };
+      else if (message === "This was a Cheeseburger Protein Style at In-N-Out in Kent, WA.") output = { kind: "mealContext",
+        context: { dishName: "Cheeseburger Protein Style", restaurantName: "In-N-Out", locality: "Kent, WA" } };
+      else if (message === "I ate 2 tablespoons of ranch.") output = { kind: "setPortion", row: handle(/ranch/i), targetText: "ranch", valueText: "2 tablespoons" };
+      else if (message === "The white sipping sauce is ranch.") output = { kind: "replaceFood", row: handle(/sauce/i), targetText: "white sipping sauce", valueText: "ranch" };
       else if (message === "Why are the sauce macros unknown?") output = { kind: "rowNutrition", row: handle(/sauce/i), targetText: "sauce", valueText: "" };
       else if (message === "Why might ranch add more calories than soy sauce to this rice?") output = {
         kind: "explain", explanation: "Ranch often gets its creamy body from oil or dairy; soy sauce is usually water-based. Which preparation did you use?",
       };
-      else {
-        assert.equal(message, "What if I didn’t eat the rice?");
-        output = { kind: "rowInclusion", row: handle(/rice/i), targetText: "rice", valueText: "" };
-      }
+      else if (message === "What if I didn’t eat the rice?") output = { kind: "rowInclusion", row: handle(/rice/i), targetText: "rice", valueText: "" };
+      else if (/serving spoons?|scoops?|ladles?/i.test(message)) output = { kind: "askPortion", row: handle(/rice/i), targetText: "rice", valueText: "" };
+      else if (/rice and chutney/i.test(message)) output = { kind: "askTarget", row: "", targetText: "", valueText: "" };
+      else if (/rice/i.test(message) && /(120 g|half a cup)/i.test(message)) output = { kind: "setPortion", row: handle(/rice/i), targetText: "rice",
+        valueText: message.match(/120 g|half a cup/i)[0] };
+      else if (/exclude.*sauce/i.test(message)) output = { kind: "exclude", row: handle(/sauce/i), targetText: "sauce", valueText: "" };
+      else assert.fail("Unrecognized synthetic meal dialogue");
     } else {
       assert.deepEqual(input.format, editFormat);
       const edit = JSON.parse(content);
+      if (mode === "manual-meal-chat" && /fries/i.test(edit.target?.name)) {
+        assert.ok(edit.intent === "setPortion" && edit.itemId);
+        assert.deepEqual(edit.approvedPortion, { quantity: 100, unit: "g" });
+        return complete({ operations: [{ kind: edit.intent, itemId: edit.itemId, portion: edit.approvedPortion }] });
+      }
       if (mode === "photo-macros") {
         assert.ok(edit.intent === "exclude" && edit.itemId && edit.target.name === "Sauce");
         return complete({ operations: [{ kind: "exclude", itemId: edit.itemId }] });

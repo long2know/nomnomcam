@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isMealBreakdownRequest, isNutritionLookupRequest, mealSnapshot } from "../src/draft-chat.ts";
+import { changedPortions, isMealBreakdownRequest, isNutritionLookupRequest, mealSnapshot } from "../src/draft-chat.ts";
 import { knownCoverage } from "../src/nutrition.ts";
+
+test("a compound review compares portions by signed row ID, not text, order or recalculated nutrition", () => {
+  const fries = { id: "first-side", portion: { quantity: 100, unit: "g" } };
+  const other = { id: "another-side", portion: { quantity: 1, unit: "piece" } };
+  const after = { ...fries, portion: { quantity: 50, unit: "g" } };
+  assert.deepEqual(changedPortions({ items: [fries, other] }, { items: [{ ...other, nutrition: {} }, after] }), [{ old: fries, item: after }]);
+  assert.deepEqual(changedPortions({ items: [fries] }, { items: [fries], metadata: { locality: "Renton" } }), []);
+});
 
 test("meal questions stay local without reinterpreting a correction", () => {
   for (const text of [

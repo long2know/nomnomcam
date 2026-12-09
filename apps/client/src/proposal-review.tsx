@@ -2,10 +2,11 @@ import { useEffect, useId, useRef, useState, type ComponentRef } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { createThemedStyles } from "./appearance";
 import { MealRow } from "./diary";
+import { changedPortions } from "./draft-chat";
 import { isProposal, nutritionChanges, type ChatAnswer, type EditAnswer, type PhotoAnswer } from "./draft-inference";
 import { DraftNutritionSummary, DraftRowNutrition } from "./draft-nutrition";
 import type { DiaryItemV1, PhotoComponentV1 } from "./generated/types.gen";
-import { formatPortion } from "./nutrition";
+import { formatNutrition, formatPortion } from "./nutrition";
 import { radius, space } from "./tokens";
 import { replyLabel } from "./inference-selection";
 import { Action, ActionGroup, Body, Caption, focusInView, Heading, Kicker } from "./ui";
@@ -14,6 +15,7 @@ export type ReviewActions = {
   disabled: boolean;
   onApply: () => void;
   onDismiss: () => void;
+  onPortions?: (suggested: boolean) => void;
 };
 type Props = { actions?: ReviewActions; answer: PhotoAnswer; state: PhotoAnswer["state"]; onChat: () => void; chatDisabled: boolean; focusOnReply?: boolean };
 
@@ -136,16 +138,46 @@ export function ChatProposal({ answer, actions, expanded }: { answer: ChatAnswer
   const [details, setDetails] = useState(expanded);
   const preview = answer.reply.preview;
   if (!preview) return null;
+  const portionEdits = answer.kind === "intake" && answer.reply.proposal?.kind === "mealContext" ? changedPortions(answer.before, preview) : [];
+  const choices = answer.kind === "intake" ? answer.choices : undefined;
+  const usingSuggested = choices?.suggested.preview === preview;
   return <View style={styles.chatReview} role="region" aria-labelledby={titleId} testID="proposal-review">
     <View style={styles.reviewHead}>
-      <Heading level={3} id={titleId}>{answer.kind === "edit" ? "Review one change" : "Review nutrition"}</Heading>
+      <Heading level={3} id={titleId}>{answer.kind === "edit" ? "Review one change" : answer.kind === "intake" ?
+        answer.reply.proposal?.kind === "initialItems" ? "Review described meal" : portionEdits.length ? "Review meal details and portion" : "Review meal details"
+          : answer.kind === "venue" ? "Review venue" : "Review nutrition"}</Heading>
       <Action variant="nav" label="Change details" selected={details} onPress={() => setDetails(!details)}>Details</Action>
     </View>
     {answer.selection && <Caption>{replyLabel(answer.selection, answer.reply)}</Caption>}
+    {choices && actions.onPortions && <View style={styles.group} role="group" accessibilityLabel="Choose portion assumptions">
+      <Heading level={3}>Portion assumptions</Heading>
+      <Caption>These suggested amounts and nutrition are rough Chat estimates, not measured portions or official menu nutrition.</Caption>
+      {changedPortions(choices.reported.preview, choices.suggested.preview).map(({ item }) => <Body key={item.id}>
+        {`${item.name}: assume ${portion(item)}${item.nutritionEstimate ? ` · ${formatNutrition(item.nutritionEstimate.low.kcalMilli, "kcal")} to ${formatNutrition(item.nutritionEstimate.high.kcalMilli, "kcal")}` : ""}.`}
+      </Body>)}
+      <ActionGroup>
+        <Action variant="secondary" selected={usingSuggested} disabled={actions.disabled} onPress={() => actions.onPortions?.(true)}>Use suggested portions</Action>
+        <Action variant="secondary" selected={!usingSuggested} disabled={actions.disabled} onPress={() => actions.onPortions?.(false)}>Use stated portions only</Action>
+      </ActionGroup>
+      <Caption>{usingSuggested ? "Working preview uses the suggested portions. Apply will save them as estimates." :
+        "Working preview uses only stated portions. Unstated amounts remain unknown."} Switching previews doesn’t call a model, save or log. Choose before refining.</Caption>
+      {usingSuggested && <DraftNutritionSummary document={preview} title="Suggested portions · estimated total" testID="suggested-portion-totals" />}
+    </View>}
+    {answer.kind === "venue" && <Caption>{preview.metadata?.venue ?
+      `Public venue: ${preview.metadata.venue.label} · ${preview.metadata.venue.locality} · © OpenStreetMap contributors` : "Remove the public venue link only."}</Caption>}
+    {details && preview.metadata && <Caption>{[preview.metadata.dishName && `Dish: ${preview.metadata.dishName}`,
+      preview.metadata.restaurantName && `Restaurant: ${preview.metadata.restaurantName}`, preview.metadata.locality && `Stated locality: ${preview.metadata.locality}`]
+      .filter(Boolean).join(" · ")}</Caption>}
     {details && answer.kind === "edit" && answer.reply.proposal &&
       <EditReview before={answer.before.items} after={preview.items} operation={answer.reply.proposal.operations[0]} />}
+    {details && portionEdits.map(({ old, item }) => <View key={item.id} style={styles.compare}>
+      <Compare label="Before" item={old} testID="proposal-before" fallback="" />
+      <Compare label="After" item={item} testID="proposal-after" fallback="" />
+    </View>)}
     {details && answer.kind === "nutrition" && nutritionChanges(answer).map((row) =>
       <Body key={row.id}>{row.name} · {portion(row)}{row.food ? ` · ${row.food.source.publisher}` : ""}</Body>)}
+    {details && (answer.kind === "intake" || answer.kind === "venue") && preview.items.map(row =>
+      <Body key={row.id}>{row.name} · {portion(row)}{row.included ? "" : " · excluded"}</Body>)}
     {details && <Caption>Apply saves this preview to the draft. It doesn’t log a meal.</Caption>}
     <ActionGroup>
       <Action disabled={actions.disabled} onPress={actions.onApply}>Apply to draft</Action>

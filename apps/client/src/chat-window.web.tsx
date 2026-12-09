@@ -22,30 +22,34 @@ const Controls = createContext<{
   adjust: (kind: Adjustment, dx: number, dy: number, from?: Box) => void;
 }>(null!);
 
-export function ChatWindow({ active, children }: ChatWindowProps) {
+export function ChatWindow({ active, launch, children }: ChatWindowProps) {
   const color = usePalette();
   const hint = useId();
   const [view, setView] = useState({ width: 0, height: 0 });
   const [box, setBox] = useState<Box | null>(null);
   const surface = useRef<HTMLDivElement>(null);
+  const raised = useRef(launch);
   useLayoutEffect(() => {
     if (!active) return;
     const visual = window.visualViewport;
-    const measure = () => setView({
-      // Pinch zoom and the soft keyboard get the inline editor rather than an off-screen window.
-      width: visual && visual.scale !== 1 ? 0 : Math.min(document.documentElement.clientWidth, visual?.width ?? Infinity),
-      height: Math.min(document.documentElement.clientHeight, visual?.height ?? Infinity),
-    });
+    const measure = () => {
+      const size = {
+        // Pinch zoom and the soft keyboard get the inline editor rather than an off-screen window.
+        width: visual && visual.scale !== 1 ? 0 : Math.min(document.documentElement.clientWidth, visual?.width ?? Infinity),
+        height: Math.min(document.documentElement.clientHeight, visual?.height ?? Infinity),
+      };
+      setView(size);
+      const raise = raised.current !== launch;
+      raised.current = launch;
+      setBox(b => size.width < 900 || size.height < 600 ? null : b ? fit(b, size) : raise ? initial(size) : null);
+    };
     measure();
     window.addEventListener("resize", measure);
     visual?.addEventListener("resize", measure);
     return () => { window.removeEventListener("resize", measure); visual?.removeEventListener("resize", measure); };
-  }, [active]);
+  }, [active, launch]);
   const eligible = active && view.width >= 900 && view.height >= 600;
   const floating = eligible && box !== null;
-  useLayoutEffect(() => {
-    setBox((b) => eligible && b ? fit(b, view) : null);
-  }, [eligible, view]);
   // Pointer moves update only the frame and handles, not the live transcript/editor.
   const content = useMemo(() => children(floating, eligible ? <WindowButtons /> : null), [children, eligible, floating]);
   const reset = () => setBox(initial(view));

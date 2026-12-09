@@ -6,11 +6,13 @@ import { MealChatMessage } from "./chat-message";
 import { ChatWindow } from "./chat-window";
 import { DraftNutritionSummary, draftSummaryReadout } from "./draft-nutrition";
 import { ChoiceField } from "./choice-field";
+import { ConfirmationDialog } from "./confirmation-dialog";
 import type { HistoryRange } from "./diary-routes";
 import { isMealBreakdownRequest, isNutritionLookupRequest, mealSnapshot } from "./draft-chat";
 import { inferenceGuidance, isProposal, nutritionChanges, type answersForDraft, type ChatRequest, type DraftInference, type InferenceTool, type NutritionChoice } from "./draft-inference";
 import { decimalValue, Field } from "./fields";
-import type { DiaryDraftV1, DraftChatContextV1, InferenceQuestionV1 } from "./generated/types.gen";
+import type { ItemFields } from "./draft-editor-state";
+import type { DiaryDraftV1, DraftChatContextV1, InferenceQuestionV1, MealMetadataV1 } from "./generated/types.gen";
 import { formatNutrition, formatPortion, portionUnitLabel } from "./nutrition";
 import { PhotoMatches } from "./photo-matches";
 import { PhotoComparison } from "./photo-comparison";
@@ -21,6 +23,7 @@ import { ChatProposal, ProposalReview, type ReviewActions } from "./proposal-rev
 import { createThemedStyles, usePalette } from "./appearance";
 import { radius, space } from "./tokens";
 import { Action, ActionGroup, Body, Caption, focusInView, Heading, Kicker, Message } from "./ui";
+import { VenueChooser } from "./venue-chooser";
 
 type Props = {
   inference: DraftInference;
@@ -34,7 +37,12 @@ type Props = {
   tool: InferenceTool | null;
   onToolChange: (tool: InferenceTool) => void;
   preparePhotoDraft?: (signal: AbortSignal) => Promise<DiaryDraftV1>;
+  prepareChatDraft: (signal: AbortSignal) => Promise<DiaryDraftV1>;
+  chatNeedsSave: boolean;
+  editedMetadata?: MealMetadataV1 | null;
+  launch: number;
   onApplied: (draft: DiaryDraftV1) => void;
+  onMenuReplace: (id: string, item: ItemFields) => boolean;
   onManual: () => void;
 };
 
@@ -45,10 +53,12 @@ const progress = {
   reviewer: "Asking for an advisory. Your working review won’t change.",
   chat: "Checking your meal…",
   nutrition: "Checking private food references…",
+  venue: "Preparing a venue preview on this notebook…",
   apply: "Applying to the draft, not logging…",
 };
 
-export function DraftAssistant({ inference, draft, range, answers, reviewing, dirty, locked, blocked, tool, onToolChange, preparePhotoDraft, onApplied, onManual }: Props) {
+export function DraftAssistant({ inference, draft, range, answers, reviewing, dirty, locked, blocked, tool, onToolChange, preparePhotoDraft,
+  launch, prepareChatDraft, chatNeedsSave, editedMetadata, onApplied, onMenuReplace, onManual }: Props) {
   const styles = useStyles();
   const color = usePalette();
   const wide = useWindowDimensions().width >= 820;
@@ -61,6 +71,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
   const composer = useRef<ComponentRef<typeof TextInput>>(null);
   const focusChat = useRef<"intro" | "composer" | null>(null);
   const previousTool = useRef<InferenceTool | null>(null);
+  const previousLaunch = useRef(launch);
 
   useEffect(() => {
     if (Platform.OS !== "web" || tool !== "chat" || !(workspace.current instanceof HTMLElement)) return;
@@ -77,7 +88,9 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
 
   useEffect(() => {
     if (tool !== "chat") focusChat.current = null;
+    else if (launch !== previousLaunch.current) focusChat.current = "composer";
     else if (previousTool.current !== "chat") focusChat.current ??= "intro";
+    previousLaunch.current = launch;
     previousTool.current = tool;
     if (tool === "chat" && !locked && !inference.working && focusChat.current) {
       const target = focusChat.current;
@@ -85,7 +98,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
       if (target === "composer" && composer.current) focusInView(composer.current, "center");
       else focusInView(toolIntro.current);
     }
-  }, [tool, locked, reviewing, inference.working, inference.notice]);
+  }, [tool, launch, locked, reviewing, inference.working, inference.notice]);
 
   const setAttachment = (next: PhotoAttachment | null, error?: string, replacing = false) => {
     if (photo || !next) setWorkflowOpen(false);
@@ -107,6 +120,9 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
   const photoState = photoAnswer?.state === "pending" && photoProposal && !answers.photo ? "stale" : photoAnswer?.state;
   const photoQuestion = photoAnswer?.reply.decision === "clarification" ? photoAnswer.reply.question : null;
   const canRequest = !disabled && status?.available !== false && control.ready;
+  const basis = answers.chat ?? answers.photo;
+  const workingDocument = basis?.reply.preview ?? draft?.document;
+  const searchMeta = dirty ? editedMetadata : workingDocument?.metadata;
   const closePhoto = () => {
     setAttachment(null);
     if (reviewing === "chat") {
@@ -123,7 +139,9 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
       focusChat.current = "composer";
       onToolChange("chat");
     }),
-    onDismiss: () => { focusChat.current = reviewing === "chat" ? "composer" : null; inference.dismiss(reviewing); },
+    onDismiss: () => { focusChat.current = reviewing === "chat" ? "composer" : null; inference.dismiss(reviewing, draft); },
+    onPortions: reviewing === "chat" && answers.chat?.kind === "intake" && answers.chat.choices ?
+      (suggested: boolean) => inference.chooseIntakePortions(draft, suggested) : undefined,
   } : undefined;
   const previewError = () => setPhotoError("This browser couldn’t preview the photo. Try a different still image.");
   const activity = inference.working && (
@@ -148,9 +166,12 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
               {inference.conversation.length > 0 && <Action variant="nav" disabled={switchingDisabled}
                 onPress={() => { focusChat.current = "composer"; inference.newChat(); }}>New chat</Action>}
               {windowControls}
+              <Action variant="nav" disabled={switchingDisabled} onPress={() => {
+                inference.models.clearConsent("chat"); onManual();
+              }}>Close chat</Action>
             </View>}
           </View>
-          {tool === "chat" && <Caption>Private to this tab · Not logged</Caption>}
+          {tool === "chat" && <Caption>Private to this tab · Not logged · Choose your source and model in Chat model.</Caption>}
         </View>
       )}
       <View style={[tool === "chat" ? styles.chatBench : styles.bench, floating && styles.floatingBench]}>
@@ -211,11 +232,19 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
               </View>
             </View>
           )}
-          <ChatEditor key={`${draft?.draftId}:${draft?.revision}:${dirty}:${blocked}:${inference.thread}`} draft={draft} answers={answers}
+          <ChatEditor key={inference.thread} draft={draft} answers={answers} prepare={prepareChatDraft} needsSave={chatNeedsSave}
             visible={tool === "chat"} modelUnavailable={status?.available === false || !control.ready} fieldsLocked={locked}
             dirty={dirty} blocked={blocked} wide={wide} floating={floating} inference={inference} composer={composer} reviewActions={reviewActions} activity={activity} />
           {tool && (
             <View style={styles.stack}>
+          <VenueChooser key={JSON.stringify([photo?.previewUrl, draft?.draftId, draft?.revision, searchMeta?.restaurantName, searchMeta?.locality,
+            searchMeta?.venue?.placeId, dirty])}
+            document={workingDocument} metadata={searchMeta} nearbyPoint={photo?.nearbyPoint} disabled={disabled} canPreview={!!draft && !dirty}
+            canReplace={!!draft && !dirty && !basis} onReplace={onMenuReplace} onPreview={id => {
+              if (!draft || dirty || disabled) return;
+              onToolChange("chat");
+              void inference.previewVenue(draft, id, basis);
+            }} />
           {tool === "photo" && photoQuestion && (
             <View style={styles.copy}>
               <Caption>{`Photo response · ${replyLabel(photoAnswer.selection, photoAnswer.reply)}`}</Caption>
@@ -241,7 +270,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
       </View>
     </View>
   );
-  return <ChatWindow active={tool === "chat"}>{renderWorkspace}</ChatWindow>;
+  return <ChatWindow active={tool === "chat"} launch={launch}>{renderWorkspace}</ChatWindow>;
 }
 
 type Intent = NonNullable<DraftChatContextV1["intent"]>;
@@ -273,10 +302,11 @@ class TranscriptSnapshot extends Component<TranscriptSnapshotProps> {
   render() { return this.props.children; }
 }
 
-function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, dirty, blocked, wide, floating, inference, composer, reviewActions, activity }: {
+function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, dirty, blocked, wide, floating, inference, composer, reviewActions, activity, prepare, needsSave }: {
   draft?: DiaryDraftV1; answers: Props["answers"]; visible: boolean; modelUnavailable: boolean; fieldsLocked: boolean;
   dirty: boolean; blocked: Props["blocked"]; wide: boolean; floating: boolean;
   inference: DraftInference; composer: RefObject<ComponentRef<typeof TextInput> | null>; reviewActions?: ReviewActions; activity: ReactNode;
+  prepare: Props["prepareChatDraft"]; needsSave: boolean;
 }) {
   const styles = useStyles();
   const [advanced, setAdvanced] = useState(false);
@@ -286,6 +316,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
   const message = inference.composerText;
   const unsent = useRef(message);
   const submitting = useRef(false);
+  const [saveOffer, setSaveOffer] = useState<{ request: ChatRequest; display: string }>();
   const updateMessage = (text: string) => {
     unsent.current = text;
     inference.setComposerText(text);
@@ -297,6 +328,12 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
   const { question } = answers;
   const basis = answers.chat ?? answers.photo;
   const [submittedBasis, setSubmittedBasis] = useState<{ basis: typeof basis }>();
+  useEffect(() => {
+    setSelectedId(undefined); setIntent(undefined); setAdvanced(false); setSubmittedBasis(undefined); setSaveOffer(undefined);
+  }, [draft?.draftId, draft?.revision, dirty, blocked]);
+  useEffect(() => {
+    if (!visible) { setSaveOffer(undefined); inference.models.clearConsent("chat"); }
+  }, [visible, inference.models.clearConsent]);
   const rows = (basis?.reply.preview ?? draft?.document)?.items ?? [];
   const snapshot = () => mealSnapshot({
     chat: answers.chat?.reply.preview ?? undefined, photo: answers.photo?.reply.preview ?? undefined,
@@ -308,18 +345,18 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
   const originalOnly = inference.photoAnswer && !basis;
   const correctionBlock = blocked === "draft" ? "Reload the saved draft before asking for a correction."
     : blocked === "meal" ? "Open the current meal before asking for a correction."
-      : dirty ? "Save your manual edits to an unlogged draft before asking for a correction."
-        : submittedBasis && submittedBasis.basis !== basis ? "The preview changed. Edit your message for the new preview before sending it again."
-            : undefined;
+      : submittedBasis && submittedBasis.basis !== basis ? "The preview changed. Edit your message for the new preview before sending it again."
+        : undefined;
   const selected = rows.find((row) => row.id === selectedId);
-  const portionQuestion = question?.code === "need_portion" && !!question.units?.length ? question : undefined;
+  const portionQuestion = question?.code === "need_portion" ? question : undefined;
   const target = rows.find((row) => row.id === portionQuestion?.itemId);
-  const measure = !!portionQuestion && (target || portionQuestion.itemId === null && intent === "addItem");
+  const measure = !!portionQuestion?.units?.length && (target || portionQuestion.itemId === null && intent === "addItem");
   const controlsLocked = fieldsLocked || !!inference.working;
-  const correctionsDisabled = controlsLocked || !!correctionBlock || !!draft && modelUnavailable;
+  const correctionsDisabled = controlsLocked || !!correctionBlock || modelUnavailable;
   const notice = inference.notice?.tool === "chat" || inference.notice?.tool === "all" ? inference.notice : undefined;
-  const send = (request: ChatRequest, display = request.message) => {
-    if (!visible || !draft || correctionsDisabled || submitting.current || !request.message) return;
+  const send = (request: ChatRequest, display = request.message, allowSave = false) => {
+    if (!visible || correctionsDisabled || submitting.current || !request.message) return;
+    if (needsSave && !allowSave) { setSaveOffer({ request, display }); return; }
     const food = rows.find(row => row.id === request.context?.selectedItemId);
     const portion = request.context?.portion;
     inference.models.forOperation("chat").request(() => {
@@ -327,7 +364,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
       submitting.current = true;
       setSubmittedBasis({ basis });
       composer.current?.focus();
-      void inference.chat(draft, request, display, basis).then((answered) => {
+      void inference.chat(prepare, request, display, basis).then((answered) => {
         if (answered && unsent.current === sentText) {
           updateMessage("");
           setSubmittedBasis(undefined);
@@ -355,7 +392,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
     const text = unsent.current.trim();
     if (!visible || controlsLocked || submitting.current || !text) return;
     if (isNutritionLookupRequest(text)) { calculate(text, true); return; }
-    if (isMealBreakdownRequest(text) || !draft) {
+    if (isMealBreakdownRequest(text)) {
       if (inference.answerMeal(text, snapshot())) {
         updateMessage("");
         setSubmittedBasis(undefined);
@@ -364,9 +401,11 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
       return;
     }
     const previousOperation = answers.chat?.kind === "edit" ? answers.chat.reply.proposal?.operations[0] : undefined;
+    const combined = answers.chat?.kind === "intake" && answers.chat.reply.proposal?.kind === "mealContext" ?
+      answers.chat.reply.proposal.portionReview : undefined;
     const changed = answers.chat?.kind === "nutrition" ? nutritionChanges(answers.chat) : [];
     const prevTarget = previousOperation?.kind === "setPortion" || previousOperation?.kind === "replaceFood" ?
-      previousOperation.itemId : changed.length === 1 ? changed[0].id : undefined;
+      previousOperation.itemId : combined?.status === "changed" ? combined.itemId : changed.length === 1 ? changed[0].id : undefined;
     const followUpTarget = portionReply.test(text.replace(portionReference, "")) ? target?.id ?? prevTarget : undefined;
     const selectedItemId = intent === "addItem" ? undefined : selected?.id ?? followUpTarget;
     send({ message: text, ...(intent || selectedItemId ? { context: { intent, selectedItemId } } : {}) });
@@ -436,12 +475,16 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
   useLayoutEffect(() => {
     if (visible && lastMessageId && atBottom.current) log.current?.scrollToEnd({ animated: false });
   }, [visible, lastMessageId]);
+  useLayoutEffect(() => {
+    if (visible && !atBottom.current) log.current?.scrollTo({ y: lastOffset.current, animated: false });
+  }, [visible]);
 
   if (!visible) return null;
   const { conversation } = inference;
   const followLatest = () => { if (conversation.length && atBottom.current) log.current?.scrollToEnd({ animated: false }); };
+  const originalTurn = answers.chat?.kind === "intake" ? answers.chat.choices?.reported.preview : undefined;
   const reviewEntry = answers.chat && conversation.findLast((entry) => entry.speaker === "assistant" && entry.proposed &&
-    entry.snapshot?.document === answers.chat?.reply.preview);
+    (entry.snapshot?.document === answers.chat?.reply.preview || originalTurn && entry.snapshot?.document === originalTurn));
   const review = answers.chat && reviewActions ? <ChatProposal answer={answers.chat} actions={reviewActions} expanded={!reviewEntry} /> : null;
   const detailedContext = currentInfo && (!currentInfo.coveredCount || currentInfo.partial || currentInfo.ai > 0);
   const model = inference.models.forOperation("chat");
@@ -491,7 +534,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
           {!conversation.length && <View style={styles.welcome}>
             <Heading level={3}>{current.document?.items.length ? "What would you like to check?" : "Start with what’s on your plate"}</Heading>
             <Caption>{current.document?.items.length ? "Try “How many calories?” or tell me which food looks wrong." :
-              "Analyze a photo or save a food to give the notebook something to work with."}</Caption>
+              "Describe everything you ate, with any amounts, restaurant and locality you want to share. Review the foods before applying them."}</Caption>
           </View>}
           {conversation.map((entry) => <Fragment key={entry.id}>
             <MealChatMessage entry={entry} canChoose={!!activeLookup && entry.speaker === "assistant" && entry.nutrition === activeLookup.details}
@@ -510,20 +553,23 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
           {notice?.error && submittedBasis && !correctionBlock && message.trim() &&
             <Caption>Your message is still here. Send again when you’re ready.</Caption>}
           <Field label="Meal message" inputRef={composer} maxLength={600} editable={!fieldsLocked} multiline numberOfLines={1} autoGrow
-            placeholder="Ask about this meal…" enterKeyHint="send" submitBehavior={Platform.OS === "web" ? undefined : "submit"}
+            placeholder={rows.length ? "Ask about this meal…" : "What did you eat?"} enterKeyHint="send" submitBehavior={Platform.OS === "web" ? undefined : "submit"}
             onSubmitEditing={Platform.OS === "web" ? undefined : request}
-            value={message} onChangeText={(text) => { setSubmittedBasis(undefined); updateMessage(text); }} />
+            value={message} onChangeText={(text) => { inference.models.clearConsent("chat"); setSaveOffer(undefined); setSubmittedBasis(undefined); updateMessage(text); }} />
           <View style={styles.toolbar}>
             <Action variant="secondary" disabled={controlsLocked} onPress={() => calculate("Calculate nutrition", false)}>Calculate nutrition</Action>
             <Action onPress={request} disabled={controlsLocked || !message.trim() ||
               correctionsDisabled && !isMealBreakdownRequest(message)}>Send</Action>
           </View>
           {Platform.OS === "web" && <Caption>Enter to send · Shift+Enter for a new line</Caption>}
-          {originalOnly && !rows.length && <Caption>The original photo is read-only. Analyze the photo again or add and save a food for a new estimate.</Caption>}
+          {originalOnly && !rows.length && <Caption>The original photo is read-only. Describe a fresh meal here without sending the image. Analyze the photo again or add and save a food for a new estimate instead.</Caption>}
+          {needsSave ? <Caption>Save your manual edits to an unlogged draft before asking for a correction. Send offers you that choice; Cancel leaves them untouched.</Caption>
+            : !draft && <Caption>Sending a description starts an unlogged draft with your meal name and time. Nothing is logged.</Caption>}
           {correctionBlock && <Caption>{correctionBlock}</Caption>}
         </View>
       </View>
       <View style={[styles.stack, sideRail && styles.chatRail]}>
+      <ModelSettings control={model} disabled={controlsLocked} />
       <ActionGroup>
         <Action variant="nav" selected={advanced} disabled={controlsLocked}
           onPress={() => {
@@ -561,8 +607,11 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
           )}
         </View>
       )}
-      <ModelSettings control={model} disabled={controlsLocked} />
       <Caption>Chat uses the current meal and your new message, not the photo or transcript. Calculate nutrition never contacts a model.</Caption>
+      <ConfirmationDialog open={!!saveOffer} title="Use your unsaved edits as the starting point?"
+        description="Continuing saves your current manual fields to the unlogged draft before requesting a preview. Cancel to leave them untouched. A hosted model still needs a separate Send approval."
+        confirmLabel="Save edits and continue" confirmVariant="primary" onCancel={() => setSaveOffer(undefined)}
+        onConfirm={() => { const offer = saveOffer; setSaveOffer(undefined); if (offer) send(offer.request, offer.display, true); }} />
       </View>
       </View>
     </View>
@@ -585,9 +634,10 @@ function MeasuredPortion({ question, disabled, submitDisabled, wide, onSubmit }:
 }) {
   const styles = useStyles();
   const units = question.units ?? [];
-  const [quantity, setQuantity] = useState(question.suggestedPortion ? String(question.suggestedPortion.quantity) : "");
-  const [unit, setUnit] = useState(question.suggestedPortion && units.includes(question.suggestedPortion.unit)
-    ? question.suggestedPortion.unit : units[0]);
+  const suggested = question.suggestedPortion && question.suggestedPortion.unit !== "unspecified" &&
+    units.includes(question.suggestedPortion.unit) ? question.suggestedPortion : undefined;
+  const [quantity, setQuantity] = useState(suggested ? String(suggested.quantity) : "");
+  const [unit, setUnit] = useState(suggested?.unit ?? units[0]);
   const amount = decimalValue(quantity);
   const valid = amount !== undefined && amount >= 0.001 && amount <= 10_000 &&
     Math.abs(amount * 1000 - Math.round(amount * 1000)) < 0.000001;
@@ -596,7 +646,7 @@ function MeasuredPortion({ question, disabled, submitDisabled, wide, onSubmit }:
       <View style={[styles.stack, wide && styles.split]}>
         <View style={wide && styles.left}>
           <Field label="Measured quantity" value={quantity} onChangeText={setQuantity} inputMode="decimal" editable={!disabled}
-            hint={question.suggestedPortion ? "Starts at the current quantity, not a conversion." : "Use a measured amount."}
+            hint={suggested ? "Starts at the current quantity, not a conversion." : "Use a measured amount."}
             error={valid ? undefined : "Enter 0.001 to 10,000 with up to three decimal places."} />
         </View>
         <View style={wide && styles.right}>

@@ -15,14 +15,15 @@ const route = "/api/v1/restaurants/lookup" satisfies LookupRestaurantDishData["u
 
 export type RestaurantIntakeProps = {
   disabled: boolean;
+  matching?: { restaurant: string; dish: string; canUse: boolean };
   onUse: (items: ItemFields[], title?: string, metadata?: MealMetadataV1) => boolean | void;
 };
 
-export function RestaurantIntake({ disabled, onUse }: RestaurantIntakeProps) {
+export function RestaurantIntake({ disabled, onUse, matching }: RestaurantIntakeProps) {
   const { privateRequest } = useSession();
   const active = useRef<AbortController | null>(null);
-  const [restaurant, setRestaurant] = useState("");
-  const [dish, setDish] = useState("");
+  const [restaurant, setRestaurant] = useState(matching?.restaurant ?? "");
+  const [dish, setDish] = useState(matching?.dish ?? "");
   const [result, setResult] = useState<LookupRestaurantDishResponse>();
   const [error, setError] = useState<string>();
   const [searching, setSearching] = useState(false);
@@ -81,7 +82,7 @@ export function RestaurantIntake({ disabled, onUse }: RestaurantIntakeProps) {
     setMetadata({ dishName: food.name, restaurantName: food.restaurant });
   };
   const useInDraft = () => {
-    if (disabled || added || !selected || !serving || portion === undefined) return;
+    if (disabled || matching && !matching.canUse || added || !selected || !serving || portion === undefined) return;
     const item: ItemFields = {
       ...newDiaryItem(), mode: "lookup", catalog: { food: selected, quantity, unit: serving.unit },
     };
@@ -140,9 +141,12 @@ export function RestaurantIntake({ disabled, onUse }: RestaurantIntakeProps) {
             <Body>{`For the amount eaten: ${nutrients.map(({ key, label, unit }) =>
               `${label}: ${formatNutrition(Math.round(nutrition[key] * Math.round(portion * 1000) / 1000), unit)}`).join(" · ")}`}</Body>
           )}
-          <RestaurantMetadataFields value={metadata} onChange={setMetadata} disabled={disabled || added} />
+          {!matching && <RestaurantMetadataFields value={metadata} onChange={setMetadata} disabled={disabled || added} />}
+          {matching && <Caption>{matching.canUse ? `Replaces only ${matching.dish} and its portion in the editable draft. Nothing is saved or logged.` :
+            "Apply the working preview or save your edits first. The listing will not be added as a duplicate."}</Caption>}
           <ActionGroup>
-            <Action disabled={disabled || added || portion === undefined} onPress={useInDraft}>Use in draft</Action>
+            <Action disabled={disabled || added || portion === undefined || !!matching && !matching.canUse}
+              onPress={useInDraft}>{matching ? "Replace this food with listed serving" : "Use in draft"}</Action>
             {added && <Message>Added to the editable draft, not logged.</Message>}
           </ActionGroup>
         </View>
@@ -162,7 +166,9 @@ export function RestaurantMetadataFields({ value, onChange, disabled }: {
       <Field label="Meal dish name" value={value.dishName ?? ""} maxLength={160} editable={!disabled}
         onChangeText={(dishName) => onChange({ ...value, dishName })} />
       <Field label="Meal restaurant name" value={value.restaurantName ?? ""} maxLength={120} editable={!disabled}
-        onChangeText={(restaurantName) => onChange({ ...value, restaurantName })} />
+        onChangeText={(restaurantName) => onChange({ ...value, restaurantName, ...(value.venue && { venue: null }) })} />
+      <Field label="Meal locality" value={value.locality ?? ""} maxLength={120} editable={!disabled}
+        onChangeText={(locality) => onChange({ ...value, locality, ...(value.venue && { venue: null }) })} />
       <Field label="Short meal description" value={value.description ?? ""} maxLength={240} editable={!disabled}
         onChangeText={(description) => onChange({ ...value, description })} />
     </View>

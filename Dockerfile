@@ -30,6 +30,7 @@ RUN dotnet publish src/NomNomCam.Api/NomNomCam.Api.csproj -c Release --no-restor
     test -s "$native/libcopilot_runtime.so" && \
     test -s "/out/Licenses/Microsoft.Copilot.SDK-LICENSE.txt" && \
     test -s "/out/Licenses/GitHub.Copilot.Runtime-LICENSE.md" && \
+    test -s /out/PublicVenues/venues.tsv && test -s /out/PublicVenues/region.json && test -s /out/PublicVenues/NOTICE.txt && \
     test -s "$native/Unicode.LICENSE.txt" && \
     rm -f "$native/copilot" "$native/copilot-runtime" "$native/copilot-launcher" "$native/runtime.node" && \
     find /out/runtimes -mindepth 1 -maxdepth 1 -type d ! -name "$rid" -exec rm -rf {} +

@@ -9,6 +9,8 @@ names; confirm a listing and its serving yourself. If an item or size is
 missing, or the restaurant has changed the recipe, use manual nutrition from
 the current restaurant. The separate [USDA FNDDS lookup](fndds-catalog.md) is a
 generic historical reference, not an exact match to a restaurant meal.
+The [offline public venue directory](public-venues.md) identifies possible
+restaurant locations, not branch-specific nutrition or servings.
 
 Enter the number of listed servings actually eaten (for example `0.5`) and review the scaled nutrition.
 The listing does not document a weight, so there is no grams conversion.

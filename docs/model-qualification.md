@@ -424,3 +424,114 @@ in the optional public cache. Compare the logs with
 it verifies the frozen baseline bridge, identical images and non-format settings,
 and distinct prompt/format hashes. No photographed dish names or source metadata
 are sent as prompt text.
+
+## Described-meal text controls
+
+These are functional checks of two fictional messages, **not** evidence of
+nutritional accuracy or recognition of an actual restaurant, branch or meal.
+The first development control sent only the authored three-food narrative to
+the default-local route. With the original 45s chat budget, 4,096-token
+context and 1,000-token prediction ceiling, the API returned `504 ai_timeout`
+at **44,968 ms** in inference. There was no final envelope or token count,
+retry, fallback, saved change or hosted send. Afterward the selected tag was
+not resident; another model was resident. This does **not** establish how
+much of the timed-out request was queueing, cold load or generation.
+
+The candidate uses Ollama 0.40.19 on loopback with the same installed
+`qwen3.5:9b-q4_K_M`, digest
+`56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90`.
+Before qualification, tags and show completed in 63 ms and 30 ms; show
+reported 9.0B Q4_K_M and text completion. The candidate uses 2,048 context
+tokens, four threads, thinking off, a short instruction and up to 640 output
+tokens for an initial multi-food review (120s total); the independent
+conversation control has 240 output tokens and the regular 45s total.
+
+On `4e7a3ddd340d5f7a5ceb00afff4e264c64f9349e`, the two fixed turns each
+made one `/api/chat` request:
+
+| Authored control | Qualification (tags / show) | Generation / API result |
+|---|---|---|
+| Initial three foods | 68 / 25 ms | No final envelope in 119,743 ms; JSON `504 ai_timeout` at 120,180 ms. No token counts available. |
+| Independent dish/place correction | 38 / 20 ms | Signed `200 proposal` at 17,573 ms. Load 16.259 s; 396 prompt tokens in 0.332 s; 27 generated in 0.786 s. |
+
+The paired test **failed**, not passed: this candidate's initial extraction was not live-qualified.
+The second turn returned a proposal, but the paired assertions stopped at
+the first failure. The target was again nonresident after the controls, with
+another model resident. That observation does not identify a scheduler or
+schema defect. Do not evict other workloads, increase global timeouts, or
+switch to a hosted model. Fake-provider/API results do not replace a live check.
+
+Reproduce only on an authorized local test instance. The opt-in test creates
+fictional accounts/drafts on loopback Kestrel. It sends exactly one fixed
+description of a mushroom burger, waffle fries and herb dip, then one fixed
+house-curry dish/restaurant/town correction against an independently saved
+synthetic draft. It checks row count, four-nutrient ranges, place fields,
+unchanged unrelated rows, signatures and no writes. The relay records only
+operation timing and model counters, never a transcript or credentials.
+
+```sh
+NOMNOMCAM_TEST_LOOPBACK_DIALOGUE=1 dotnet test tests/NomNomCam.Api.Tests \
+  --no-restore --filter FullyQualifiedName~MealChatPrivateLoopbackProducesFictionalInitialAndContextReviewsWithOneCallEach
+```
+
+### Compact initial evidence — one new predeclared control
+
+`1cb7a56dbcdd4484c9a546841aa51a7a8015fb66` replaced the initial outbound
+grammar (1,554 minified bytes) with **279 bytes**, four required fields, no
+optional nested objects or numeric arrays, and a 480-token prediction ceiling.
+The server still expands and validates literal foods, portions, references
+and four lower/upper nutrient bounds before signing. Public wire, model,
+input projection, 120s initial deadline, no-retry policy and conversation
+mode are unchanged.
+
+A separate, predeclared fictional Kestrel control named a **bean burrito,
+tortilla chips and one tablespoon of ranch dressing at Cedar Kitchen in Kent**.
+One request, no retry: tags 75 ms; show 31 ms; `/api/chat` 32,754 ms; API
+`200 proposal` in **33,363 ms**. Ollama reported 27.453 s load, 298 prompt
+tokens in 0.351 s and 140 generated tokens in 4.944 s. The signed preview
+had the three editable named foods and both stated place fields, two
+hypothetical four-nutrient ranges (diary amounts/nutrients still unknown),
+and one compatible USDA ranch tablespoon. No restaurant listing was claimed.
+The original draft was unchanged and the diary remained empty.
+
+**Passed**, without changing the model or the fixture text after sending.
+This proves the compact path can work on that instance. Different startup and
+scheduling conditions preclude attributing the entire latency difference to
+the grammar; this is not a benchmark of accuracy, speed, or timeouts.
+
+```sh
+NOMNOMCAM_TEST_LOOPBACK_DIALOGUE=1 dotnet test tests/NomNomCam.Api.Tests \
+  --no-restore --filter FullyQualifiedName~MealChatCompactRowsQualifyOneVariedFictionalInitialOnLoopback
+```
+
+### One place and one portion
+
+The earlier 17.573 s context-only proposal is not evidence for a combined
+place-and-portion correction. On `2158eedf5a22e743299ff6cb5b788c5bf91213da`
+the first additional fictional control asked to move the meal to Renton and
+halve the 160 g fries. Tags/show took 51/21 ms; no final envelope arrived
+from `/api/chat` in 44,776 ms. The route returned `504 ai_timeout`; no
+retry, fallback or mutation. That control **did not pass**.
+
+On `6c73db1526201483e59fbc35fed6fdba02f340ee`, a separable positive
+portion clause naming one row can use a 272-byte output grammar and
+120-token prediction cap. Stored metadata, coordinates and row IDs are not
+sent. This is still one selected-model generation, not a local inference
+substitute; arbitrary conversations and the 45s conversation deadline are
+unchanged. The next predeclared control instead says the place was Auburn
+and half the known 120 g onion rings was eaten.
+
+**Live limitation:** tags/show took 48/23 ms. The compact `/api/chat` call
+returned no final envelope in 44,750 ms; inference timed out at 44,907 ms,
+and Kestrel returned `504 ai_timeout`. No token counts are available, and
+there was no retry or fallback. Known-row, genuinely unknown-row, source
+preservation, and signed assumption-adoption cases pass with the bounded
+provider/SDK fixtures. They do not prove this live compound turn completed.
+To distinguish waiting for a shared worker from model execution, reserve a
+quiet private test slot for the exact tag before any further qualification;
+do not increase the ordinary chat deadline or evict another workload.
+
+```sh
+NOMNOMCAM_TEST_LOOPBACK_DIALOGUE=1 dotnet test tests/NomNomCam.Api.Tests \
+  --no-restore --filter FullyQualifiedName~MealChatCompactContextQualifiesOneVariedKnownRowOnLoopback
+```

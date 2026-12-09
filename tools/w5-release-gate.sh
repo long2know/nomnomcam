@@ -87,7 +87,10 @@ for browser in chromium webkit; do
         'meal conversation copies turns and reviews sourced ranch calories without writing'
         'initial photo macros distinguish estimated and catalog nutrition from an unresolved sauce'
       );;
-      phone-photo) scenarios=('phone containers preview one local still and send only that still for matching, signed analysis and explicit keeping');;
+      phone-photo) scenarios=(
+        'phone containers preview one local still and send only that still for matching, signed analysis and explicit keeping'
+        'Only an explicit photo venue search uses embedded coordinates and a chosen menu serving replaces one food'
+      );;
       kept-photo) scenarios=(
         'kept photos need explicit consent and remain private across sessions and changes'
         'a rejected photo can be dropped explicitly, and attaching later needs its own save'
@@ -101,6 +104,7 @@ for browser in chromium webkit; do
         'Add Meal name searches offer sourced alternatives and scale only explicitly selected label pieces'
       );;
       model-selection) scenarios=(
+        'Manual launches the shared meal chat and reviews a complete description before Apply and Log'
         'the local default restores only a verified account’s eligible model and effort for the chosen task and payer'
         'switching Copilot sources isolates model lists, payer consent and signed sessions'
         'one reviewed workflow runs A then B then one signed advisory and hands only B to independently chosen Chat'

@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent } from "react";
 import { usePalette } from "./appearance";
-import type { DiaryDraftPhotoConfirmationV1, PutDiaryMealPhotoData } from "./generated/types.gen";
+import type { DiaryDraftPhotoConfirmationV1, PutDiaryMealPhotoData, VenuePointV1 } from "./generated/types.gen";
 import type { PhotoAttachment, PhotoPickerProps } from "./photo-picker";
 import { photoAccept, photoFormat, selectStill, supportsPhotoType } from "./photo-still.web";
 import { invalidPhoto } from "./photo-bytes";
@@ -68,6 +68,7 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
         return;
       }
       let source: Blob;
+      let point: VenuePointV1 | undefined;
       if (purpose === "barcode") {
         const format = barcodeFormat(file);
         if (!format || !file.size || file.size > 12 * 1024 * 1024) throw new Error("Choose a non-empty JPEG, PNG or WebP under 12 MiB.");
@@ -76,11 +77,11 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
         source = file.slice(0, file.size, format === "jpg" ? "image/jpeg" : `image/${format}`);
       } else {
         if (hasPhoto) (onReplacing ?? onClear)();
-        source = await selectStill(file, signal);
+        source = await selectStill(file, signal, purpose === "meal" ? (p) => { point = p; } : undefined);
       }
       if (signal.aborted) return;
       setPasteNotice(undefined);
-      onChoose(attachment(source, purpose));
+      onChoose(attachment(source, purpose, point));
     } catch (error) {
       if (signal.aborted) return;
       const message = error instanceof Error ? error.message : invalidPhoto;
@@ -190,7 +191,7 @@ function matchesHeader(bytes: Uint8Array, format: Format) {
   return matches([0x52, 0x49, 0x46, 0x46]) && matches([0x57, 0x45, 0x42, 0x50], 8);
 }
 
-function attachment(source: Blob, purpose: Purpose): PhotoAttachment {
+function attachment(source: Blob, purpose: Purpose, point?: VenuePointV1): PhotoAttachment {
   const format = source.type === "image/jpeg" ? "jpg" : source.type.slice(6);
   const previewUrl = URL.createObjectURL(source);
   const form = (image: PutDiaryMealPhotoData["body"]["image"], revision?: number) => {
@@ -201,12 +202,13 @@ function attachment(source: Blob, purpose: Purpose): PhotoAttachment {
   };
   return {
     previewUrl,
+    ...(point && { nearbyPoint: () => point }),
     upload(baseRevision) {
       const { image, baseRevision: revision }: DiaryDraftPhotoConfirmationV1 = { image: source, baseRevision };
       return { method: "POST", multipart: form(image, revision) };
     },
     imageUpload: (method) => ({ method, multipart: form(source) }),
-    release: () => URL.revokeObjectURL(previewUrl),
+    release: () => { point = undefined; URL.revokeObjectURL(previewUrl); },
   };
 }
 

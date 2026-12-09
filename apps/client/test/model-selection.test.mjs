@@ -79,13 +79,13 @@ async function editor(t, shareAccount = false) {
         json: { code: fixture.failure.code } });
       // Only this loopback harness substitutes an Ollama fixture for the hosted model.
       // Preserve same-origin authentication and get actual signed proofs from Kestrel.
-      if (req.method() !== "POST" || !/^\/drafts\/[^/]+\/(?:analyze|chat|review-comparison)$/.test(path) &&
+      if (req.method() !== "POST" || !/^\/drafts\/[^/]+\/(?:analyze|(?:meal-)?chat|review-comparison)$/.test(path) &&
           !/^\/inference\/(?:menu-photo|recipe-photo|recipe-text|food-aliases)$/.test(path)) return route.abort();
       const local = { ...headers };
       delete local[provider]; delete local[model]; delete local[effort]; delete local[sourceHeader];
       // Let the browser send multipart bodies unchanged (Playwright's WebKit network events are not binary-safe).
       // These actual Ollama responses correctly lack hosted provenance; only a fixture Chat generation reports it.
-      if (!path.endsWith("/chat")) return route.continue({ headers: local });
+      if (!/\/(?:meal-)?chat$/.test(path)) return route.continue({ headers: local });
       const response = await route.fetch({ headers: local, maxRedirects: 0 });
       if (!response.ok() || fixture.omitProvenance) return route.fulfill({ response });
       // Simulate only the provider metadata on an actual, server-authored and signed fixture response.
@@ -106,7 +106,7 @@ async function editor(t, shareAccount = false) {
     return r;
   };
   const count = (suffix) => records.filter((r) => r.path.endsWith(suffix)).length;
-  const posted = () => records.filter((r) => r.method === "POST" && /\/(?:analyze|chat|review-comparison)$/.test(r.path));
+  const posted = () => records.filter((r) => r.method === "POST" && /\/(?:analyze|(?:meal-)?chat|review-comparison)$/.test(r.path));
   if (session.signedIn) await page.goto(`${base}/add-meal?diary=1`);
   else {
     await page.goto(`${base}/account?next=meal-photo`);
@@ -145,7 +145,7 @@ async function editor(t, shareAccount = false) {
     assert.ok(records.every((r) => r.path === "/account/copilot/models" ? ["personal", "notebook"].includes(r.source) && r.method === "GET" && !r.provider && !r.model && !r.effort && !r.expectedLocal :
       !r.provider && !r.model && !r.effort && !r.source ||
       ["personal", "notebook"].includes(r.source) && !r.expectedLocal && r.provider === "github-copilot" && catalog.some((m) => m.id === r.model) && r.method === "POST" &&
-        /\/(?:analyze|chat|review-comparison|recipe-text|recipe-photo|menu-photo|food-aliases)$/.test(r.path)),
+        /\/(?:analyze|(?:meal-)?chat|review-comparison|recipe-text|recipe-photo|menu-photo|food-aliases)$/.test(r.path)),
     "provider selection never leaks into private reads, Apply, Log or catalog operations");
   });
   return { page, main, button, field, group, result, count, posted, fixture, records, base, mode, pick, open, hosted, consent, analyze, image, getCode };
@@ -156,6 +156,214 @@ async function form(response) {
   const body = await new Response(request.postDataBuffer(), { headers: { "content-type": request.headers()["content-type"] } }).formData();
   return { form: body, bytes: Buffer.from(await body.get("image").arrayBuffer()) };
 }
+
+test("Manual launches the shared meal chat and reviews a complete description before Apply and Log", { timeout: 100_000 }, async (t) => {
+  let stage = "fixture";
+  t.after(() => t.diagnostic(`W5 manual checkpoint: ${stage}`));
+  const { page, main, field, button, result, records, base, mode, hosted, consent, open } = await editor(t, true);
+  const api = `${base}/api/v1`;
+  const writes = () => records.filter(r => r.method !== "GET" && r.path.startsWith("/drafts"));
+  const proof = r => ({ document: r.document, proposalToken: r.proposalToken });
+  const description = "I had a Royal Burger, steak fries and a tablespoon of ranch at Red Robin in Kent, WA.";
+  await mode("manual-meal-chat");
+  await page.addInitScript(() => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal), fetch = window.fetch;
+    let budget;
+    window.mealChatBudgets = [];
+    AbortSignal.timeout = ms => { budget = ms; return timeout(ms); };
+    window.fetch = (url, options) => {
+      if (String(url).endsWith("/meal-chat")) window.mealChatBudgets.push(budget);
+      return fetch(url, options);
+    };
+  });
+  stage = "manual-fields";
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${base}/add-meal?diary=1&entry=manual`);
+  const launch = button("Describe meal in chat"), composer = field("Meal message");
+  await launch.waitFor();
+  assert.ok(await button("Add item").isEnabled());
+  assert.equal(await field("Meal photo file").count(), 0);
+  await field("Eaten date").fill("2026-03-04"); await field("Eaten time").fill("12:35");
+  const initialTraffic = records.length;
+  stage = "desktop-launch";
+  await launch.click();
+  await main.getByRole("region", { name: "Floating meal chat" }).waitFor();
+  assert.ok(await composer.evaluate(e => e === document.activeElement));
+  await composer.fill(description);
+  stage = "return-focus";
+  await button("Close chat").click();
+  assert.ok(await launch.evaluate(e => e === document.activeElement));
+  await launch.press("Enter");
+  assert.equal(await composer.inputValue(), description);
+  assert.equal(records.length, initialTraffic, "opening, typing, closing and raising chat send nothing");
+  stage = "initial-consent";
+  await hosted("Chat", "gpt-6.2-sol", "Notebook Copilot");
+  await field("Chat reasoning effort").selectOption("medium");
+  await button("Send").click();
+  await page.getByRole("dialog").getByText(/restaurant or locality.*no photo, transcript or saved history.*no capture GPS/).waitFor();
+  await consent(false);
+  assert.deepEqual(writes(), [], "declining costs no parent draft, model call, Apply or Log");
+  stage = "phone-launch";
+  await page.setViewportSize({ width: 320, height: 740 });
+  await button("Close chat").click(); await launch.click();
+  assert.equal(await main.getByRole("region", { name: "Floating meal chat" }).count(), 0);
+  assert.ok(await composer.evaluate(e => e === document.activeElement));
+  assert.equal(await composer.inputValue(), description);
+  await open("Chat");
+  assert.equal(await field("Chat GitHub model").inputValue(), "gpt-6.2-sol");
+  assert.equal(await field("Chat reasoning effort").inputValue(), "medium");
+  stage = "initial-send";
+  const parent = result("/drafts", 201), firstReply = result("/meal-chat");
+  await button("Send").click(); await consent();
+  const empty = await (await parent).json(), received = await firstReply, first = await received.json();
+  stage = "initial-review";
+  const path = `/drafts/${empty.draftId}`, read = async () => (await page.request.get(`${api}${path}`)).json();
+  assert.deepEqual(received.request().postDataJSON(), { mode: "initial", baseRevision: 1, message: description });
+  assert.deepEqual([empty.document.title, empty.document.items], ["Meal from chat", []]);
+  assert.equal(empty.document.diaryDate, "2026-03-04");
+  assert.match(empty.document.eatenAtUtc, /2026-03-04T12:35:00/);
+  assert.ok(["Etc/UTC", "UTC"].includes(empty.document.entryTimeZone));
+  assert.match(first.preview.metadata.restaurantName, /^Red Robin$/i);
+  assert.match(first.preview.metadata.locality, /Kent/i);
+  assert.deepEqual(first.proposal.foods.map(i => i.name.toLowerCase()), ["royal burger", "steak fries", "ranch"]);
+  assert.ok(first.proposalToken && first.preview.items.length === 3 && first.preview.items.slice(0, 2).every(i => !i.food && i.nutrition.kcalMilli === null));
+  assert.ok(!first.preview.items[2].food.restaurant && first.preview.items[2].nutrition.kcalMilli > 0);
+  await main.getByRole("log").getByText(/Generic catalog reference, not a restaurant recipe:.*ranch/i).waitFor();
+  await main.getByRole("heading", { name: "Review described meal" }).waitFor();
+  await main.getByRole("log").getByText(/Rough subtotal.*Not a published value/).waitFor();
+  assert.equal(records.some(r => r.path === "/venues/search" || r.path === "/restaurants/lookup"), false);
+  const suggested = first.suggestedPortions;
+  assert.ok(suggested?.document && suggested.proposalToken !== first.proposalToken);
+  assert.deepEqual(suggested.preview.items.map(r => r.id), first.preview.items.map(r => r.id));
+  assert.deepEqual(suggested.preview.items[2], first.preview.items[2], "the sourced ranch does not become a Chat estimate");
+  assert.ok(suggested.preview.items.slice(0, 2).every(r => r.nutritionEstimate?.source === "chat_model" && !r.food && r.portion.unit !== "unspecified"));
+  const choices = main.getByRole("group", { name: "Choose portion assumptions" });
+  const useSuggested = button("Use suggested portions", choices), reported = button("Use stated portions only", choices);
+  await choices.getByText(/rough Chat estimates, not measured portions or official menu nutrition/).waitFor();
+  assert.equal(await reported.getAttribute("aria-pressed"), "true");
+  const beforeChoice = records.length;
+  stage = "adopt-sibling";
+  await useSuggested.click();
+  await choices.getByText(/Working preview uses the suggested portions/).waitFor();
+  await choices.getByTestId("suggested-portion-totals").waitFor();
+  stage = "restore-sibling";
+  await reported.click();
+  await choices.getByText(/Unstated amounts remain unknown/).waitFor();
+  assert.equal(await choices.getByTestId("suggested-portion-totals").count(), 0);
+  stage = "invalidate-offer";
+  const selector = await useSuggested.elementHandle();
+  await composer.fill("Actually Renton, and half the fries.");
+  await button("Send").click();
+  const staleApproval = page.getByRole("dialog"); await staleApproval.waitFor();
+  const staleConfirm = await staleApproval.getByRole("button", { name: "Send once to GitHub" }).elementHandle();
+  await selector.evaluate(el => el.click()); await staleApproval.waitFor({ state: "hidden" });
+  await staleConfirm.evaluate(el => el.click());
+  assert.equal(await composer.inputValue(), "Actually Renton, and half the fries.");
+  await composer.fill("");
+  assert.equal(await useSuggested.getAttribute("aria-pressed"), "true");
+  assert.equal(records.length, beforeChoice, "selection and opting back out use no model, lookup or write");
+  assert.deepEqual(await read(), empty);
+  const followup = async (text, basis) => {
+    await composer.fill(text);
+    const response = result("/meal-chat");
+    await button("Send").click(); await consent();
+    const sent = await response;
+    assert.deepEqual(sent.request().postDataJSON(), { mode: "conversation", baseRevision: 1, message: text, sourceProposal: proof(basis) });
+    return sent.json();
+  };
+  stage = "venue-preview";
+  await button("Find a venue").click();
+  const areaQuery = result("/venues/search");
+  await button("Search this area").click();
+  const areaResponse = await areaQuery, kent = await areaResponse.json();
+  assert.deepEqual(areaResponse.request().postDataJSON(), { area: first.preview.metadata.locality, name: "Red Robin" });
+  assert.equal(kent.venues[0].venue.placeId, "osm:way:396483301");
+  await main.getByRole("button", { name: /^Choose Red Robin/ }).first().click();
+  assert.equal(records.some(r => r.path.endsWith("/venue")), false);
+  const selectedResponse = result("/venue"); await button("Review selected venue").click();
+  const signedVenue = await selectedResponse;
+  assert.deepEqual(signedVenue.request().postDataJSON(), { baseRevision: 1, placeId: kent.venues[0].venue.placeId, sourceProposal: proof(suggested) });
+  const chosen = await signedVenue.json();
+  assert.deepEqual(chosen.preview.items, suggested.preview.items);
+  await choices.waitFor({ state: "detached" }); // An older sibling cannot overwrite subsequent refinements.
+  stage = "compound-review";
+  const moved = await followup("Actually Renton, and half the fries.", chosen);
+  const fries = chosen.preview.items[1], half = moved.preview.items[1];
+  assert.deepEqual([half.id, half.portion.unit, half.portion.quantity], [fries.id, fries.portion.unit, fries.portion.quantity / 2]);
+  assert.deepEqual(moved.preview.items.filter(r => r.id !== fries.id), chosen.preview.items.filter(r => r.id !== fries.id));
+  assert.equal(half.nutritionEstimate.source, "chat_model");
+  for (const key of ["kcalMilli", "carbsMg", "proteinMg", "fatMg"]) {
+    assert.ok(half.nutrition[key] > 0 && Math.abs(half.nutrition[key] * 2 - fries.nutrition[key]) <= 1);
+  }
+  await main.getByRole("heading", { name: "Review meal details and portion" }).waitFor();
+  assert.match(moved.preview.metadata.locality, /Renton/i);
+  assert.ok(!moved.preview.metadata.venue);
+  assert.equal(await main.getByRole("group", { name: "Public venue matches" }).count(), 0);
+  stage = "replace-venue";
+  await button("Find a venue").click();
+  const town = result("/venues/search"); await button("Search this area").click();
+  assert.equal((await (await town).json()).venues[0].venue.placeId, "osm:way:222980659");
+  await main.getByRole("button", { name: /^Choose Red Robin/ }).first().click();
+  const newPlace = result("/venue"); await button("Review selected venue").click();
+  const renton = await (await newPlace).json();
+  stage = "clear-venue";
+  await button("Find a venue").click();
+  const clearing = result("/venue"); await button("Clear selected venue").click();
+  const clearedResponse = await clearing, cleared = await clearedResponse.json();
+  assert.deepEqual(clearedResponse.request().postDataJSON(), { baseRevision: 1, sourceProposal: proof(renton), placeId: null });
+  assert.deepEqual(cleared.preview.items, moved.preview.items); assert.ok(!cleared.preview.metadata.venue);
+  const beforeDismiss = records.length;
+  stage = "dismiss-venue";
+  await button("Dismiss").click();
+  await main.getByText("Place or meal details dismissed. The previous signed food preview is still here.").waitFor();
+  assert.equal(records.length, beforeDismiss);
+  stage = "portion-review";
+  const revised = await followup("I ate 2 tablespoons of ranch.", renton);
+  assert.deepEqual(revised.preview.items.slice(0, 2), moved.preview.items.slice(0, 2));
+  assert.deepEqual(revised.preview.metadata, renton.preview.metadata);
+  assert.equal(revised.preview.items[2].id, first.preview.items[2].id);
+  assert.equal(revised.preview.items[2].portion.quantity, 2);
+  assert.deepEqual(await page.evaluate(() => window.mealChatBudgets), [125_000, 50_000, 50_000], "only initial sends outlast the 120s batch budget");
+  assert.deepEqual(await read(), empty);
+  assert.equal(writes().filter(r => r.method === "PATCH" || r.path.endsWith("/confirm")).length, 0);
+  stage = "signed-apply";
+  const applying = result(path); await button("Apply to draft").click();
+  const apply = await applying, applied = await apply.json();
+  assert.deepEqual(apply.request().postDataJSON(), { expectedRevision: 1, ...proof(revised) });
+  assert.equal(applied.document.items.length, 3);
+  assert.deepEqual(applied.document.items, revised.preview.items);
+  assert.equal(applied.document.nutritionCoverage.coveredCount, 3);
+  stage = "unsaved-cancel";
+  await button("Manual entry").click();
+  await field("Meal name").fill("My unsaved title");
+  await launch.click(); await composer.fill("I ate 2 tablespoons of ranch.");
+  const writesBeforeDecision = writes().length, dialog = page.getByRole("dialog");
+  await button("Send").click(); await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await button("Send").click(); await dialog.getByRole("button", { name: "Save edits and continue", exact: true }).click();
+  await consent(false);
+  assert.equal(writes().length, writesBeforeDecision);
+  assert.deepEqual(await read(), applied, "neither declining to save nor declining a hosted send saves a dirty edit");
+  stage = "restore-fields";
+  await button("Close chat").click(); assert.equal(await field("Meal name").inputValue(), "My unsaved title");
+  assert.equal(writes().filter(r => r.path.endsWith("/confirm")).length, 0);
+  stage = "confirm";
+  const confirmed = result("/confirm");
+  await button("Log meal").click();
+  const receipt = await (await confirmed).json();
+  assert.ok(receipt.mealId);
+  assert.equal(writes().filter(r => r.path.endsWith("/confirm")).length, 1);
+  stage = "confirmed-estimates";
+  const destination = new URL(`${base}/meal/${receipt.mealId}`);
+  await page.waitForURL(url => url.origin === destination.origin && url.pathname === destination.pathname);
+  // The unlogged editor shows the same venue. Wait for this receipt's fetched meal, not the editor or its loading shell.
+  const detail = main.filter({ has: page.getByText("Confirmed meal", { exact: true }) });
+  await detail.getByRole("heading", { name: "My unsaved title", exact: true, level: 1 }).waitFor();
+  await detail.getByText(/Public venue: Red Robin.*Renton/).waitFor();
+  assert.equal(await detail.getByText(/Chat estimate · not official nutrition/).count(), 2);
+  const logged = await (await page.request.get(`${api}/meals/${receipt.mealId}`)).json();
+  assert.deepEqual(logged.document.items, applied.document.items, "the meal logs the exact reviewed estimates and reference without hand-entering nutrients");
+  stage = "teardown";
+});
 
 // WebKit's inspector omits binary File contents. Observe the actual FormData passed to fetch without rebuilding it.
 function observeUploads(page) {
@@ -340,7 +548,7 @@ test("switching Copilot sources isolates model lists, payer consent and signed s
   await field("Chat GitHub model").selectOption("fixture-text");
   fixture.omitProvenance = true;
   await field("Meal message").fill("Recalculate nutrition.");
-  const calculated = result("/chat");
+  const calculated = result("/meal-chat");
   await button("Send").click();
   await consent();
   const deterministic = await (await calculated).json();
@@ -356,7 +564,7 @@ test("switching Copilot sources isolates model lists, payer consent and signed s
   await myChat.evaluate(e => e.click());
   await dialog.waitFor({ state: "hidden" });
   await group("Chat").getByText(/My Copilot isn’t enabled or configured/).waitFor();
-  assert.equal(count("/chat"), 1, "a queued source switch cannot send the reviewed message under either payer");
+  assert.equal(count("/meal-chat"), 1, "a queued source switch cannot send the reviewed message under either payer");
   await field("Meal message").fill("");
   await button("Review original photo").click();
   await button("Compare with another model").click();
@@ -375,7 +583,7 @@ test("switching Copilot sources isolates model lists, payer consent and signed s
   await dialog.waitFor({ state: "hidden" });
   await other.close();
   assert.equal(count("/analyze"), 2, "signing out in another tab cannot redeem the approved source’s open retry");
-  assert.equal(count("/chat"), 1);
+  assert.equal(count("/meal-chat"), 1);
   assert.equal(records.some(r => r.method === "PATCH" || r.path.endsWith("/confirm")), false);
   assert.equal(await main.getByTestId("proposal-review").count(), 0);
 });
@@ -480,11 +688,11 @@ test("one reviewed workflow runs A then B then one signed advisory and hands onl
   await note.fill("I only ate 120 g of the rice.");
   await button("Send").press("Enter");
   assert.equal(posted().length, 3, "the plan didn't pre-approve even the preconfigured Chat model");
-  const chat = result("/chat");
+  const chat = result("/meal-chat");
   await consent();
   const corrected = await chat;
   assert.deepEqual(corrected.request().postDataJSON(), {
-    baseRevision: empty.revision, message: "I only ate 120 g of the rice.", sourceProposal: { document: b.document, proposalToken: b.proposalToken },
+    mode: "conversation", baseRevision: empty.revision, message: "I only ate 120 g of the rice.", sourceProposal: { document: b.document, proposalToken: b.proposalToken },
   });
   const edit = await corrected.json();
   assert.equal(edit.decision, "proposal");
@@ -746,14 +954,14 @@ test("one second photo, optional advisory and independently consented text chat 
   await send.click();
   await page.getByRole("dialog").getByText(/no photo, transcript or saved history/).waitFor();
   await consent(false);
-  assert.equal(count("/chat"), 0, "changing the photo/reviewer choice and canceling Chat do not send the correction");
+  assert.equal(count("/meal-chat"), 0, "changing the photo/reviewer choice and canceling Chat do not send the correction");
   assert.equal(await composer.inputValue(), "I only ate 120 g of the rice.");
-  const chatResponse = result("/chat");
+  const chatResponse = result("/meal-chat");
   await send.click();
   await consent();
   const corrected = await chatResponse, edit = await corrected.json();
   assert.deepEqual(corrected.request().postDataJSON(), {
-    baseRevision: second.baseRevision, message: "I only ate 120 g of the rice.",
+    mode: "conversation", baseRevision: second.baseRevision, message: "I only ate 120 g of the rice.",
     sourceProposal: { document: second.document, proposalToken: second.proposalToken },
   }, "only the selected signed document and new correction go to the server, no prior turn or photo");
   assert.deepEqual(posted().map(({ model }) => model), [undefined, "fixture-vision-b", "fixture-vision-b", "fixture-vision-a", "fixture-vision-a", "fixture-text"]);
@@ -827,7 +1035,7 @@ test("canceling an in-flight comparison and disconnecting never replace the phot
   assert.equal(await button("Retry estimate B").count(), 0, "disconnect revokes the outstanding retry");
   assert.equal(await button("Apply to draft").count(), 0);
   assert.equal(await img.getAttribute("src"), url, "disconnect revokes consent/proofs, not the user’s input");
-  assert.equal(count("/chat"), 0);
+  assert.equal(count("/meal-chat"), 0);
   await field("Meal name").fill("Independent manual draft edit");
   const saved = page.waitForResponse((r) => r.request().method() === "PATCH");
   await button("Save unlogged draft").click();

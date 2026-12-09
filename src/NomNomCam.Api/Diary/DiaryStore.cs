@@ -111,6 +111,9 @@ internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
                     Id = NewId(),
                     GroupId = item.GroupId is { } groupId ? groups[groupId] : null
                 }).ToArray(),
+                Metadata = meal.Document.Metadata is { } details &&
+                    (details.DishName is not null || details.RestaurantName is not null || details.Description is not null)
+                    ? details with { Locality = null, Venue = null } : null,
                 Assumptions = [],
                 Questions = []
             });

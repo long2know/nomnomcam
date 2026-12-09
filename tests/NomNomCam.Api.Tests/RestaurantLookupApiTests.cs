@@ -105,7 +105,7 @@ public sealed class RestaurantLookupApiTests
         var version = reference.GetProperty("version").GetInt32();
         var item = new DiaryItemInput(true, new(0.5m, Serving), FoodId: Text(reference, "foodId"), FoodVersion: version);
         var input = new DiaryDocumentInput("Restaurant lunch", "2026-12-05T12:00:00Z", new(2026, 12, 5), [item],
-            Metadata: new("  My cheeseburger  ", "  In-N-Out  ", "  Half of the lettuce-wrapped burger.  "));
+            Metadata: new("  My cheeseburger  ", "  In-N-Out  ", "  Half of the lettuce-wrapped burger.  ", "  Example City  "));
 
         foreach (var invalid in new[]
         {
@@ -119,6 +119,11 @@ public sealed class RestaurantLookupApiTests
         }
         await ProblemAsync(browser.SendAsync(HttpMethod.Post, "/drafts",
             input with { Metadata = new(Description: new string('x', 241)) }),
+            HttpStatusCode.UnprocessableEntity, "invalid_diary");
+        await ProblemAsync(browser.SendAsync(HttpMethod.Post, "/drafts", input with { Metadata = new(Locality: new string('x', 121)) }),
+            HttpStatusCode.UnprocessableEntity, "invalid_diary");
+        await ProblemAsync(browser.SendAsync(HttpMethod.Post, "/drafts", input with
+            { Metadata = new(Venue: new("osm:node:5", "Sample Bistro", "Example City")) }),
             HttpStatusCode.UnprocessableEntity, "invalid_diary");
 
         var draft = await CreateDraftAsync(browser, input);
@@ -134,6 +139,8 @@ public sealed class RestaurantLookupApiTests
         Assert.Equal("My cheeseburger", Text(metadata, "dishName"));
         Assert.Equal("In-N-Out", Text(metadata, "restaurantName"));
         Assert.Equal("Half of the lettuce-wrapped burger.", Text(metadata, "description"));
+        Assert.Equal("Example City", Text(metadata, "locality"));
+        Assert.False(metadata.TryGetProperty("venue", out _));
         var day = await JsonAsync(browser.SendAsync(HttpMethod.Get, "/diary?date=2026-12-05"));
         Assert.Equal(0, day.GetProperty("mealCount").GetInt32());
 
@@ -145,6 +152,11 @@ public sealed class RestaurantLookupApiTests
         Assert.Equal(Text(metadata, "description"), Text(summary, "description"));
         var meal = await JsonAsync(browser.SendAsync(HttpMethod.Get, mealPath));
         Assert.Equal(draftDocument.GetRawText(), meal.GetProperty("document").GetRawText());
+        var repeated = await JsonAsync(browser.SendAsync(HttpMethod.Post, mealPath + "/repeat-draft", new { expectedVersion = 1 }),
+            HttpStatusCode.Created);
+        var repeatedDetails = repeated.GetProperty("document").GetProperty("metadata");
+        Assert.False(repeatedDetails.TryGetProperty("locality", out _));
+        Assert.Equal(Text(metadata, "restaurantName"), Text(repeatedDetails, "restaurantName"));
 
         var savedReference = meal.GetProperty("document").GetProperty("items")[0].GetProperty("food");
         var reusable = input with

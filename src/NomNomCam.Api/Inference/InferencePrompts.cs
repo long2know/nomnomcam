@@ -6,7 +6,7 @@ namespace NomNomCam.Api.Inference;
 internal sealed record InferencePrompt(string System, string User, int MaxTokens, ReadOnlyMemory<byte> Image = default,
     string? AdditionalSchema = null);
 
-internal sealed class InferencePrompts(ProposalContracts contracts)
+internal sealed partial class InferencePrompts(ProposalContracts contracts)
 {
     internal InferencePrompt InterpretMeal(MealTurn turn) => turn.Identification is not null ? new(
         """

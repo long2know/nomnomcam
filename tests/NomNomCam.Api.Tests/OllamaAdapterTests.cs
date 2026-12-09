@@ -246,6 +246,50 @@ public sealed class OllamaAdapterTests
         Assert.True(JsonElement.DeepEquals(contracts.Format(InferenceRoute.InterpretMeal), responses.Requests[1].Body.GetProperty("format")));
     }
 
+    [Theory]
+    [InlineData("initial")]
+    [InlineData("conversation")]
+    public async Task MealChatSendsOneBoundedTextOnlyRequestToTheChatProfileEvenWhenBusy(string mode)
+    {
+        const string model = "chosen-text:small";
+        const string prefix = "NomNomCam:AI:";
+        var responses = new ReplyHandler { Tags = Tags(model), Show = """{"capabilities":["completion"]}""" };
+        responses.EnqueueRejection(HttpStatusCode.ServiceUnavailable, "0");
+        using var site = new IdentityTestSite();
+        using var app = site.StartWith(services =>
+        {
+            services.RemoveAll<ILocalInference>();
+            services.AddSingleton<ILocalInference>(sp => new OllamaAdapter(new HttpClient(responses), sp.GetRequiredService<ProposalContracts>()));
+        }, [.. Config.Where(pair => pair.Item1 != prefix + "Routes:ProposeEdit"), (prefix + "Routes:ProposeEdit", "text"),
+            (prefix + "Profiles:text:Driver", "Ollama"), (prefix + "Profiles:text:Endpoint", "http://127.0.0.1:11434"),
+            (prefix + "Profiles:text:Model", model)]);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, "text@example.test");
+        var document = new DiaryDocumentInput("Private title", "2026-12-05T00:00:00Z", new(2026, 12, 5),
+            mode == "initial" ? [] : [new(true, new(1, "g"), Name: "Fries via 123 Private Avenue (47.60, -122.3)")],
+            Metadata: new(Description: "EXIF_PRIVATE"));
+        var draft = await CreateDraftAsync(browser, document);
+        var draftId = draft.GetProperty("draftId").GetString();
+        var message = mode == "initial" ? "I had fries and bean dip." : "I ate half the fries.";
+        await ProblemAsync(browser.SendAsync(HttpMethod.Post, $"/drafts/{draftId}/meal-chat", new { mode, baseRevision = 1, message }),
+            HttpStatusCode.ServiceUnavailable, "ai_unavailable");
+        Assert.Equal(new[] { "/api/tags", "/api/show", "/api/chat" }, responses.Requests.Select(r => r.Path));
+        var chat = responses.Requests.Last().Body;
+        Assert.Equal(model, chat.GetProperty("model").GetString());
+        Assert.False(chat.GetProperty("stream").GetBoolean());
+        Assert.False(chat.GetProperty("think").GetBoolean());
+        Assert.False(chat.TryGetProperty("tools", out _));
+        var user = chat.GetProperty("messages")[1];
+        Assert.False(user.TryGetProperty("images", out _));
+        using var data = JsonDocument.Parse(user.GetProperty("content").GetString()!);
+        Assert.Equal(message, data.RootElement.GetProperty("message").GetString());
+        var rows = data.RootElement.GetProperty("rows");
+        Assert.Equal(mode == "initial" ? 0 : 1, rows.GetArrayLength());
+        if (mode == "conversation") Assert.Equal("Fries", rows[0].GetProperty("label").GetString());
+        foreach (var secret in new[] { "Private Avenue", "Private title", "EXIF_PRIVATE", "47.60", draftId! })
+            Assert.DoesNotContain(secret, chat.GetRawText(), StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public async Task ComparisonUsesOneSchemaConstrainedVisionTurnWithoutRetryingABusyModel()
     {

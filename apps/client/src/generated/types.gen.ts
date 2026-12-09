@@ -129,7 +129,7 @@ export type InferenceAvailabilityV1 = {
 };
 
 /**
- * Exact document and token from an unexpired photo, edit or nutrition proposal for this account, draft and revision. Omit to use the saved draft.
+ * Exact document and token from an unexpired server proposal for this account, draft and revision. Omit to use the saved draft; never substitute an unsigned working document or the read-only original photo.
  */
 export type DraftSignedSourceV1 = {
     document: DiaryDocumentInputV1;
@@ -199,6 +199,110 @@ export type DraftChatInputV1 = {
     message: string;
     context?: DraftChatContextV1 | null;
     sourceProposal?: DraftSignedSourceV1;
+};
+
+/**
+ * 8 KiB without a source proposal; 256 KiB with one. Only the current message, not the transcript. Both modes use the selected Chat model. Mode is an editor choice, not a keyword in the message.
+ */
+export type MealChatInputV1 = {
+    /**
+     * initial is explicit permission to propose 1–8 named foods only when both the saved and working documents have zero rows. conversation interprets ordinary follow-ups (including dish/restaurant/locality corrections); it cannot initialize a batch of foods.
+     */
+    mode: 'initial' | 'conversation';
+    baseRevision: number;
+    message: string;
+    sourceProposal?: DraftSignedSourceV1;
+};
+
+/**
+ * Changes supported by the user's words only. Omitted fields are unchanged; null explicitly clears a field. Names and typed locality are distinct; neither is an identified branch or published menu item.
+ */
+export type StatedMealContextV1 = {
+    dishName?: string | null;
+    restaurantName?: string | null;
+    locality?: string | null;
+};
+
+/**
+ * One food actually named, not an inferred recipe component. Without a stated portion the unlinked preview row uses {quantity:1,unit:'unspecified'} solely as an editor placeholder; display 'amount unknown', not one serving. No inferred listed serving, manual nutrients or catalog link.
+ */
+export type DescribedFoodV1 = {
+    name: string;
+    statedPortion?: DiaryPortionV1;
+    /**
+     * False only for a named food the user explicitly did not eat.
+     */
+    included?: boolean;
+    /**
+     * Checked Chat-model range for a stated portion or an explicitly hypothetical comparison. Low <= high per field; energy <= 10000 kcal and each macro <= 1000 g. Never published or manual nutrition. A signed primary preview may project a stated amount; hypothetical ranges stay advisory by default. Only a separate server-signed suggestedPortions alternative may apply the named hypothetical portions.
+     */
+    roughEstimate?: {
+        source: 'chat_model';
+        /**
+         * Required only without a stated portion. Label the conditional comparison, e.g. 'if a small side'. It is not an amount eaten or a listed serving.
+         */
+        portionAssumption?: string;
+        low: ChatEstimateVectorV1;
+        high: ChatEstimateVectorV1;
+    };
+};
+
+export type ChatEstimateVectorV1 = PhotoNutrientVectorV1;
+
+/**
+ * One server-resolved row of the same owned draft or signed working preview. Never a batch or a general edit. A question remains advisory: continue from the signed context preview, not the original photo or an unsigned document.
+ */
+export type MealContextPortionReviewV1 = {
+    status: 'changed';
+    itemId: string;
+    /**
+     * The absolute resulting portion supported by the user's words and verified basis. A fraction of an unknown amount is not a measurement.
+     */
+    portion: DiaryPortionV1;
+} | {
+    status: 'needsPortion';
+    itemId: string;
+    /**
+     * Target this same itemId. No portion or row changes are signed.
+     */
+    question: InferenceQuestionV1;
+};
+
+export type MealIntakeChangeV1 = {
+    kind: 'initialItems';
+    foods: Array<DescribedFoodV1>;
+    context?: StatedMealContextV1;
+} | {
+    kind: 'mealContext';
+    context: StatedMealContextV1;
+    portionReview?: MealContextPortionReviewV1;
+};
+
+export type MealChatReplyV1 = MealIntakeReplyV1 | EditDraftProposalV1;
+
+/**
+ * Alternative signed by the same server in the same initial response, for the same owner/draft/baseRevision and Chat generation. Compared to the primary preview it keeps row IDs/order, stated amounts, explicit catalog references, context and time. Only eligible included hypothetical rows gain named, estimated portions and checked Chat ranges; other unknowns stay unknown. Choosing either complete pair locally does not infer a visit, call a provider, save or log. Use exclusively the selected pair for the next turn or explicit Apply. Once refined or edited, do not switch back to a superseded initial pair.
+ */
+export type MealSuggestedPortionsV1 = {
+    preview: DiaryDocumentV1;
+    document: DiaryDocumentInputV1;
+    proposalToken: string;
+};
+
+/**
+ * Reply envelope for new text intake/context. A proposal returns preview plus the exact document/token pair for continuation or explicit Apply. A clarification has only the question, no applicable payload; retain the prior source and ask again. No calories are required to review an unlogged draft.
+ */
+export type MealIntakeReplyV1 = {
+    schemaVersion: 'meal-intake.v1';
+    hosted?: CopilotProvenanceV1;
+    suggestedPortions?: MealSuggestedPortionsV1;
+    baseRevision: number;
+    decision: 'proposal' | 'clarification';
+    proposal: MealIntakeChangeV1 | null;
+    preview: DiaryDocumentV1 | null;
+    document: DiaryDocumentInputV1 | null;
+    proposalToken: string | null;
+    question: InferenceQuestionV1 | null;
 };
 
 export type DraftChatContextV1 = {
@@ -574,6 +678,94 @@ export type RestaurantLookupV1 = {
     hasMore: boolean;
 };
 
+export type VenuePointV1 = {
+    latitude: number;
+    longitude: number;
+};
+
+/**
+ * OSM element type and positive decimal ID, never a food ID, address or coordinate.
+ */
+export type PublicPlaceIdV1 = string;
+
+/**
+ * Only this catalog-resolved public display snapshot can be retained after explicit selection and Apply. Attribute OSM when displayed. No capture/search point, distance, address, pin or search history.
+ */
+export type PublicVenueRefV1 = {
+    placeId: PublicPlaceIdV1;
+    label: string;
+    locality: string;
+};
+
+/**
+ * 4 KiB JSON. Exactly one of an explicitly chosen original-photo point or typed city/locality/ZIP; name is an optional additional public name filter. Never a URL query, current device position or implicit upload.
+ */
+export type VenueSearchInputV1 = {
+    point: VenuePointV1;
+    name?: string;
+} | {
+    area: string;
+    name?: string;
+};
+
+export type VenueHitV1 = {
+    venue: PublicVenueRefV1;
+    /**
+     * From the public restaurant record only, when available.
+     */
+    publicAddress?: string;
+    /**
+     * Public venue pin only. An opt-in local diagram can fit these pins without a tile request or capture marker.
+     */
+    publicPoint?: VenuePointV1;
+    /**
+     * Source of the public pin: a mapped POI node or the approximate center of a mapped restaurant outline, not the capture position or a verified entrance.
+     */
+    publicPointSource?: 'osm_node' | 'osm_way_bounds_center';
+    /**
+     * Point search only; rounded up to 100 m, minimum 100 m. Omitted for text areas.
+     */
+    approximateDistanceMeters?: number;
+};
+
+/**
+ * Partial offline coverage, not a list of visited places. Unknown typed areas or points outside the installed region are outside_coverage. no_match means the searched area is covered but no indexed restaurant matched. Neither proves absence in the real world.
+ */
+export type VenueSearchV1 = {
+    status: 'matches' | 'no_match' | 'outside_coverage';
+    /**
+     * Installed dataset/region label, never a location derived from the query point.
+     */
+    coverage: string;
+    source: 'OpenStreetMap';
+    attribution: '© OpenStreetMap contributors';
+    attributionUrl: 'https://www.openstreetmap.org/copyright';
+    venues: Array<VenueHitV1>;
+    /**
+     * More than twelve hits; narrow the name or area.
+     */
+    hasMore: boolean;
+};
+
+/**
+ * 8 KiB without a sourceProposal or 256 KiB with one. Select by ID only; null explicitly clears the link. No display overrides or coordinates.
+ */
+export type DraftVenueInputV1 = {
+    baseRevision: number;
+    sourceProposal?: DraftSignedSourceV1;
+    placeId: PublicPlaceIdV1 | null;
+};
+
+/**
+ * Exact signed continuation/Apply pair, even for an already-selected or already-cleared link. Changes only metadata.venue, never the stated name/locality, rows or diary time.
+ */
+export type DraftVenuePreviewV1 = {
+    baseRevision: number;
+    preview: DiaryDocumentV1;
+    document: DiaryDocumentInputV1;
+    proposalToken: string;
+};
+
 export type MenuPhotoLookupV1 = {
     schemaVersion: 'menu-extraction.v1';
     /**
@@ -702,9 +894,13 @@ export type DiaryNutritionFieldsV1 = {
 export type DiaryNoteV1 = string;
 
 /**
- * Server-authored bounds at the original portion. Only an authenticated proposal can introduce these values; ordinary writes use only the saved same-row basis.
+ * Server-authored bounds at the original portion. Only an authenticated proposal can introduce these values; ordinary writes use only the saved same-row basis. An absent source is the original photo estimate format.
  */
 export type PhotoEstimateBasisV1 = {
+    /**
+     * Text Chat estimate, not a catalog value or a camera observation.
+     */
+    source?: 'chat_model';
     quantityMilli: number;
     unit: string;
     low: Nutrition;
@@ -717,6 +913,10 @@ export type PhotoEstimateBasisV1 = {
 export type DiaryNutritionRangeV1 = {
     low: Nutrition;
     high: Nutrition;
+    /**
+     * Projected from a signed Chat estimate; absent for a photo estimate.
+     */
+    source?: 'chat_model';
 };
 
 /**
@@ -767,6 +967,14 @@ export type MealMetadataV1 = {
     dishName?: string | null;
     restaurantName?: string | null;
     description?: string | null;
+    /**
+     * User-stated area, separate from the restaurant name and any chosen venue; never reverse-geocoded photo location.
+     */
+    locality?: string | null;
+    /**
+     * Only a server proposal from explicit local catalog selection can introduce a link. Manual saves may retain the exact prior reference or clear it; changing the stated name or locality drops an echoed old link. Repeating a meal does not copy this link or the old locality to a new occasion.
+     */
+    venue?: PublicVenueRefV1 | null;
 };
 
 export type DiaryDocumentInputV1 = {
@@ -1691,6 +1899,69 @@ export type LookupRestaurantDishResponses = {
 };
 
 export type LookupRestaurantDishResponse = LookupRestaurantDishResponses[keyof LookupRestaurantDishResponses];
+
+export type SearchPublicVenuesData = {
+    body: VenueSearchInputV1;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/venues/search';
+};
+
+export type SearchPublicVenuesErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    408: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    413: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    415: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type SearchPublicVenuesError = SearchPublicVenuesErrors[keyof SearchPublicVenuesErrors];
+
+export type SearchPublicVenuesResponses = {
+    /**
+     * At most 12 advisory public places or an explicit coverage/no-match state. No confirmation or draft mutation.
+     */
+    200: VenueSearchV1;
+};
+
+export type SearchPublicVenuesResponse = SearchPublicVenuesResponses[keyof SearchPublicVenuesResponses];
 
 export type CreateDiaryDraftData = {
     body: DiaryDocumentInputV1;
@@ -2800,6 +3071,83 @@ export type ReviewDraftComparisonResponses = {
 
 export type ReviewDraftComparisonResponse = ReviewDraftComparisonResponses[keyof ReviewDraftComparisonResponses];
 
+export type ProposeDraftVenueData = {
+    body: DraftVenueInputV1;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path: {
+        draftId: string;
+    };
+    query?: never;
+    url: '/api/v1/drafts/{draftId}/venue';
+};
+
+export type ProposeDraftVenueErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * not_found: unavailable or not owned by the current account
+     */
+    404: unknown;
+    /**
+     * Typed request failure
+     */
+    408: ApiProblemV1;
+    /**
+     * draft_revision_conflict, meal_version_conflict, or idempotency_conflict
+     */
+    409: unknown;
+    /**
+     * Typed request failure
+     */
+    413: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    415: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    422: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type ProposeDraftVenueError = ProposeDraftVenueErrors[keyof ProposeDraftVenueErrors];
+
+export type ProposeDraftVenueResponses = {
+    /**
+     * Signed, uncommitted preview of the explicit selection, ready for continuation or exact PATCH.
+     */
+    200: DraftVenuePreviewV1;
+};
+
+export type ProposeDraftVenueResponse = ProposeDraftVenueResponses[keyof ProposeDraftVenueResponses];
+
 export type ReviewDraftNutritionData = {
     body: DraftNutritionReviewInputV1;
     headers: {
@@ -3635,3 +3983,108 @@ export type OpenMealRepeatDraftResponses = {
 };
 
 export type OpenMealRepeatDraftResponse = OpenMealRepeatDraftResponses[keyof OpenMealRepeatDraftResponses];
+
+export type ProposeMealChatData = {
+    body: MealChatInputV1;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+        /**
+         * Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.
+         */
+        'X-NomNomCam-Inference-Provider'?: 'github-copilot';
+        /**
+         * Required with github-copilot: exact case-sensitive ID from the selected source's live catalog. Otherwise omit.
+         */
+        'X-NomNomCam-Inference-Model'?: string;
+        /**
+         * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
+         */
+        'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
+        /**
+         * One exact billing source. Absent on a Copilot request means personal (My Copilot), never notebook. On general inference routes only valid alongside provider github-copilot and its exact model. On Copilot catalog and USDA/Copilot routes this is the only selection header; USDA compare still takes model in its confirmed body. Do not mix with local selection. Retry only with the same source, model and reasoning effort.
+         */
+        'X-NomNomCam-Copilot-Source'?: CopilotSourceV1;
+    };
+    path: {
+        draftId: string;
+    };
+    query?: never;
+    url: '/api/v1/drafts/{draftId}/meal-chat';
+};
+
+export type ProposeMealChatErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * not_found: unavailable or not owned by the current account
+     */
+    404: unknown;
+    /**
+     * Typed request failure
+     */
+    408: ApiProblemV1;
+    /**
+     * Draft revision or signed proposal is stale, or Copilot connection/authentication failed (copilot_not_connected or copilot_authentication_failed).
+     */
+    409: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    413: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    415: ApiProblemV1;
+    /**
+     * The source proposal proof is invalid, or the requested GitHub Copilot model or effort is unavailable.
+     */
+    422: ApiProblemV1;
+    /**
+     * Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.
+     */
+    429: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    502: ApiProblemV1;
+    /**
+     * Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    504: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type ProposeMealChatError = ProposeMealChatErrors[keyof ProposeMealChatErrors];
+
+export type ProposeMealChatResponses = {
+    /**
+     * Initial foods or stated meal context with at most one grounded portion review (meal-intake.v1), clarification, or the existing single-row/chat reply. Check schemaVersion. Only server-issued unexpired (15 minute) payloads can be applied or chained.
+     */
+    200: MealChatReplyV1;
+};
+
+export type ProposeMealChatResponse = ProposeMealChatResponses[keyof ProposeMealChatResponses];

@@ -1,19 +1,25 @@
+using System.Text.Json.Serialization;
+
 namespace NomNomCam.Core.Diary;
 
-public sealed record NutritionRange(Nutrition Low, Nutrition High)
+public sealed record NutritionRange(Nutrition Low, Nutrition High,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Source = null)
 {
     internal Nutrition Midpoint() => (Low + High).Scale(0.5m);
 }
 
 // Keep the original portion, not a rounded per-unit rate or the result of the last edit.
-public sealed record PhotoEstimateBasis(int QuantityMilli, string Unit, Nutrition Low, Nutrition High)
+public sealed record PhotoEstimateBasis(int QuantityMilli, string Unit, Nutrition Low, Nutrition High,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Source = null)
 {
+    public const string ChatModel = "chat_model";
     public const int MaxKcal = 10_000;
     public const int MaxMacroGrams = 1_000;
 
     internal NutritionRange? Project(Portion portion, NutritionFields entered)
     {
-        if (QuantityMilli is < 1 or > 10_000_000)
+        if (QuantityMilli is < 1 or > 10_000_000 || Source is not (null or ChatModel) ||
+            Source == ChatModel && Unit == "unspecified")
             return null;
         var factor = portion.Quantity * 1000 / QuantityMilli;
         if (Unit != portion.Unit)
@@ -26,7 +32,7 @@ public sealed record PhotoEstimateBasis(int QuantityMilli, string Unit, Nutritio
         if (high.KcalMilli > MaxKcal * 1000 || high.CarbsMg > MaxMacroGrams * 1000 ||
             high.ProteinMg > MaxMacroGrams * 1000 || high.FatMg > MaxMacroGrams * 1000)
             return null;
-        return new(Override(Low.Scale(factor)), Override(high));
+        return new(Override(Low.Scale(factor)), Override(high), Source);
 
         Nutrition Override(Nutrition n) => new(entered.KcalMilli ?? n.KcalMilli, entered.CarbsMg ?? n.CarbsMg,
             entered.ProteinMg ?? n.ProteinMg, entered.FatMg ?? n.FatMg);
