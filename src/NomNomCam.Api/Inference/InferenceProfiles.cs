@@ -94,7 +94,8 @@ internal sealed partial class InferenceProfiles
             !LocalEndpoint(section["Endpoint"], out var endpoint) ||
             model is not { Length: <= 120 } || !ModelTag().IsMatch(model) ||
             model.Contains("cloud", StringComparison.OrdinalIgnoreCase) ||
-            model.EndsWith(":latest", StringComparison.OrdinalIgnoreCase) ||
+            (model.EndsWith(":latest", StringComparison.OrdinalIgnoreCase) &&
+                !model.Equals("qwen3.5:latest", StringComparison.Ordinal)) ||
             (pin is { Length: > 0 } && digest is null) ||
             !int.TryParse(section["Threads"] ?? "4", NumberStyles.None, CultureInfo.InvariantCulture, out var threads) ||
             threads is < 1 or > 16)
