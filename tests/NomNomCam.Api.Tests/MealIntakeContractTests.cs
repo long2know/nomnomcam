@@ -46,6 +46,16 @@ public sealed class MealIntakeContractTests
         Assert.True(Accepts(change, new { kind = "mealContext", context }));
         Assert.False(Accepts(change, new { kind = "mealContext", context, foods }));
         Assert.False(Accepts(change, new { kind = "mealContext", context = new { venue } }));
+        var itemId = Guid.NewGuid().ToString();
+        var portion = new { quantity = 0.5, unit = "cup" };
+        var measured = new { status = "changed", itemId, portion };
+        var question = new { code = "need_portion", message = "How much was eaten?", itemId, suggestedPortion = (object?)null, units = new[] { "g" } };
+        Assert.True(Accepts(change, new { kind = "mealContext", context, portionReview = measured }));
+        Assert.True(Accepts(change, new { kind = "mealContext", context, portionReview = new { status = "needsPortion", itemId, question } }));
+        Assert.False(Accepts(change, new { kind = "mealContext", context, portionReview = new[] { measured, measured } }));
+        Assert.False(Accepts(change, new { kind = "mealContext", context, portionReview = new { measured.status, itemId, portion = new { quantity = 0.5, unit = "unspecified" } } }));
+        Assert.False(Accepts(change, new { kind = "mealContext", context, portionReview = new { status = "needsPortion", itemId, question, portion } }));
+        Assert.False(Accepts(change, new { kind = "initialItems", foods, portionReview = measured }));
         Assert.False(Accepts(change, new { kind = "initialItems", foods = Enumerable.Repeat(foods[0], 9) }));
         var estimate = new { source = "chat_model", low = new[] { 10, 1, 0, 0 }, high = new[] { 30, 2, 1, 1 } };
         var food = Schema("DescribedFoodV1");
