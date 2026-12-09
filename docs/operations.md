@@ -224,12 +224,20 @@ if available, or [run dedicated local Ollama](#dedicated-pinned-ollama) with
 its own model volume. Both extend the production `compose` array and keep
 the approved GHCR app digest, private bind, and default network. Neither
 builds the app, publishes a model port, or enables cloud inference or automatic
-model downloads. Set `NOMNOMCAM_OLLAMA_MODEL` to the exact installed tag
-(not `:latest`). Leave `NOMNOMCAM_OLLAMA_DIGEST` unset or empty for tag-only
-use. To pin the model revision, set it to `sha256:<64 hex digits>` from the
-installed manifest. With a pin, a missing or different installed digest
-keeps the affected routes unavailable. This optional model pin is separate
-from the approved GHCR app image digest, which is unchanged.
+model downloads. Both keep local AI off by default.
+
+With either overlay, an unset or empty `NOMNOMCAM_OLLAMA_MODEL` selects
+**`qwen3.5:latest`**. This is the only accepted `:latest` tag. It uses the
+locally installed alias, which changes only when the operator updates it on
+that daemon, not when a registry changes. An explicit setting takes precedence:
+use an exact installed tag such as `qwen3.5:9b-q4_K_M`. There is no fallback.
+Older or custom overlays can select a different tag; v0.11.0 requires a
+non-`:latest` tag. This default does not change a running app or daemon.
+
+Leave `NOMNOMCAM_OLLAMA_DIGEST` unset or empty for tag-only use. To pin the
+model revision, set it to `sha256:<64 hex digits>` from the installed manifest.
+With a pin, a missing or different installed digest keeps the affected routes
+unavailable. The model pin is separate from the approved GHCR app image digest.
 
 Before enabling with `NOMNOMCAM_LOCAL_AI_ENABLED=true`,
 run the [known-image smoke](inference-w4.md#known-image-smoke) on a disposable install
@@ -273,12 +281,11 @@ specific model availability or inference quality.
 
 Layer [compose.ollama.yaml](../compose.ollama.yaml) over production, not over
 the source-building development Compose. Its daemon has a pinned image,
-an internal-only inference bridge, and a separate model volume. For the
-checked-in default model, start with these settings:
+an internal-only inference bridge, and a separate model volume. Seed the
+exact tag from the rendered configuration, including any operator override:
 
 ```bash
 export NOMNOMCAM_LOCAL_AI_ENABLED=false
-export NOMNOMCAM_OLLAMA_MODEL=qwen3-vl:2b-instruct
 dedicated=("${compose[@]}" -f compose.ollama.yaml --profile local-ai)
 "${dedicated[@]}" config --no-path-resolution --format json | python3 tools/check-production-config.py
 "${dedicated[@]}" pull ollama
@@ -286,6 +293,8 @@ dedicated=("${compose[@]}" -f compose.ollama.yaml --profile local-ai)
 "${dedicated[@]}" create --no-build --pull never ollama
 ollama_image="$("${dedicated[@]}" config --format json |
   python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["ollama"]["image"])')"
+model="$("${dedicated[@]}" config --format json |
+  python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["nomnomcam"]["environment"]["NomNomCam__AI__Profiles__local__Model"])')"
 docker run --rm --pull never \
   -e OLLAMA_HOST=127.0.0.1:11434 -e OLLAMA_NO_CLOUD=1 \
   --mount type=volume,source=nomnomcam-ollama-models,target=/root/.ollama \
@@ -293,7 +302,7 @@ docker run --rm --pull never \
   -ec 'ollama serve & server=$!; trap "kill $server" EXIT
        for try in 1 2 3 4 5; do ollama list >/dev/null 2>&1 && break; sleep 1; done
        ollama pull "$1"
-       ollama show "$1"' -- "$NOMNOMCAM_OLLAMA_MODEL"
+       ollama show "$1"' -- "$model"
 ```
 
 Only the one-off installer needs registry egress. It binds its own loopback
@@ -331,15 +340,16 @@ daemon settings changes are part of this example.
 export DEVBOX_OLLAMA_BRIDGE='REPLACE_WITH_APPROVED_PRIVATE_BRIDGE_NAME'
 export DEVBOX_OLLAMA_CONTAINER='REPLACE_WITH_ACTUAL_DAEMON_CONTAINER'
 export NOMNOMCAM_LOCAL_AI_ENABLED=false
-export NOMNOMCAM_OLLAMA_MODEL='REPLACE_WITH_APPROVED_LOCAL_TAG'
 # For a deliberately new bridge only:
 # docker network create --driver bridge --internal "$DEVBOX_OLLAMA_BRIDGE"
 docker network inspect --format '{{.Name}} driver={{.Driver}} internal={{.Internal}} {{range .Containers}}{{println .Name}}{{end}}' "$DEVBOX_OLLAMA_BRIDGE"
 # If not already attached with this alias, attach the actual daemon once:
 docker network connect --alias desktop-ollama "$DEVBOX_OLLAMA_BRIDGE" "$DEVBOX_OLLAMA_CONTAINER"
-docker exec "$DEVBOX_OLLAMA_CONTAINER" ollama show "$NOMNOMCAM_OLLAMA_MODEL"
 shared=("${compose[@]}" -f deploy/compose.production.devbox-ollama.yaml)
 "${shared[@]}" config --no-path-resolution --format json | python3 tools/check-production-config.py
+model="$("${shared[@]}" config --format json |
+  python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["nomnomcam"]["environment"]["NomNomCam__AI__Profiles__local__Model"])')"
+docker exec "$DEVBOX_OLLAMA_CONTAINER" ollama show "$model"
 ```
 
 Compose adds the app to the external bridge while keeping its `default`

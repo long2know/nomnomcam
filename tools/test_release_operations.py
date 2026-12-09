@@ -327,6 +327,8 @@ class ProductionComposeTests(unittest.TestCase):
             self.assertEqual(app[field], base[field], field)
         self.assertNotIn("build", app)
         self.assertEqual(app["environment"]["NomNomCam__AI__CloudAllowed"], "false")
+        self.assertEqual(app["environment"]["NomNomCam__AI__Profiles__local__Model"],
+                         self.env.get("NOMNOMCAM_OLLAMA_MODEL") or "qwen3.5:latest")
         self.assertEqual(app["environment"]["NomNomCam__AI__Profiles__local__Digest"],
                          self.env.get("NOMNOMCAM_OLLAMA_DIGEST", ""))
         return app
@@ -340,7 +342,6 @@ class ProductionComposeTests(unittest.TestCase):
         self.assertEqual(set(app["networks"]), {"default", "inference"})
         self.assertEqual(app["environment"]["NomNomCam__AI__Enabled"], "false")
         self.assertEqual(app["environment"]["NomNomCam__AI__Profiles__local__Endpoint"], "http://ollama:11434")
-        self.assertEqual(app["environment"]["NomNomCam__AI__Profiles__local__Model"], "qwen3-vl:2b-instruct")
         ollama = config["services"]["ollama"]
         self.assertRegex(ollama["image"], r"^ollama/ollama:[0-9.]+@sha256:[0-9a-f]{64}$")
         self.assertIn("local-ai", ollama["profiles"])
@@ -349,14 +350,14 @@ class ProductionComposeTests(unittest.TestCase):
         self.assertTrue(config["networks"]["inference"]["internal"])
         self.assertEqual(ollama["environment"]["OLLAMA_NO_CLOUD"], "1")
 
+        self.env["NOMNOMCAM_OLLAMA_MODEL"] = ""
+        self.check_model_app(self.rendered(override=override, profile="local-ai"), base)
         self.env.update(NOMNOMCAM_OLLAMA_MODEL="qwen3.5:9b-q4_K_M", NOMNOMCAM_OLLAMA_DIGEST="sha256:" + "b" * 64)
-        pinned = self.check_model_app(self.rendered(override=override, profile="local-ai"), base)
-        self.assertEqual(pinned["environment"]["NomNomCam__AI__Profiles__local__Model"], "qwen3.5:9b-q4_K_M")
+        self.check_model_app(self.rendered(override=override, profile="local-ai"), base)
 
     def test_devbox_model_overlay_joins_only_operator_named_bridge_and_default(self):
         self.env.pop("NOMNOMCAM_LOCAL_AI_ENABLED", None)
-        self.env.update(DEVBOX_OLLAMA_BRIDGE="synthetic-private-model-bridge",
-                        NOMNOMCAM_OLLAMA_MODEL="qwen3.5:9b-q4_K_M")
+        self.env["DEVBOX_OLLAMA_BRIDGE"] = "synthetic-private-model-bridge"
         override = "deploy/compose.production.devbox-ollama.yaml"
         base = self.rendered(authenticated=True)["services"]["nomnomcam"]
         config = self.rendered(authenticated=True, override=override)
@@ -369,9 +370,10 @@ class ProductionComposeTests(unittest.TestCase):
         env = app["environment"]
         self.assertEqual(env["NomNomCam__AI__Enabled"], "false")
         self.assertEqual(env["NomNomCam__AI__Profiles__local__Endpoint"], "http://desktop-ollama:11434")
-        self.assertEqual(env["NomNomCam__AI__Profiles__local__Model"], "qwen3.5:9b-q4_K_M")
 
-        self.env["NOMNOMCAM_OLLAMA_DIGEST"] = "sha256:" + "b" * 64
+        self.env["NOMNOMCAM_OLLAMA_MODEL"] = ""
+        self.check_model_app(self.rendered(authenticated=True, override=override), base)
+        self.env.update(NOMNOMCAM_OLLAMA_MODEL="qwen3.5:9b-q4_K_M", NOMNOMCAM_OLLAMA_DIGEST="sha256:" + "b" * 64)
         self.check_model_app(self.rendered(authenticated=True, override=override), base)
         del self.env["DEVBOX_OLLAMA_BRIDGE"]
         result = self.compose(authenticated=True, override=override)

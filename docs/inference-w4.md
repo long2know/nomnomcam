@@ -361,9 +361,10 @@ mode. Reuse an approved installed DevBox model via the
 if available: use the actual daemon's Docker alias `desktop-ollama`, not the
 desktop's host loopback relay. Otherwise use the
 [dedicated pinned Ollama overlay](operations.md#dedicated-pinned-ollama).
-In either case, configure the exact installed model tag. A model digest pin is
-optional. Set `NOMNOMCAM_LOCAL_AI_ENABLED=true` with that overlay after the
-disposable smoke. No app rebuild, automatic model download or cloud service
+Both overlays select `qwen3.5:latest` when `NOMNOMCAM_OLLAMA_MODEL` is unset
+or empty; set it to another exact installed tag to override. A model digest
+pin is optional. Set `NOMNOMCAM_LOCAL_AI_ENABLED=true` with that overlay after
+the disposable smoke. No app rebuild, automatic model download or cloud service
 is involved. Follow the [production runbook](operations.md#optional-local-inference)
 for the enabled startup command and
 [bounded photo proxy settings](operations.md#tls-proxy-and-startup).
@@ -380,7 +381,7 @@ NomNomCam__AI__Routes__AnalyzePhoto=local
 NomNomCam__AI__Routes__ProposeEdit=local
 NomNomCam__AI__Profiles__local__Driver=Ollama
 NomNomCam__AI__Profiles__local__Endpoint=http://ollama:11434
-NomNomCam__AI__Profiles__local__Model=qwen3-vl:2b-instruct
+NomNomCam__AI__Profiles__local__Model=qwen3.5:latest
 NomNomCam__AI__Profiles__local__Threads=4
 ```
 
@@ -389,13 +390,16 @@ and copy its installed tag from `ollama list`, preserving case.
 The endpoint is an HTTP origin with no path, credentials or query, using a
 loopback/private literal address or single-label private DNS name. Resolution
 and connections must stay private; proxies and redirects are disabled.
-Ollama must run with `OLLAMA_NO_CLOUD=1`, without debug/payload logging. Only
-explicit, locally installed non-`:latest` tags are accepted. `/api/tags`
+Ollama must run with `OLLAMA_NO_CLOUD=1`, without debug/payload logging.
+Tags must be explicit and locally installed. The sole `:latest` exception is
+the literal `qwen3.5:latest`; bare `qwen3.5` is not a substitute. `/api/tags`
 requires one exact local match; `/api/show` independently checks locality,
 chat completion and, for photo analysis, vision.
 
 Leave `NomNomCam__AI__Profiles__local__Digest` unset or empty to use the tag
-alone. To require a particular installed revision, set it to the full
+alone. In that mode the default alias follows only the operator's local
+updates; NomNomCam never pulls it or falls back to another tag. To require a
+particular installed revision, set the digest to the full
 `sha256:<64 hex digits>`. A malformed configured pin returns `ai_misconfigured`;
 a missing, invalid or different installed digest with a pin returns
 `ai_model_digest_mismatch`. Missing tags, remote models and missing capabilities
@@ -404,9 +408,11 @@ receive profile names, endpoints, digest pins or other configuration
 details. Review tag or pin changes before restarting; an unqualified route
 stays unavailable.
 
-The [2B Instruct tag](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct)
-is Apache-2.0 and distinct from `qwen3-vl:2b`, which resolves to the thinking
-variant and did not return complete JSON within the output budget in the smoke.
+The [historical W4 CPU measurements](model-qualification.md#w4-measurements)
+used [`qwen3-vl:2b-instruct`](https://huggingface.co/Qwen/Qwen3-VL-2B-Instruct),
+not `qwen3.5:latest`. Those Apache-2.0 weights are distinct from
+`qwen3-vl:2b`, the thinking variant that did not return complete JSON within
+the output budget in the smoke.
 `Threads` sets the Ollama CPU worker count (1–16, default 4). Match it to
 the cores assigned to the Ollama process; auto-detection can oversubscribe a
 CPU-affinity-restricted runner.
@@ -549,7 +555,7 @@ docker run --rm \
   ollama/ollama:0.40.19@sha256:7e8c7ba387b11b09dcce1eff1118b1ab433564ed263434a7730c209f2ee346f4 \
   -ec 'ollama serve & server=$!; trap "kill $server" EXIT;
        for try in 1 2 3 4 5; do ollama list >/dev/null 2>&1 && break; sleep 1; done;
-       ollama pull qwen3-vl:2b-instruct'
+       ollama pull "$1"' -- "${NOMNOMCAM_OLLAMA_MODEL:-qwen3.5:latest}"
 
 NOMNOMCAM_LOCAL_AI_ENABLED=true docker compose --env-file .env.example \
   -f compose.yaml -f compose.ollama.yaml --profile local-ai up --build --wait

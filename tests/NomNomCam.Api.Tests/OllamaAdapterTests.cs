@@ -20,11 +20,11 @@ public sealed class OllamaAdapterTests
     private static readonly OllamaProfile Profile = new("test", new("http://127.0.0.1:11434"), "local-model:small", Digest);
 
     [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    public async Task TagOnlyProfilesRequireAnExactUniqueLocalTagAndShowCapabilities(string? pin)
+    [InlineData("qwen3.5:9b-q4_K_M", "qwen3.5:9b-q4_k_m", null)]
+    [InlineData("qwen3.5:9b-q4_K_M", "qwen3.5:9b-q4_k_m", "")]
+    [InlineData("qwen3.5:latest", "qwen3.5:9b-q4_K_M", null)]
+    public async Task TagOnlyProfilesRequireAnExactUniqueLocalTagAndShowCapabilities(string model, string otherTag, string? pin)
     {
-        const string model = "qwen3.5:9b-q4_K_M";
         var data = Config.ToDictionary(row => row.Item1, row => (string?)row.Item2);
         data["NomNomCam:AI:Profiles:test:Model"] = model;
         if (pin is not null)
@@ -37,7 +37,7 @@ public sealed class OllamaAdapterTests
         var responses = new ReplyHandler();
         using var provider = new OllamaAdapter(new HttpClient(responses), new ProposalContracts());
         var ct = CancellationToken.None;
-        responses.Tags = Tags(model.ToLowerInvariant(), Digest);
+        responses.Tags = Tags(otherTag, Digest);
         await Fails(provider.Qualify(profile, route.Capability, ct), InferenceReason.ModelNotInstalled);
         Assert.Equal("/api/tags", Assert.Single(responses.Requests).Path);
         responses.Tags = $$"""{"models":[{"model":"{{model}}"},{"name":"{{model}}"}]}""";
@@ -60,6 +60,15 @@ public sealed class OllamaAdapterTests
         Assert.Equal(model, showCall.Body.GetProperty("model").GetString());
         responses.Tags = Tags(model);
         await provider.Qualify(profile, route.Capability, ct);
+        var proposal = Example("photo-proposal.v1");
+        responses.Chat = ChatReply(proposal, model);
+        Assert.Equal(proposal, await provider.AnalyzePhoto(profile, new byte[] { 1 }, new(1), ct));
+        var chatCall = responses.Requests.Last();
+        Assert.Equal("/api/chat", chatCall.Path);
+        Assert.Equal(model, chatCall.Body.GetProperty("model").GetString());
+        responses.Chat = ChatReply(proposal, otherTag);
+        await Fails(provider.AnalyzePhoto(profile, new byte[] { 1 }, new(1), ct),
+            InferenceReason.InvalidOutput, InferenceOutputStage.Envelope);
     }
 
     [Fact]
@@ -424,9 +433,9 @@ public sealed class OllamaAdapterTests
         Assert.Equal(stage, error.OutputStage);
     }
 
-    private static string ChatReply(string content) => JsonSerializer.Serialize(new
+    private static string ChatReply(string content, string? model = null) => JsonSerializer.Serialize(new
     {
-        model = Profile.Model, done = true, message = new { role = "assistant", content }
+        model = model ?? Profile.Model, done = true, message = new { role = "assistant", content }
     });
 
     private static string Tags(string model, string? digest = null) => digest is null
