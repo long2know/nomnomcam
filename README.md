@@ -159,6 +159,8 @@ depends on SMTP or inference.
   for an alternate build.
 - The signed-in diary uses `/api/v1/foods`, `/api/v1/drafts`, `/api/v1/diary`,
   and `/api/v1/meals`. Drafts do not change intake until confirmed.
+- [Offline public venues](docs/public-venues.md) searches an attributed, bounded
+  Washington OSM extract, separately from published restaurant nutrition.
 - [Optional public food research](docs/copilot-food-research.md) retrieves
   USDA records only after reviewing a public query. A separate approval lets
   a connected Copilot model compare those names. This is not general web

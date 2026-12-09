@@ -1,0 +1,16 @@
+{
+  "coverage": "Kent–Renton and nearby, WA (partial OpenStreetMap extract, 2026-01-01)",
+  "bounds": { "south": 47.25, "west": -122.45, "north": 47.58, "east": -122.00 },
+  "areaSuffixes": ["WA", "Washington"],
+  "source": {
+    "publisher": "Geofabrik public Washington annual extract",
+    "snapshot": "2026-01-01",
+    "url": "https://download.geofabrik.de/north-america/us/washington/washington-260101.osm.pbf",
+    "sha256": "dd05e4c79dce7dd9a974e8e560eff2661db8950bf478e553fa23e791349fa4b3",
+    "publisherMd5": "b93d51125d81f5040754fab3d3605e9e",
+    "attribution": "© OpenStreetMap contributors",
+    "attributionUrl": "https://www.openstreetmap.org/copyright",
+    "license": "ODbL-1.0",
+    "licenseUrl": "https://opendatacommons.org/licenses/odbl/1-0/"
+  }
+}

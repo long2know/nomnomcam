@@ -238,7 +238,8 @@ internal static partial class InferenceEndpoints
         }
     }
 
-    private static async Task<T> ReadPrivateJson<T>(HttpRequest request, int maxBytes, CancellationToken cancellation) where T : class
+    private static async Task<T> ReadPrivateJson<T>(HttpRequest request, int maxBytes, CancellationToken cancellation,
+        Func<T, int>? bodyLimit = null) where T : class
     {
         if (!request.HasJsonContentType())
             throw new DiaryFailure(415, "unsupported_media_type", "Send the request as JSON.");
@@ -250,8 +251,9 @@ internal static partial class InferenceEndpoints
             using var bytes = new MemoryStream();
             if (!await BoundedRead.Copy(request.Body, bytes, maxBytes, cancellation))
                 throw TooLarge();
-            return JsonSerializer.Deserialize<T>(bytes.GetBuffer().AsSpan(0, (int)bytes.Length), ProposalContracts.StrictJson)
+            var input = JsonSerializer.Deserialize<T>(bytes.GetBuffer().AsSpan(0, (int)bytes.Length), ProposalContracts.StrictJson)
                 ?? throw Invalid();
+            return bodyLimit is not null && bytes.Length > bodyLimit(input) ? throw TooLarge() : input;
         }
         catch (JsonException)
         {

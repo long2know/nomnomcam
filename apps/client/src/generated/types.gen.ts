@@ -689,6 +689,10 @@ export type VenueHitV1 = {
      */
     publicPoint?: VenuePointV1;
     /**
+     * Source of the public pin: a mapped POI node or the approximate center of a mapped restaurant outline, not the capture position or a verified entrance.
+     */
+    publicPointSource?: 'osm_node' | 'osm_way_bounds_center';
+    /**
      * Point search only; rounded up to 100 m, minimum 100 m. Omitted for text areas.
      */
     approximateDistanceMeters?: number;
@@ -1858,6 +1862,69 @@ export type LookupRestaurantDishResponses = {
 
 export type LookupRestaurantDishResponse = LookupRestaurantDishResponses[keyof LookupRestaurantDishResponses];
 
+export type SearchPublicVenuesData = {
+    body: VenueSearchInputV1;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/venues/search';
+};
+
+export type SearchPublicVenuesErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    408: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    413: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    415: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type SearchPublicVenuesError = SearchPublicVenuesErrors[keyof SearchPublicVenuesErrors];
+
+export type SearchPublicVenuesResponses = {
+    /**
+     * At most 12 advisory public places or an explicit coverage/no-match state. No confirmation or draft mutation.
+     */
+    200: VenueSearchV1;
+};
+
+export type SearchPublicVenuesResponse = SearchPublicVenuesResponses[keyof SearchPublicVenuesResponses];
+
 export type CreateDiaryDraftData = {
     body: DiaryDocumentInputV1;
     headers: {
@@ -2965,6 +3032,83 @@ export type ReviewDraftComparisonResponses = {
 };
 
 export type ReviewDraftComparisonResponse = ReviewDraftComparisonResponses[keyof ReviewDraftComparisonResponses];
+
+export type ProposeDraftVenueData = {
+    body: DraftVenueInputV1;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+    };
+    path: {
+        draftId: string;
+    };
+    query?: never;
+    url: '/api/v1/drafts/{draftId}/venue';
+};
+
+export type ProposeDraftVenueErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * not_found: unavailable or not owned by the current account
+     */
+    404: unknown;
+    /**
+     * Typed request failure
+     */
+    408: ApiProblemV1;
+    /**
+     * draft_revision_conflict, meal_version_conflict, or idempotency_conflict
+     */
+    409: unknown;
+    /**
+     * Typed request failure
+     */
+    413: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    415: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    422: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type ProposeDraftVenueError = ProposeDraftVenueErrors[keyof ProposeDraftVenueErrors];
+
+export type ProposeDraftVenueResponses = {
+    /**
+     * Signed, uncommitted preview of the explicit selection, ready for continuation or exact PATCH.
+     */
+    200: DraftVenuePreviewV1;
+};
+
+export type ProposeDraftVenueResponse = ProposeDraftVenueResponses[keyof ProposeDraftVenueResponses];
 
 export type ReviewDraftNutritionData = {
     body: DraftNutritionReviewInputV1;

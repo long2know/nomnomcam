@@ -432,6 +432,34 @@
         }
       }
     },
+    "/api/v1/venues/search": {
+      "post": {
+        "operationId": "searchPublicVenues",
+        "summary": "Search the installed public OSM restaurant extract",
+        "description": "Authenticated read-only local search. No query parameters, provider calls, live device location or reverse geocoding. The original-photo point is ephemeral request-body input only, never persisted, logged, sent to models, echoed, retained in photos or included in telemetry. File selection sends nothing. A point finds places within 5 km, nearest first, with stable place ID breaking ties. A typed area matches indexed locality/city or ZIP, never a geocoded point; sort by normalized label then place ID. The optional name narrows either search. No inferred visits or nutrition. To look up published menu listings separately use POST /api/v1/restaurants/lookup with restaurant and dish, then explicitly choose a listing and its consumed listed_serving amount.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/SameOrigin" }, { "$ref": "#/components/parameters/CsrfToken" }],
+        "requestBody": { "required": true, "content": { "application/json": {
+          "schema": { "$ref": "#/components/schemas/VenueSearchInputV1" },
+          "example": { "area": "Renton WA", "name": "Sample Bistro" }
+        } } },
+        "responses": {
+          "200": {
+            "description": "At most 12 advisory public places or an explicit coverage/no-match state. No confirmation or draft mutation.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }, "X-Request-ID": { "$ref": "#/components/headers/RequestId" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VenueSearchV1" } } }
+          },
+          "400": { "$ref": "#/components/responses/ApiProblem" },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "403": { "$ref": "#/components/responses/ApiProblem" },
+          "408": { "$ref": "#/components/responses/ApiProblem" },
+          "413": { "$ref": "#/components/responses/ApiProblem" },
+          "415": { "$ref": "#/components/responses/ApiProblem" },
+          "503": { "$ref": "#/components/responses/ApiProblem", "description": "Catalog unavailable; not a no-match result." },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
     "/api/v1/drafts": {
       "post": {
         "operationId": "createDiaryDraft",
@@ -968,6 +996,41 @@
         }
       }
     },
+    "/api/v1/drafts/{draftId}/venue": {
+      "post": {
+        "operationId": "proposeDraftVenue",
+        "summary": "Preview an explicit public venue selection or clear it",
+        "description": "Local, no model, query or write. Rehydrate the current unexpired signed source for this account, draft and revision, or read the owned draft. Resolve a non-null placeId against the installed catalog; never accept client-supplied display fields or coordinates. A stated locality must match a tagged city/ZIP for that venue. Change only metadata.venue, preserving typed context, date/time, row IDs, portions and source estimates. Recheck revision and source expiry before issuing the preview. Send its exact document/token as sourceProposal for a follow-up or PATCH at expectedRevision only on Apply. Never log the meal.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/DraftId" },
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": {
+          "schema": { "$ref": "#/components/schemas/DraftVenueInputV1" },
+          "example": { "baseRevision": 3, "placeId": null }
+        } } },
+        "responses": {
+          "200": {
+            "description": "Signed, uncommitted preview of the explicit selection, ready for continuation or exact PATCH.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }, "X-Request-ID": { "$ref": "#/components/headers/RequestId" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DraftVenuePreviewV1" } } }
+          },
+          "400": { "$ref": "#/components/responses/ApiProblem" },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "403": { "$ref": "#/components/responses/ApiProblem" },
+          "404": { "$ref": "#/components/responses/DiaryNotFound" },
+          "408": { "$ref": "#/components/responses/ApiProblem" },
+          "409": { "$ref": "#/components/responses/DiaryConflict" },
+          "413": { "$ref": "#/components/responses/ApiProblem" },
+          "415": { "$ref": "#/components/responses/ApiProblem" },
+          "422": { "$ref": "#/components/responses/ApiProblem", "description": "Unresolvable placeId (unknown_venue), conflict with stated locality (venue_area_conflict), or invalid, expired or wrong-basis proof (invalid_proposal_token)." },
+          "503": { "$ref": "#/components/responses/ApiProblem" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
     "/api/v1/drafts/{draftId}/nutrition-review": {
       "post": {
         "operationId": "reviewDraftNutrition",
@@ -1462,67 +1525,6 @@
             "502": { "$ref": "#/components/responses/ApiProblem" },
             "503": { "$ref": "#/components/responses/InferenceRetry" },
             "504": { "$ref": "#/components/responses/ApiProblem" },
-            "default": { "$ref": "#/components/responses/ApiProblem" }
-          }
-        }
-      },
-      "VenueSearchV1": {
-        "x-contract-path": "/api/v1/venues/search",
-        "post": {
-          "operationId": "searchPublicVenues",
-          "summary": "Search the installed public OSM restaurant extract",
-          "description": "Authenticated read-only local search. No query parameters, provider calls, live device location or reverse geocoding. The original-photo point is ephemeral request-body input only, never persisted, logged, sent to models, echoed, retained in photos or included in telemetry. File selection sends nothing. A point finds places within 5 km, nearest first, with stable place ID breaking ties. A typed area matches indexed locality/city or ZIP, never a geocoded point; sort by label then place ID. The optional name narrows either search. No inferred visits or nutrition. To look up published menu listings separately use POST /api/v1/restaurants/lookup with restaurant and dish, then explicitly choose a listing and its consumed listed_serving amount.",
-          "security": [{ "nomNomCamSession": [] }],
-          "parameters": [{ "$ref": "#/components/parameters/SameOrigin" }, { "$ref": "#/components/parameters/CsrfToken" }],
-          "requestBody": { "required": true, "content": { "application/json": {
-            "schema": { "$ref": "#/components/schemas/VenueSearchInputV1" },
-            "example": { "area": "Renton WA", "name": "Sample Bistro" }
-          } } },
-          "responses": {
-            "200": {
-              "description": "At most 12 advisory public places or an explicit coverage/no-match state. No confirmation or draft mutation.",
-              "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }, "X-Request-ID": { "$ref": "#/components/headers/RequestId" } },
-              "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VenueSearchV1" } } }
-            },
-            "400": { "$ref": "#/components/responses/ApiProblem" },
-            "401": { "$ref": "#/components/responses/ApiProblem" },
-            "403": { "$ref": "#/components/responses/ApiProblem" },
-            "413": { "$ref": "#/components/responses/ApiProblem" },
-            "503": { "$ref": "#/components/responses/ApiProblem", "description": "Catalog unavailable; not a no-match result." },
-            "default": { "$ref": "#/components/responses/ApiProblem" }
-          }
-        }
-      },
-      "DraftVenueV1": {
-        "x-contract-path": "/api/v1/drafts/{draftId}/venue",
-        "post": {
-          "operationId": "proposeDraftVenue",
-          "summary": "Preview an explicit public venue selection or clear it",
-          "description": "Local, no model, query or write. Rehydrate the current unexpired signed source for this account, draft and revision, or read the owned draft. Resolve a non-null placeId against the installed catalog; never accept client-supplied display fields or coordinates. Change only metadata.venue, preserving typed context, date/time, row IDs, portions and source estimates. Recheck revision and source expiry before issuing the preview. Send its exact document/token as sourceProposal for a follow-up or PATCH at expectedRevision only on Apply. Never log the meal.",
-          "security": [{ "nomNomCamSession": [] }],
-          "parameters": [
-            { "$ref": "#/components/parameters/DraftId" },
-            { "$ref": "#/components/parameters/SameOrigin" },
-            { "$ref": "#/components/parameters/CsrfToken" }
-          ],
-          "requestBody": { "required": true, "content": { "application/json": {
-            "schema": { "$ref": "#/components/schemas/DraftVenueInputV1" },
-            "example": { "baseRevision": 3, "placeId": null }
-          } } },
-          "responses": {
-            "200": {
-              "description": "Signed, uncommitted preview of the explicit selection, ready for continuation or exact PATCH.",
-              "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }, "X-Request-ID": { "$ref": "#/components/headers/RequestId" } },
-              "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DraftVenuePreviewV1" } } }
-            },
-            "400": { "$ref": "#/components/responses/ApiProblem" },
-            "401": { "$ref": "#/components/responses/ApiProblem" },
-            "403": { "$ref": "#/components/responses/ApiProblem" },
-            "404": { "$ref": "#/components/responses/DiaryNotFound" },
-            "409": { "$ref": "#/components/responses/DiaryConflict" },
-            "413": { "$ref": "#/components/responses/ApiProblem" },
-            "422": { "$ref": "#/components/responses/ApiProblem", "description": "Unresolvable placeId (unknown_venue) or invalid, expired or wrong-basis proof (invalid_proposal_token)." },
-            "503": { "$ref": "#/components/responses/ApiProblem" },
             "default": { "$ref": "#/components/responses/ApiProblem" }
           }
         }
@@ -2522,6 +2524,7 @@
           "venue": { "$ref": "#/components/schemas/PublicVenueRefV1" },
           "publicAddress": { "type": "string", "minLength": 1, "maxLength": 240, "description": "From the public restaurant record only, when available." },
           "publicPoint": { "$ref": "#/components/schemas/VenuePointV1", "description": "Public venue pin only. An opt-in local diagram can fit these pins without a tile request or capture marker." },
+          "publicPointSource": { "enum": ["osm_node", "osm_way_bounds_center"], "description": "Source of the public pin: a mapped POI node or the approximate center of a mapped restaurant outline, not the capture position or a verified entrance." },
           "approximateDistanceMeters": { "type": "integer", "minimum": 100, "maximum": 5000, "multipleOf": 100, "description": "Point search only; rounded up to 100 m, minimum 100 m. Omitted for text areas." }
         }
       },

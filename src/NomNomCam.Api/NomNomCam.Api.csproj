@@ -13,6 +13,8 @@
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../contracts/openapi.v1.json" Link="contracts/openapi.v1.json"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../NomNomCam.Core/Diary/PublicVenues/venues.tsv;../NomNomCam.Core/Diary/PublicVenues/region.json;../NomNomCam.Core/Diary/PublicVenues/NOTICE.txt"
+             Link="PublicVenues/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="../../contracts/schemas/photo-proposal.v1.schema.json" LogicalName="photo-proposal.v1" />
     <EmbeddedResource Include="../../contracts/schemas/comparison-review.v1.schema.json" LogicalName="comparison-review.v1" />
     <EmbeddedResource Include="../../contracts/schemas/edit-proposal.v1.schema.json" LogicalName="edit-proposal.v1" />

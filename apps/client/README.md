@@ -100,11 +100,9 @@ searches for a saved dish, follows a similar-dish link, and verifies that using
 it again doesn't change today's totals until it is explicitly logged.
 
 Run `npm run typegen` to regenerate the checked-in TypeScript types from the
-[served v1 contract](../../contracts/openapi.v1.json). Its `components.pathItems`
-contains the three meal-intake POST contracts, their `x-contract-path` URLs
-and request examples. The input/reply types can be used before the handlers
-land. Move each operation to `paths` at that URL when mounted; until then
-it is a wire contract, not a callable endpoint.
+[served v1 contract](../../contracts/openapi.v1.json). Only operations listed
+in `paths` are mounted. See [offline public venues](../../docs/public-venues.md)
+for the search, explicit place preview and attribution contracts.
 `meal-chat` uses the ordinary Chat selection and exact signed preview. Venue
 search and menu lookup are independent local reads: a public place is not a
 nutrition reference. A menu choice requires an explicit listing and
