@@ -147,7 +147,11 @@ fries row becomes 80 g in the same signed place preview. With an unknown
 amount, `portionReview.status: needsPortion` keeps the supported place change,
 leaves the row untouched, and asks about that row. Continue from that signed
 pair. Contradictions or multiple target rows do not authorize a partial
-rewrite. Changing restaurant/locality clears a stale selected place. Row corrections and
+rewrite. A separable context/known-row clause can use a [small private
+format](../contracts/schemas/context-portion.v1.schema.json) on the same
+chosen model; other wording uses the general interpreter. Both paths check
+the original words and the signed basis before a review is issued. Changing
+restaurant/locality clears a stale selected place. Row corrections and
 questions retain their `edit-proposal.v1` review/answer behavior. `/meal-chat`
 sends only the current message and necessary bounded food labels with ephemeral
 handles, not a photograph, saved metadata, transcript, IDs, address or point.
