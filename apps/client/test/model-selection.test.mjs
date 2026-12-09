@@ -158,6 +158,8 @@ async function form(response) {
 }
 
 test("Manual launches the shared meal chat and reviews a complete description before Apply and Log", { timeout: 100_000 }, async (t) => {
+  let stage = "fixture";
+  t.after(() => t.diagnostic(`W5 manual checkpoint: ${stage}`));
   const { page, main, field, button, result, records, base, mode, hosted, consent, open } = await editor(t, true);
   const api = `${base}/api/v1`;
   const writes = () => records.filter(r => r.method !== "GET" && r.path.startsWith("/drafts"));
@@ -174,6 +176,7 @@ test("Manual launches the shared meal chat and reviews a complete description be
       return fetch(url, options);
     };
   });
+  stage = "manual-fields";
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${base}/add-meal?diary=1&entry=manual`);
   const launch = button("Describe meal in chat"), composer = field("Meal message");
@@ -182,21 +185,25 @@ test("Manual launches the shared meal chat and reviews a complete description be
   assert.equal(await field("Meal photo file").count(), 0);
   await field("Eaten date").fill("2026-03-04"); await field("Eaten time").fill("12:35");
   const initialTraffic = records.length;
+  stage = "desktop-launch";
   await launch.click();
   await main.getByRole("region", { name: "Floating meal chat" }).waitFor();
   assert.ok(await composer.evaluate(e => e === document.activeElement));
   await composer.fill(description);
+  stage = "return-focus";
   await button("Close chat").click();
   assert.ok(await launch.evaluate(e => e === document.activeElement));
   await launch.press("Enter");
   assert.equal(await composer.inputValue(), description);
   assert.equal(records.length, initialTraffic, "opening, typing, closing and raising chat send nothing");
+  stage = "initial-consent";
   await hosted("Chat", "gpt-6.2-sol", "Notebook Copilot");
   await field("Chat reasoning effort").selectOption("medium");
   await button("Send").click();
   await page.getByRole("dialog").getByText(/restaurant or locality.*no photo, transcript or saved history.*no capture GPS/).waitFor();
   await consent(false);
   assert.deepEqual(writes(), [], "declining costs no parent draft, model call, Apply or Log");
+  stage = "phone-launch";
   await page.setViewportSize({ width: 320, height: 740 });
   await button("Close chat").click(); await launch.click();
   assert.equal(await main.getByRole("region", { name: "Floating meal chat" }).count(), 0);
@@ -205,9 +212,11 @@ test("Manual launches the shared meal chat and reviews a complete description be
   await open("Chat");
   assert.equal(await field("Chat GitHub model").inputValue(), "gpt-6.2-sol");
   assert.equal(await field("Chat reasoning effort").inputValue(), "medium");
+  stage = "initial-send";
   const parent = result("/drafts", 201), firstReply = result("/meal-chat");
   await button("Send").click(); await consent();
   const empty = await (await parent).json(), received = await firstReply, first = await received.json();
+  stage = "initial-review";
   const path = `/drafts/${empty.draftId}`, read = async () => (await page.request.get(`${api}${path}`)).json();
   assert.deepEqual(received.request().postDataJSON(), { mode: "initial", baseRevision: 1, message: description });
   assert.deepEqual([empty.document.title, empty.document.items], ["Meal from chat", []]);
@@ -233,12 +242,15 @@ test("Manual launches the shared meal chat and reviews a complete description be
   await choices.getByText(/rough Chat estimates, not measured portions or official menu nutrition/).waitFor();
   assert.equal(await reported.getAttribute("aria-pressed"), "true");
   const beforeChoice = records.length;
+  stage = "adopt-sibling";
   await useSuggested.click();
   await choices.getByText(/Working preview uses the suggested portions/).waitFor();
   await choices.getByTestId("suggested-portion-totals").waitFor();
+  stage = "restore-sibling";
   await reported.click();
   await choices.getByText(/Unstated amounts remain unknown/).waitFor();
   assert.equal(await choices.getByTestId("suggested-portion-totals").count(), 0);
+  stage = "invalidate-offer";
   const selector = await useSuggested.elementHandle();
   await composer.fill("Actually Renton, and half the fries.");
   await button("Send").click();
@@ -259,6 +271,7 @@ test("Manual launches the shared meal chat and reviews a complete description be
     assert.deepEqual(sent.request().postDataJSON(), { mode: "conversation", baseRevision: 1, message: text, sourceProposal: proof(basis) });
     return sent.json();
   };
+  stage = "venue-preview";
   await button("Find a venue").click();
   const areaQuery = result("/venues/search");
   await button("Search this area").click();
@@ -273,6 +286,7 @@ test("Manual launches the shared meal chat and reviews a complete description be
   const chosen = await signedVenue.json();
   assert.deepEqual(chosen.preview.items, suggested.preview.items);
   await choices.waitFor({ state: "detached" }); // An older sibling cannot overwrite subsequent refinements.
+  stage = "compound-review";
   const moved = await followup("Actually Renton, and half the fries.", chosen);
   const fries = chosen.preview.items[1], half = moved.preview.items[1];
   assert.deepEqual([half.id, half.portion.unit, half.portion.quantity], [fries.id, fries.portion.unit, fries.portion.quantity / 2]);
@@ -285,21 +299,25 @@ test("Manual launches the shared meal chat and reviews a complete description be
   assert.match(moved.preview.metadata.locality, /Renton/i);
   assert.ok(!moved.preview.metadata.venue);
   assert.equal(await main.getByRole("group", { name: "Public venue matches" }).count(), 0);
+  stage = "replace-venue";
   await button("Find a venue").click();
   const town = result("/venues/search"); await button("Search this area").click();
   assert.equal((await (await town).json()).venues[0].venue.placeId, "osm:way:222980659");
   await main.getByRole("button", { name: /^Choose Red Robin/ }).first().click();
   const newPlace = result("/venue"); await button("Review selected venue").click();
   const renton = await (await newPlace).json();
+  stage = "clear-venue";
   await button("Find a venue").click();
   const clearing = result("/venue"); await button("Clear selected venue").click();
   const clearedResponse = await clearing, cleared = await clearedResponse.json();
   assert.deepEqual(clearedResponse.request().postDataJSON(), { baseRevision: 1, sourceProposal: proof(renton), placeId: null });
   assert.deepEqual(cleared.preview.items, moved.preview.items); assert.ok(!cleared.preview.metadata.venue);
   const beforeDismiss = records.length;
+  stage = "dismiss-venue";
   await button("Dismiss").click();
   await main.getByText("Place or meal details dismissed. The previous signed food preview is still here.").waitFor();
   assert.equal(records.length, beforeDismiss);
+  stage = "portion-review";
   const revised = await followup("I ate 2 tablespoons of ranch.", renton);
   assert.deepEqual(revised.preview.items.slice(0, 2), moved.preview.items.slice(0, 2));
   assert.deepEqual(revised.preview.metadata, renton.preview.metadata);
@@ -308,12 +326,14 @@ test("Manual launches the shared meal chat and reviews a complete description be
   assert.deepEqual(await page.evaluate(() => window.mealChatBudgets), [125_000, 50_000, 50_000], "only initial sends outlast the 120s batch budget");
   assert.deepEqual(await read(), empty);
   assert.equal(writes().filter(r => r.method === "PATCH" || r.path.endsWith("/confirm")).length, 0);
+  stage = "signed-apply";
   const applying = result(path); await button("Apply to draft").click();
   const apply = await applying, applied = await apply.json();
   assert.deepEqual(apply.request().postDataJSON(), { expectedRevision: 1, ...proof(revised) });
   assert.equal(applied.document.items.length, 3);
   assert.deepEqual(applied.document.items, revised.preview.items);
   assert.equal(applied.document.nutritionCoverage.coveredCount, 3);
+  stage = "unsaved-cancel";
   await button("Manual entry").click();
   await field("Meal name").fill("My unsaved title");
   await launch.click(); await composer.fill("I ate 2 tablespoons of ranch.");
@@ -323,17 +343,21 @@ test("Manual launches the shared meal chat and reviews a complete description be
   await consent(false);
   assert.equal(writes().length, writesBeforeDecision);
   assert.deepEqual(await read(), applied, "neither declining to save nor declining a hosted send saves a dirty edit");
+  stage = "restore-fields";
   await button("Close chat").click(); assert.equal(await field("Meal name").inputValue(), "My unsaved title");
   assert.equal(writes().filter(r => r.path.endsWith("/confirm")).length, 0);
+  stage = "confirm";
   const confirmed = result("/confirm");
   await button("Log meal").click();
   const receipt = await (await confirmed).json();
   assert.ok(receipt.mealId);
   assert.equal(writes().filter(r => r.path.endsWith("/confirm")).length, 1);
+  stage = "confirmed-estimates";
   await main.getByText(/Public venue: Red Robin.*Renton/).waitFor();
   assert.equal(await main.getByText(/Chat estimate · not official nutrition/).count(), 2);
   const logged = await (await page.request.get(`${api}/meals/${receipt.mealId}`)).json();
   assert.deepEqual(logged.document.items, applied.document.items, "the meal logs the exact reviewed estimates and reference without hand-entering nutrients");
+  stage = "teardown";
 });
 
 // WebKit's inspector omits binary File contents. Observe the actual FormData passed to fetch without rebuilding it.

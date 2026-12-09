@@ -589,6 +589,23 @@ sys.exit(code)
             result = subprocess.run(command, input=tap, capture_output=True, text=True)
             self.assertEqual((result.returncode, result.stdout, result.stderr), (status, "", expected))
 
+    def test_manual_checkpoint_is_case_scoped_exact_and_never_echoes_private_diagnostics(self):
+        manual = "Manual launches the shared meal chat and reviews a complete description before Apply and Log"
+        workspace = "floating meal chat moves and resizes without changing the signed conversation"
+        command = [sys.executable, "-B", ROOT / "tools/w5-fixtures/check-tap.py", manual, workspace]
+        marker = "# W5 manual checkpoint: invalidate-offer\n"
+        details = f"  ---\n  error: private@example.test\n{marker}  ...\n"
+        failed = f"W5 failed case: {manual}\n"
+        for marker_after, expected in [
+                (marker, "W5 manual checkpoint: invalidate-offer\n"),
+                (marker.rstrip() + " private-input\n", ""),
+                ("# W5 workspace checkpoint: resize-handle\n", ""),
+                ("# Subtest: another case\n" + marker, "")]:
+            tap = (f"not ok 1 - {manual}\n{details}{marker_after}ok 2 - {workspace}\n{details}{marker}"
+                   f"# pass 1\n# fail 1\n# skipped 0\n{marker}")
+            result = subprocess.run(command, input=tap, capture_output=True, text=True)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (1, "", failed + expected))
+
     def test_browser_failure_diagnostics_only_emit_allowlisted_fields(self):
         with tempfile.TemporaryDirectory(prefix="w6-logs-", dir=ROOT) as directory:
             tap, app = (Path(directory) / name for name in ("tap.log", "app.log"))
