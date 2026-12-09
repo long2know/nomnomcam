@@ -25,6 +25,15 @@ export function isMealBreakdownRequest(message: string) {
 
 type SnapshotSource = "chat" | "photo" | "saved" | "original-photo" | "empty";
 
+export function changedPortions(before: DiaryDocumentV1, after: DiaryDocumentV1) {
+  const prior = new Map(before.items.map(item => [item.id, item]));
+  return after.items.flatMap(item => {
+    const old = prior.get(item.id);
+    return old && (old.portion.quantity !== item.portion.quantity || old.portion.unit !== item.portion.unit)
+      ? [{ old, item }] : [];
+  });
+}
+
 export type MealSnapshot = {
   source: SnapshotSource;
   title: string;
@@ -57,6 +66,6 @@ export function mealSnapshot({ chat, photo, saved, original, dirty, stale }: {
   };
   return {
     source: "empty", title: "No meal nutrition yet",
-    description: "There are no analyzed or saved foods to show. Analyze a photo or add foods and save an unlogged draft.",
+    description: "There are no analyzed or saved foods to show. Describe the meal in Chat, analyze a photo or add foods by hand.",
   };
 }

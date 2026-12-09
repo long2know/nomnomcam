@@ -46,6 +46,15 @@ server {
             client_max_body_size 10760k;
             proxy_read_timeout 130s;
         }
+
+        location ~ "^/nomnomcam/api/v1/drafts/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/meal-chat/?$" {
+            if ($request_method != POST) { return 405; }
+            proxy_pass http://127.0.0.1:8920;
+            # Text only. The app separately enforces 8 KiB without a signed source.
+            client_max_body_size 256k;
+            # Initial multi-food generation gets 120s; conversation still gets 45s.
+            proxy_read_timeout 130s;
+        }
     }
 
     location / {

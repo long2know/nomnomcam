@@ -95,6 +95,11 @@ internal sealed class ProposalProof(IDataProtectionProvider protection, TimeProv
     internal static (DiaryDocumentInput Input, DiaryDocument Preview, EstimateRow[] Rows) Author(
         DiaryDocumentInput input, DiaryDocument basis, DiaryDocument persisted, IReadOnlyDictionary<int, EstimateFields> estimates)
     {
+        // Null means "retain" at PATCH. A chained preview may already have cleared even the last metadata field.
+        var metadata = input.Metadata?.WithoutStaleVenue(basis.Metadata);
+        if (metadata is null && basis.Metadata != persisted.Metadata)
+            metadata = basis.Metadata ?? new MealMetadata();
+        input = input with { Metadata = metadata };
         var edited = DiaryEditor.SaveProposal(input, basis);
         input = input with { Items = input.Items.Select((item, index) => item with { EstimateBasis = edited.Items[index].EstimateBasis }).ToArray() };
         var preview = edited;

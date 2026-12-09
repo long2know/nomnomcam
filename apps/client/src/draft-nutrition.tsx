@@ -53,7 +53,8 @@ export function draftRowReadout(row: DiaryItemV1): Readout {
   const known = nutrients.filter(({ key }) => row.nutrition[key] !== null);
   if (!known.length) return { heading: "Nutrition unknown · Not in subtotal", facts: [] };
   const ai = hasAiNutrition(row);
-  const source = ai ? known.some(({ key }) => row.origins[key].kind === "manual") ? "AI estimate + manual edits" : "AI estimate"
+  const aiLabel = row.nutritionEstimate?.source === "chat_model" ? "Chat estimate · not official nutrition" : "AI estimate";
+  const source = ai ? known.some(({ key }) => row.origins[key].kind === "manual") ? `${aiLabel} + manual edits` : aiLabel
     : row.food ? `${row.food.source.publisher} · Catalog nutrition` : "Manual nutrition";
   return { heading: source, facts: foodFacts(row.nutrition, ai ? "rough" : row.origins.portion.kind === "estimated" ? "reference" : "exact",
     ai ? row.nutritionEstimate : undefined), note: known.length < nutrients.length ? "Incomplete nutrition · Not in subtotal" : undefined };

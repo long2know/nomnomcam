@@ -22,12 +22,12 @@ function crc(b: Bytes, start: number, end: number) {
 
 // The PNG specification always provides a complete, static default image in IDAT,
 // even when that poster isn't one of the animation frames. No fdAT pixels belong to it.
-export function pngPoster(b: Bytes) {
+export function pngPoster(b: Bytes, inspectExif?: (exif: Bytes) => boolean) {
   check(tag(b, 0, 8) === "\x89PNG\r\n\x1a\n" && tag(b, 12) === "IHDR" && u32(b, 8) === 13);
   const w = u32(b, 16), h = u32(b, 20);
   dimensions(w, h);
   const parts: BlobPart[] = [b.subarray(0, 8)];
-  let frames = 0, controls = 0, sequence = 0, idat = false, endIdat = false, needFdat = false, frameData = false, rotation = 1;
+  let frames = 0, controls = 0, sequence = 0, idat = false, endIdat = false, needFdat = false, frameData = false, rotation = 1, strip = false;
   for (let p = 8, count = 0; p < b.length;) {
     const n = u32(b, p), type = tag(b, p + 4), d = p + 8, end = d + n + 4;
     check(++count <= 16384 && end <= b.length);
@@ -55,12 +55,17 @@ export function pngPoster(b: Bytes) {
         idat = true;
         if (controls && n) frameData = true;
       }
-      if (type === "eXIf") rotation = orientation(b.subarray(d, d + n));
+      if (type === "eXIf") {
+        const exif = b.subarray(d, d + n);
+        rotation = orientation(exif);
+        if (inspectExif?.(exif)) strip = true;
+      }
+      if (["tEXt", "zTXt", "iTXt"].includes(type)) strip = true;
       if (["IHDR", "PLTE", "tRNS", "sRGB", "gAMA", "cHRM", "iCCP", "IDAT", "IEND"].includes(type))
         parts.push(b.subarray(p, end));
       if (type === "IEND") {
         check(!n && idat && end === b.length && controls === frames && (!frames || frameData));
-        if (!frames) return undefined;
+        if (!frames) return strip ? { blob: new Blob(parts, { type: "image/png" }), rotation } : undefined;
         // A tolerant image decoder must not silently repair a corrupt poster or animation chunk.
         for (let q = 8; q < end;) {
           const next = q + 12 + u32(b, q);
@@ -94,9 +99,9 @@ function webpSize(b: Bytes, d: number, n: number, lossless: boolean) {
   return [le16(b, d + 6) & 0x3fff, le16(b, d + 8) & 0x3fff];
 }
 
-export function webpAnimation(b: Bytes) {
+export function webpImage(b: Bytes, inspectExif: (exif: Bytes) => boolean) {
   check(tag(b, 0) === "RIFF" && tag(b, 8) === "WEBP" && le32(b, 4) === b.length - 8);
-  let width = 0, height = 0, flags = 0, animated = false, still = false, rotation = 1, background: string | undefined;
+  let width = 0, height = 0, flags = 0, animated = false, still = false, rotation = 1, strip = false, background: string | undefined;
   const frames: Frame[] = [];
   for (const { type, n, d, p } of riff(b, 12, b.length)) {
     if (type === "VP8X") {
@@ -114,7 +119,12 @@ export function webpAnimation(b: Bytes) {
       check(flags & 2 && !animated && n === 6);
       animated = true;
       if (b[d + 3]) background = `rgba(${b[d + 2]},${b[d + 1]},${b[d]},${b[d + 3] / 255})`;
-    } else if (type === "EXIF") rotation = orientation(b.subarray(d, d + n));
+    } else if (type === "EXIF") {
+      const exif = b.subarray(d, d + n);
+      rotation = orientation(exif);
+      if (inspectExif(exif)) strip = true;
+    }
+    else if (type === "XMP ") strip = true;
     else if (type === "ANMF") {
       check(animated && n >= 24 && b[d + 15] < 4);
       check(frames.length < maxFrames, complex);
@@ -143,6 +153,17 @@ export function webpAnimation(b: Bytes) {
     }
   }
   check(animated ? frames.length > 0 : still);
+  if (!animated && strip) {
+    // Let our common rasterizer apply the EXIF transform once, independently of native WebP metadata support.
+    const header = b.slice(0, 12), parts = [header];
+    for (const { type, p, next } of riff(b, 12, b.length)) {
+      if (type === "VP8X") {
+        const ext = b.slice(p, next); ext[8] &= ~0x0c; parts.push(ext);
+      } else if (["ICCP", "ALPH", "VP8 ", "VP8L"].includes(type)) parts.push(b.subarray(p, next));
+    }
+    new DataView(header.buffer).setUint32(4, parts.reduce((n, part) => n + part.length, -8), true);
+    return { blob: new Blob(parts, { type: "image/webp" }), rotation };
+  }
   return animated ? { width, height, frames, orientation: rotation, background } : undefined;
 }
 

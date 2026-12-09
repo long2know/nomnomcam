@@ -19,7 +19,11 @@ link (`?diary=1`); the bare guest routes do not need a session check. A saved
 draft is not a logged meal. Confirming retries the same draft revision with the
 same idempotency key; corrections and deletions never overwrite a stale version.
 Today’s shortcuts open the photo panel or put the manual form first without
-starting a draft or asking for a photo. History groups entries by their stored
+starting a draft or asking for a photo. **Manual entry → Describe meal in chat**
+opens the same model/payer chooser and conversation without a photo or hand-entered
+rows. Send prepares an unlogged parent, Apply saves a signed preview, and
+Log meal remains separate. See [optional photo location and menus](../../docs/photo-edit-w5.md#optional-places-and-menus).
+History groups entries by their stored
 diary date and shows the time in the recorded entry zone. Repeated local times
 require a choice.
 
@@ -99,8 +103,14 @@ history, rice correction, discard and removal against the actual API. It also
 searches for a saved dish, follows a similar-dish link, and verifies that using
 it again doesn't change today's totals until it is explicitly logged.
 
-Run `npm run typegen` to regenerate the checked-in TypeScript API types after
-editing `../../contracts/openapi.v1.json`.
+Run `npm run typegen` to regenerate the checked-in TypeScript types from the
+[served v1 contract](../../contracts/openapi.v1.json). Only operations listed
+in `paths` are mounted. See [offline public venues](../../docs/public-venues.md)
+for the search, explicit place preview and attribution contracts.
+`meal-chat` uses the ordinary Chat selection and exact signed preview. Venue
+search and menu lookup are independent local reads: a public place is not a
+nutrition reference. A menu choice requires an explicit listing and
+`listed_serving` amount for the intended row, not a second copy of the food.
 
 ## Hosting contract
 

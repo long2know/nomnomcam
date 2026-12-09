@@ -13,10 +13,15 @@
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="../../contracts/openapi.v1.json" Link="contracts/openapi.v1.json"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../NomNomCam.Core/Diary/PublicVenues/venues.tsv;../NomNomCam.Core/Diary/PublicVenues/region.json;../NomNomCam.Core/Diary/PublicVenues/NOTICE.txt"
+             Link="PublicVenues/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="../../contracts/schemas/photo-proposal.v1.schema.json" LogicalName="photo-proposal.v1" />
     <EmbeddedResource Include="../../contracts/schemas/comparison-review.v1.schema.json" LogicalName="comparison-review.v1" />
     <EmbeddedResource Include="../../contracts/schemas/edit-proposal.v1.schema.json" LogicalName="edit-proposal.v1" />
     <EmbeddedResource Include="../../contracts/schemas/meal-dialogue.v1.schema.json" LogicalName="meal-dialogue.v1" />
+    <EmbeddedResource Include="../../contracts/schemas/meal-intake.v1.schema.json" LogicalName="meal-intake.v1" />
+    <EmbeddedResource Include="../../contracts/schemas/described-food-rows.v1.schema.json" LogicalName="described-food-rows.v1" />
+    <EmbeddedResource Include="../../contracts/schemas/context-portion.v1.schema.json" LogicalName="context-portion.v1" />
     <EmbeddedResource Include="../../contracts/schemas/menu-extraction.v1.schema.json" LogicalName="menu-extraction.v1" />
     <EmbeddedResource Include="../../contracts/schemas/food-aliases.v1.schema.json" LogicalName="food-aliases.v1" />
     <EmbeddedResource Include="../../contracts/schemas/recipe-extraction.v1.schema.json" LogicalName="recipe-extraction.v1" />

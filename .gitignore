@@ -35,6 +35,10 @@ nomnomcam.db
 nomnomcam.db-*
 identity.key
 
+# Public OSM import inputs (ship only the derived licensed regional directory)
+/.venue-build/
+*.osm.pbf
+
 # ASP.NET Scaffolding
 ScaffoldingReadMe.txt
 

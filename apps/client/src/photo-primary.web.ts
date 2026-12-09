@@ -7,7 +7,7 @@ const rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 const xmpHeader = "http://ns.adobe.com/xap/1.0/\0";
 
 // Find an actual JPEG EOI, skipping marker payloads, stuffed entropy bytes and restart markers.
-function jpeg(b: Bytes, start: number, end: number) {
+function jpeg(b: Bytes, start: number, end: number, inspectExif?: (exif: Bytes) => void) {
   check(u16(b, start) === 0xffd8);
   let scan = false, sawScan = false, width = 0, height = 0;
   const packets: Bytes[] = [];
@@ -28,6 +28,7 @@ function jpeg(b: Bytes, start: number, end: number) {
       height = u16(b, p + 3); width = u16(b, p + 5);
       dimensions(width, height);
     }
+    if (m === 0xe1 && length >= 8 && tag(b, p + 2, 6) === "Exif\0\0") inspectExif?.(b.subarray(p + 2, p + length));
     if (m === 0xe1 && length >= xmpHeader.length + 2 && tag(b, p + 2, xmpHeader.length) === xmpHeader) {
       check(packets.length < 4);
       packets.push(b.subarray(p + 2 + xmpHeader.length, p + length));
@@ -134,8 +135,9 @@ function pixelRecords(b: Bytes, start: number, end: number) {
   return awb > af + 7 && recordEnd(awb + 8) === end;
 }
 
-export function jpegPrimary(b: Bytes) {
-  const primary = jpeg(b, 0, b.length);
+export function jpegPrimary(b: Bytes, inspectExif?: (exif: Bytes) => void, stripXmp?: () => void) {
+  const primary = jpeg(b, 0, b.length, inspectExif);
+  if (primary.packets.length) stripXmp?.();
   if (primary.end === b.length) return primary.end; // ordinary JPEG (even if it has stale XMP)
   const hint = "This JPEG has an unrecognized attachment. Export the key photo as an ordinary JPEG.";
   check(primary.packets.length === 1, hint);

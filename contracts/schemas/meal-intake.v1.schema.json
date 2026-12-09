@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "DescribedMealV1",
+  "oneOf": [
+    {
+      "type": "object", "additionalProperties": false, "required": ["kind", "foods"],
+      "properties": {
+        "kind": { "const": "initialItems" },
+        "foods": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "$ref": "#/$defs/food" } },
+        "context": { "$ref": "#/$defs/context" }
+      }
+    },
+    { "$ref": "#/$defs/clarification" }
+  ],
+  "$defs": {
+    "food": {
+      "type": "object", "additionalProperties": false, "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "amountText": { "type": ["string", "null"], "minLength": 1, "maxLength": 50 },
+        "included": { "type": ["boolean", "null"] },
+        "assumption": { "enum": ["single item", "side portion", "small condiment portion", "bowl", "glass", "slice", "typical portion", null] },
+        "bounds": {
+          "type": ["object", "null"], "additionalProperties": false, "required": ["low", "high"],
+          "properties": { "low": { "$ref": "#/$defs/vector" }, "high": { "$ref": "#/$defs/vector" } }
+        }
+      }
+    },
+    "vector": {
+      "type": "array", "minItems": 4, "maxItems": 4,
+      "items": { "type": "number", "minimum": 0, "maximum": 10000 }
+    },
+    "context": {
+      "type": "object", "additionalProperties": false, "minProperties": 1,
+      "properties": {
+        "dishName": { "type": ["string", "null"], "minLength": 1, "maxLength": 160 },
+        "restaurantName": { "type": ["string", "null"], "minLength": 1, "maxLength": 120 },
+        "locality": { "type": ["string", "null"], "minLength": 1, "maxLength": 120 }
+      }
+    },
+    "clarification": {
+      "type": "object", "additionalProperties": false, "required": ["kind", "reason"],
+      "properties": {
+        "kind": { "const": "clarify" },
+        "reason": { "enum": ["foods", "dish", "restaurant", "locality", "portion", "separateChanges"] }
+      }
+    }
+  }
+}

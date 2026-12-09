@@ -7,7 +7,8 @@ namespace NomNomCam.Api.Inference;
 internal sealed record DraftProposal<T>(string SchemaVersion, int BaseRevision, string Decision,
     T? Proposal, DiaryDocument? Preview, DiaryDocumentInput? Document, string? ProposalToken, InferenceQuestion? Question,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MealAnswer? Answer = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CopilotProvenance? Hosted = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CopilotProvenance? Hosted = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SignedPortionReview? SuggestedPortions = null)
     where T : class
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -26,9 +27,11 @@ internal sealed record DraftProposal<T>(string SchemaVersion, int BaseRevision, 
     }
 }
 internal sealed record PhotoNutritionIssue(string ItemId, string Status);
+internal sealed record SignedPortionReview(DiaryDocument Preview, DiaryDocumentInput Document, string ProposalToken);
+internal sealed record SuggestedPortion(Portion Portion, PhotoEstimateBasis Basis);
 internal sealed record MealAnswer(string Message, string? ItemId = null);
 internal sealed record ProposalPlan<T>(T? Proposal, DiaryDocumentInput? Document, Dictionary<int, EstimateFields> Estimates,
-    InferenceQuestion? Question, MealAnswer? Answer = null) where T : class
+    InferenceQuestion? Question, MealAnswer? Answer = null, Dictionary<int, SuggestedPortion>? Suggestions = null) where T : class
 {
     internal static ProposalPlan<T> Clarify(InferenceQuestion question) => new(null, null, [], question);
     internal static ProposalPlan<T> Inform(string message, string? itemId = null) => new(null, null, [], null, new(message, itemId));
@@ -82,7 +85,8 @@ internal static class ProposalPlanner
         return new(proposal, Document(before, items), estimates, null);
     }
 
-    internal static ProposalPlan<EditProposalV1> Edit(DiaryDocument before, EditScope scope, string message, EditProposalV1 proposal)
+    internal static ProposalPlan<EditProposalV1> Edit(DiaryDocument before, EditScope scope, string message, EditProposalV1 proposal,
+        bool linkOnResize = true)
     {
         if (proposal.Question is { } question)
         {
@@ -107,7 +111,7 @@ internal static class ProposalPlanner
                 break;
             case "setPortion":
                 var resized = items[index] with { Portion = scope.Portion! };
-                if (resized.Name is { } unlinked && resized.ManualPerUnit?.HasKnownValue() != true &&
+                if (linkOnResize && resized.Name is { } unlinked && resized.ManualPerUnit?.HasKnownValue() != true &&
                     MealReferenceCatalog.Match(unlinked, resized.Preparation).Preferred is { } reference &&
                     reference.Servings.Any(serving => serving.Unit == resized.Portion.Unit))
                 {
@@ -187,7 +191,7 @@ internal static class ProposalPlanner
             character is ' ' or '.' or ',' or '!' or '?' or '\'' or '’' or '"' or '-' or '_' or '–' or '—' or '/' or
                 '(' or ')' or ':' or ';' or '+' or '%' or '&');
 
-    private static bool Unidentified(string name)
+    internal static bool Unidentified(string name)
     {
         var words = name.Trim().ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
         return words is ["unidentified" or "unidentifiable" or "unknown" or "unspecified", ..] ||

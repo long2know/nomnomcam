@@ -1,5 +1,5 @@
-import { gifAnimation, pngPoster, webpAnimation, type Animation } from "./photo-animation.web";
-import { check, dimensions, heicHint, invalidPhoto, maxBytes, maxPixels, pixelHint, videoHint } from "./photo-bytes";
+import { gifAnimation, pngPoster, webpImage, type Animation } from "./photo-animation.web";
+import { check, dimensions, heicHint, invalidPhoto, maxBytes, maxPixels, photoGps, pixelHint, videoHint, type Bytes } from "./photo-bytes";
 import { checkHeic, jpegPrimary } from "./photo-primary.web";
 
 const types = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/apng": "png",
@@ -139,7 +139,7 @@ async function raster(blob: Blob, rotation: number, type: string, signal: AbortS
   });
 }
 
-export async function selectStill(file: File, signal: AbortSignal) {
+export async function selectStill(file: File, signal: AbortSignal, location?: (point: NonNullable<ReturnType<typeof photoGps>["point"]>) => void) {
   check(file.size > 0, "This file is empty. Choose another photo.");
   check(file.size <= maxBytes, "This photo is larger than 10 MiB. Choose a smaller copy.");
   check(!file.type.startsWith("video/") && !/\.(mov|mp4|m4v)$/i.test(file.name), videoHint);
@@ -149,20 +149,34 @@ export async function selectStill(file: File, signal: AbortSignal) {
   const b = new Uint8Array(await read(file, signal));
   signal.throwIfAborted();
   let blob: Blob = file;
+  let strip = false, seenGps = false;
+  let point: ReturnType<typeof photoGps>["point"];
+  const inspectExif = (exif: Bytes) => {
+    const info = photoGps(exif);
+    if (info.strip) {
+      strip = true;
+      point = seenGps ? undefined : info.point;
+      seenGps = true;
+    }
+    return strip;
+  };
   try {
     if (format === "jpg") {
-      const end = jpegPrimary(b);
-      if (end < b.length) blob = await raster(file.slice(0, end, "image/jpeg"), 1, "image/jpeg", signal);
+      const end = jpegPrimary(b, inspectExif, () => { strip = true; });
+      if (strip || end < b.length) blob = await raster(file.slice(0, end, "image/jpeg"), 1, "image/jpeg", signal);
     } else if (format === "png") {
-      const poster = pngPoster(b);
+      const poster = pngPoster(b, inspectExif);
       if (poster) blob = await raster(poster.blob, poster.rotation, "image/png", signal);
     } else if (format === "heic") {
       checkHeic(b);
       blob = await raster(file.slice(0, file.size, file.type || "image/heic"), 1, "image/png", signal);
     } else {
-      const animation = format === "gif" ? gifAnimation(b) : webpAnimation(b);
-      if (animation) blob = await freeze(animation, signal);
+      const image = format === "gif" ? gifAnimation(b) : webpImage(b, inspectExif);
+      if (image?.frames) blob = await freeze(image, signal);
+      else if (image?.blob) blob = await raster(image.blob, image.rotation, "image/png", signal);
     }
+    signal.throwIfAborted();
+    if (point) location?.(point);
   } catch (error) {
     signal.throwIfAborted();
     if (format === "heic" && !(error instanceof Error && [videoHint, pixelHint].includes(error.message)))

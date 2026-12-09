@@ -8,6 +8,7 @@ using NomNomCam.Api.Identity;
 using NomNomCam.Api.Inference;
 using NomNomCam.Api.Storage;
 using NomNomCam.Core;
+using NomNomCam.Core.Diary;
 
 if (args is ["--photo-encoder-probe"])
     return await PhotoEncoderProbe.RunAsync();
@@ -44,6 +45,7 @@ builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogL
 builder.Services.AddIdentityFoundation();
 builder.Services.AddDiary(services => services.GetRequiredService<NomNomCamDatabase>().ConnectionString);
 builder.Services.AddLocalInference();
+builder.Services.AddSingleton(new Lazy<PublicVenueCatalog>(PublicVenueCatalog.Installed));
 builder.Services.AddFoodResearch();
 await using var app = builder.Build();
 var web = WebBundle.Load(
@@ -145,7 +147,7 @@ app.MapGet("/health/ready", async (IdentityDbContext db, CancellationToken cance
 app.MapGet("/api/v1/sample", () => Results.Json(fixture));
 app.MapGet("/api/v1/openapi.json", () => Results.Bytes(openApi, "application/json"));
 app.MapIdentity();
-app.MapDiaryEndpoints().MapLocalInference();
+app.MapDiaryEndpoints().MapPublicVenues().MapLocalInference();
 app.MapFoodResearch();
 
 foreach (var route in new[] { "/", "/history", "/add-meal", "/sample", "/account" })

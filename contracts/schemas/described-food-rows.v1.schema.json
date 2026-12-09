@@ -1,0 +1,12 @@
+{
+  "title": "DescribedFoodRowsV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["foods", "dish", "restaurant", "locality"],
+  "properties": {
+    "foods": { "type": "array", "items": { "type": "string" } },
+    "dish": { "type": "string" },
+    "restaurant": { "type": "string" },
+    "locality": { "type": "string" }
+  }
+}

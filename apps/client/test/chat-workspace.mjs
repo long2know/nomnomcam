@@ -100,7 +100,7 @@ export async function verifyChatWorkspace(t, cookies) {
   const canvas = main.getByTestId("draft-tools"), you = log.getByTestId("meal-chat-you");
   const correction = "I only ate 120 g of the rice.";
   await composer.fill(correction);
-  const chatReply = () => apiResponse(page, app, prefix, `${path}/chat`, "POST", 200);
+  const chatReply = (scoped = false) => apiResponse(page, app, prefix, `${path}/${scoped ? "chat" : "meal-chat"}`, "POST", 200);
   const [reply] = await Promise.all([chatReply(), composer.press("Enter")]);
   const signed = await reply.json();
   assert.ok(signed.proposalToken && signed.preview.items[0].portion.quantity === 120);
@@ -300,7 +300,7 @@ export async function verifyChatWorkspace(t, cookies) {
   await button("Float chat").press("Enter");
   await composer.press("Enter");
   assert.equal(requests.length, before, "the remembered payer/model and canceled offer do not grant the next request");
-  const [next] = await Promise.all([chatReply(), dialog.getByRole("button", { name: "Send once to GitHub" }).press("Enter")]);
+  const [next] = await Promise.all([chatReply(true), dialog.getByRole("button", { name: "Send once to GitHub" }).press("Enter")]);
   assert.deepEqual(next.request().postDataJSON().sourceProposal, { proposalToken: signed.proposalToken, document: signed.document });
   assert.equal((await next.json()).preview.items[0].portion.quantity, 100);
   stage = "copy-provenance";
@@ -312,7 +312,7 @@ export async function verifyChatWorkspace(t, cookies) {
   const plain = await clipboard();
   assert.ok(plain.includes("100 g") && plain.endsWith(provenance) && !plain.includes(signed.proposalToken),
     "Copy preserves the reply’s actual provider/payer/model/effort after the current picker changes");
-  assert.deepEqual(requests.filter((r) => r.method() !== "GET").map((r) => r.url()), [`${api}${path}/chat`, `${api}${path}/chat`]);
+  assert.deepEqual(requests.filter((r) => r.method() !== "GET").map((r) => r.url()), [`${api}${path}/meal-chat`, `${api}${path}/chat`]);
   assert.deepEqual(await (await context.request.get(`${api}${path}`)).json(), draft);
   assert.deepEqual(errors, []);
 }

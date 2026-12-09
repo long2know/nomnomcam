@@ -7,6 +7,7 @@ namespace NomNomCam.Api.Inference;
 
 internal sealed record InferenceLimits(TimeSpan Photo, TimeSpan Chat, TimeSpan Upload, TimeSpan Probe, TimeSpan Queue)
 {
+    internal TimeSpan InitialMeal { get; init; } = TimeSpan.FromSeconds(120);
     internal static readonly InferenceLimits Default = new(TimeSpan.FromSeconds(120), TimeSpan.FromSeconds(45),
         TimeSpan.FromSeconds(20), TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(2));
 }

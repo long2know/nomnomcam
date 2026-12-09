@@ -432,6 +432,34 @@
         }
       }
     },
+    "/api/v1/venues/search": {
+      "post": {
+        "operationId": "searchPublicVenues",
+        "summary": "Search the installed public OSM restaurant extract",
+        "description": "Authenticated read-only local search. No query parameters, provider calls, live device location or reverse geocoding. The original-photo point is ephemeral request-body input only, never persisted, logged, sent to models, echoed, retained in photos or included in telemetry. File selection sends nothing. A point finds places within 5 km, nearest first, with stable place ID breaking ties. A typed area matches indexed locality/city or ZIP, never a geocoded point; sort by normalized label then place ID. The optional name narrows either search. No inferred visits or nutrition. To look up published menu listings separately use POST /api/v1/restaurants/lookup with restaurant and dish, then explicitly choose a listing and its consumed listed_serving amount.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/SameOrigin" }, { "$ref": "#/components/parameters/CsrfToken" }],
+        "requestBody": { "required": true, "content": { "application/json": {
+          "schema": { "$ref": "#/components/schemas/VenueSearchInputV1" },
+          "example": { "area": "Renton WA", "name": "Sample Bistro" }
+        } } },
+        "responses": {
+          "200": {
+            "description": "At most 12 advisory public places or an explicit coverage/no-match state. No confirmation or draft mutation.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }, "X-Request-ID": { "$ref": "#/components/headers/RequestId" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VenueSearchV1" } } }
+          },
+          "400": { "$ref": "#/components/responses/ApiProblem" },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "403": { "$ref": "#/components/responses/ApiProblem" },
+          "408": { "$ref": "#/components/responses/ApiProblem" },
+          "413": { "$ref": "#/components/responses/ApiProblem" },
+          "415": { "$ref": "#/components/responses/ApiProblem" },
+          "503": { "$ref": "#/components/responses/ApiProblem", "description": "Catalog unavailable; not a no-match result." },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
     "/api/v1/drafts": {
       "post": {
         "operationId": "createDiaryDraft",
@@ -968,6 +996,41 @@
         }
       }
     },
+    "/api/v1/drafts/{draftId}/venue": {
+      "post": {
+        "operationId": "proposeDraftVenue",
+        "summary": "Preview an explicit public venue selection or clear it",
+        "description": "Local, no model, query or write. Rehydrate the current unexpired signed source for this account, draft and revision, or read the owned draft. Resolve a non-null placeId against the installed catalog; never accept client-supplied display fields or coordinates. A stated locality must match a tagged city/ZIP for that venue. Change only metadata.venue, preserving typed context, date/time, row IDs, portions and source estimates. Recheck revision and source expiry before issuing the preview. Send its exact document/token as sourceProposal for a follow-up or PATCH at expectedRevision only on Apply. Never log the meal.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/DraftId" },
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": {
+          "schema": { "$ref": "#/components/schemas/DraftVenueInputV1" },
+          "example": { "baseRevision": 3, "placeId": null }
+        } } },
+        "responses": {
+          "200": {
+            "description": "Signed, uncommitted preview of the explicit selection, ready for continuation or exact PATCH.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }, "X-Request-ID": { "$ref": "#/components/headers/RequestId" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DraftVenuePreviewV1" } } }
+          },
+          "400": { "$ref": "#/components/responses/ApiProblem" },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "403": { "$ref": "#/components/responses/ApiProblem" },
+          "404": { "$ref": "#/components/responses/DiaryNotFound" },
+          "408": { "$ref": "#/components/responses/ApiProblem" },
+          "409": { "$ref": "#/components/responses/DiaryConflict" },
+          "413": { "$ref": "#/components/responses/ApiProblem" },
+          "415": { "$ref": "#/components/responses/ApiProblem" },
+          "422": { "$ref": "#/components/responses/ApiProblem", "description": "Unresolvable placeId (unknown_venue), conflict with stated locality (venue_area_conflict), or invalid, expired or wrong-basis proof (invalid_proposal_token)." },
+          "503": { "$ref": "#/components/responses/ApiProblem" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
     "/api/v1/drafts/{draftId}/nutrition-review": {
       "post": {
         "operationId": "reviewDraftNutrition",
@@ -1416,6 +1479,51 @@
           "default": { "$ref": "#/components/responses/ApiProblem" }
         }
       }
+    },
+    "/api/v1/drafts/{draftId}/meal-chat": {
+      "post": {
+        "operationId": "proposeMealChat",
+        "summary": "Describe an empty meal or talk about the current working meal",
+        "description": "Text only, no query. Opening chat or declining consent does not write. On explicit Send the editor may create an empty unlogged parent, preserving the user's date/time; never implicitly save dirty hand edits. Use the same per-operation Chat selection as /chat: Ollama by default; hosted requires fresh explicit consent for the exact model and payer source, with the source header explicit and hosted provenance only when generation contributed. No photo, capture point, venue pins/IDs, addresses or transcript from the basis in model input. The verified source document (or owned draft) is the authoritative basis, not model input to forward wholesale. Limit structured meal-intake model output to 8 KiB before server validation. In conversation mode a stated dish/restaurant/locality correction may also review the portion of one unambiguously identified row. If its amount cannot be resolved, sign only the context change and ask about that row. Other mixed edits must be split; legacy /chat and its single-row safeguards remain available. Never append foods in bulk outside initial mode, infer a branch, or replace a row as a side effect of a context correction. Only PATCH of the exact reviewed document/token at baseRevision saves the draft. Never confirms a meal.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          { "$ref": "#/components/parameters/DraftId" },
+          { "$ref": "#/components/parameters/SameOrigin" },
+          { "$ref": "#/components/parameters/CsrfToken" },
+          { "$ref": "#/components/parameters/InferenceProvider" },
+          { "$ref": "#/components/parameters/InferenceModel" },
+          { "$ref": "#/components/parameters/InferenceReasoningEffort" },
+          { "$ref": "#/components/parameters/CopilotSource" }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": {
+          "schema": { "$ref": "#/components/schemas/MealChatInputV1" },
+          "examples": {
+            "empty": { "value": { "mode": "initial", "baseRevision": 1, "message": "I had the Lantern Burger, pepper fries and herb dip from Sample Bistro in Kent WA." } },
+            "saved": { "value": { "mode": "conversation", "baseRevision": 3, "message": "This was the house curry at Sample Bistro in Renton, not Kent." } }
+          }
+        } } },
+        "responses": {
+          "200": {
+            "description": "Initial foods or stated meal context with at most one grounded portion review (meal-intake.v1), clarification, or the existing single-row/chat reply. Check schemaVersion. Only server-issued unexpired (15 minute) payloads can be applied or chained.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }, "X-Request-ID": { "$ref": "#/components/headers/RequestId" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/MealChatReplyV1" } } }
+          },
+          "400": { "$ref": "#/components/responses/ApiProblem" },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "403": { "$ref": "#/components/responses/ApiProblem" },
+          "404": { "$ref": "#/components/responses/DiaryNotFound" },
+          "408": { "$ref": "#/components/responses/ApiProblem" },
+          "409": { "$ref": "#/components/responses/InferenceDraftConflict" },
+          "413": { "$ref": "#/components/responses/ApiProblem" },
+          "415": { "$ref": "#/components/responses/ApiProblem" },
+          "422": { "$ref": "#/components/responses/InferenceChatInvalid", "description": "Invalid/expired proof, invalid model selection, or initial mode on a nonempty saved or working basis (initial_requires_empty)." },
+          "429": { "$ref": "#/components/responses/InferenceRetry" },
+          "502": { "$ref": "#/components/responses/ApiProblem" },
+          "503": { "$ref": "#/components/responses/InferenceRetry" },
+          "504": { "$ref": "#/components/responses/ApiProblem" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
     }
   },
   "components": {
@@ -1730,7 +1838,7 @@
       },
       "DraftSignedSourceV1": {
         "type": "object", "additionalProperties": false, "required": ["document", "proposalToken"],
-        "description": "Exact document and token from an unexpired photo, edit or nutrition proposal for this account, draft and revision. Omit to use the saved draft.",
+        "description": "Exact document and token from an unexpired server proposal for this account, draft and revision. Omit to use the saved draft; never substitute an unsigned working document or the read-only original photo.",
         "properties": {
           "document": { "$ref": "#/components/schemas/DiaryDocumentInputV1" },
           "proposalToken": { "type": "string", "minLength": 1, "maxLength": 8192 }
@@ -1801,6 +1909,144 @@
           "context": { "oneOf": [{ "$ref": "#/components/schemas/DraftChatContextV1" }, { "type": "null" }] },
           "sourceProposal": { "$ref": "#/components/schemas/DraftSignedSourceV1" }
         }
+      },
+      "MealChatInputV1": {
+        "type": "object", "additionalProperties": false, "required": ["mode", "baseRevision", "message"],
+        "description": "8 KiB without a source proposal; 256 KiB with one. Only the current message, not the transcript. Both modes use the selected Chat model. Mode is an editor choice, not a keyword in the message.",
+        "properties": {
+          "mode": {
+            "enum": ["initial", "conversation"],
+            "description": "initial is explicit permission to propose 1–8 named foods only when both the saved and working documents have zero rows. conversation interprets ordinary follow-ups (including dish/restaurant/locality corrections); it cannot initialize a batch of foods."
+          },
+          "baseRevision": { "type": "integer", "minimum": 1 },
+          "message": { "type": "string", "minLength": 1, "maxLength": 600 },
+          "sourceProposal": { "$ref": "#/components/schemas/DraftSignedSourceV1" }
+        }
+      },
+      "StatedMealContextV1": {
+        "type": "object", "additionalProperties": false, "minProperties": 1,
+        "description": "Changes supported by the user's words only. Omitted fields are unchanged; null explicitly clears a field. Names and typed locality are distinct; neither is an identified branch or published menu item.",
+        "properties": {
+          "dishName": { "type": ["string", "null"], "minLength": 1, "maxLength": 160 },
+          "restaurantName": { "type": ["string", "null"], "minLength": 1, "maxLength": 120 },
+          "locality": { "type": ["string", "null"], "minLength": 1, "maxLength": 120 }
+        }
+      },
+      "DescribedFoodV1": {
+        "type": "object", "additionalProperties": false, "required": ["name"],
+        "description": "One food actually named, not an inferred recipe component. Without a stated portion the unlinked preview row uses {quantity:1,unit:'unspecified'} solely as an editor placeholder; display 'amount unknown', not one serving. No inferred listed serving, manual nutrients or catalog link.",
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+          "statedPortion": { "$ref": "#/components/schemas/DiaryPortionV1" },
+          "included": { "type": "boolean", "default": true, "description": "False only for a named food the user explicitly did not eat." },
+          "roughEstimate": {
+            "type": "object", "additionalProperties": false, "required": ["source", "low", "high"],
+            "description": "Checked Chat-model range for a stated portion or an explicitly hypothetical comparison. Low <= high per field; energy <= 10000 kcal and each macro <= 1000 g. Never published or manual nutrition. A signed primary preview may project a stated amount; hypothetical ranges stay advisory by default. Only a separate server-signed suggestedPortions alternative may apply the named hypothetical portions.",
+            "properties": {
+              "source": { "const": "chat_model" },
+              "portionAssumption": { "type": "string", "minLength": 1, "maxLength": 120, "description": "Required only without a stated portion. Label the conditional comparison, e.g. 'if a small side'. It is not an amount eaten or a listed serving." },
+              "low": { "$ref": "#/components/schemas/ChatEstimateVectorV1" },
+              "high": { "$ref": "#/components/schemas/ChatEstimateVectorV1" }
+            }
+          }
+        },
+        "if": { "required": ["statedPortion"] },
+        "then": { "properties": { "roughEstimate": { "not": { "required": ["portionAssumption"] } } } },
+        "else": { "properties": { "roughEstimate": { "required": ["portionAssumption"] } } }
+      },
+      "ChatEstimateVectorV1": {
+        "$ref": "#/components/schemas/PhotoNutrientVectorV1",
+        "prefixItems": [{}, { "maximum": 1000 }, { "maximum": 1000 }, { "maximum": 1000 }]
+      },
+      "MealContextPortionReviewV1": {
+        "description": "One server-resolved row of the same owned draft or signed working preview. Never a batch or a general edit. A question remains advisory: continue from the signed context preview, not the original photo or an unsigned document.",
+        "oneOf": [
+          {
+            "type": "object", "additionalProperties": false, "required": ["status", "itemId", "portion"],
+            "properties": {
+              "status": { "const": "changed" },
+              "itemId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 },
+              "portion": { "$ref": "#/components/schemas/DiaryPortionV1", "description": "The absolute resulting portion supported by the user's words and verified basis. A fraction of an unknown amount is not a measurement.", "properties": { "unit": { "not": { "const": "unspecified" } } } }
+            }
+          },
+          {
+            "type": "object", "additionalProperties": false, "required": ["status", "itemId", "question"],
+            "properties": {
+              "status": { "const": "needsPortion" },
+              "itemId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 },
+              "question": { "$ref": "#/components/schemas/InferenceQuestionV1", "description": "Target this same itemId. No portion or row changes are signed.", "properties": {
+                "code": { "const": "need_portion" }, "itemId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }
+              } }
+            }
+          }
+        ]
+      },
+      "MealIntakeChangeV1": {
+        "examples": [
+          { "kind": "initialItems", "foods": [{ "name": "Lantern Burger" }, { "name": "pepper fries" }, { "name": "herb dip" }], "context": { "restaurantName": "Sample Bistro", "locality": "Kent WA" } },
+          { "kind": "mealContext", "context": { "dishName": "house curry", "restaurantName": "Sample Bistro", "locality": "Renton" } },
+          { "kind": "mealContext", "context": { "restaurantName": "Sample Bistro", "locality": "Renton" }, "portionReview": { "status": "changed", "itemId": "00000000-0000-4000-8000-000000000001", "portion": { "quantity": 0.5, "unit": "cup" } } }
+        ],
+        "oneOf": [
+          {
+            "type": "object", "additionalProperties": false, "required": ["kind", "foods"],
+            "properties": {
+              "kind": { "const": "initialItems" },
+              "foods": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "$ref": "#/components/schemas/DescribedFoodV1" } },
+              "context": { "$ref": "#/components/schemas/StatedMealContextV1" }
+            }
+          },
+          {
+            "type": "object", "additionalProperties": false, "required": ["kind", "context"],
+            "description": "Change only the stated metadata unless one grounded portion is explicitly changed. Preserve every other row, its amounts, pins and identity, the meal date/time and unrelated details. Clear a stale branch link on a stated restaurant/locality change. No model-supplied place IDs or addresses.",
+            "properties": {
+              "kind": { "const": "mealContext" },
+              "context": { "$ref": "#/components/schemas/StatedMealContextV1" },
+              "portionReview": { "$ref": "#/components/schemas/MealContextPortionReviewV1" }
+            }
+          }
+        ]
+      },
+      "MealChatReplyV1": {
+        "oneOf": [{ "$ref": "#/components/schemas/MealIntakeReplyV1" }, { "$ref": "#/components/schemas/EditDraftProposalV1" }]
+      },
+      "MealSuggestedPortionsV1": {
+        "type": "object", "additionalProperties": false, "required": ["preview", "document", "proposalToken"],
+        "description": "Alternative signed by the same server in the same initial response, for the same owner/draft/baseRevision and Chat generation. Compared to the primary preview it keeps row IDs/order, stated amounts, explicit catalog references, context and time. Only eligible included hypothetical rows gain named, estimated portions and checked Chat ranges; other unknowns stay unknown. Choosing either complete pair locally does not infer a visit, call a provider, save or log. Use exclusively the selected pair for the next turn or explicit Apply. Once refined or edited, do not switch back to a superseded initial pair.",
+        "properties": {
+          "preview": { "$ref": "#/components/schemas/DiaryDocumentV1" },
+          "document": { "$ref": "#/components/schemas/DiaryDocumentInputV1" },
+          "proposalToken": { "type": "string", "minLength": 1, "maxLength": 8192 }
+        }
+      },
+      "MealIntakeReplyV1": {
+        "type": "object", "additionalProperties": false,
+        "required": ["schemaVersion", "baseRevision", "decision", "proposal", "preview", "document", "proposalToken", "question"],
+        "description": "Reply envelope for new text intake/context. A proposal returns preview plus the exact document/token pair for continuation or explicit Apply. A clarification has only the question, no applicable payload; retain the prior source and ask again. No calories are required to review an unlogged draft.",
+        "properties": {
+          "schemaVersion": { "const": "meal-intake.v1" },
+          "hosted": { "$ref": "#/components/schemas/CopilotProvenanceV1" },
+          "suggestedPortions": { "$ref": "#/components/schemas/MealSuggestedPortionsV1" },
+          "baseRevision": { "type": "integer", "minimum": 1 },
+          "decision": { "enum": ["proposal", "clarification"] },
+          "proposal": { "oneOf": [{ "$ref": "#/components/schemas/MealIntakeChangeV1" }, { "type": "null" }] },
+          "preview": { "oneOf": [{ "$ref": "#/components/schemas/DiaryDocumentV1" }, { "type": "null" }] },
+          "document": { "oneOf": [{ "$ref": "#/components/schemas/DiaryDocumentInputV1" }, { "type": "null" }] },
+          "proposalToken": { "type": ["string", "null"], "minLength": 1, "maxLength": 8192 },
+          "question": { "oneOf": [{ "$ref": "#/components/schemas/InferenceQuestionV1" }, { "type": "null" }] }
+        },
+        "dependentSchemas": { "suggestedPortions": { "properties": {
+          "decision": { "const": "proposal" },
+          "proposal": { "type": "object", "required": ["foods"], "properties": {
+            "kind": { "const": "initialItems" },
+            "foods": { "contains": { "required": ["roughEstimate"], "not": { "required": ["statedPortion"] }, "properties": {
+              "included": { "const": true }, "roughEstimate": { "required": ["portionAssumption"] }
+            } } }
+          } }
+        } } },
+        "if": { "properties": { "decision": { "const": "proposal" } } },
+        "then": { "properties": { "proposal": { "type": "object" }, "preview": { "type": "object" }, "document": { "type": "object" }, "proposalToken": { "type": "string" }, "question": { "type": "null" } } },
+        "else": { "properties": { "proposal": { "type": "null" }, "preview": { "type": "null" }, "document": { "type": "null" }, "proposalToken": { "type": "null" }, "question": { "type": "object" } } }
       },
       "DraftChatContextV1": {
         "type": "object", "additionalProperties": false,
@@ -2283,6 +2529,84 @@
           "hasMore": { "type": "boolean", "description": "More candidates match; narrow the dish name or size." }
         }
       },
+      "VenuePointV1": {
+        "type": "object", "additionalProperties": false, "required": ["latitude", "longitude"],
+        "properties": {
+          "latitude": { "type": "number", "minimum": -90, "maximum": 90 },
+          "longitude": { "type": "number", "minimum": -180, "maximum": 180 }
+        }
+      },
+      "PublicPlaceIdV1": {
+        "type": "string", "maxLength": 31, "pattern": "^osm:(node|way|relation):[1-9][0-9]{0,17}$",
+        "description": "OSM element type and positive decimal ID, never a food ID, address or coordinate."
+      },
+      "PublicVenueRefV1": {
+        "type": "object", "additionalProperties": false, "required": ["placeId", "label", "locality"],
+        "description": "Only this catalog-resolved public display snapshot can be retained after explicit selection and Apply. Attribute OSM when displayed. No capture/search point, distance, address, pin or search history.",
+        "properties": {
+          "placeId": { "$ref": "#/components/schemas/PublicPlaceIdV1" },
+          "label": { "type": "string", "minLength": 1, "maxLength": 160 },
+          "locality": { "type": "string", "minLength": 1, "maxLength": 120 }
+        }
+      },
+      "VenueSearchInputV1": {
+        "description": "4 KiB JSON. Exactly one of an explicitly chosen original-photo point or typed city/locality/ZIP; name is an optional additional public name filter. Never a URL query, current device position or implicit upload.",
+        "oneOf": [
+          {
+            "type": "object", "additionalProperties": false, "required": ["point"],
+            "properties": { "point": { "$ref": "#/components/schemas/VenuePointV1" }, "name": { "type": "string", "minLength": 1, "maxLength": 120 } }
+          },
+          {
+            "type": "object", "additionalProperties": false, "required": ["area"],
+            "properties": { "area": { "type": "string", "minLength": 1, "maxLength": 120 }, "name": { "type": "string", "minLength": 1, "maxLength": 120 } }
+          }
+        ]
+      },
+      "VenueHitV1": {
+        "type": "object", "additionalProperties": false, "required": ["venue"],
+        "properties": {
+          "venue": { "$ref": "#/components/schemas/PublicVenueRefV1" },
+          "publicAddress": { "type": "string", "minLength": 1, "maxLength": 240, "description": "From the public restaurant record only, when available." },
+          "publicPoint": { "$ref": "#/components/schemas/VenuePointV1", "description": "Public venue pin only. An opt-in local diagram can fit these pins without a tile request or capture marker." },
+          "publicPointSource": { "enum": ["osm_node", "osm_way_bounds_center"], "description": "Source of the public pin: a mapped POI node or the approximate center of a mapped restaurant outline, not the capture position or a verified entrance." },
+          "approximateDistanceMeters": { "type": "integer", "minimum": 100, "maximum": 5000, "multipleOf": 100, "description": "Point search only; rounded up to 100 m, minimum 100 m. Omitted for text areas." }
+        }
+      },
+      "VenueSearchV1": {
+        "type": "object", "additionalProperties": false, "required": ["status", "coverage", "source", "attribution", "attributionUrl", "venues", "hasMore"],
+        "description": "Partial offline coverage, not a list of visited places. Unknown typed areas or points outside the installed region are outside_coverage. no_match means the searched area is covered but no indexed restaurant matched. Neither proves absence in the real world.",
+        "properties": {
+          "status": { "enum": ["matches", "no_match", "outside_coverage"] },
+          "coverage": { "type": "string", "minLength": 1, "maxLength": 160, "description": "Installed dataset/region label, never a location derived from the query point." },
+          "source": { "const": "OpenStreetMap" },
+          "attribution": { "const": "© OpenStreetMap contributors" },
+          "attributionUrl": { "const": "https://www.openstreetmap.org/copyright" },
+          "venues": { "type": "array", "maxItems": 12, "items": { "$ref": "#/components/schemas/VenueHitV1" } },
+          "hasMore": { "type": "boolean", "description": "More than twelve hits; narrow the name or area." }
+        },
+        "if": { "properties": { "status": { "const": "matches" } } },
+        "then": { "properties": { "venues": { "minItems": 1 } } },
+        "else": { "properties": { "venues": { "maxItems": 0 }, "hasMore": { "const": false } } }
+      },
+      "DraftVenueInputV1": {
+        "type": "object", "additionalProperties": false, "required": ["baseRevision", "placeId"],
+        "description": "8 KiB without a sourceProposal or 256 KiB with one. Select by ID only; null explicitly clears the link. No display overrides or coordinates.",
+        "properties": {
+          "baseRevision": { "type": "integer", "minimum": 1 },
+          "sourceProposal": { "$ref": "#/components/schemas/DraftSignedSourceV1" },
+          "placeId": { "oneOf": [{ "$ref": "#/components/schemas/PublicPlaceIdV1" }, { "type": "null" }] }
+        }
+      },
+      "DraftVenuePreviewV1": {
+        "type": "object", "additionalProperties": false, "required": ["baseRevision", "preview", "document", "proposalToken"],
+        "description": "Exact signed continuation/Apply pair, even for an already-selected or already-cleared link. Changes only metadata.venue, never the stated name/locality, rows or diary time.",
+        "properties": {
+          "baseRevision": { "type": "integer", "minimum": 1 },
+          "preview": { "$ref": "#/components/schemas/DiaryDocumentV1" },
+          "document": { "$ref": "#/components/schemas/DiaryDocumentInputV1" },
+          "proposalToken": { "type": "string", "minLength": 1, "maxLength": 8192 }
+        }
+      },
       "MenuPhotoLookupV1": {
         "type": "object",
         "additionalProperties": false,
@@ -2462,8 +2786,9 @@
       },
       "PhotoEstimateBasisV1": {
         "type": "object", "additionalProperties": false, "required": ["quantityMilli", "unit", "low", "high"],
-        "description": "Server-authored bounds at the original portion. Only an authenticated proposal can introduce these values; ordinary writes use only the saved same-row basis.",
+        "description": "Server-authored bounds at the original portion. Only an authenticated proposal can introduce these values; ordinary writes use only the saved same-row basis. An absent source is the original photo estimate format.",
         "properties": {
+          "source": { "const": "chat_model", "description": "Text Chat estimate, not a catalog value or a camera observation." },
           "quantityMilli": { "type": "integer", "minimum": 1, "maximum": 10000000 },
           "unit": { "type": "string" },
           "low": { "$ref": "#/components/schemas/Nutrition" },
@@ -2473,7 +2798,10 @@
       "DiaryNutritionRangeV1": {
         "type": "object", "additionalProperties": false, "required": ["low", "high"],
         "description": "Rough bounds projected to the displayed portion. An entered nutrient overrides both its bounds.",
-        "properties": { "low": { "$ref": "#/components/schemas/Nutrition" }, "high": { "$ref": "#/components/schemas/Nutrition" } }
+        "properties": {
+          "low": { "$ref": "#/components/schemas/Nutrition" }, "high": { "$ref": "#/components/schemas/Nutrition" },
+          "source": { "const": "chat_model", "description": "Projected from a signed Chat estimate; absent for a photo estimate." }
+        }
       },
       "DiaryNutritionCoverageV1": {
         "type": "object", "additionalProperties": false, "required": ["subtotal", "low", "high", "coveredCount", "missingNames"],
@@ -2525,7 +2853,12 @@
         "properties": {
           "dishName": { "type": ["string", "null"], "maxLength": 160 },
           "restaurantName": { "type": ["string", "null"], "maxLength": 120 },
-          "description": { "type": ["string", "null"], "maxLength": 240 }
+          "description": { "type": ["string", "null"], "maxLength": 240 },
+          "locality": { "type": ["string", "null"], "maxLength": 120, "description": "User-stated area, separate from the restaurant name and any chosen venue; never reverse-geocoded photo location." },
+          "venue": {
+            "oneOf": [{ "$ref": "#/components/schemas/PublicVenueRefV1" }, { "type": "null" }],
+            "description": "Only a server proposal from explicit local catalog selection can introduce a link. Manual saves may retain the exact prior reference or clear it; changing the stated name or locality drops an echoed old link. Repeating a meal does not copy this link or the old locality to a new occasion."
+          }
         }
       },
       "DiaryDocumentInputV1": {

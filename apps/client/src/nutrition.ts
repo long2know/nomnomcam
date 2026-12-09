@@ -31,6 +31,7 @@ export function hasAiNutrition(row: DiaryItemV1) {
 }
 
 export function formatPortion(quantity: number, unit: string) {
+  if (unit === "unspecified") return "amount unknown";
   return `${number.format(quantity)} ${portionUnitLabel(unit, quantity)}`;
 }
 

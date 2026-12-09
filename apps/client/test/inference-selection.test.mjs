@@ -13,6 +13,7 @@ test("Auto bounds distinct search terms and does not change an explicitly stated
 test("selection is explicit and cannot decorate private reads, writes or lookalike paths", () => {
   const hosted = { provider: "github-copilot", source: "personal", model: "fixture-vision", reasoningEffort: "high" };
   assert.equal(inferenceHeaders("/api/v1/drafts/d-1/analyze", "POST", localModel), undefined);
+  assert.deepEqual(inferenceHeaders("/api/v1/drafts/d-1/meal-chat", "POST", hosted), inferenceHeaders("/api/v1/drafts/d-1/chat", "POST", hosted));
   assert.deepEqual(inferenceHeaders("/api/v1/inference/recipe-text", "POST", hosted), {
     "X-NomNomCam-Inference-Provider": "github-copilot", "X-NomNomCam-Inference-Model": "fixture-vision",
     "X-NomNomCam-Reasoning-Effort": "high", "X-NomNomCam-Copilot-Source": "personal",
@@ -21,7 +22,7 @@ test("selection is explicit and cannot decorate private reads, writes or lookali
   for (const [path, method] of [
     ["/api/v1/inference/availability", "POST"], ["/api/v1/inference/menu-photo", "GET"],
     ["/api/v1/drafts/d-1/confirm", "POST"], ["/api/v1/drafts/d-1", "PATCH"], ["/api/v1/foods/barcode", "GET"],
-    ["/api/v1/drafts/d-1/nutrition-review", "POST"],
+    ["/api/v1/drafts/d-1/nutrition-review", "POST"], ["/api/v1/drafts/d-1/venue", "POST"], ["/api/v1/venues/search", "POST"],
     ["/api/v1/meals/photo-matches", "POST"], ["/api/v1/meals/search", "GET"], ["/api/v1/recipes/review", "POST"],
     ["/api/v1/foods/references", "GET"], ["/api/v1/inference/food-aliases", "GET"],
     ["/api/v1/drafts/../chat", "POST"], ["/api/v1/drafts/%2e%2e/chat", "POST"], ["/api/v1/account/copilot/models", "GET"],

@@ -1,12 +1,12 @@
 import { Link, usePathname, type Href } from "expo-router";
 import Head from "expo-router/head";
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode, type Ref } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { createThemedStyles, useAppearance } from "./appearance";
 import { buildRevision, buildStamp } from "./build-stamp";
 import { radius, space, webFocus } from "./tokens";
 
-type ActionProps = { children: string; label?: string; expanded?: boolean; variant?: "primary" | "secondary" | "nav" | "tab" | "entry" | "danger" } & (
+type ActionProps = { children: string; label?: string; expanded?: boolean; ref?: Ref<ComponentRef<typeof Pressable>>; variant?: "primary" | "secondary" | "nav" | "tab" | "entry" | "danger" } & (
   | { href: Href; current?: boolean; onPress?: never; disabled?: never; selected?: never }
   | ({ selected?: boolean; href?: never; current?: never } & (
     | { onPress: () => void; disabled?: boolean }
@@ -14,7 +14,7 @@ type ActionProps = { children: string; label?: string; expanded?: boolean; varia
   ))
 );
 
-export function Action({ children, label, href, onPress, variant = "primary", current, disabled, selected, expanded }: ActionProps) {
+export function Action({ children, label, href, onPress, variant = "primary", current, disabled, selected, expanded, ref }: ActionProps) {
   const styles = useStyles();
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -36,6 +36,7 @@ export function Action({ children, label, href, onPress, variant = "primary", cu
   ]);
   const pressable = (
     <Pressable
+      ref={ref}
       accessibilityRole={href ? "link" : "button"}
       accessibilityLabel={label}
       aria-current={current ? "page" : undefined}
