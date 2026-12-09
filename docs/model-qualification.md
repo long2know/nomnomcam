@@ -503,3 +503,35 @@ the grammar; this is not a benchmark of accuracy, speed, or timeouts.
 NOMNOMCAM_TEST_LOOPBACK_DIALOGUE=1 dotnet test tests/NomNomCam.Api.Tests \
   --no-restore --filter FullyQualifiedName~MealChatCompactRowsQualifyOneVariedFictionalInitialOnLoopback
 ```
+
+### One place and one portion
+
+The earlier 17.573 s context-only proposal is not evidence for a combined
+place-and-portion correction. On `2158eedf5a22e743299ff6cb5b788c5bf91213da`
+the first additional fictional control asked to move the meal to Renton and
+halve the 160 g fries. Tags/show took 51/21 ms; no final envelope arrived
+from `/api/chat` in 44,776 ms. The route returned `504 ai_timeout`; no
+retry, fallback or mutation. That control **did not pass**.
+
+On `6c73db1526201483e59fbc35fed6fdba02f340ee`, a separable positive
+portion clause naming one row can use a 272-byte output grammar and
+120-token prediction cap. Stored metadata, coordinates and row IDs are not
+sent. This is still one selected-model generation, not a local inference
+substitute; arbitrary conversations and the 45s conversation deadline are
+unchanged. The next predeclared control instead says the place was Auburn
+and half the known 120 g onion rings was eaten.
+
+**Live limitation:** tags/show took 48/23 ms. The compact `/api/chat` call
+returned no final envelope in 44,750 ms; inference timed out at 44,907 ms,
+and Kestrel returned `504 ai_timeout`. No token counts are available, and
+there was no retry or fallback. Known-row, genuinely unknown-row, source
+preservation, and signed assumption-adoption cases pass with the bounded
+provider/SDK fixtures. They do not prove this live compound turn completed.
+To distinguish waiting for a shared worker from model execution, reserve a
+quiet private test slot for the exact tag before any further qualification;
+do not increase the ordinary chat deadline or evict another workload.
+
+```sh
+NOMNOMCAM_TEST_LOOPBACK_DIALOGUE=1 dotnet test tests/NomNomCam.Api.Tests \
+  --no-restore --filter FullyQualifiedName~MealChatCompactContextQualifiesOneVariedKnownRowOnLoopback
+```
