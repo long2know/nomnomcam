@@ -269,7 +269,9 @@ test("Only an explicit photo venue search uses embedded coordinates and a chosen
   assert.ok(marker);
   const fraction = (value, axis) => (value - first.publicPoint[axis]) / (second.publicPoint[axis] - first.publicPoint[axis]);
   const expectedX = a.x + a.width / 2 + (b.x + b.width / 2 - a.x - a.width / 2) * fraction(-122.234, "longitude");
+  const expectedY = a.y + a.height / 2 + (b.y + b.height / 2 - a.y - a.height / 2) * fraction(47.382, "latitude");
   assert.ok(Math.abs(marker.x + marker.width / 2 - expectedX) < 3, "the capture marker shares the numbered venues' relative scale");
+  assert.ok(Math.abs(marker.y + marker.height / 2 - expectedY) < 3, "the marker is at the capture area's latitude, not the diagram's center");
   assert.ok(await list.getByText(/dashed square P marks the approximate photo area/).isVisible());
   assert.doesNotMatch(await list.innerText(), /47\.382|-122\.23/);
   await button("Hide local pins").click(); assert.equal(await diagram.count(), 0);
@@ -339,6 +341,8 @@ test("Only an explicit photo venue search uses embedded coordinates and a chosen
   assert.equal(blankReply.status(), 200);
   const blank = await blankReply.json();
   assert.deepEqual([blank.preview.title, blank.preview.items.length], ["Meal from photo", 3]);
+  await otherTool("Use suggested portions").click(); await otherTool("Use stated portions only").click();
+  await other.getByText(/Unstated amounts remain unknown/).waitFor();
   assert.deepEqual(otherPosts, [`${api}${path}/meal-chat`], "a selected attachment on a saved blank photo parent is neither a prerequisite nor chat input");
   const proof = r => ({ document: r.document, proposalToken: r.proposalToken });
   const otherField = n => other.getByLabel(n, { exact: true });
