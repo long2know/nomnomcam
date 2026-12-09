@@ -46,6 +46,8 @@ internal sealed class ProposalContracts
         [InferenceRoute.ReviewComparison] = Load("comparison-review.v1"),
         [InferenceRoute.ProposeEdit] = Load("edit-proposal.v1"),
         [InferenceRoute.InterpretMeal] = Dialogue,
+        [InferenceRoute.DescribeMeal] = Intake,
+        [InferenceRoute.RefineMeal] = Conversation,
         [InferenceRoute.ReadMenuPhoto] = Load("menu-extraction.v1"),
         [InferenceRoute.SuggestFoodAliases] = Load("food-aliases.v1"),
         [InferenceRoute.ReadRecipePhoto] = Recipe,
@@ -53,6 +55,35 @@ internal sealed class ProposalContracts
     };
     private static readonly Contract Recipe = Load("recipe-extraction.v1");
     private static readonly Contract Dialogue = Load("meal-dialogue.v1");
+    private static readonly Contract Intake = Load("meal-intake.v1");
+    private static readonly Contract Conversation = ConversationContract();
+
+    // One generation can choose a grounded existing dialogue act OR a metadata-only change.
+    // Compose the actual dialogue schema so its constraints cannot drift between the two routes.
+    private static Contract ConversationContract()
+    {
+        var root = JsonNode.Parse(Dialogue.Format.GetRawText())!.AsObject();
+        root["title"] = "MealConversationV1";
+        var defs = root["$defs"]!.AsObject();
+        var choices = root["oneOf"]!.AsArray();
+        foreach (var key in new[] { "context", "clarification" })
+            defs[key] = JsonNode.Parse(Intake.Format.GetProperty("$defs").GetProperty(key).GetRawText());
+        choices.Add(JsonNode.Parse("""{"$ref":"#/$defs/clarification"}"""));
+        choices.Add(JsonNode.Parse("""
+            {"type":"object","additionalProperties":false,"required":["kind","context"],
+             "properties":{"kind":{"const":"mealContext"},"context":{"$ref":"#/$defs/context"}}}
+            """));
+        choices.Add(JsonNode.Parse("""
+            {"type":"object","additionalProperties":false,"required":["kind","field"],
+             "properties":{"kind":{"const":"contextFact"},"field":{"enum":["dishName","restaurantName","locality"]}}}
+            """));
+        choices.Add(JsonNode.Parse("""
+            {"type":"object","additionalProperties":false,"required":["kind","row","targetText","valueText"],
+             "properties":{"kind":{"enum":["include","exclude","removeItem"]},"row":{"$ref":"#/$defs/handle"},
+             "targetText":{"$ref":"#/$defs/evidence"},"valueText":{"const":""}}}
+            """));
+        return new("meal-conversation.v1", JsonSerializer.SerializeToElement(root), JsonSchema.FromText(root.ToJsonString()));
+    }
 
     internal string Version(InferenceRoute route) => schemas[route].Version;
     internal JsonElement Format(InferenceRoute route) => schemas[route].Format;
@@ -87,6 +118,7 @@ internal sealed class ProposalContracts
     {
         var maxBytes = route switch
         {
+            InferenceRoute.DescribeMeal or InferenceRoute.RefineMeal => 8 * 1024,
             InferenceRoute.ReviewComparison or InferenceRoute.InterpretMeal => 2 * 1024,
             InferenceRoute.ReadMenuPhoto => 4 * 1024,
             InferenceRoute.SuggestFoodAliases => 1024,

@@ -101,11 +101,13 @@ internal sealed partial class OllamaAdapter(HttpClient http, ProposalContracts c
             think = false,
             format = format ?? contracts.Format(route),
             messages = new object[] { new { role = "system", content = prompt.System }, user },
-            options = new { temperature = 0, num_ctx = route == InferenceRoute.InterpretMeal ? 1536 : 4096,
+            options = new { temperature = 0, num_ctx = route switch
+                { InferenceRoute.InterpretMeal => 1536, InferenceRoute.DescribeMeal or InferenceRoute.RefineMeal => 2048, _ => 4096 },
                 num_predict = prompt.MaxTokens, num_thread = profile.Threads }
         };
         using var reply = await Send(profile, HttpMethod.Post, "chat", payload, 96 * 1024, cancellation,
-            retryRejectedChat: route is not (InferenceRoute.ProposeEdit or InferenceRoute.InterpretMeal or InferenceRoute.ReviewComparison or InferenceRoute.SuggestFoodAliases));
+            retryRejectedChat: route is not (InferenceRoute.ProposeEdit or InferenceRoute.InterpretMeal or InferenceRoute.ReviewComparison
+                or InferenceRoute.SuggestFoodAliases or InferenceRoute.DescribeMeal or InferenceRoute.RefineMeal));
         var envelope = reply.RootElement;
         if (Remote(envelope))
             throw Failure(InferenceReason.ModelNotLocal);

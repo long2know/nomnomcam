@@ -3945,3 +3945,108 @@ export type OpenMealRepeatDraftResponses = {
 };
 
 export type OpenMealRepeatDraftResponse = OpenMealRepeatDraftResponses[keyof OpenMealRepeatDraftResponses];
+
+export type ProposeMealChatData = {
+    body: MealChatInputV1;
+    headers: {
+        /**
+         * Browser-provided scheme, host, and port must match the request's effective origin.
+         */
+        Origin: string;
+        /**
+         * Current antiforgery request token from GET /api/v1/auth/session.
+         */
+        'X-CSRF-Token': string;
+        /**
+         * Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.
+         */
+        'X-NomNomCam-Inference-Provider'?: 'github-copilot';
+        /**
+         * Required with github-copilot: exact case-sensitive ID from the selected source's live catalog. Otherwise omit.
+         */
+        'X-NomNomCam-Inference-Model'?: string;
+        /**
+         * Optional with github-copilot: use only an effort advertised for the exact selected model. Otherwise omit.
+         */
+        'X-NomNomCam-Reasoning-Effort'?: CopilotReasoningEffortV1;
+        /**
+         * One exact billing source. Absent on a Copilot request means personal (My Copilot), never notebook. On general inference routes only valid alongside provider github-copilot and its exact model. On Copilot catalog and USDA/Copilot routes this is the only selection header; USDA compare still takes model in its confirmed body. Do not mix with local selection. Retry only with the same source, model and reasoning effort.
+         */
+        'X-NomNomCam-Copilot-Source'?: CopilotSourceV1;
+    };
+    path: {
+        draftId: string;
+    };
+    query?: never;
+    url: '/api/v1/drafts/{draftId}/meal-chat';
+};
+
+export type ProposeMealChatErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    403: ApiProblemV1;
+    /**
+     * not_found: unavailable or not owned by the current account
+     */
+    404: unknown;
+    /**
+     * Typed request failure
+     */
+    408: ApiProblemV1;
+    /**
+     * Draft revision or signed proposal is stale, or Copilot connection/authentication failed (copilot_not_connected or copilot_authentication_failed).
+     */
+    409: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    413: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    415: ApiProblemV1;
+    /**
+     * The source proposal proof is invalid, or the requested GitHub Copilot model or effort is unavailable.
+     */
+    422: ApiProblemV1;
+    /**
+     * Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.
+     */
+    429: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    502: ApiProblemV1;
+    /**
+     * Notebook or hosted inference is busy, rate limited, disabled, unqualified or unavailable. A verified retry delay is not always available. The private diary remains usable.
+     */
+    503: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    504: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type ProposeMealChatError = ProposeMealChatErrors[keyof ProposeMealChatErrors];
+
+export type ProposeMealChatResponses = {
+    /**
+     * Initial foods or metadata-only change (meal-intake.v1), clarification, or the existing single-row/chat reply in conversation mode. Check schemaVersion. Only server-issued unexpired (15 minute) payloads can be applied or chained.
+     */
+    200: MealChatReplyV1;
+};
+
+export type ProposeMealChatResponse = ProposeMealChatResponses[keyof ProposeMealChatResponses];

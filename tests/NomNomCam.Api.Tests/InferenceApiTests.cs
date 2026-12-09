@@ -1550,7 +1550,7 @@ public sealed partial class InferenceApiTests
         }
     }
 
-    private sealed class FakeProvider : IComparisonInference
+    private sealed class FakeProvider : IComparisonInference, IMealChatInference
     {
         private int qualifications, generations;
         internal int Qualifications => Volatile.Read(ref qualifications);
@@ -1562,6 +1562,8 @@ public sealed partial class InferenceApiTests
             Task.FromResult(PortionOperation(scope.ItemId!, scope.Portion!));
         internal Func<MealTurn, CancellationToken, Task<string>> Interpret = (_, _) =>
             throw new InvalidOperationException("The request unexpectedly reached language interpretation.");
+        internal Func<InferenceRoute, MealTurn, CancellationToken, Task<string>> Meal = (_, _, _) =>
+            throw new InvalidOperationException("The request unexpectedly reached meal chat.");
         internal Func<ReadOnlyMemory<byte>, PhotoContext, CancellationToken, Task<string>> Photo = (_, _, _) =>
             Task.FromResult(Example("photo-proposal.v1"));
         internal Func<ReadOnlyMemory<byte>, ComparisonCandidates, CancellationToken, Task<string>> Review = (_, _, _) =>
@@ -1591,6 +1593,12 @@ public sealed partial class InferenceApiTests
         {
             Interlocked.Increment(ref generations);
             return Interpret(turn, cancellation);
+        }
+
+        public Task<string> MealChat(OllamaProfile profile, InferenceRoute route, MealTurn turn, CancellationToken cancellation)
+        {
+            Interlocked.Increment(ref generations);
+            return Meal(route, turn, cancellation);
         }
 
         public Task<string> ReadMenuPhoto(OllamaProfile profile, ReadOnlyMemory<byte> image, CancellationToken cancellation) =>

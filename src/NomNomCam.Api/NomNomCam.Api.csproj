@@ -19,6 +19,7 @@
     <EmbeddedResource Include="../../contracts/schemas/comparison-review.v1.schema.json" LogicalName="comparison-review.v1" />
     <EmbeddedResource Include="../../contracts/schemas/edit-proposal.v1.schema.json" LogicalName="edit-proposal.v1" />
     <EmbeddedResource Include="../../contracts/schemas/meal-dialogue.v1.schema.json" LogicalName="meal-dialogue.v1" />
+    <EmbeddedResource Include="../../contracts/schemas/meal-intake.v1.schema.json" LogicalName="meal-intake.v1" />
     <EmbeddedResource Include="../../contracts/schemas/menu-extraction.v1.schema.json" LogicalName="menu-extraction.v1" />
     <EmbeddedResource Include="../../contracts/schemas/food-aliases.v1.schema.json" LogicalName="food-aliases.v1" />
     <EmbeddedResource Include="../../contracts/schemas/recipe-extraction.v1.schema.json" LogicalName="recipe-extraction.v1" />

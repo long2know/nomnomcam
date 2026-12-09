@@ -82,7 +82,8 @@ internal static class ProposalPlanner
         return new(proposal, Document(before, items), estimates, null);
     }
 
-    internal static ProposalPlan<EditProposalV1> Edit(DiaryDocument before, EditScope scope, string message, EditProposalV1 proposal)
+    internal static ProposalPlan<EditProposalV1> Edit(DiaryDocument before, EditScope scope, string message, EditProposalV1 proposal,
+        bool linkOnResize = true)
     {
         if (proposal.Question is { } question)
         {
@@ -107,7 +108,7 @@ internal static class ProposalPlanner
                 break;
             case "setPortion":
                 var resized = items[index] with { Portion = scope.Portion! };
-                if (resized.Name is { } unlinked && resized.ManualPerUnit?.HasKnownValue() != true &&
+                if (linkOnResize && resized.Name is { } unlinked && resized.ManualPerUnit?.HasKnownValue() != true &&
                     MealReferenceCatalog.Match(unlinked, resized.Preparation).Preferred is { } reference &&
                     reference.Servings.Any(serving => serving.Unit == resized.Portion.Unit))
                 {
@@ -187,7 +188,7 @@ internal static class ProposalPlanner
             character is ' ' or '.' or ',' or '!' or '?' or '\'' or '’' or '"' or '-' or '_' or '–' or '—' or '/' or
                 '(' or ')' or ':' or ';' or '+' or '%' or '&');
 
-    private static bool Unidentified(string name)
+    internal static bool Unidentified(string name)
     {
         var words = name.Trim().ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
         return words is ["unidentified" or "unidentifiable" or "unknown" or "unspecified", ..] ||

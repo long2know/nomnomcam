@@ -39,6 +39,7 @@ internal static partial class InferenceEndpoints
         api.MapPost("/drafts/{draftId}/review-comparison", ReviewComparison);
         api.MapPost("/drafts/{draftId}/nutrition-review", ReviewNutrition);
         api.MapPost("/drafts/{draftId}/chat", Chat);
+        api.MapPost("/drafts/{draftId}/meal-chat", MealChat);
     }
 
     private static Task<IResult> CopilotModels(HttpContext http, CopilotInference copilot, InferenceAdmission admission) =>
@@ -189,7 +190,8 @@ internal static partial class InferenceEndpoints
 
     private static Task<IResult> ForDraft(HttpContext http, string draftId, InferenceRoute route, DiaryStore store,
         InferenceRuntime runtime, InferenceAdmission admission, TimeSpan total,
-        Func<string, Draft, InferenceSelection?, CancellationToken, CancellationToken, Task<IResult>> action) =>
+        Func<string, Draft, InferenceSelection?, CancellationToken, CancellationToken, Task<IResult>> action,
+        bool requireHostedSource = false) =>
         DiaryEndpoints.Handle(http, async (owner, disconnected) =>
         {
             RejectQuery(http);
@@ -200,6 +202,8 @@ internal static partial class InferenceEndpoints
                 var draft = await store.GetDraftAsync(owner, DiaryEndpoints.ResourceId(draftId), deadline.Token);
                 selection = InferenceSelection.Read(http.Request.Headers);
                 var headers = http.Request.Headers;
+                if (requireHostedSource && selection is not null && !headers.ContainsKey(InferenceSelection.SourceHeader))
+                    throw new DiaryFailure(400, "invalid_inference_selection", "Select the exact GitHub Copilot connection and model for this meal chat.");
                 runtime.RequireConfigured(route, selection, owner, headers.TryGetValue(InferenceSelection.LocalHeader, out var tag)
                     ? tag.ToString() : null);
                 using var lease = await admission.Enter(owner, route, deadline.Token);
@@ -268,7 +272,10 @@ internal static partial class InferenceEndpoints
         static DiaryFailure TooLarge() => new(413, "request_too_large", "The request exceeds the size limit.");
     }
 
-    private static async Task<ChatInput> ReadChat(HttpRequest request, CancellationToken cancellation)
+    private static Task<ChatInput> ReadChat(HttpRequest request, CancellationToken cancellation) =>
+        ReadChatBody<ChatInput>(request, cancellation);
+
+    private static async Task<T> ReadChatBody<T>(HttpRequest request, CancellationToken cancellation) where T : class, IChatMessage
     {
         if (!request.HasJsonContentType())
             throw new DiaryFailure(415, "unsupported_media_type", "Send the message and baseRevision as JSON.");
@@ -289,7 +296,7 @@ internal static partial class InferenceEndpoints
                 throw ChatTooLarge();
             if (sourceKind is not (JsonValueKind.Undefined or JsonValueKind.Object))
                 throw InvalidChat();
-            var input = json.RootElement.Deserialize<ChatInput>(ProposalContracts.StrictJson);
+            var input = json.RootElement.Deserialize<T>(ProposalContracts.StrictJson);
             if (input is null || input.BaseRevision < 1 || string.IsNullOrWhiteSpace(input.Message) ||
                 input.Message.Length > MaxMessage || input.Message.Any(c => char.IsControl(c) && c is not ('\t' or '\n' or '\r')))
                 throw InvalidChat();

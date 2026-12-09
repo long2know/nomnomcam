@@ -94,7 +94,7 @@ either kind of result, select the reference, set the amount you ate, and
 choose **Use menu reference in draft**.
 
 All paths below are under `/api/v1` on the configured mount. Start with the
-current **saved** draft and its `revision`. All three read-only draft POSTs
+current **saved** draft and its `revision`. All read-only draft POSTs
 require the session, same `Origin` and `X-CSRF-Token`.
 
 | Route | Request |
@@ -103,6 +103,7 @@ require the session, same `Origin` and `X-CSRF-Token`.
 | `POST /drafts/{draftId}/analyze` | `multipart/form-data`: exactly one `baseRevision` decimal integer field and one file part named `image`. Let the browser set the boundary. Still JPEG/PNG/WebP only, 10 MiB and 24 megapixels maximum. |
 | `POST /drafts/{draftId}/review-comparison` | Same `baseRevision` and `image`, plus `candidateA` and `candidateB` as signed proposal JSON text fields. [Review contract and limits](#comparing-two-photo-proposals). |
 | `POST /drafts/{draftId}/chat` | JSON `{ baseRevision, message, context?, sourceProposal? }`. Message ≤600 characters; body ≤8 KiB without a source proposal and ≤256 KiB with one. See below. |
+| `POST /drafts/{draftId}/meal-chat` | JSON `{ mode: "initial" \| "conversation", baseRevision, message, sourceProposal? }`. Same chat/body limits. Returns `meal-intake.v1` or `edit-proposal.v1`. |
 | `POST /drafts/{draftId}/nutrition-review` | JSON `{ baseRevision, sourceProposal?, choices? }`, ≤256 KiB. Private, read-only calculation using the bundled food references; no model, photo, outside service or conversation history. |
 
 These are **still-only REST contracts**. The [web picker](photo-edit-w5.md#which-still-is-selected)
@@ -115,6 +116,33 @@ can require the exact tag shown in the one-run plan. This **precondition**
 cannot route a request or select another profile. A mismatch returns `412
 local_model_changed` before any generation. Never combine it with hosted
 selection headers.
+
+**Describe a meal.** `initial` requires *both* the saved draft and any signed
+working preview to have no food rows. One call to the chosen text Chat model
+can propose up to eight named foods, separating sides from the entrée, plus
+stated dish, restaurant and locality. A name or town is not a verified branch.
+An unstated amount remains unknown (`1 unspecified` in the editor), never a
+listed serving. A recognizable food can have advisory low/high bounds in
+`[kcal, carbohydrate g, protein g, fat g]` order. Without a stated portion,
+these bounds are conditional on the displayed hypothetical portion. They
+are neither official menu data nor part of the PATCH document or diary totals.
+Only a compatible reference and supported stated portion supply catalog values.
+
+Use `conversation` with the latest exact document/token (or the saved draft)
+for free-text follow-ups. A change to the dish, restaurant or town preserves the
+food rows; changing restaurant/locality clears a stale selected place. A mixed
+location-and-portion request asks which to change first. Row corrections and
+questions retain their `edit-proposal.v1` review/answer behavior. `/meal-chat`
+sends only the current message and necessary bounded food labels with ephemeral
+handles, not a photograph, saved metadata, transcript, IDs, address or point.
+It uses the text profile by default; hosted sends require the explicit payer
+source and exact selected model/effort after consent. No external lookup,
+second classification, retry or automatic Apply/Log. The proof on a text
+revision cannot be used as evidence in a same-photo comparison.
+The total initial request budget is 120s for cold startup and multi-row
+extraction; conversation and legacy row chat stay at 45s. The route's input
+read deadline remains 8s. The proxy example allows the API to return its own
+timeout problem; it does not restart a generation.
 
 Omit `context` (or `context.intent`) for Auto. The server recognizes narrow,
 single-row requests such as `Set rice to half a cup`, `I only ate 120 g of

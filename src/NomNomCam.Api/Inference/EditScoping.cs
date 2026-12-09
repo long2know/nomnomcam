@@ -7,8 +7,9 @@ using NomNomCam.Core.Diary;
 
 namespace NomNomCam.Api.Inference;
 
+internal interface IChatMessage { int BaseRevision { get; } string Message { get; } }
 internal sealed record ChatInput(int BaseRevision, string Message, ChatContext? Context = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ChatSourceProposal? SourceProposal = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ChatSourceProposal? SourceProposal = null) : IChatMessage;
 internal sealed record ChatSourceProposal(DiaryDocumentInput Document, string ProposalToken);
 internal sealed record ChatContext(string? Intent = null, string? SelectedItemId = null, Portion? Portion = null);
 internal sealed record InferenceQuestion(string Code, string Message, string? ItemId = null,
@@ -168,6 +169,9 @@ internal static partial class EditScoping
     internal static Portion? GroundedPortion(string evidence, string message, DiaryItem target) =>
         WholeMatch(Measures(), evidence) && Measures().Matches(message).Count == 1 && !Relative().IsMatch(message) &&
         !Unmeasured().IsMatch(message) ? ReadMeasures(evidence, Units(target)).SingleOrDefault() : null;
+
+    internal static Portion? StatedMeasure(string evidence) =>
+        WholeMatch(Measures(), evidence) ? ReadMeasures(evidence, StandardUnits).SingleOrDefault() : null;
 
     private static (EditScope? Scope, InferenceQuestion? Question) AutoPortion(
         string amount, DiaryItem? target, DiaryDocument draft)
