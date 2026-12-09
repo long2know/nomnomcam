@@ -51,6 +51,9 @@ public sealed class MealIntakeContractTests
         var food = Schema("DescribedFoodV1");
         Assert.True(Accepts(food, new { name = "Mint dip", statedPortion = new { quantity = 2, unit = "tsp" }, roughEstimate = estimate }));
         Assert.False(Accepts(food, new { name = "Mint dip", roughEstimate = estimate }));
+        var comparison = new { estimate.source, estimate.low, estimate.high, portionAssumption = "if a small side" };
+        Assert.True(Accepts(food, new { name = "Mint dip", included = false, roughEstimate = comparison }));
+        Assert.False(Accepts(food, new { name = "Mint dip", statedPortion = new { quantity = 2, unit = "tsp" }, roughEstimate = comparison }));
     }
 
     [Fact]

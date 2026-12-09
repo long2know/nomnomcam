@@ -1939,17 +1939,21 @@
         "properties": {
           "name": { "type": "string", "minLength": 1, "maxLength": 120 },
           "statedPortion": { "$ref": "#/components/schemas/DiaryPortionV1" },
+          "included": { "type": "boolean", "default": true, "description": "False only for a named food the user explicitly did not eat." },
           "roughEstimate": {
             "type": "object", "additionalProperties": false, "required": ["source", "low", "high"],
-            "description": "Optional advisory range for the stated portion only; identify the selected Chat model. Low <= high per field; energy <= 10000 kcal and each macro <= 1000 g. Not published nutrition and not transferred into the PATCH document or diary totals.",
+            "description": "Optional advisory range for the stated portion or an explicitly hypothetical comparison; identify the selected Chat model. Low <= high per field; energy <= 10000 kcal and each macro <= 1000 g. Not published nutrition and not transferred into the PATCH document or diary totals.",
             "properties": {
               "source": { "const": "chat_model" },
+              "portionAssumption": { "type": "string", "minLength": 1, "maxLength": 120, "description": "Required only without a stated portion. Label the conditional comparison, e.g. 'if a small side'. It is not an amount eaten or a listed serving." },
               "low": { "$ref": "#/components/schemas/ChatEstimateVectorV1" },
               "high": { "$ref": "#/components/schemas/ChatEstimateVectorV1" }
             }
           }
         },
-        "dependentRequired": { "roughEstimate": ["statedPortion"] }
+        "if": { "required": ["statedPortion"] },
+        "then": { "properties": { "roughEstimate": { "not": { "required": ["portionAssumption"] } } } },
+        "else": { "properties": { "roughEstimate": { "required": ["portionAssumption"] } } }
       },
       "ChatEstimateVectorV1": {
         "$ref": "#/components/schemas/PhotoNutrientVectorV1",

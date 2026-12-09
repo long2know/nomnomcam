@@ -230,10 +230,18 @@ export type DescribedFoodV1 = {
     name: string;
     statedPortion?: DiaryPortionV1;
     /**
-     * Optional advisory range for the stated portion only; identify the selected Chat model. Low <= high per field; energy <= 10000 kcal and each macro <= 1000 g. Not published nutrition and not transferred into the PATCH document or diary totals.
+     * False only for a named food the user explicitly did not eat.
+     */
+    included?: boolean;
+    /**
+     * Optional advisory range for the stated portion or an explicitly hypothetical comparison; identify the selected Chat model. Low <= high per field; energy <= 10000 kcal and each macro <= 1000 g. Not published nutrition and not transferred into the PATCH document or diary totals.
      */
     roughEstimate?: {
         source: 'chat_model';
+        /**
+         * Required only without a stated portion. Label the conditional comparison, e.g. 'if a small side'. It is not an amount eaten or a listed serving.
+         */
+        portionAssumption?: string;
         low: ChatEstimateVectorV1;
         high: ChatEstimateVectorV1;
     };
