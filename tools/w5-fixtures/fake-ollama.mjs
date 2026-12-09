@@ -12,7 +12,7 @@ const menuFormat = await json("../../contracts/schemas/menu-extraction.v1.schema
 const aliasFormat = await json("../../contracts/schemas/food-aliases.v1.schema.json");
 const recipeFormat = await json("../../contracts/schemas/recipe-extraction.v1.schema.json");
 const reviewerFormat = await json("../../contracts/schemas/comparison-review.v1.schema.json");
-const intakeFormat = await json("../../contracts/schemas/meal-intake.v1.schema.json");
+const intakeFormat = await json("../../contracts/schemas/described-food-rows.v1.schema.json");
 const controlDir = process.env.W5_FIXTURE_CONTROL;
 assert.ok(controlDir, "W5 fixture requires a disposable control directory");
 await access(controlDir, constants.R_OK | constants.W_OK | constants.X_OK);
@@ -142,11 +142,11 @@ export const server = createServer(async (req, res) => {
       assert.deepEqual(input.format, intakeFormat);
       assert.equal(mode, "manual-meal-chat");
       assert.deepEqual(JSON.parse(content), { message: "I had a Royal Burger, steak fries and a tablespoon of ranch at Red Robin in Kent, WA.", rows: [] });
-      output = { kind: "initialItems", foods: [
-        { name: "Royal Burger", assumption: "single item", bounds: { low: [430, 30, 20, 20], high: [850, 65, 50, 50] } },
-        { name: "steak fries", assumption: "side portion", bounds: { low: [170, 20, 2, 6], high: [440, 60, 6, 25] } },
-        { name: "ranch", amountText: "a tablespoon", bounds: { low: [45, 0, 0, 4], high: [90, 3, 1, 10] } },
-      ], context: { restaurantName: "Red Robin", locality: "Kent, WA" } };
+      output = { foods: [
+        "Royal Burger|-|item|430,30,20,20|850,65,50,50",
+        "steak fries|-|side|170,20,2,6|440,60,6,25",
+        "ranch|a tablespoon|stated|45,0,0,4|90,3,1,10",
+      ], dish: "", restaurant: "Red Robin", locality: "Kent, WA" };
     } else if (["MealDialogueV1", "MealConversationV1"].includes(input.format?.title)) {
       const { message, rows } = JSON.parse(content);
       assert.deepEqual(Object.keys(JSON.parse(content)).sort(), ["message", "rows"]);

@@ -169,10 +169,14 @@ internal static partial class MealIntakePlanner
         if (!nearby.Success) nearby = AfterAmount().Match(suffix);
         if (evidence is null && !nearby.Success) return true;
         var words = nearby.Groups["amount"].Value.Trim();
-        if (evidence is not null && (!nearby.Success ||
-            !string.Equals(words, evidence.Trim(), StringComparison.OrdinalIgnoreCase)))
-            return false;
-        var normalized = Regex.Replace(words, @"\A(?:a|an)\s+", "1 ", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        var normalized = NormalizeMeasure(words);
+        if (evidence is not null && !string.Equals(words, evidence.Trim(), StringComparison.OrdinalIgnoreCase))
+        {
+            // The original, adjacent user text is authoritative. "1 tbsp" may echo "one tablespoon",
+            // never a different food's quantity, an unspoken weight, or a new serving conversion.
+            if (!nearby.Success || EditScoping.StatedMeasure(normalized) is not { } expected ||
+                EditScoping.StatedMeasure(NormalizeMeasure(evidence.Trim())) != expected) return false;
+        }
         if (normalized is "a" or "an") return true; // An article isn't a measured or listed serving.
         if (EditScoping.StatedMeasure(normalized) is { } amount) portion = amount;
         else
@@ -191,6 +195,9 @@ internal static partial class MealIntakePlanner
         }
         return true;
     }
+
+    private static string NormalizeMeasure(string words) =>
+        Regex.Replace(words, @"\A(?:a|an)\s+", "1 ", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     internal static decimal? Fraction(string text) => text.Trim().ToLowerInvariant() switch
     {

@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NomNomCam.Api.Diary;
@@ -20,12 +21,10 @@ public sealed partial class InferenceApiTests
 {
     private const string Narrative = "Lunch was a burger, steak fries and ranch dressing from Red Robin in Kent WA. Can you estimate it?";
     private const string ParsedLunch = """
-        {"kind":"initialItems","foods":[
-          {"name":"burger","assumption":"single item","bounds":{"low":[400,25,18,16],"high":[840,70,50,53]}},
-          {"name":"steak fries","assumption":"side portion","bounds":{"low":[200,25,2,7],"high":[410,60,8,22]}},
-          {"name":"ranch dressing","assumption":"small condiment portion","bounds":{"low":[40,0,0,3],"high":[180,5,2,19]}}],
-          "context":{"dishName":null,"restaurantName":"Red Robin","locality":"Kent WA"}}
+        {"foods":["burger|-|item|400,25,18,16|840,70,50,53","steak fries|-|side|200,25,2,7|410,60,8,22",
+          "ranch dressing|-|dip|40,0,0,3|180,5,2,19"],"dish":"","restaurant":"Red Robin","locality":"Kent WA"}
         """;
+    private static string RowsOutput(params string[] foods) => JsonSerializer.Serialize(new { foods, dish = "", restaurant = "", locality = "" });
     private static Task<HttpResponseMessage> MealTurnRequest(BrowserClient browser, string path, string message,
         ChatSourceProposal? source = null, string mode = "conversation", int revision = 1, Action<HttpRequestMessage>? headers = null) =>
         browser.SendAsync(HttpMethod.Post, path + "/meal-chat", new MealChatInput(mode, revision, message, source), headers);
@@ -145,8 +144,8 @@ public sealed partial class InferenceApiTests
     {
         using var site = new IdentityTestSite();
         var fake = new FakeProvider { Meal = (_, _, _) => Task.FromResult("""
-            {"kind":"initialItems","foods":[{"name":"steak fries","amountText":"half","bounds":{"low":[80,10,1,2],"high":[230,30,4,12]}},
-             {"name":"dip","bounds":{"low":[1,1,1,1],"high":[10,2,2,2]}},{"name":"onion rings","included":false}],"context":{"restaurantName":"Red Robin"}}
+            {"foods":["steak fries|half|stated|80,10,1,2|230,30,4,12","dip|-|portion|1,1,1,1|10,2,2,2",
+              "onion rings|-|skipped|-|-"],"dish":"","restaurant":"Red Robin","locality":""}
             """) };
         using var app = site.StartWith(Services(fake), Config);
         using var browser = IdentityTestSite.Browser(app);
@@ -358,8 +357,8 @@ public sealed partial class InferenceApiTests
         {
             Meal = (_, turn, _) => Task.FromResult(JsonSerializer.Serialize(new
             {
-                kind = "initialItems", foods = new[] { new { name = dish, amountText = "one listed serving" } },
-                context = new { restaurantName = turn.Message.Contains("Red Robin") ? "Red Robin" : "In-N-Out" }
+                foods = new[] { $"{dish}|one listed serving|stated|-|-" }, dish = "", locality = "",
+                restaurant = turn.Message.Contains("Red Robin") ? "Red Robin" : "In-N-Out"
             }))
         };
         using var app = site.StartWith(Services(fake), Config);
@@ -401,10 +400,10 @@ public sealed partial class InferenceApiTests
         var empty = PathFor(await CreateDraftAsync(browser, Lunch with { Items = [] }));
         foreach (var (message, output) in new[]
         {
-            ("I had a veggie burger.", """{"kind":"initialItems","foods":[{"name":"veggie burger"},{"name":"mayonnaise"}]}"""),
-            ("I had steak fries.", """{"kind":"initialItems","foods":[{"name":"steak"},{"name":"fries"}]}"""),
-            ("I had a burger, fries and ranch.", """{"kind":"initialItems","foods":[{"name":"burger, fries and ranch"}]}"""),
-            ("I had one cup of beans and two cups of rice.", """{"kind":"initialItems","foods":[{"name":"beans","amountText":"two cups"},{"name":"rice"}]}""")
+            ("I had a veggie burger.", RowsOutput("veggie burger|-|item|-|-", "mayonnaise|-|dip|-|-")),
+            ("I had steak fries.", RowsOutput("steak|-|item|-|-", "fries|-|side|-|-")),
+            ("I had a burger, fries and ranch.", RowsOutput("burger, fries and ranch|-|item|-|-")),
+            ("I had one cup of beans and two cups of rice.", RowsOutput("beans|two cups|stated|-|-", "rice|-|unknown|-|-"))
         })
         {
             fake.Meal = (_, _, _) => Task.FromResult(output);
@@ -448,27 +447,38 @@ public sealed partial class InferenceApiTests
         Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
     }
 
+    [Fact]
+    public async Task MealChatCompactRowsDoNotTurnMalformedFieldsIntoNutrientsOrExtraFoods()
+    {
+        using var site = new IdentityTestSite();
+        var fake = new FakeProvider();
+        using var app = site.StartWith(Services(fake), Config);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var draft = await CreateDraftAsync(browser, Lunch with { Items = [] });
+        var path = PathFor(draft);
+        foreach (var output in new[] { RowsOutput("chips|-|side|100,9,1|200,20,3,7"), RowsOutput("chips|-|official menu|100,9,1,1|200,20,3,7"),
+            RowsOutput(Enumerable.Repeat("chips|-|unknown|-|-", 9).ToArray()) })
+        {
+            fake.Meal = (_, _, _) => Task.FromResult(output);
+            await ProblemAsync(MealTurnRequest(browser, path, "I had chips.", mode: "initial"), HttpStatusCode.BadGateway, "ai_invalid_output");
+        }
+        Assert.Equal(3, fake.Generations);
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+    }
+
     private const string FictionalMeal = "I had a mushroom burger, waffle fries and herb dip from Lantern Cafe in Auburn WA.";
     private const string FictionalPlace = "This was the house curry at Sample Bistro in Renton, not Kent.";
+    private const string VariedMeal = "At Cedar Kitchen in Kent I had a bean burrito, tortilla chips and one tablespoon of ranch dressing.";
     private const string LoopbackChatModel = "qwen3.5:9b-q4_K_M";
 
     [LoopbackDialogueFact]
     public async Task MealChatPrivateLoopbackProducesFictionalInitialAndContextReviewsWithOneCallEach()
     {
         using var site = new IdentityTestSite();
-        using var relay = new FictionalMealRelay();
-        using var app = site.StartWith(services =>
-        {
-            services.RemoveAll<ILocalInference>();
-            services.AddSingleton<ILocalInference>(sp => new OllamaAdapter(new HttpClient(relay, disposeHandler: false)
-                { Timeout = Timeout.InfiniteTimeSpan }, sp.GetRequiredService<ProposalContracts>()));
-        }, [.. Config.Select(row => row.Item1 == Prefix + "Profiles:test:Model" ? (row.Item1, LoopbackChatModel) : row),
-            (Prefix + "Profiles:test:Digest", "56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90"),
-            ("NomNomCam:Identity:AllowLoopbackHttp", "true")]);
-        app.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
-        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
-        using var browser = new BrowserClient(new HttpClient(new HttpClientHandler { UseCookies = false, UseProxy = false })
-            { BaseAddress = new Uri(address), Timeout = TimeSpan.FromSeconds(125) }, new CookieContainer());
+        using var relay = new FictionalMealRelay(FictionalMeal, FictionalPlace);
+        using var app = LoopbackMealApp(site, relay);
+        using var browser = LoopbackMealBrowser(app);
         await SignInAsync(browser, site.Mail, Alice);
         var draft = await CreateDraftAsync(browser, Lunch with { Items = [] });
         var path = PathFor(draft);
@@ -511,7 +521,71 @@ public sealed partial class InferenceApiTests
         }
     }
 
-    private sealed class FictionalMealRelay : HttpMessageHandler
+    [LoopbackDialogueFact]
+    public async Task MealChatCompactRowsQualifyOneVariedFictionalInitialOnLoopback()
+    {
+        using var site = new IdentityTestSite();
+        using var relay = new FictionalMealRelay(VariedMeal);
+        using var app = LoopbackMealApp(site, relay);
+        using var browser = LoopbackMealBrowser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var empty = await CreateDraftAsync(browser, Lunch with { Items = [] });
+        var path = PathFor(empty);
+        var start = Stopwatch.GetTimestamp();
+        using var response = await MealTurnRequest(browser, path, VariedMeal, mode: "initial");
+        var reply = await JsonAsync(Task.FromResult(response), response.StatusCode);
+        Console.WriteLine($"Authored compact initial API: {(int)response.StatusCode}, {(int)Stopwatch.GetElapsedTime(start).TotalMilliseconds} ms, " +
+            (reply.TryGetProperty("decision", out var decision) ? decision.GetString() : Text(reply, "code")));
+        Assert.Equal(1, relay.Calls);
+        Assert.Equal(empty.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+        await AssertNoMeal(browser);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("proposal", Text(reply, "decision"));
+        var foods = reply.GetProperty("proposal").GetProperty("foods").EnumerateArray().ToArray();
+        Assert.Equal(new[] { "bean burrito", "tortilla chips", "ranch dressing" }, foods.Select(f => Text(f, "name")));
+        var source = Source(reply);
+        Assert.NotEmpty(source.ProposalToken);
+        Assert.Equal("Cedar Kitchen", source.Document.Metadata!.RestaurantName);
+        Assert.Equal("Kent", source.Document.Metadata.Locality);
+        Assert.Equal(3, source.Document.Items.Count);
+        for (var i = 0; i < 2; i++)
+        {
+            var rough = foods[i].GetProperty("roughEstimate");
+            Assert.Equal("chat_model", Text(rough, "source"));
+            Assert.True(rough.GetProperty("low")[0].GetDecimal() < rough.GetProperty("high")[0].GetDecimal());
+            Assert.Equal(4, rough.GetProperty("high").GetArrayLength());
+            Assert.NotEmpty(Text(rough, "portionAssumption"));
+            Assert.Equal("unspecified", source.Document.Items[i].Portion.Unit);
+            Assert.False(Nutrients(Row(reply.GetProperty("preview"), i), "nutrition").HasKnownValue());
+        }
+        Assert.Equal(new(1, "tbsp"), source.Document.Items[2].Portion);
+        Assert.Equal("fdc-173592", source.Document.Items[2].FoodId);
+        Assert.False(foods[2].TryGetProperty("roughEstimate", out _));
+        Console.WriteLine("Authored compact initial: 3 named editable foods; 2 hypothetical four-nutrient ranges, 1 compatible USDA tablespoon, no writes.");
+    }
+
+    private static WebApplicationFactory<Program> LoopbackMealApp(IdentityTestSite site, FictionalMealRelay relay)
+    {
+        var app = site.StartWith(services =>
+        {
+            services.RemoveAll<ILocalInference>();
+            services.AddSingleton<ILocalInference>(sp => new OllamaAdapter(new HttpClient(relay, disposeHandler: false)
+                { Timeout = Timeout.InfiniteTimeSpan }, sp.GetRequiredService<ProposalContracts>()));
+        }, [.. Config.Select(row => row.Item1 == Prefix + "Profiles:test:Model" ? (row.Item1, LoopbackChatModel) : row),
+            (Prefix + "Profiles:test:Digest", "56671c2ab9385f9cfcb404638e32cd62d88e3501d44822208363c010179a3c90"),
+            ("NomNomCam:Identity:AllowLoopbackHttp", "true")]);
+        app.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
+        return app;
+    }
+
+    private static BrowserClient LoopbackMealBrowser(WebApplicationFactory<Program> app)
+    {
+        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+        return new(new HttpClient(new HttpClientHandler { UseCookies = false, UseProxy = false })
+            { BaseAddress = new Uri(address), Timeout = TimeSpan.FromSeconds(125) }, new CookieContainer());
+    }
+
+    private sealed class FictionalMealRelay(params string[] allowedMessages) : HttpMessageHandler
     {
         private readonly HttpClient local = OllamaAdapter.CreateClient();
         internal int Calls { get; private set; }
@@ -529,8 +603,8 @@ public sealed partial class InferenceApiTests
                 var user = payload.GetProperty("messages")[1];
                 Assert.False(user.TryGetProperty("images", out _));
                 using var turn = JsonDocument.Parse(Text(user, "content"));
-                Assert.Equal(++Calls switch { 1 => FictionalMeal, 2 => FictionalPlace, _ => throw new InvalidOperationException() },
-                    Text(turn.RootElement, "message"));
+                Assert.InRange(++Calls, 1, allowedMessages.Length);
+                Assert.Equal(allowedMessages[Calls - 1], Text(turn.RootElement, "message"));
             }
             var start = Stopwatch.GetTimestamp();
             try
@@ -544,6 +618,30 @@ public sealed partial class InferenceApiTests
                     var counters = new[] { "load_duration", "prompt_eval_count", "prompt_eval_duration", "eval_count", "eval_duration" };
                     Console.WriteLine("Authored model counters: " + string.Join(", ", counters.Where(key => envelope.TryGetProperty(key, out _))
                         .Select(key => $"{key}={envelope.GetProperty(key).GetInt64()}")));
+                    if (allowedMessages is [VariedMeal])
+                    {
+                        // Diagnostics for this exact fictional control only. Never print raw model text.
+                        try
+                        {
+                            using var generated = JsonDocument.Parse(Text(envelope.GetProperty("message"), "content"));
+                            var root = generated.RootElement;
+                            if (root.TryGetProperty("foods", out var rows) && rows.ValueKind == JsonValueKind.Array)
+                            {
+                                var shape = rows.EnumerateArray().Take(8).Select(r =>
+                                {
+                                    if (r.ValueKind != JsonValueKind.String) return "non-string";
+                                    var fields = r.GetString()!.Split('|', StringSplitOptions.TrimEntries);
+                                    if (fields.Length != 5) return $"{fields.Length}-fields";
+                                    return $"named={VariedMeal.Contains(fields[0], StringComparison.OrdinalIgnoreCase)};" +
+                                        $"amountLiteral={fields[1] == "-" || VariedMeal.Contains(fields[1], StringComparison.OrdinalIgnoreCase)};" +
+                                        $"bounds={fields[3].Split(',').Length}/{fields[4].Split(',').Length}";
+                                });
+                                Console.WriteLine($"Authored compact shape: {rows.GetArrayLength()} rows; {string.Join(" | ", shape)}");
+                            }
+                            else Console.WriteLine("Authored compact shape: no foods array.");
+                        }
+                        catch (JsonException) { Console.WriteLine("Authored compact shape: not JSON."); }
+                    }
                 }
                 return response;
             }

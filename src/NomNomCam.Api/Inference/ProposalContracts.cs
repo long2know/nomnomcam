@@ -56,6 +56,7 @@ internal sealed class ProposalContracts
     private static readonly Contract Recipe = Load("recipe-extraction.v1");
     private static readonly Contract Dialogue = Load("meal-dialogue.v1");
     private static readonly Contract Intake = Load("meal-intake.v1");
+    private static readonly Contract IntakeRows = Load("described-food-rows.v1");
     private static readonly Contract Conversation = ConversationContract();
 
     // One generation can choose a grounded existing dialogue act OR a metadata-only change.
@@ -86,7 +87,7 @@ internal sealed class ProposalContracts
     }
 
     internal string Version(InferenceRoute route) => schemas[route].Version;
-    internal JsonElement Format(InferenceRoute route) => schemas[route].Format;
+    internal JsonElement Format(InferenceRoute route) => route == InferenceRoute.DescribeMeal ? IntakeRows.Format : schemas[route].Format;
     internal JsonElement DialogueFormat(MealTurn turn) => turn.Identification is { } stated
         ? IdentificationSchema(stated) : Dialogue.Format;
 
@@ -136,6 +137,12 @@ internal sealed class ProposalContracts
             List<(int Group, int Row)> invalid = [];
             if (route == InferenceRoute.AnalyzePhoto)
                 root = WithoutInvalidEstimates(root, invalid);
+            if (route == InferenceRoute.DescribeMeal)
+            {
+                if (!IntakeRows.Schema.Evaluate(root).IsValid || root.Deserialize<DescribedFoodRows>(StrictJson) is not { } rows)
+                    throw InferenceFailure.InvalidOutput(stage);
+                root = rows.Expand();
+            }
             if (schemas[route].Schema.Evaluate(root).IsValid && root.Deserialize<T>(StrictJson) is { } proposal)
             {
                 if (proposal is PhotoProposalV1 photo)
