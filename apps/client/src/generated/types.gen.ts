@@ -85,6 +85,23 @@ export type NotebookCopilotV1 = {
     billing: 'operator_personal' | 'organization' | null;
 };
 
+export type AzureChatStatusV1 = {
+    code: 'ready';
+    deployment: string;
+    guidance: string;
+} | {
+    code: 'azure_not_configured' | 'azure_misconfigured';
+    guidance: string;
+};
+
+/**
+ * Only present for an actual hosted generation. For Azure the model is the selected operator deployment, not the underlying product/version.
+ */
+export type ChatProvenanceV1 = CopilotProvenanceV1 | {
+    source: 'azure-openai';
+    model: string;
+};
+
 /**
  * Present only when a hosted generation actually contributed. Not a credential or permission to replay.
  */
@@ -294,7 +311,7 @@ export type MealSuggestedPortionsV1 = {
  */
 export type MealIntakeReplyV1 = {
     schemaVersion: 'meal-intake.v1';
-    hosted?: CopilotProvenanceV1;
+    hosted?: ChatProvenanceV1;
     suggestedPortions?: MealSuggestedPortionsV1;
     baseRevision: number;
     decision: 'proposal' | 'clarification';
@@ -370,7 +387,7 @@ export type PhotoDraftProposalV1 = {
 
 export type EditDraftProposalV1 = {
     schemaVersion: 'edit-proposal.v1';
-    hosted?: CopilotProvenanceV1;
+    hosted?: ChatProvenanceV1;
     baseRevision: number;
     decision: 'proposal' | 'clarification' | 'answer';
     proposal: EditProposalV1 | null;
@@ -1174,7 +1191,12 @@ export type CsrfToken = string;
 export type InferenceProvider = 'github-copilot';
 
 /**
- * Required with github-copilot: exact case-sensitive ID from the selected source's live catalog. Otherwise omit.
+ * Omit hosted headers for Ollama. On /chat and /meal-chat only, azure-openai requires the operator's exact deployment; never mix it with Copilot source, effort or expected-local-model headers. No automatic retry or fallback.
+ */
+export type ChatInferenceProvider = 'github-copilot' | 'azure-openai';
+
+/**
+ * Required with a hosted provider: exact case-sensitive ID from the selected Copilot source or, on chat routes only, the deployment from getAzureChatStatus. Otherwise omit.
  */
 export type InferenceModel = string;
 
@@ -1713,7 +1735,7 @@ export type SuggestFoodAliasesData = {
          */
         'X-NomNomCam-Inference-Provider'?: 'github-copilot';
         /**
-         * Required with github-copilot: exact case-sensitive ID from the selected source's live catalog. Otherwise omit.
+         * Required with a hosted provider: exact case-sensitive ID from the selected Copilot source or, on chat routes only, the deployment from getAzureChatStatus. Otherwise omit.
          */
         'X-NomNomCam-Inference-Model'?: string;
         /**
@@ -2365,6 +2387,39 @@ export type GetCopilotModelsResponses = {
 
 export type GetCopilotModelsResponse = GetCopilotModelsResponses[keyof GetCopilotModelsResponses];
 
+export type GetAzureChatStatusData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/inference/azure-chat';
+};
+
+export type GetAzureChatStatusErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type GetAzureChatStatusError = GetAzureChatStatusErrors[keyof GetAzureChatStatusErrors];
+
+export type GetAzureChatStatusResponses = {
+    /**
+     * Redacted chat configuration status; not a guarantee of upstream access or quota.
+     */
+    200: AzureChatStatusV1;
+};
+
+export type GetAzureChatStatusResponse = GetAzureChatStatusResponses[keyof GetAzureChatStatusResponses];
+
 export type GetInferenceAvailabilityData = {
     body?: never;
     headers?: {
@@ -2373,7 +2428,7 @@ export type GetInferenceAvailabilityData = {
          */
         'X-NomNomCam-Inference-Provider'?: 'github-copilot';
         /**
-         * Required with github-copilot: exact case-sensitive ID from the selected source's live catalog. Otherwise omit.
+         * Required with a hosted provider: exact case-sensitive ID from the selected Copilot source or, on chat routes only, the deployment from getAzureChatStatus. Otherwise omit.
          */
         'X-NomNomCam-Inference-Model'?: string;
         /**
@@ -2457,7 +2512,7 @@ export type ReadMenuPhotoData = {
          */
         'X-NomNomCam-Inference-Provider'?: 'github-copilot';
         /**
-         * Required with github-copilot: exact case-sensitive ID from the selected source's live catalog. Otherwise omit.
+         * Required with a hosted provider: exact case-sensitive ID from the selected Copilot source or, on chat routes only, the deployment from getAzureChatStatus. Otherwise omit.
          */
         'X-NomNomCam-Inference-Model'?: string;
         /**
@@ -2561,7 +2616,7 @@ export type ReadRecipePhotoData = {
          */
         'X-NomNomCam-Inference-Provider'?: 'github-copilot';
         /**
-         * Required with github-copilot: exact case-sensitive ID from the selected source's live catalog. Otherwise omit.
+         * Required with a hosted provider: exact case-sensitive ID from the selected Copilot source or, on chat routes only, the deployment from getAzureChatStatus. Otherwise omit.
          */
         'X-NomNomCam-Inference-Model'?: string;
         /**
@@ -2662,7 +2717,7 @@ export type ReadRecipeTextData = {
          */
         'X-NomNomCam-Inference-Provider'?: 'github-copilot';
         /**
-         * Required with github-copilot: exact case-sensitive ID from the selected source's live catalog. Otherwise omit.
+         * Required with a hosted provider: exact case-sensitive ID from the selected Copilot source or, on chat routes only, the deployment from getAzureChatStatus. Otherwise omit.
          */
         'X-NomNomCam-Inference-Model'?: string;
         /**
@@ -2850,7 +2905,7 @@ export type AnalyzeDiaryDraftPhotoData = {
          */
         'X-NomNomCam-Inference-Provider'?: 'github-copilot';
         /**
-         * Required with github-copilot: exact case-sensitive ID from the selected source's live catalog. Otherwise omit.
+         * Required with a hosted provider: exact case-sensitive ID from the selected Copilot source or, on chat routes only, the deployment from getAzureChatStatus. Otherwise omit.
          */
         'X-NomNomCam-Inference-Model'?: string;
         /**
@@ -2978,7 +3033,7 @@ export type ReviewDraftComparisonData = {
          */
         'X-NomNomCam-Inference-Provider'?: 'github-copilot';
         /**
-         * Required with github-copilot: exact case-sensitive ID from the selected source's live catalog. Otherwise omit.
+         * Required with a hosted provider: exact case-sensitive ID from the selected Copilot source or, on chat routes only, the deployment from getAzureChatStatus. Otherwise omit.
          */
         'X-NomNomCam-Inference-Model'?: string;
         /**
@@ -3233,11 +3288,11 @@ export type ProposeDiaryDraftEditData = {
          */
         'X-CSRF-Token': string;
         /**
-         * Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.
+         * Omit hosted headers for Ollama. On /chat and /meal-chat only, azure-openai requires the operator's exact deployment; never mix it with Copilot source, effort or expected-local-model headers. No automatic retry or fallback.
          */
-        'X-NomNomCam-Inference-Provider'?: 'github-copilot';
+        'X-NomNomCam-Inference-Provider'?: 'github-copilot' | 'azure-openai';
         /**
-         * Required with github-copilot: exact case-sensitive ID from the selected source's live catalog. Otherwise omit.
+         * Required with a hosted provider: exact case-sensitive ID from the selected Copilot source or, on chat routes only, the deployment from getAzureChatStatus. Otherwise omit.
          */
         'X-NomNomCam-Inference-Model'?: string;
         /**
@@ -3996,11 +4051,11 @@ export type ProposeMealChatData = {
          */
         'X-CSRF-Token': string;
         /**
-         * Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.
+         * Omit hosted headers for Ollama. On /chat and /meal-chat only, azure-openai requires the operator's exact deployment; never mix it with Copilot source, effort or expected-local-model headers. No automatic retry or fallback.
          */
-        'X-NomNomCam-Inference-Provider'?: 'github-copilot';
+        'X-NomNomCam-Inference-Provider'?: 'github-copilot' | 'azure-openai';
         /**
-         * Required with github-copilot: exact case-sensitive ID from the selected source's live catalog. Otherwise omit.
+         * Required with a hosted provider: exact case-sensitive ID from the selected Copilot source or, on chat routes only, the deployment from getAzureChatStatus. Otherwise omit.
          */
         'X-NomNomCam-Inference-Model'?: string;
         /**

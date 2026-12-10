@@ -19,15 +19,6 @@ internal sealed class CopilotAuthorization(
         return await ReadStateAsync(owner, session, ct);
     }
 
-    internal Task RequireLiveOwnerAsync(string owner, CancellationToken ct)
-    {
-        var principal = http.HttpContext?.User;
-        if (principal?.Identity?.IsAuthenticated != true || principal.FindFirstValue(ClaimTypes.NameIdentifier) != owner ||
-            principal.FindFirstValue(IdentityClaims.SessionId) is not { } session)
-            throw new DiaryFailure(401, "authentication_required");
-        return EnsureSessionAsync(owner, session, Now(), ct);
-    }
-
     internal async Task<CopilotStatusV1> ConnectAsync(string owner, string session, CancellationToken ct)
     {
         var clientId = ConfiguredClient();

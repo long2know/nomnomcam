@@ -138,6 +138,7 @@ app.UseRouting();
 app.UseAuthentication();
 app.Use(IdentitySecurity.ValidateApiWriteAsync);
 app.UseAuthorization();
+app.Use(InferenceSelection.RestrictAzure);
 
 app.MapGet("/health/live", () => Results.Json(new { status = "live" }));
 app.MapGet("/health/ready", async (IdentityDbContext db, CancellationToken cancellationToken) =>

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Threading.RateLimiting;
 using NomNomCam.Api.Diary;
+using NomNomCam.Api.Identity;
 
 namespace NomNomCam.Api.Inference;
 
@@ -123,8 +124,13 @@ internal sealed class InferenceAdmission(TimeProvider clock, InferenceLimits lim
     }
 }
 
+internal interface IHostedInferenceRequest : IAsyncDisposable
+{
+    Task<string> Complete(InferenceSelection selection, InferencePrompt prompt, CancellationToken cancellation);
+}
+
 internal sealed class InferenceRuntime(InferenceProfiles profiles, ILocalInference provider, TimeProvider clock,
-    ProposalContracts contracts, InferencePrompts prompts, CopilotInference copilot, ILogger<InferenceRuntime> logger)
+    ProposalContracts contracts, InferencePrompts prompts, CopilotInference copilot, AzureChatSettings azure, ILogger<InferenceRuntime> logger)
 {
     private readonly ConcurrentDictionary<string, Breaker> breakers = new(StringComparer.Ordinal);
 
@@ -136,7 +142,8 @@ internal sealed class InferenceRuntime(InferenceProfiles profiles, ILocalInferen
             throw new DiaryFailure(412, "local_model_changed", "Check the local model and review a new plan. Nothing was generated.");
         if (selection is not null)
         {
-            copilot.RequireConfigured(selection.Source, owner);
+            if (selection.IsAzure) RequireAzure(route, selection);
+            else copilot.RequireConfigured(selection.Source, owner);
             return;
         }
         RequireLocal(route);
@@ -155,11 +162,25 @@ internal sealed class InferenceRuntime(InferenceProfiles profiles, ILocalInferen
         RunCore(route, requestId, null, ct => CallLocal(route, action, ct, disconnected),
             static (value, _) => Task.FromResult(value), cancellation, disconnected);
 
-    internal async Task<CopilotRequest?> Open(InferenceRoute route, InferenceSelection? selection, IServiceProvider services,
+    private void RequireAzure(InferenceRoute route, InferenceSelection selection)
+    {
+        if (route is not (InferenceRoute.ProposeEdit or InferenceRoute.InterpretMeal or InferenceRoute.DescribeMeal or InferenceRoute.RefineMeal or InferenceRoute.ReviewContextPortion))
+            throw InferenceSelection.Invalid();
+        azure.Require(selection);
+    }
+
+    internal async Task<IHostedInferenceRequest?> Open(InferenceRoute route, InferenceSelection? selection, IServiceProvider services,
         string owner, CancellationToken cancellation)
     {
         if (selection is null)
             return null;
+        if (selection.IsAzure)
+        {
+            RequireAzure(route, selection);
+            var session = services.GetRequiredService<LiveNotebookSession>();
+            var http = services.GetRequiredService<IHttpClientFactory>().CreateClient(AzureChatRequest.ClientName);
+            return new AzureChatRequest(azure, http, ct => session.RequireOwnerAsync(owner, ct));
+        }
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         timeout.CancelAfter(CopilotInference.CatalogTimeout);
         var client = await copilot.Open(services, owner, selection.Source, timeout.Token);
@@ -176,11 +197,11 @@ internal sealed class InferenceRuntime(InferenceProfiles profiles, ILocalInferen
     }
 
     internal Task<TResult> Run<TResult>(InferenceRoute route, string requestId, InferenceSelection? selection,
-        CopilotRequest? hosted, Func<ILocalInference, OllamaProfile, CancellationToken, Task<string>> local,
+        IHostedInferenceRequest? hosted, Func<ILocalInference, OllamaProfile, CancellationToken, Task<string>> local,
         Func<InferencePrompts, InferencePrompt> prompt, Func<string, CancellationToken, Task<TResult>> complete,
         CancellationToken cancellation, CancellationToken disconnected) =>
         RunCore(route, requestId, selection, selection is null ? ct => CallLocal(route, local, ct, disconnected)
-            : ct => (hosted ?? throw CopilotInference.Unavailable()).Complete(selection, prompt(prompts), ct),
+            : ct => (hosted ?? throw new InferenceFailure(InferenceReason.Unavailable)).Complete(selection, prompt(prompts), ct),
             complete, cancellation, disconnected);
 
     private Task<T> CallLocal<T>(InferenceRoute route, Func<ILocalInference, OllamaProfile, CancellationToken, Task<T>> action,
@@ -230,12 +251,13 @@ internal sealed class InferenceRuntime(InferenceProfiles profiles, ILocalInferen
         finally
         {
             var elapsed = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            const string metrics = " inference {SchemaVersion} {Outcome} (output stage {OutputStage}) in {ElapsedMs} ms (request {RequestId}).";
             if (selection is null)
-                logger.LogInformation("Local inference {SchemaVersion} {Outcome} (output stage {OutputStage}) in {ElapsedMs} ms (request {RequestId}).",
-                    contracts.Version(route), outcome, outputStage, elapsed, requestId);
+                logger.LogInformation("Local" + metrics, contracts.Version(route), outcome, outputStage, elapsed, requestId);
+            else if (selection.IsAzure)
+                logger.LogInformation("Azure OpenAI" + metrics, contracts.Version(route), outcome, outputStage, elapsed, requestId);
             else
-                logger.LogInformation("GitHub Copilot inference {SchemaVersion} {Outcome} (output stage {OutputStage}) in {ElapsedMs} ms (request {RequestId}).",
-                    contracts.Version(route), outcome, outputStage, elapsed, requestId);
+                logger.LogInformation("GitHub Copilot" + metrics, contracts.Version(route), outcome, outputStage, elapsed, requestId);
         }
     }
 

@@ -352,6 +352,8 @@ export function useDraftInference() {
     } catch (error) {
       if (signal.aborted) return false;
       if (error instanceof ApiError && error.code === "local_model_changed") setAvailability(undefined);
+      if (selection.provider === "azure-openai" && error instanceof ApiError &&
+          ["azure_deployment_changed", "azure_misconfigured", "azure_not_configured"].includes(error.code)) models.invalidateAzure();
       const needsFreshDraft = error instanceof ApiError && (
         error.code === "draft_revision_conflict" || kind !== "availability" && kind !== "reviewer" && error.status === 404 &&
           (!stage || stage === "analyze-photo" && error.code === "not_found") ||
@@ -496,7 +498,7 @@ export function useDraftInference() {
       if (slot !== "photo" && reviews.attempts[slot]) return { problem: `${stepNames[slot]} was already attempted. Close the workflow and open comparison to check for a manual retry.` };
       const control = models.forOperation(slot, slot === "second" ? firstModel : undefined);
       let selection = control.selection;
-      if (!selection || !control.ready || slot === "second" && firstModel && sameModel(firstModel, selection))
+      if (!selection || selection.provider === "azure-openai" || !control.ready || slot === "second" && firstModel && sameModel(firstModel, selection))
         return { problem: slot === "second" ? "Estimate B needs a different eligible vision model. Check models for Notebook Copilot or My Copilot, or leave B off to use just A."
           : `Choose an available vision model for ${stepNames[slot]}.` };
       if (selection.provider === "ollama") {
@@ -824,6 +826,14 @@ const guidance: Readonly<Record<string, string>> = {
   ai_timeout: "The local model took too long to answer.",
   ai_input_timeout: "Sending this request took too long.",
   ai_invalid_output: "The model didn’t return a usable review.",
+  azure_not_configured: "Azure OpenAI isn’t configured. Ask the notebook operator to enable the chat deployment.",
+  azure_misconfigured: "Azure OpenAI configuration is incomplete. Check the deployment in Chat model for operator guidance.",
+  azure_deployment_changed: "The operator’s Azure chat deployment changed. Check it again and review a new send.",
+  azure_authentication_failed: "Azure rejected the operator credential. Ask the notebook operator to check the Azure API key.",
+  azure_access_denied: "Azure denied access to the deployment. Ask the notebook operator to check permissions.",
+  azure_rate_limited: "Azure reported a rate or quota limit for the operator’s deployment. Nothing was retried.",
+  azure_timeout: "Azure OpenAI took too long to answer. Nothing was retried.",
+  azure_unavailable: "Azure OpenAI couldn’t complete the request. Ask the operator to check the deployment and API version.",
   local_model_changed: "The local model changed. Check the local model again and review a new plan. No fallback was used.",
   unsupported_image: "The server couldn’t read this image format. Export the key photo as JPEG and try again.",
   invalid_image: "The server couldn’t verify the selected still. Choose an intact copy or export the key photo as JPEG.",
@@ -841,6 +851,11 @@ export function inferenceGuidance(code: string, fallback = "This suggestion coul
 function inferenceError(error: unknown, kind: RequestKind, selection: InferenceSelection, fallback?: string) {
   if (error instanceof ApiError) {
     if (selection.provider === "github-copilot" && copilotGuidance(error.code, selection.source)) return copilotGuidance(error.code, selection.source);
+    if (selection.provider === "azure-openai") {
+      if (error.code === "ai_timeout") return guidance.azure_timeout;
+      if (error.code === "ai_unavailable") return guidance.azure_unavailable;
+      if (error.code === "ai_busy") return "The notebook is busy. No other model was tried.";
+    }
     if ((kind === "photo" || kind === "second") && error.photoKind) return photoReviewHint(error.photoKind);
     if (kind === "chat" && error.status === 413) return "The note is too long. Send a shorter edit.";
     if (kind === "nutrition" && error.code === "invalid_nutrition_choice")

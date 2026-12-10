@@ -15,6 +15,7 @@
     "typegen:check": "node scripts/typegen.mjs --check",
     "test:unit": "node --test test/date-time.test.mjs test/draft-chat.test.mjs test/photo-review-problem.test.mjs test/inference-selection.test.mjs test/photo-location.test.mjs",
     "test:models": "node --test test/model-selection.test.mjs",
+    "test:azure-chat": "node --test test/azure-chat.test.mjs",
     "test:web": "node --test test/web.test.mjs",
     "test:barcode": "node --test test/barcode.test.mjs",
     "test:food-research": "node --test --test-concurrency=1 test/food-research.test.mjs test/copilot-food-research.test.mjs",

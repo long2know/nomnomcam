@@ -3,12 +3,15 @@ using NomNomCam.Api.Diary;
 
 namespace NomNomCam.Api.Inference;
 
-internal sealed record CopilotProvenance(string Source, string Model,
+internal sealed record HostedProvenance(string Source, string Model,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReasoningEffort);
 
 internal sealed record InferenceSelection(string Model, string? Effort, string Source = InferenceSelection.Personal)
 {
     internal const string Id = "github-copilot";
+    internal const string Azure = "azure-openai";
+    internal bool IsAzure => Source == Azure;
+    internal string ProviderName => IsAzure ? "Azure OpenAI" : "GitHub Copilot";
     internal const string Personal = "personal", Notebook = "notebook";
     internal const string SourceHeader = "X-NomNomCam-Copilot-Source";
     internal const string LocalHeader = "X-NomNomCam-Expected-Local-Model";
@@ -23,12 +26,21 @@ internal sealed record InferenceSelection(string Model, string? Effort, string S
         var effort = Single(headers, EffortHeader);
         if (provider is null && model is null && effort is null && !headers.ContainsKey(SourceHeader))
             return null;
+        if (provider == Azure && ValidModelId(model) && effort is null && !headers.ContainsKey(SourceHeader) && !headers.ContainsKey(LocalHeader))
+            return new(model!, null, Azure);
         if (provider != Id || !ValidModelId(model) || effort is not null && !KnownEffort(effort) || headers.ContainsKey(LocalHeader))
             throw Invalid();
         return new(model!, effort, ReadSource(headers));
     }
 
-    internal CopilotProvenance Provenance => new(Source, Model, Effort);
+    internal HostedProvenance Provenance => new(Source, Model, Effort);
+
+    internal sealed class AzureChatRoute;
+
+    internal static Task RestrictAzure(HttpContext http, RequestDelegate next) =>
+        ApiProblems.IsApi(http.Request.Path) && http.GetEndpoint()?.Metadata.GetMetadata<AzureChatRoute>() is null &&
+        http.Request.Headers[ProviderHeader].Any(value => value?.Contains(Azure, StringComparison.OrdinalIgnoreCase) == true)
+            ? ApiProblems.Create(http, 400, "invalid_inference_selection").ExecuteAsync(http) : next(http);
 
     internal static string SourceOnly(IHeaderDictionary headers, Func<DiaryFailure>? mixed = null) =>
         headers.ContainsKey(ProviderHeader) || headers.ContainsKey(ModelHeader) || headers.ContainsKey(EffortHeader) ||
@@ -48,6 +60,6 @@ internal sealed record InferenceSelection(string Model, string? Effort, string S
 
     internal static bool KnownEffort(string effort) => effort is "low" or "medium" or "high" or "xhigh" or "max";
 
-    private static DiaryFailure Invalid() => new(400, "invalid_inference_selection",
-        "Send no hosted headers for local inference. For GitHub Copilot select one valid source and exact model.");
+    internal static DiaryFailure Invalid() => new(400, "invalid_inference_selection",
+        "Send no hosted headers for local inference. Select one hosted provider and exact model; Azure accepts only its configured text chat deployment.");
 }

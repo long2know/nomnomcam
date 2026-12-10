@@ -11,7 +11,6 @@ internal static class CopilotEndpoints
 {
     internal static void AddCopilotAuthorization(this IServiceCollection services)
     {
-        services.AddHttpContextAccessor();
         services.AddSingleton<CopilotSettings>();
         services.AddSingleton<NotebookCopilotSettings>();
         services.AddSingleton<INotebookSecretFiles, NotebookSecretFiles>();

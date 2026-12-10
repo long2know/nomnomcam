@@ -7,7 +7,7 @@ namespace NomNomCam.Api.Inference;
 internal sealed record DraftProposal<T>(string SchemaVersion, int BaseRevision, string Decision,
     T? Proposal, DiaryDocument? Preview, DiaryDocumentInput? Document, string? ProposalToken, InferenceQuestion? Question,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MealAnswer? Answer = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CopilotProvenance? Hosted = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] HostedProvenance? Hosted = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SignedPortionReview? SuggestedPortions = null)
     where T : class
 {
