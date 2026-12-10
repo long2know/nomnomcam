@@ -15,7 +15,7 @@ import { decimalValue, Field, PortionControl } from "./fields";
 import { FoodReferenceMethod, FoodReferenceOptions, ReferenceSource, useFoodReferenceSearch } from "./food-reference-search";
 import type {
   CreateDiaryDraftResponse, DiaryDocumentV1, DiaryDraftRevisionV1, DiaryDraftUpdateV1, DiaryDraftV1, DiaryItemV1, FoodV1,
-  GetDiaryDraftResponse, MealConfirmationV1, MealMetadataV1, UpdateDiaryDraftResponse,
+  GetDiaryDraftResponse, MealConfirmationV1, MealMetadataV1, PublicVenueRefV1, UpdateDiaryDraftResponse,
 } from "./generated/types.gen";
 import { EatenAtEditor, ManualItemEditor } from "./meal-editor";
 import { rejectedPhotoUpload } from "./meal-photo-requests";
@@ -80,6 +80,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   const [chatLaunch, setChatLaunch] = useState(0);
   const [intakeNotice, setIntakeNotice] = useState<{ error: boolean; message: string }>();
   const [metadataOpen, setMetadataOpen] = useState(Boolean(startingDraft?.document.metadata));
+  const [requestedVenue, setRequestedVenue] = useState<PublicVenueRefV1>();
   useEffect(() => {
     if (mode !== "manual") return;
     if (returningToLauncher.current) { returningToLauncher.current = false; focusInView(launcher.current); }
@@ -110,6 +111,10 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   const staleMeal = failure instanceof ApiError && failure.code === "meal_version_conflict";
   const locked = pending || !!intent || inference.working === "apply";
   const answers = answersForDraft(inference, !dirty && !staleDraft && !staleMeal ? draft : undefined);
+  const basis = answers.chat ?? answers.photo;
+  const metadata = basis ? basis.reply.preview?.metadata : fields.metadata;
+  const requestingVenue = inference.working === "venue" ? requestedVenue : undefined;
+  const displayedMetadata = requestingVenue ? { ...metadata, restaurantName: requestingVenue.label, locality: requestingVenue.locality } : metadata;
   const reviewing = answers.chat ? "chat" : answers.photo ? "photo" : undefined;
   const suggesting = !!inference.working && inference.working !== "availability";
   const intakeDisabled = locked || dialog !== null || !!inference.working;
@@ -123,6 +128,23 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
     inference.invalidateDraft();
     setFields(next);
     setDirty(true);
+  };
+  const chooseVenue = (venue: PublicVenueRefV1) => {
+    if (intakeDisabled || staleDraft || staleMeal) return;
+    setMetadataOpen(true);
+    if (draft && basis) {
+      setRequestedVenue(venue);
+      setMode("chat");
+      void inference.previewVenue(draft, venue.placeId, basis).finally(() =>
+        setRequestedVenue(current => current === venue ? undefined : current));
+      return;
+    }
+    const previous = fields.metadata;
+    if (previous?.restaurantName !== venue.label || previous.locality !== venue.locality ||
+        previous.venue && previous.venue.placeId !== venue.placeId) {
+      change({ ...fields, metadata: { ...previous, restaurantName: venue.label, locality: venue.locality,
+        ...(previous?.venue && { venue: null }) } });
+    }
   };
   const chooseMode = (next: IntakeMode) => {
     setIntakeNotice(undefined);
@@ -223,13 +245,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
     const saved = await save(confirming, signal);
     signal.throwIfAborted();
     if (confirming) {
-      const included = saved.document.items.filter((item) => item.included);
-      if (!included.length) throw new DraftInputError("Include at least one item to log the meal.");
-      if (included.some(item => item.portion.unit === "unspecified"))
-        throw new DraftInputError("An included food still has an unknown amount. Set the portion you ate or exclude it before logging.");
-      if (!included.every((item) => Object.values(item.nutrition).every((value) => value !== null))) {
-        throw new DraftInputError("An included item still has unknown nutrition. Fill it in before logging.");
-      }
+      if (!saved.document.items.some((item) => item.included)) throw new DraftInputError("Include at least one item to log the meal.");
       await confirm({
         draftId: saved.draftId, revision: saved.revision, key: crypto.randomUUID(),
         multipart: chosen?.upload(saved.revision).multipart,
@@ -293,13 +309,15 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
               research={<PublicFoodResearch disabled={intakeDisabled || staleDraft || staleMeal} />} />}
             {mode === "barcode" && <BarcodeIntake inline disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
             {mode === "recipe" && <RecipeIntake inline disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
-            {mode === "restaurant" && <RestaurantIntake disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
+            {mode === "restaurant" && <RestaurantIntake restaurantName={displayedMetadata?.restaurantName ?? ""}
+              disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
           </LedgerSection>
         )}
         <DraftAssistant key={assistantVersion} inference={inference} draft={draft} range={range} answers={answers} reviewing={reviewing}
           dirty={dirty} locked={locked || dialog !== null}
           blocked={staleDraft ? "draft" : staleMeal ? "meal" : undefined}
-          launch={chatLaunch} chatNeedsSave={chatNeedsSave} editedMetadata={fields.metadata} prepareChatDraft={prepareChatDraft}
+          launch={chatLaunch} chatNeedsSave={chatNeedsSave} venueMetadata={displayedMetadata} requestedVenueId={requestingVenue?.placeId}
+          onChooseVenue={chooseVenue} prepareChatDraft={prepareChatDraft}
           preparePhotoDraft={preparePhotoDraft ? startPhoto : undefined} onApplied={accept}
           onMenuReplace={(id, item) => {
             if (dirty || intakeDisabled || staleDraft || staleMeal || reviewing || !fields.items.some(row => row.id === id)) return false;
@@ -321,15 +339,15 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
             <Field label="Meal name" inputRef={mealName} value={fields.title} onChangeText={(title) => change({ ...fields, title })} maxLength={120} editable={!locked} />
             <EatenAtEditor value={fields.eatenAt} onChange={(eatenAt) => change({ ...fields, eatenAt, occurrence: null })} disabled={locked} />
             <Caption>Entry time zone: {zone}</Caption>
-            {fields.metadata?.venue && <><Body>Public venue: {fields.metadata.venue.label} · {fields.metadata.venue.locality}</Body><VenueAttribution /></>}
+            {fields.metadata?.venue && <><Body>{reviewing ? "Saved public venue" : "Public venue"}: {fields.metadata.venue.label} · {fields.metadata.venue.locality}</Body><VenueAttribution /></>}
             {mode !== "restaurant" && (
               <>
                 <Action variant="secondary" selected={metadataOpen} onPress={() => setMetadataOpen(!metadataOpen)}>
                   Dish, restaurant and description
                 </Action>
                 {metadataOpen && <>
-                  {reviewing && <Caption>To keep the working foods, describe a change to the restaurant or locality in Chat, or apply the preview before editing these details by hand.</Caption>}
-                  <RestaurantMetadataFields value={fields.metadata ?? {}} disabled={locked || !!reviewing}
+                  {reviewing && <Caption>Showing the working preview’s meal details, not saved changes. Apply to use them with the proposed foods, or dismiss the review.</Caption>}
+                  <RestaurantMetadataFields value={displayedMetadata ?? {}} disabled={locked || !!reviewing}
                     onChange={(metadata) => change({ ...fields, metadata })} />
                 </>}
               </>
@@ -410,11 +428,8 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
 
 function SavedDraftSummary({ document }: { document: DiaryDocumentV1 }) {
   const included = document.items.filter((row) => row.included);
-  const complete = included.filter((row) => Object.values(row.nutrition).every((value) => value !== null)).length;
   const suggested = document.items.some((row) => Object.values(row.origins).some(({ kind }) => kind === "estimated"));
-  // Keep the manual editor's known individual fields visible while someone fills in a single incomplete food.
-  if (!suggested && included.length && (complete === included.length ||
-    !complete && Object.values(document.totals).some((value) => value !== null))) {
+  if (!suggested && included.length && Object.values(document.totals).every((value) => value !== null)) {
     return <NutritionSummary title="Saved draft totals" nutrition={document.totals} testID="draft-totals" />;
   }
   return <DraftNutritionSummary title="Saved draft totals" document={document} testID="draft-totals" />;
@@ -467,14 +482,18 @@ function ItemEditor({ item, index, disabled, saved, onChange, onRemove }: {
       </ActionGroup>
       {item.mode === "manual" ? (
         <>
-          <Caption>Enter nutrition for one unit. Use 1 portion to enter the full portion’s nutrition.</Caption>
+          <Caption>{active.unit === "unspecified" ? "Leave nutrition blank unless you know it for the food as eaten."
+            : "Enter nutrition for one unit. Use 1 portion to enter the full portion’s nutrition."}</Caption>
           <ManualItemEditor value={item.manual} disabled={disabled} onChange={(manual) => update({ ...item, manual: { ...item.manual, ...manual } })} />
           <Field label="Portion unit" value={item.manual.unit === "unspecified" ? "" : item.manual.unit} maxLength={32} editable={!disabled}
             onChangeText={(unit) => update({ ...item, manual: { ...item.manual, ...(item.manual.unit === "unspecified" && { quantity: "" }), unit } })} />
+          {active.unit !== "unspecified" && ![item.manual.calories, item.manual.carbs, item.manual.protein, item.manual.fat].some((v) => v.trim()) &&
+            <Action variant="secondary" disabled={disabled}
+              onPress={() => update({ ...item, manual: { ...item.manual, unit: "unspecified", quantity: "1" } })}>Amount not measured</Action>}
         </>
       ) : <FoodPicker item={item.catalog} disabled={disabled} onChange={(catalog) => update({ ...item, catalog })} />}
       {(item.mode === "manual" || item.catalog.food) && (active.unit === "unspecified"
-        ? <Caption>Amount unknown. Enter the portion unit and quantity you actually ate; no serving was assumed.</Caption>
+        ? <Caption>Amount unknown. You can log it this way, or enter the portion unit and quantity you ate.</Caption>
         : <PortionControl value={active.quantity} unit={portionUnitLabel(active.unit || "portion")} onChange={changeQuantity} disabled={disabled} />)}
       <ActionGroup>
         <Action variant="secondary" onPress={toggleIncluded} disabled={disabled}>

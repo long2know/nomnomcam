@@ -42,14 +42,14 @@ internal static partial class InferenceEndpoints
             }));
         routes.MapPost("/references", (HttpContext http, FoodResearchSource source, FoodResearchReview review,
             CopilotAuthorization auth, CopilotInference copilot, NotebookCopilotSettings notebook,
-            NotebookCopilotCredentials broker, InferenceAdmission admission) =>
+            NotebookCopilotCredentials broker, InferenceAdmission admission, LiveNotebookSession session) =>
             ResearchAction(http, admission, source, copilot, TimeSpan.FromSeconds(12), async (owner, payer, ct) =>
             {
                 var input = await ReadPrivateJson<PublicFoodQuery>(http.Request, 512, ct);
                 if (!input.Confirmed || !FoodResearchReview.ValidQuery(input.PublicQuery)) throw InvalidResearch();
                 if (payer == InferenceSelection.Notebook)
                 {
-                    await auth.RequireLiveOwnerAsync(owner, ct);
+                    await session.RequireOwnerAsync(owner, ct);
                     broker.Admit(owner);
                 }
                 else if (!await IsConnected(http, owner, auth, ct)) throw CopilotInference.NotConnected();

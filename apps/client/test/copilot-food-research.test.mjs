@@ -1,31 +1,14 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { mkdir, rm } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
-import { launchTestBrowser } from "./browser-helpers.mjs";
+import { embedBrowserFixture, launchTestBrowser } from "./browser-helpers.mjs";
 
-const client = fileURLToPath(new URL("../", import.meta.url));
 const root = "/api/v1/food-research/copilot", url = "http://127.0.0.1:4567";
 const row = { id: 725, kind: "branded", name: "Bean taco", brand: "Synthetic label",
   sourceUrl: "https://api.nal.usda.gov/fdc/v1/food/725?api_key=DEMO_KEY",
   serving: { size: 40, unit: "g", caloriesKcal: 120, proteinG: null, carbsG: null, fatG: 0 } };
 
 test("public reference lookup and tool-free comparison each require their own exact review", { timeout: 150_000 }, async t => {
-  const dir = join(client, ".cache", `food-research-${randomUUID()}`);
-  const bundle = join(dir, "fixture.js");
-  await mkdir(dir, { recursive: true, mode: 0o700 });
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  await promisify(execFile)(process.execPath, [
-    createRequire(import.meta.url).resolve("expo/bin/cli"), "export:embed", "--platform", "web",
-    "--entry-file", "test/copilot-food-research-harness.tsx", "--bundle-output", bundle, "--assets-dest", dir,
-    "--dev", "false", "--minify", "false", "--skip-server", "--max-workers", "2",
-  ], { cwd: client, timeout: 100_000, env: { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, TMP: dir, TEMP: dir,
-    BASE_URL: "/", CI: "1", EXPO_NO_DOTENV: "1", EXPO_NO_TELEMETRY: "1" } });
+  const bundle = await embedBrowserFixture(t, "test/copilot-food-research-harness.tsx");
   const browser = await launchTestBrowser(t, process.env.CHROMIUM_PATH);
   const page = await browser.newPage({ viewport: { width: 360, height: 780 } });
   page.setDefaultTimeout(7000);

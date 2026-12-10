@@ -1209,9 +1209,12 @@ public sealed partial class InferenceApiTests
         var changed = manual.GetProperty("document");
         Assert.Equal("manual", Text(Row(changed, 0).GetProperty("origins").GetProperty("portion"), "kind"));
         Assert.Equal("estimated", Text(Row(changed, 1).GetProperty("origins").GetProperty("portion"), "kind"));
-        await ProblemAsync(browser.SendAsync(HttpMethod.Post, path + "/confirm", new { expectedRevision = 3 },
-            request => request.Headers.Add("Idempotency-Key", "incomplete-photo")), HttpStatusCode.UnprocessableEntity, "invalid_diary");
         await AssertNoMeal(browser);
+        var receipt = await JsonAsync(browser.SendAsync(HttpMethod.Post, path + "/confirm", new { expectedRevision = 3 },
+            request => request.Headers.Add("Idempotency-Key", "incomplete-photo")));
+        var logged = await JsonAsync(browser.SendAsync(HttpMethod.Get, "/meals/" + Text(receipt, "mealId")));
+        Assert.Equal(changed.GetRawText(), logged.GetProperty("document").GetRawText());
+        Assert.False(logged.GetProperty("hasPhoto").GetBoolean());
     }
 
     [Theory]

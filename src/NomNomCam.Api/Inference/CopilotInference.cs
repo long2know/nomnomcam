@@ -41,8 +41,8 @@ internal sealed class CopilotInference(CopilotSettings settings, NotebookCopilot
         Action? invalidate = null;
         if (source == InferenceSelection.Notebook)
         {
-            var auth = services.GetRequiredService<CopilotAuthorization>();
-            Task CheckSession(CancellationToken ct) => auth.RequireLiveOwnerAsync(owner, ct);
+            var session = services.GetRequiredService<LiveNotebookSession>();
+            Task CheckSession(CancellationToken ct) => session.RequireOwnerAsync(owner, ct);
             var grant = await broker.Acquire(owner, cancellation, CheckSession);
             token = grant.Token;
             invalidate = () => broker.Invalidate(grant);
@@ -108,7 +108,7 @@ internal sealed class CopilotInference(CopilotSettings settings, NotebookCopilot
 
 internal sealed class CopilotRequest(ICopilotSdkClient client, IReadOnlyDictionary<string, CopilotModel> models,
     string source, Func<CancellationToken, Task> beforeSend, Action? invalidate)
-    : IAsyncDisposable
+    : IHostedInferenceRequest
 {
     internal CopilotModelCatalog Catalog() => new(models.Values.Select(model => model.Info).ToArray(), source);
 
@@ -123,7 +123,7 @@ internal sealed class CopilotRequest(ICopilotSdkClient client, IReadOnlyDictiona
         return model;
     }
 
-    internal async Task<string> Complete(InferenceSelection selection, InferencePrompt prompt, CancellationToken cancellation)
+    public async Task<string> Complete(InferenceSelection selection, InferencePrompt prompt, CancellationToken cancellation)
     {
         var model = Model(selection, !prompt.Image.IsEmpty);
         if (prompt.Image.Length > model.MaxJpegBytes)

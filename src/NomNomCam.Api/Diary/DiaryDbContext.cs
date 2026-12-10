@@ -15,6 +15,9 @@ public sealed class DiaryDbContext(DbContextOptions<DiaryDbContext> options) : D
     [DbFunction("json_extract", IsBuiltIn = true)]
     internal static string? JsonText(string json, string path) => throw new NotSupportedException();
 
+    [DbFunction("json_extract", IsBuiltIn = true)]
+    internal static long? JsonAmount(string json, string path) => throw new NotSupportedException();
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.Entity<DiaryAccount>(account =>
@@ -160,10 +163,10 @@ internal sealed class MealRow
     public long EatenAtUtcTicks { get; set; }
     public string EntryTimeZone { get; set; } = null!;
     public DateOnly DiaryDate { get; set; }
-    public long KcalMilli { get; set; }
-    public long CarbsMg { get; set; }
-    public long ProteinMg { get; set; }
-    public long FatMg { get; set; }
+    public long? KcalMilli { get; set; }
+    public long? CarbsMg { get; set; }
+    public long? ProteinMg { get; set; }
+    public long? FatMg { get; set; }
 }
 
 internal sealed class MealPhotoRow

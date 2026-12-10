@@ -53,8 +53,9 @@ internal sealed partial class InferencePrompts
             For one affirmative row correction use replaceFood, setPortion, include or exclude; removeItem only for explicit deletion.
             row is its handle, targetText quotes the old food from the MESSAGE, valueText quotes only the complete new food,
             measured amount or fraction. Empty valueText for inclusion/removal. Never guess a target or convert a scoop to grams.
-            For recorded facts choose rowIdentity, rowPortion, rowNutrition, rowInclusion, mealContents, mealNutrition,
-            excludedFoods or missingReferences. No edits for questions, hypotheticals or uncertain statements. Use empty
+            For a nutrition lookup about one food row, even if its values are missing, choose rowNutrition. The server
+            checks recorded values and references. For other facts choose rowIdentity, rowPortion, rowInclusion,
+            mealContents, mealNutrition, excludedFoods or missingReferences. No edits for questions, hypotheticals or uncertain statements. Use empty
             fields where there's no evidence. For an ambiguous row/amount use askTarget, askPortion, askFood or askChange.
             For a general food question use explain. Give a brief relevant conditional explanation, no quantities, medical
             advice, links or claims to have inspected the meal. Only the server supplies recorded facts. No tools.

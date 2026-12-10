@@ -51,6 +51,30 @@ test("comparison retries honor cooldowns and cannot change provider, effort, or 
   }
 });
 
+test("Azure uses only chat headers, and a shared model name cannot cross billing sources", () => {
+  const azure = { provider: "azure-openai", model: "shared-deployment" };
+  const hosted = { source: "azure-openai", model: azure.model };
+  const headers = { "X-NomNomCam-Inference-Provider": azure.provider, "X-NomNomCam-Inference-Model": azure.model };
+  for (const route of ["meal-chat", "chat"]) assert.deepEqual(inferenceHeaders(`/api/v1/drafts/d-1/${route}`, "POST", azure), headers);
+  for (const route of ["drafts/d-1/analyze", "drafts/d-1/review-comparison", "drafts/d-1/nutrition-review",
+    "inference/recipe-text", "inference/menu-photo", "food-research/copilot/compare", "drafts/d-1/confirm"])
+    assert.throws(() => inferenceHeaders(`/api/v1/${route}`, "POST", azure));
+  assert.throws(() => inferenceHeaders("/api/v1/inference/availability", "GET", azure));
+  assert.throws(() => inferenceHeaders("/api/v1/drafts/d-1/chat", "POST", { ...azure, source: "personal" }));
+  assert.throws(() => inferenceHeaders("/api/v1/drafts/d-1/chat", "POST", { ...azure, reasoningEffort: "high" }));
+  assert.ok(matchesProvenance(azure, hosted));
+  for (const source of ["personal", "notebook"]) {
+    const copilot = { provider: "github-copilot", source, model: azure.model };
+    assert.ok(!matchesProvenance(copilot, hosted));
+    assert.ok(!matchesProvenance(azure, { source, model: azure.model }));
+    assert.ok(!sameModel(azure, copilot));
+  }
+  assert.ok(!matchesProvenance(azure, { ...hosted, model: "other" }));
+  assert.equal(matchesProvenance(localModel, hosted), false);
+  assert.match(replyLabel(azure, { hosted }), /Azure OpenAI.*shared-deployment/);
+  assert.equal(replyLabel(azure, { decision: "answer" }), "Notebook answer · No hosted generation reported");
+});
+
 test("catalogs and public research take only a source, never a provider, model or effort header", () => {
   for (const [path, method] of [["/api/v1/account/copilot/models", "GET"], ["/api/v1/food-research/copilot", "GET"],
     ["/api/v1/food-research/copilot/references", "POST"], ["/api/v1/food-research/copilot/compare", "POST"]]) {

@@ -11,6 +11,11 @@ services:
       BASE_URL: ${BASE_URL:-/nomnomcam}
       NomNomCam__Copilot__Enabled: "${NomNomCam__Copilot__Enabled-${NOMNOMCAM_COPILOT_ENABLED:-false}}"
       NomNomCam__Copilot__ClientId: "${NomNomCam__Copilot__ClientId-${NOMNOMCAM_COPILOT_CLIENT_ID:-}}"
+      NomNomCam__Azure__ApiKey: "${NOMNOMCAM_AZURE_OPENAI_API_KEY:-}"
+      NomNomCam__Azure__Endpoint: "${NOMNOMCAM_AZURE_OPENAI_ENDPOINT:-}"
+      NomNomCam__Azure__ApiVersion: "${NOMNOMCAM_AZURE_OPENAI_API_VERSION:-}"
+      NomNomCam__Azure__Deployment: "${NOMNOMCAM_AZURE_OPENAI_DEPLOYMENT:-}"
+      NomNomCam__Azure__ResourceName: "${NOMNOMCAM_AZURE_RESOURCE_NAME:-}"
       NomNomCam__CopilotFoodResearch__Enabled: "${NOMNOMCAM_COPILOT_FOOD_RESEARCH_ENABLED:-false}"
       NomNomCam__CopilotFoodResearch__FdcApiKey: "${NOMNOMCAM_FDC_API_KEY:-}"
     ports:

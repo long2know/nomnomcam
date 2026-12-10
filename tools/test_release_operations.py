@@ -99,6 +99,8 @@ class ProductionComposeTests(unittest.TestCase):
             "ASPNETCORE_ENVIRONMENT": "Production", "BASE_URL": "/nomnomcam",
             "NomNomCam__DataDirectory": "/data", "NomNomCam__BehindHttpsProxy": "true",
             "NomNomCam__Copilot__Enabled": "false", "NomNomCam__Copilot__ClientId": "",
+            "NomNomCam__Azure__ApiKey": "", "NomNomCam__Azure__Endpoint": "", "NomNomCam__Azure__ApiVersion": "",
+            "NomNomCam__Azure__Deployment": "", "NomNomCam__Azure__ResourceName": "",
             "NomNomCam__CopilotFoodResearch__Enabled": "false", "NomNomCam__CopilotFoodResearch__FdcApiKey": "",
             "NomNomCam__Accounts__Enabled": "false", "NomNomCam__Smtp__Enabled": "false",
             "NomNomCam__Smtp__Host": "mail.gmx.com", "NomNomCam__Smtp__Port": "587",
@@ -106,6 +108,22 @@ class ProductionComposeTests(unittest.TestCase):
             "NomNomCam__Smtp__Password": "", "NomNomCam__Smtp__From": "",
         })
         self.assertEqual([mount["target"] for mount in app["volumes"]], ["/data"])
+
+    def test_azure_chat_passes_only_the_five_operator_settings_in_both_compose_files(self):
+        bindings = {"ApiKey": ("OPENAI_API_KEY", "synthetic-azure-fixture"), "Deployment": ("OPENAI_DEPLOYMENT", "gpt-6.2-sol"),
+                    "Endpoint": ("OPENAI_ENDPOINT", "https://fixture.openai.azure.com"), "ApiVersion": ("OPENAI_API_VERSION", "2025-01-01-preview"),
+                    "ResourceName": ("RESOURCE_NAME", "fixture-resource")}
+        for compose in ("compose.yaml", "compose.production.yaml"):
+            for enabled in (False, True):
+                with self.subTest(compose=compose, enabled=enabled):
+                    env = dict(self.env, AZURE_OPENAI_API_KEY="ignored-generic-fixture")
+                    if enabled:
+                        env.update({"NOMNOMCAM_AZURE_" + name: value for name, value in bindings.values()})
+                    result = subprocess.run(["docker", "compose", "--env-file", "/dev/null", "-f", compose, "config", "--format", "json"],
+                                            env=env, cwd=ROOT, text=True, capture_output=True, check=True)
+                    actual = json.loads(result.stdout)["services"]["nomnomcam"]["environment"]
+                    self.assertEqual({k: v for k, v in actual.items() if k.startswith("NomNomCam__Azure__")},
+                                     {"NomNomCam__Azure__" + field: value if enabled else "" for field, (_, value) in bindings.items()})
 
     def test_dotenv_smtp_aliases_and_canonical_priority(self):
         config = self.rendered(use_settings=True)

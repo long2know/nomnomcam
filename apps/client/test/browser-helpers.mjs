@@ -1,6 +1,26 @@
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdir, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+
+export async function embedBrowserFixture(t, entry) {
+  const client = fileURLToPath(new URL("../", import.meta.url));
+  const dir = join(client, ".cache", `browser-fixture-${randomUUID()}`);
+  const bundle = join(dir, "fixture.js");
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await promisify(execFile)(process.execPath, [
+    createRequire(import.meta.url).resolve("expo/bin/cli"), "export:embed", "--platform", "web",
+    "--entry-file", entry, "--bundle-output", bundle, "--assets-dest", dir,
+    "--dev", "false", "--minify", "false", "--skip-server", "--max-workers", "2",
+  ], { cwd: client, timeout: 100_000, env: { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, TMP: dir, TEMP: dir,
+    BASE_URL: "/", CI: "1", EXPO_NO_DOTENV: "1", EXPO_NO_TELEMETRY: "1" } });
+  return bundle;
+}
 
 export async function launchTestBrowser(t, executablePath, temp) {
   const engine = process.env.NOMNOMCAM_TEST_BROWSER ?? "chromium";

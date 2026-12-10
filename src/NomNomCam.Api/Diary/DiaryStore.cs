@@ -1,6 +1,5 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using NomNomCam.Core;
 using NomNomCam.Core.Diary;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -13,11 +12,13 @@ internal sealed record Draft(string DraftId, int Revision, DateTimeOffset Expire
 internal sealed record ConfirmationResult(string MealId, int Version);
 internal sealed record Meal(string MealId, int Version, DateTimeOffset ConfirmedAtUtc, DiaryDocument Document, bool HasPhoto);
 internal sealed record MealSummary(string MealId, int Version, string Title, DateTimeOffset EatenAtUtc,
-    string EntryTimeZone, DateOnly DiaryDate, Nutrition Totals, bool HasPhoto,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description);
+    string EntryTimeZone, DateOnly DiaryDate, NutritionFields Totals, bool HasPhoto,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NutritionFields? KnownSubtotal);
 internal sealed record HistoryPage(IReadOnlyList<MealSummary> Meals, string? NextCursor);
-internal sealed record DiaryDay(DateOnly DiaryDate, string TimeZone, long MealCount, Nutrition Totals,
-    IReadOnlyList<MealSummary> Meals, string? NextCursor);
+internal sealed record DiaryDay(DateOnly DiaryDate, string TimeZone, long MealCount, NutritionFields Totals,
+    IReadOnlyList<MealSummary> Meals, string? NextCursor,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NutritionFields? KnownSubtotal);
 
 internal sealed class DiaryFailure(int status, string code, string? detail = null, string? problemType = null) : Exception(detail)
 {
@@ -171,7 +172,8 @@ internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
             var outcome = new ConfirmationResult(meal.Id, checked(meal.Version + 1));
             meal.Version = outcome.Version;
             meal.ConfirmedAtUtcTicks = now.UtcTicks;
-            meal.DocumentJson = draft.DocumentJson;
+            // A draft saved before partial logging has no persisted knownSubtotal. Project it at confirmation.
+            meal.DocumentJson = totals.IsComplete() ? draft.DocumentJson : WriteSnapshot(document);
             meal.Title = document.Title;
             meal.EatenAtUtcTicks = document.EatenAtUtc.UtcTicks;
             meal.EntryTimeZone = document.EntryTimeZone;
@@ -300,15 +302,34 @@ internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
         var connection = (SqliteConnection)db.Database.GetDbConnection();
         await using var read = connection.BeginTransaction(deferred: true);
         await using var transaction = await db.Database.UseTransactionAsync(read, ct);
-        var aggregate = await meals.GroupBy(_ => 1).Select(group => new
+        var aggregate = await meals.Select(m => new
+        {
+            m.KcalMilli,
+            m.CarbsMg,
+            m.ProteinMg,
+            m.FatMg,
+            Kcal = m.KcalMilli ?? DiaryDbContext.JsonAmount(m.DocumentJson, "$.knownSubtotal.kcalMilli"),
+            Carbs = m.CarbsMg ?? DiaryDbContext.JsonAmount(m.DocumentJson, "$.knownSubtotal.carbsMg"),
+            Protein = m.ProteinMg ?? DiaryDbContext.JsonAmount(m.DocumentJson, "$.knownSubtotal.proteinMg"),
+            Fat = m.FatMg ?? DiaryDbContext.JsonAmount(m.DocumentJson, "$.knownSubtotal.fatMg")
+        }).GroupBy(_ => 1).Select(group => new
         {
             Count = group.LongCount(),
-            Totals = new Nutrition(group.Sum(meal => meal.KcalMilli), group.Sum(meal => meal.CarbsMg),
-                group.Sum(meal => meal.ProteinMg), group.Sum(meal => meal.FatMg))
+            Totals = new NutritionFields(
+                group.All(m => m.KcalMilli != null) ? group.Sum(m => m.KcalMilli) : null,
+                group.All(m => m.CarbsMg != null) ? group.Sum(m => m.CarbsMg) : null,
+                group.All(m => m.ProteinMg != null) ? group.Sum(m => m.ProteinMg) : null,
+                group.All(m => m.FatMg != null) ? group.Sum(m => m.FatMg) : null),
+            // LINQ Sum alone returns zero even if there were no known contributions.
+            Known = new NutritionFields(
+                group.Any(m => m.Kcal != null) ? group.Sum(m => m.Kcal) : null,
+                group.Any(m => m.Carbs != null) ? group.Sum(m => m.Carbs) : null,
+                group.Any(m => m.Protein != null) ? group.Sum(m => m.Protein) : null,
+                group.Any(m => m.Fat != null) ? group.Sum(m => m.Fat) : null)
         }).SingleOrDefaultAsync(ct);
         var page = await PageAsync(meals, range, null, limit, ct);
-        return new DiaryDay(date, zoneId, aggregate?.Count ?? 0, aggregate?.Totals ?? default,
-            page.Meals, page.NextCursor);
+        return new DiaryDay(date, zoneId, aggregate?.Count ?? 0, aggregate?.Totals ?? new(0, 0, 0, 0),
+            page.Meals, page.NextCursor, aggregate is null || aggregate.Totals.IsComplete() ? null : aggregate.Known);
     }
 
     private async Task<T> WriteAsync<T>(Func<Task<T>> write, CancellationToken ct)
@@ -350,9 +371,10 @@ internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
             .ThenByDescending(meal => meal.Id).Take(limit + 1)
             .Select(meal => new MealSummary(meal.Id, meal.Version, meal.Title,
                 FromTicks(meal.EatenAtUtcTicks), meal.EntryTimeZone, meal.DiaryDate,
-                new Nutrition(meal.KcalMilli, meal.CarbsMg, meal.ProteinMg, meal.FatMg),
+                new NutritionFields(meal.KcalMilli, meal.CarbsMg, meal.ProteinMg, meal.FatMg),
                 db.MealPhotos.Any(photo => photo.OwnerId == meal.OwnerId && photo.MealId == meal.Id),
-                DiaryDbContext.JsonText(meal.DocumentJson, "$.metadata.description"))).ToListAsync(ct);
+                DiaryDbContext.JsonText(meal.DocumentJson, "$.metadata.description"),
+                ReadSubtotal(DiaryDbContext.JsonText(meal.DocumentJson, "$.knownSubtotal")))).ToListAsync(ct);
         string? cursor = null;
         if (meals.Count > limit)
         {
@@ -401,6 +423,7 @@ internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
     private static string NewId() => Guid.NewGuid().ToString("D");
     private static DateTimeOffset FromTicks(long ticks) => new(ticks, TimeSpan.Zero);
     private static string WriteSnapshot<T>(T value) => JsonSerializer.Serialize(value, SnapshotJson);
+    private static NutritionFields? ReadSubtotal(string? json) => json is null ? null : ReadSnapshot<NutritionFields>(json);
     private static T ReadSnapshot<T>(string json) => JsonSerializer.Deserialize<T>(json, SnapshotJson)
         ?? throw new InvalidDataException("A diary snapshot cannot be read.");
 }

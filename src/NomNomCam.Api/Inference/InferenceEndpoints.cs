@@ -14,6 +14,7 @@ internal static partial class InferenceEndpoints
     internal static void AddLocalInference(this IServiceCollection services)
     {
         AddFoodResearch(services);
+        AzureChatRequest.Register(services);
         services.AddSingleton(sp => new InferenceProfiles(sp.GetRequiredService<IConfiguration>()));
         services.AddSingleton<ProposalContracts>();
         services.AddSingleton<InferencePrompts>();
@@ -31,6 +32,14 @@ internal static partial class InferenceEndpoints
     {
         MapFoodResearch(api);
         api.MapGet("/inference/availability", Availability);
+        api.MapGet("/inference/azure-chat", (HttpContext http, AzureChatSettings azure) =>
+            DiaryEndpoints.Handle(http, (_, _) =>
+            {
+                RejectQuery(http);
+                if (InferenceSelection.Read(http.Request.Headers) is not null || http.Request.Headers.ContainsKey(InferenceSelection.LocalHeader))
+                    throw InferenceSelection.Invalid();
+                return Task.FromResult<IResult>(Results.Ok(azure.Status));
+            }));
         api.MapGet("/account/copilot/models", CopilotModels);
         api.MapPost("/inference/menu-photo", ReadMenuPhoto);
         MapRecipeIntake(api);
@@ -38,8 +47,8 @@ internal static partial class InferenceEndpoints
         api.MapPost("/drafts/{draftId}/analyze", Analyze);
         api.MapPost("/drafts/{draftId}/review-comparison", ReviewComparison);
         api.MapPost("/drafts/{draftId}/nutrition-review", ReviewNutrition);
-        api.MapPost("/drafts/{draftId}/chat", Chat);
-        api.MapPost("/drafts/{draftId}/meal-chat", MealChat);
+        api.MapPost("/drafts/{draftId}/chat", Chat).WithMetadata(new InferenceSelection.AzureChatRoute());
+        api.MapPost("/drafts/{draftId}/meal-chat", MealChat).WithMetadata(new InferenceSelection.AzureChatRoute());
     }
 
     private static Task<IResult> CopilotModels(HttpContext http, CopilotInference copilot, InferenceAdmission admission) =>
@@ -170,7 +179,7 @@ internal static partial class InferenceEndpoints
                         return dialogue is not null ? await provider.InterpretMeal(profile, dialogue.Turn, ct)
                             : await provider.ProposeEdit(profile, context, input.Message, scope!, ct);
                     },
-                    prompts => dialogue is not null ? prompts.InterpretMeal(dialogue.Turn)
+                    prompts => dialogue is not null ? prompts.InterpretMeal(selection is { IsAzure: true } ? MealIntakePlanner.Project(dialogue.Turn) : dialogue.Turn)
                         : prompts.ProposeEdit(context, input.Message, scope!),
                     async (output, ct) =>
                     {
@@ -202,7 +211,7 @@ internal static partial class InferenceEndpoints
                 var draft = await store.GetDraftAsync(owner, DiaryEndpoints.ResourceId(draftId), deadline.Token);
                 selection = InferenceSelection.Read(http.Request.Headers);
                 var headers = http.Request.Headers;
-                if (requireHostedSource && selection is not null && !headers.ContainsKey(InferenceSelection.SourceHeader))
+                if (requireHostedSource && selection is { IsAzure: false } && !headers.ContainsKey(InferenceSelection.SourceHeader))
                     throw new DiaryFailure(400, "invalid_inference_selection", "Select the exact GitHub Copilot connection and model for this meal chat.");
                 runtime.RequireConfigured(route, selection, owner, headers.TryGetValue(InferenceSelection.LocalHeader, out var tag)
                     ? tag.ToString() : null);
@@ -215,11 +224,11 @@ internal static partial class InferenceEndpoints
             {
                 var photoOutput = route == InferenceRoute.AnalyzePhoto && error.Reason == InferenceReason.InvalidOutput
                     ? error.OutputStage : null;
-                throw Problem(http, error.Reason, photoOutput, hosted: selection is not null);
+                throw Problem(http, error.Reason, photoOutput, selection?.ProviderName);
             }
             catch (OperationCanceledException) when (!disconnected.IsCancellationRequested)
             {
-                throw Problem(http, InferenceReason.Timeout, hosted: selection is not null);
+                throw Problem(http, InferenceReason.Timeout, null, selection?.ProviderName);
             }
         });
 
@@ -313,7 +322,7 @@ internal static partial class InferenceEndpoints
     }
 
     private static IResult Reply<T>(ProposalContracts contracts, ProposalProof proofs, InferenceRoute route, string owner,
-        Draft draft, ProposalPlan<T> plan, DiaryDocument? basis = null, string? photoBasis = null, CopilotProvenance? hosted = null) where T : class
+        Draft draft, ProposalPlan<T> plan, DiaryDocument? basis = null, string? photoBasis = null, HostedProvenance? hosted = null) where T : class
     {
         var version = contracts.Version(route);
         if (plan.Answer is { } answer)
@@ -373,7 +382,9 @@ internal static partial class InferenceEndpoints
         new(408, "ai_input_timeout", "Sending the request took too long. Try again or keep editing manually.");
 
     private static DiaryFailure Problem(HttpContext http, InferenceReason reason, InferenceOutputStage? photoOutput = null,
-        bool hosted = false)
+        bool hosted = false) => Problem(http, reason, photoOutput, hosted ? "GitHub Copilot" : null);
+
+    private static DiaryFailure Problem(HttpContext http, InferenceReason reason, InferenceOutputStage? photoOutput, string? provider)
     {
         if (reason is InferenceReason.Busy or InferenceReason.Quota)
             http.Response.Headers.RetryAfter = reason == InferenceReason.Quota ? "60" : "2";
@@ -399,9 +410,9 @@ internal static partial class InferenceEndpoints
             InferenceReason.InvalidOutput => 502,
             InferenceReason.Timeout => 504,
             _ => 503
-        }, status.Code, hosted ? guidance.Replace("The local model", "The selected GitHub Copilot model", StringComparison.Ordinal)
-            .Replace("Local inference", "GitHub Copilot inference", StringComparison.Ordinal)
-            .Replace("Local suggestions", "GitHub Copilot suggestions", StringComparison.Ordinal) : guidance, type);
+        }, status.Code, provider is not null ? guidance.Replace("The local model", $"The selected {provider} model", StringComparison.Ordinal)
+            .Replace("Local inference", $"{provider} inference", StringComparison.Ordinal)
+            .Replace("Local suggestions", $"{provider} suggestions", StringComparison.Ordinal) : guidance, type);
     }
 
     private static CancellationTokenSource Deadline(CancellationToken cancellation, TimeSpan elapsed)

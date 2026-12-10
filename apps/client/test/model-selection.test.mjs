@@ -278,12 +278,20 @@ test("Manual launches the shared meal chat and reviews a complete description be
   const areaResponse = await areaQuery, kent = await areaResponse.json();
   assert.deepEqual(areaResponse.request().postDataJSON(), { area: first.preview.metadata.locality, name: "Red Robin" });
   assert.equal(kent.venues[0].venue.placeId, "osm:way:396483301");
-  await main.getByRole("button", { name: /^Choose Red Robin/ }).first().click();
-  assert.equal(records.some(r => r.path.endsWith("/venue")), false);
-  const selectedResponse = result("/venue"); await button("Review selected venue").click();
-  const signedVenue = await selectedResponse;
-  assert.deepEqual(signedVenue.request().postDataJSON(), { baseRevision: 1, placeId: kent.venues[0].venue.placeId, sourceProposal: proof(suggested) });
+  const beforeBranch = records.length;
+  const [signedVenue] = await Promise.all([result("/venue"), main.getByRole("button", { name: /^Choose Red Robin/ }).click()]);
+  assert.deepEqual(signedVenue.request().postDataJSON(), { baseRevision: 1, placeId: kent.venues[0].venue.placeId,
+    useVenueDetails: true, sourceProposal: proof(suggested) });
   const chosen = await signedVenue.json();
+  await main.getByRole("heading", { name: "Review venue" }).waitFor();
+  const branchFields = async (label, locality) => {
+    assert.deepEqual(await Promise.all(["Meal restaurant name", "Meal locality", "Filter by restaurant name", "City, area or ZIP"]
+      .map(name => field(name).inputValue())), [label, locality, label, locality]);
+  };
+  await branchFields("Red Robin", "Kent");
+  assert.ok(!await field("Meal locality").isEditable());
+  assert.equal(await main.getByRole("group", { name: "Public venue matches" }).count(), 0);
+  assert.deepEqual(records.slice(beforeBranch).map(r => r.path), [`${path}/venue`], "choosing prepares only the signed local preview");
   assert.deepEqual(chosen.preview.items, suggested.preview.items);
   await choices.waitFor({ state: "detached" }); // An older sibling cannot overwrite subsequent refinements.
   stage = "compound-review";
@@ -303,11 +311,10 @@ test("Manual launches the shared meal chat and reviews a complete description be
   await button("Find a venue").click();
   const town = result("/venues/search"); await button("Search this area").click();
   assert.equal((await (await town).json()).venues[0].venue.placeId, "osm:way:222980659");
-  await main.getByRole("button", { name: /^Choose Red Robin/ }).first().click();
-  const newPlace = result("/venue"); await button("Review selected venue").click();
-  const renton = await (await newPlace).json();
+  const [newPlace] = await Promise.all([result("/venue"), main.getByRole("button", { name: /^Choose Red Robin/ }).click()]);
+  const renton = await newPlace.json();
+  await branchFields("Red Robin", "Renton");
   stage = "clear-venue";
-  await button("Find a venue").click();
   const clearing = result("/venue"); await button("Clear selected venue").click();
   const clearedResponse = await clearing, cleared = await clearedResponse.json();
   assert.deepEqual(clearedResponse.request().postDataJSON(), { baseRevision: 1, sourceProposal: proof(renton), placeId: null });
@@ -330,6 +337,9 @@ test("Manual launches the shared meal chat and reviews a complete description be
   const applying = result(path); await button("Apply to draft").click();
   const apply = await applying, applied = await apply.json();
   assert.deepEqual(apply.request().postDataJSON(), { expectedRevision: 1, ...proof(revised) });
+  assert.deepEqual([applied.document.metadata.restaurantName, applied.document.metadata.locality], ["Red Robin", "Renton"]);
+  await branchFields("Red Robin", "Renton");
+  assert.ok(await field("Meal restaurant name").isEditable());
   assert.equal(applied.document.items.length, 3);
   assert.deepEqual(applied.document.items, revised.preview.items);
   assert.equal(applied.document.nutritionCoverage.coveredCount, 3);

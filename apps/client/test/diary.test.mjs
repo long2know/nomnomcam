@@ -88,9 +88,11 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
   await field("Calories (kcal)").fill("80");
   await field("Carbs (g)").fill("0");
   await field("Fat (g)").fill("8");
+  await field("Protein (g)").fill("100001");
   await button("Log meal").click();
-  await main.getByRole("alert").getByText(/Enter all nutrition values/).waitFor();
+  await main.getByRole("alert").getByText(/nutrition must be between 0 and 100,000/).waitFor();
   assert.equal(requests.filter((request) => request.method() === "POST" && request.url().endsWith("/api/v1/drafts")).length, 0);
+  await field("Protein (g)").fill("");
   const created = api("/drafts", "POST", 201);
   await button("Save unlogged draft").click();
   const incomplete = await (await created).json();
@@ -104,7 +106,6 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
   assert.equal(await field("Protein (g)").inputValue(), "");
   assert.equal(await field("Carbs (g)").inputValue(), "0");
 
-  await field("Protein (g)").fill("0");
   await button("Add item").click();
   await button("Food lookup").nth(1).click();
   await field("Catalog food name").fill("cooked rice");
@@ -136,6 +137,8 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
   const { mealId, version } = await response.json();
   assert.equal(version, 1);
   await heading("Notebook bowl");
+  await main.getByTestId("meal-totals").getByRole("heading", { name: "Known nutrition subtotal" }).waitFor();
+  await main.getByText("Protein: Unknown", { exact: true }).waitFor();
   await main.getByTestId("meal-totals").getByText("285.4").waitFor();
   if (app.protocol === "https:") {
     assert.equal(new URL(page.url()).pathname, `${prefix}/meal/${mealId}`);
@@ -144,6 +147,7 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
     await main.getByTestId("meal-totals").getByText("285.4").waitFor();
   }
   await nav.getByRole("link", { name: "Today" }).click();
+  await main.getByTestId("confirmed-totals").getByRole("heading", { name: "Known nutrition subtotal" }).waitFor();
   await main.getByTestId("confirmed-totals").getByText("285.4").waitFor();
   await assertBuildStamp(page);
   assert.equal(await main.getByRole("link", { name: "Notebook bowl", exact: true }).count(), 1);
@@ -155,6 +159,7 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
   await field("To date").fill(day);
   await button("Apply dates").click();
   await page.waitForURL((url) => url.searchParams.get("from") === day && url.searchParams.get("to") === day);
+  await main.getByText("Known nutrition subtotal · Incomplete", { exact: true }).waitFor();
   await main.getByRole("link", { name: "Notebook bowl", exact: true }).click();
   await heading("Notebook bowl");
   const openCorrection = async () => {
@@ -186,15 +191,19 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
   await secondTab.getByLabel("Quantity", { exact: true }).nth(1).fill("0.75");
 
   const correction = await openCorrection();
+  await field("Protein (g)").fill("0");
   await main.getByLabel("Quantity", { exact: true }).nth(1).fill("0.5");
   const updated = api(`/drafts/${correction.draftId}`, "PATCH", 200);
   const corrected = api(`/drafts/${correction.draftId}/confirm`, "POST", 200);
   await button("Save correction").click();
   const saved = await (await updated).json();
-  assert.deepEqual(saved.document.items[0].nutrition, correction.document.items[0].nutrition, "the correction must leave dressing unchanged");
+  assert.equal(saved.document.items[0].id, correction.document.items[0].id);
+  assert.deepEqual(saved.document.items[0].nutrition, { ...correction.document.items[0].nutrition, proteinMg: 0 },
+    "filling the unknown keeps the dressing's other nutrients");
   assert.equal(saved.document.items[1].portion.quantity, 0.5);
   assert.deepEqual(await (await corrected).json(), { mealId, version: 2 });
   await heading("Notebook bowl");
+  await main.getByTestId("meal-totals").getByRole("heading", { name: "Meal totals" }).waitFor();
   await main.getByTestId("meal-totals").getByText("182.7").waitFor();
   const stale = apiResponse(secondTab, app, prefix, `/drafts/${competingDraft.draftId}/confirm`, "POST", 409);
   await secondTab.getByRole("button", { name: "Save correction", exact: true }).click();

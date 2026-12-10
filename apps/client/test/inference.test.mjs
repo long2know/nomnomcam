@@ -694,7 +694,7 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await button("Save unlogged draft").click();
   const manualDraft = await (await manualCreated).json();
   await page.waitForURL((value) => value.searchParams.get("draft") === manualDraft.draftId);
-  await main.getByTestId("draft-totals").getByRole("heading", { name: "Nutrition needs a reference" }).waitFor();
+  await main.getByTestId("draft-totals").getByRole("heading", { name: "Nutrition unknown" }).waitFor();
   await chooseUpload(tray);
   await mode("no-vision");
   const noVision = check();
@@ -1458,9 +1458,8 @@ test("initial photo macros distinguish estimated and catalog nutrition from an u
   await partial(compact);
   await partial(main.getByTestId("draft-totals"));
   await main.getByTestId("draft-item-1").getByText("AI estimate", { exact: true }).waitFor();
-  await button("Log meal").click();
-  await main.getByRole("alert").getByText(/still has unknown nutrition/).waitFor();
-  assert.ok(requests.every((entry) => !entry.endsWith("/confirm")), "an explicit Log cannot treat the unknown sauce as zero");
+  assert.ok(!(await button("Log meal").isDisabled()), "a missing reference does not block a deliberate Log");
+  assert.ok(requests.every((entry) => !entry.endsWith("/confirm")), "Apply does not log the mixed plate");
   await field("Meal name").fill("Dinner with vegetables");
   const savedName = response(path, "PATCH", 200);
   await button("Save unlogged draft").click();
@@ -1498,13 +1497,40 @@ test("initial photo macros distinguish estimated and catalog nutrition from an u
   await mode("unresolved-photo");
   await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Add Meal" }).click();
   await field("Meal photo file").setInputFiles(image);
+  const unknownCreated = response("/drafts", "POST", 201);
   await button("Analyze photo").click();
-  await summary.getByRole("heading", { name: "Nutrition needs a reference" }).waitFor();
+  const unknownPath = `/drafts/${(await (await unknownCreated).json()).draftId}`;
+  await summary.getByRole("heading", { name: "Nutrition unknown" }).waitFor();
   await summary.getByText(/Not counted: Sauce\..*in Chat/).waitFor();
   assert.equal(await summary.getByTestId(/^summary-/).count(), 0, "no covered food means no four-number panel");
   assert.equal((await read(diary)).mealCount, 1);
+  assert.ok(await button("Log meal").isDisabled(), "the photo still needs Apply or dismissal");
+  const unknownSaved = response(unknownPath, "PATCH", 200);
+  await button("Apply to draft").click();
+  const unknownDraft = await (await unknownSaved).json();
+  const keep = field("Keep photo with logged meal");
+  assert.equal(await keep.isChecked(), false);
+  await keep.check();
+  assert.equal((await read(diary)).mealCount, 1, "Apply and choosing to keep the photo do not log");
+  const unknownLog = response(`${unknownPath}/confirm`, "POST", 200);
+  await button("Log meal").click();
+  const upload = await unknownLog;
+  assert.match(await upload.request().headerValue("content-type"), /^multipart\/form-data; boundary=/);
+  assert.ok(await upload.request().headerValue("idempotency-key"));
+  const logged = await read(`/meals/${(await upload.json()).mealId}`);
+  assert.equal(logged.hasPhoto, true);
+  assert.deepEqual(logged.document, unknownDraft.document);
+  assert.ok(logged.document.items.some((row) => row.included && row.name === "Sauce"));
+  assert.deepEqual(keys.map((key) => logged.document.knownSubtotal[key]), [null, null, null, null]);
+  const detail = main.getByTestId("meal-totals");
+  await detail.getByRole("heading", { name: "Nutrition unknown" }).waitFor();
+  assert.equal(await detail.getByText("Unknown", { exact: true }).count(), 4);
+  const partialDay = await read(diary);
+  assert.equal(partialDay.mealCount, 2);
+  assert.deepEqual(partialDay.knownSubtotal, ready.document.totals);
+  assert.deepEqual(keys.map((key) => partialDay.totals[key]), [null, null, null, null]);
 
-  // An older pre-analysis draft may lack the optional coverage projection. Omit only that response field.
+  // An older pre-analysis draft may lack the optional nutrition projections.
   const { csrfToken } = await read("/auth/session");
   const unit = { quantity: 1, unit: "portion" };
   const legacy = await context.request.post(`${apiBase}/drafts`, {
@@ -1523,6 +1549,7 @@ test("initial photo macros distinguish estimated and catalog nutrition from an u
     const result = await route.fetch();
     const body = await result.json();
     delete body.document.nutritionCoverage;
+    delete body.document.knownSubtotal;
     await route.fulfill({ response: result, json: body });
   }, { times: 1 });
   const beforeLegacy = requests.length;
@@ -1534,6 +1561,21 @@ test("initial photo macros distinguish estimated and catalog nutrition from an u
   await button("Chat about this meal").click();
   await assertFacts(compact, "summary", ["94 kcal", "23.5 g", "0 g", "0 g"]);
   assert.deepEqual(requests.slice(beforeLegacy), [], "the pre-analysis saved subtotal needs no inference or writes");
+  await button("Close chat").click();
+  const unmeasured = main.getByTestId("draft-item-2");
+  await unmeasured.getByRole("button", { name: "Amount not measured" }).click();
+  await unmeasured.getByText(/Amount unknown\. You can log it this way/).waitFor();
+  const manualLog = response(`/drafts/${draftId}/confirm`, "POST", 200);
+  await button("Log meal").click();
+  const manualMeal = await read(`/meals/${(await (await manualLog).json()).mealId}`);
+  const side = manualMeal.document.items[1];
+  assert.equal(side.name, "Unidentified side");
+  assert.equal(side.included, true);
+  assert.deepEqual(side.portion, { quantity: 1, unit: "unspecified" });
+  assert.equal(side.weightMg, null);
+  assert.deepEqual(keys.map((key) => side.nutrition[key]), [null, null, null, null]);
+  assert.deepEqual(manualMeal.document.knownSubtotal, { kcalMilli: 94000, carbsMg: 23500, proteinMg: 0, fatMg: 0 });
+  await main.getByText("amount unknown", { exact: true }).waitFor();
   const excludedOnly = await context.request.post(`${apiBase}/drafts`, {
     headers: { Origin: app.origin, "X-CSRF-Token": csrfToken }, data: {
       title: "Not eaten", eatenAtUtc: stub.document.eatenAtUtc, diaryDate: stub.document.diaryDate,

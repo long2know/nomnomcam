@@ -6,6 +6,17 @@ API routes. This is not an accuracy claim. Ollama must be an
 operator-controlled local service. No route automatically downloads a model,
 switches providers or keeps a conversation history.
 
+## Optional Azure OpenAI text chat
+
+The signed-in `GET /api/v1/inference/azure-chat` reports only the notebook's
+local configuration status and, when ready, one deployment. It does not probe
+Azure. With approval for this send, use `X-NomNomCam-Inference-Provider: azure-openai`
+and `X-NomNomCam-Inference-Model: <exact deployment>` on draft `meal-chat` or
+`chat`. Omit Copilot source, reasoning effort and local model headers. Other
+operations reject that provider. A generated reply reports `hosted.source` as
+`azure-openai` and `hosted.model` as the deployment; a notebook-only answer
+has no hosted provenance. See [operator setup, billing and transport](operations.md#azure-openai-for-text-chat).
+
 ## Optional GitHub Copilot
 
 The operator can provide [Notebook Copilot, My Copilot, or both](github-copilot-connection.md).
@@ -179,7 +190,26 @@ and `I meant ranch when I said white dipping sauce` can replace the same
 uniquely grounded row. `Is the white sauce ranch?` asks about its label; it
 does not identify the sauce or change the meal. `Why are the sauce macros
 unknown?` and `Do I count the sauce if I didn’t eat it?` can be answered from
-the current draft or signed working preview.
+the current draft or signed working preview. If a row has no recorded nutrients,
+a nutrition question can also return a **generic reference estimate** using
+the same preferred food, preparation and portion math as nutrition review.
+The answer uses the row's listed amount, or a single amount explicitly tied
+to that food in the question (“2 tbsp of ranch”). If the amount isn't supported,
+it explicitly compares one documented reference serving (or 100 g). That serving is not
+assumed eaten, official restaurant data, or added to the draft or its totals.
+An ambiguous match still needs review. Partial entered values are not filled
+with a generic estimate.
+
+On explicit photo analysis, placement and appearance can support a **tentative**
+identity for a distinct food: for example, a smooth spread on a burger might
+be mayonnaise or aioli; a speckled dip beside fries might be ranch. The
+photo review keeps `Likely …` in the editable row name, the cues and serving
+assumptions in the review notes, and any rough nutrient range marked as an
+estimate. A plain pale dip need not be either food. The image does not
+establish a recipe, allergen safety, or what was eaten. Nutrition review
+can offer a reference for the suggested identity but won't link it without
+a choice. Text chat can discuss that signed label and compare a serving
+conditionally; it does not inspect the photo or invent visual evidence.
 
 Both providers use the internal [`meal-dialogue.v1`](../contracts/schemas/meal-dialogue.v1.schema.json)
 contract. The input is `{message,rows:[{handle,label}]}` only. Labels are
@@ -305,8 +335,9 @@ variants. On `proposal`:
   second estimate from the optional portion-size range); no contributing rows means
   null, not zero. Bounds are a rough envelope, not a statistical confidence
   interval or measured portion. `totals` still propagates missing nutrients.
-  Fill in or exclude incomplete included rows before explicitly logging. A
-  confirmed snapshot retains estimated origins and ranges.
+  You can explicitly log incomplete included rows. A confirmed snapshot
+  retains them, their known fields, estimated origins and ranges. On incomplete
+  documents `knownSubtotal` includes known fields even from partly known rows.
 - To accept the proposal **as shown**, PATCH the existing W2 draft with
   `{ expectedRevision: baseRevision, document, proposalToken }`. The token
   binds that exact document to the account, draft and revision, is valid for
@@ -331,7 +362,7 @@ The nutrition review returns `preview`, per-row `resolutions`, `knownSubtotal` a
 `knownSubtotal` adds each available nutrient of **included** rows; a field with no data stays null.
 If none is known the subtotal itself is null. A positive unresolved count means the subtotal is
 **not** the whole meal total. Excluded foods never count. Label values, including an entered zero,
-are not replaced, and confirmation still requires complete nutrition for every included food.
+are not replaced. Logging is a separate choice and does not require resolving every food.
 
 The server offers references from the [bundled SR ingredients](recipe-intake.md#bundled-usda-data)
 and [prepared foods](fndds-catalog.md), not a brand, restaurant or inferred recipe. A candidate

@@ -22,6 +22,8 @@ saved row, review the proposal, and choose whether to apply it to the draft.
 **Log meal** or **Save correction** is separate and explicit. AI is off by
 default. Configured Ollama remains local by default. Operators may separately enable
 [Notebook Copilot, My Copilot for personal connections, or both](docs/github-copilot-connection.md).
+For signed-in **text chat only**, operators can also configure an [Azure OpenAI deployment](docs/operations.md#azure-openai-for-text-chat).
+It needs no GitHub connection. Choose **Chat model → Azure OpenAI**, then review each send; the notebook operator pays.
 Notebook access normally uses an allowlist. An organization can instead explicitly fund every verified signed-in user, including future signups.
 Hosted requests require an explicitly selected connection and model.
 There is no automatic cloud or local fallback.
@@ -30,7 +32,9 @@ transient and chat transcripts are not stored. To revisit a photo, check
 **Keep photo with logged meal** and choose **Log meal**, or attach it from a
 confirmed meal. Only a sanitized copy is kept on your private server; you can
 replace or remove it from meal detail. Keeping a photo, manual entry and core
-readiness work without a model. Estimates need review; the
+readiness work without a model. **Log meal** can record foods with unknown
+amounts or nutrition. The diary shows known nutrients as a partial subtotal;
+missing values are never counted as zero. Estimates need review; the
 [holdout evaluation](docs/model-qualification.md) is separate from smoke tests.
 
 The guest notebook works without an account or API. Its sample changes only

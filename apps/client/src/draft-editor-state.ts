@@ -4,7 +4,6 @@ import type {
   DiaryDocumentInputV1, DiaryDocumentV1, DiaryItemInputV1, DiaryItemV1, DiaryManualNutritionInputV1, FoodV1, MealMetadataV1,
 } from "./generated/types.gen";
 import type { ManualItemFields } from "./meal-editor";
-import { hasAiNutrition } from "./nutrition";
 
 type PortionFields = { quantity: string; unit: string };
 export type ItemFields = {
@@ -101,14 +100,14 @@ export function diaryDocumentInput(fields: DraftFields, timeZone: string, confir
   const keepInstant = original && secondsIntoMinute >= 0 && secondsIntoMinute < 60_000;
   return {
     title, eatenAtUtc: keepInstant ? original : date.toISOString(), diaryDate: fields.eatenAt.date,
-    items: fields.items.map((item, index) => writeItem(item, index + 1, confirming)),
+    items: fields.items.map((item, index) => writeItem(item, index + 1)),
     assumptions: fields.original?.assumptions,
     questions: fields.original?.questions,
     metadata: fields.metadata,
   };
 }
 
-function writeItem(item: ItemFields, number: number, confirming: boolean): DiaryItemInputV1 {
+function writeItem(item: ItemFields, number: number): DiaryItemInputV1 {
   const choice = item.mode === "manual" ? item.manual : item.catalog;
   const quantity = portionQuantity(choice.quantity);
   const unit = choice.unit.trim();
@@ -116,6 +115,7 @@ function writeItem(item: ItemFields, number: number, confirming: boolean): Diary
     throw new DraftInputError(`Item ${number} needs a positive quantity up to 10,000 with no more than three decimal places.`);
   }
   if (!unit) throw new DraftInputError(`Choose a unit for item ${number}.`);
+  if (unit === "unspecified" && quantity !== 1) throw new DraftInputError(`Choose a portion unit for the quantity on item ${number}.`);
   const common = {
     id: item.id, included: item.included, portion: { quantity, unit }, groupId: item.groupId, groupRole: item.groupRole,
   };
@@ -136,11 +136,6 @@ function writeItem(item: ItemFields, number: number, confirming: boolean): Diary
   };
   const original = item.original?.name === name && !item.original.food ? item.original : undefined;
   const blank = Object.values(nutrition).every((value) => value === null);
-  // A signed estimate belongs to the saved row. Never copy its projected values into manual input.
-  const retainEstimate = original && hasAiNutrition(original) && original.portion.unit === unit;
-  if (confirming && item.included && !retainEstimate && Object.values(nutrition).some((value) => value === null)) {
-    throw new DraftInputError(`Enter all nutrition values for included item ${number} before logging. Use 0 only for a known zero.`);
-  }
   return { ...common, name, preparation: original?.preparation, manualPerUnit: blank ? null : nutrition };
 }
 
