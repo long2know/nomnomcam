@@ -1094,6 +1094,7 @@
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/DraftId" },
+          { "$ref": "#/components/parameters/ExpectedLocalModel" },
           { "$ref": "#/components/parameters/SameOrigin" },
           { "$ref": "#/components/parameters/CsrfToken" },
           { "$ref": "#/components/parameters/ChatInferenceProvider" },
@@ -1120,6 +1121,7 @@
           "404": { "$ref": "#/components/responses/DiaryNotFound" },
           "408": { "$ref": "#/components/responses/ApiProblem" },
           "409": { "$ref": "#/components/responses/InferenceDraftConflict" },
+          "412": { "$ref": "#/components/responses/ApiProblem", "description": "local_model_changed: the configured Chat tag no longer matches the expected tag. Nothing was generated." },
           "413": { "$ref": "#/components/responses/ApiProblem" },
           "415": { "$ref": "#/components/responses/ApiProblem" },
           "422": { "$ref": "#/components/responses/InferenceChatInvalid" },
@@ -1506,6 +1508,7 @@
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/DraftId" },
+          { "$ref": "#/components/parameters/ExpectedLocalModel" },
           { "$ref": "#/components/parameters/SameOrigin" },
           { "$ref": "#/components/parameters/CsrfToken" },
           { "$ref": "#/components/parameters/ChatInferenceProvider" },
@@ -1532,6 +1535,7 @@
           "404": { "$ref": "#/components/responses/DiaryNotFound" },
           "408": { "$ref": "#/components/responses/ApiProblem" },
           "409": { "$ref": "#/components/responses/InferenceDraftConflict" },
+          "412": { "$ref": "#/components/responses/ApiProblem", "description": "local_model_changed: the configured Chat tag no longer matches the expected tag. Nothing was generated." },
           "413": { "$ref": "#/components/responses/ApiProblem" },
           "415": { "$ref": "#/components/responses/ApiProblem" },
           "422": { "$ref": "#/components/responses/InferenceChatInvalid", "description": "Invalid/expired proof, invalid model selection, or initial mode on a nonempty saved or working basis (initial_requires_empty)." },
@@ -1594,7 +1598,7 @@
       },
       "ExpectedLocalModel": {
         "in": "header", "name": "X-NomNomCam-Expected-Local-Model",
-        "description": "Optional precondition, not a model selector: require the exact qualified local tag from analyzePhoto availability. Never combine with hosted selection.",
+        "description": "Optional precondition, not a model selector: require the exact qualified tag from the route's local availability (analyzePhoto for images, proposeEdit for chat). Never combine with hosted selection.",
         "schema": { "type": "string", "minLength": 1, "maxLength": 120 }
       },
       "InferenceReasoningEffort": {

@@ -853,6 +853,7 @@ test("meal chat answers from and revises an unapplied photo without writing", { 
   assert.equal(await main.getByRole("heading", { name: "Saved draft totals", exact: true }).count(), 0,
     "an empty saved draft has no nutrition card with misleading zeros");
   await main.getByText(/local model isn’t reachable/i).waitFor();
+  await button("Chat model · Photo model unavailable").waitFor();
   assert.equal(await composer.getAttribute("enterkeyhint"), "send");
   assert.equal(await field("Action").count(), 0);
 
@@ -921,6 +922,8 @@ test("meal chat answers from and revises an unapplied photo without writing", { 
     else await composer.press("Enter");
     const result = await received;
     await assertSameOrigin(result, app.origin);
+    assert.equal(result.request().headers()["x-nomnomcam-expected-local-model"], "qwen3-vl:2b-instruct",
+      "the photo's local model, not an arbitrary Chat profile, must process both natural and scoped corrections");
     assert.deepEqual(result.request().postDataJSON(), {
       baseRevision: empty.revision, message: text, ...(context ? { context } : { mode: "conversation" }),
       sourceProposal: { document: source.document, proposalToken: source.proposalToken },

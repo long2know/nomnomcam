@@ -12,7 +12,7 @@ const draft: DiaryDraftV1 = { draftId: "00000000-0000-4000-8000-000000000001", r
 
 function Fixture() {
   const { session } = useSession();
-  const inference = useDraftInference();
+  const inference = useDraftInference(draft);
   const [tool, choose] = useState<InferenceTool>("photo");
   const answers = answersForDraft(inference, draft);
   if (session.kind !== "signedIn") return null;
