@@ -1216,7 +1216,7 @@ export type ChatInferenceProvider = 'github-copilot' | 'azure-openai';
 export type InferenceModel = string;
 
 /**
- * Optional precondition, not a model selector: require the exact qualified local tag from analyzePhoto availability. Never combine with hosted selection.
+ * Optional precondition, not a model selector: require the exact qualified tag from the route's local availability (analyzePhoto for images, proposeEdit for chat). Never combine with hosted selection.
  */
 export type ExpectedLocalModel = string;
 
@@ -2904,7 +2904,7 @@ export type AnalyzeDiaryDraftPhotoData = {
     };
     headers: {
         /**
-         * Optional precondition, not a model selector: require the exact qualified local tag from analyzePhoto availability. Never combine with hosted selection.
+         * Optional precondition, not a model selector: require the exact qualified tag from the route's local availability (analyzePhoto for images, proposeEdit for chat). Never combine with hosted selection.
          */
         'X-NomNomCam-Expected-Local-Model'?: string;
         /**
@@ -3032,7 +3032,7 @@ export type ReviewDraftComparisonData = {
     };
     headers: {
         /**
-         * Optional precondition, not a model selector: require the exact qualified local tag from analyzePhoto availability. Never combine with hosted selection.
+         * Optional precondition, not a model selector: require the exact qualified tag from the route's local availability (analyzePhoto for images, proposeEdit for chat). Never combine with hosted selection.
          */
         'X-NomNomCam-Expected-Local-Model'?: string;
         /**
@@ -3295,6 +3295,10 @@ export type ProposeDiaryDraftEditData = {
     body: DraftChatInputV1;
     headers: {
         /**
+         * Optional precondition, not a model selector: require the exact qualified tag from the route's local availability (analyzePhoto for images, proposeEdit for chat). Never combine with hosted selection.
+         */
+        'X-NomNomCam-Expected-Local-Model'?: string;
+        /**
          * Browser-provided scheme, host, and port must match the request's effective origin.
          */
         Origin: string;
@@ -3351,6 +3355,10 @@ export type ProposeDiaryDraftEditErrors = {
      * Draft revision or signed proposal is stale, or Copilot connection/authentication failed (copilot_not_connected or copilot_authentication_failed).
      */
     409: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    412: ApiProblemV1;
     /**
      * Typed request failure
      */
@@ -4058,6 +4066,10 @@ export type ProposeMealChatData = {
     body: MealChatInputV1;
     headers: {
         /**
+         * Optional precondition, not a model selector: require the exact qualified tag from the route's local availability (analyzePhoto for images, proposeEdit for chat). Never combine with hosted selection.
+         */
+        'X-NomNomCam-Expected-Local-Model'?: string;
+        /**
          * Browser-provided scheme, host, and port must match the request's effective origin.
          */
         Origin: string;
@@ -4114,6 +4126,10 @@ export type ProposeMealChatErrors = {
      * Draft revision or signed proposal is stale, or Copilot connection/authentication failed (copilot_not_connected or copilot_authentication_failed).
      */
     409: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    412: ApiProblemV1;
     /**
      * Typed request failure
      */

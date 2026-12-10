@@ -867,6 +867,9 @@ public sealed partial class InferenceApiTests
         await ProblemAsync(Photo(browser, path, Encode(20, 20, SKEncodedImageFormat.Jpeg), change: r =>
             r.Headers.Add("X-NomNomCam-Expected-Local-Model", "previous-model:small")),
             HttpStatusCode.PreconditionFailed, "local_model_changed");
+        foreach (var chat in new[] { "/chat", "/meal-chat" })
+            await ProblemAsync(browser.SendAsync(HttpMethod.Post, path + chat, Message(draft),
+                r => r.Headers.Add(InferenceSelection.LocalHeader, "previous-model:small")), HttpStatusCode.PreconditionFailed, "local_model_changed");
         await ProblemAsync(Photo(browser, path, Encode(20, 20, SKEncodedImageFormat.Jpeg)),
             HttpStatusCode.ServiceUnavailable, "ai_vision_required");
         Assert.Equal(0, fake.Generations);
@@ -876,7 +879,8 @@ public sealed partial class InferenceApiTests
         Assert.Equal(6, fake.Qualifications);
         site.Clock.Advance(TimeSpan.FromSeconds(31));
         fake.Qualification = (_, _) => Task.CompletedTask;
-        Assert.Equal("proposal", Text(await JsonAsync(Chat(browser, path, Message(draft))), "decision"));
+        Assert.Equal("proposal", Text(await JsonAsync(browser.SendAsync(HttpMethod.Post, path + "/chat", Message(draft),
+            r => r.Headers.Add(InferenceSelection.LocalHeader, "local-model:small"))), "decision"));
         Assert.Equal(7, fake.Qualifications);
         await AssertNoMeal(browser);
     }

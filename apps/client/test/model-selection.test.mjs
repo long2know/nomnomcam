@@ -17,23 +17,25 @@ const catalog = [
   { id: "gpt-6.2-sol", name: "Synthetic model with optional max reasoning", supportsVision: true, supportsCompletion: true, reasoningEfforts: ["low", "max"] },
 ];
 
-let shared, closeShared;
-after(async () => closeShared?.());
+// Reuse logins within W5's email-code budget. Each group fits one minute's
+// inference allowance even on a fast runner: handoff uses 4 calls (3 photos), mixed intake 8 (3 photos).
+const handoffAccount = {}, mixedIntakeAccount = {};
+after(() => Promise.all([handoffAccount.close?.(), mixedIntakeAccount.close?.()]));
 
-async function editor(t, shareAccount = false) {
+async function editor(t, account) {
   const dir = process.env.W5_FIXTURE_CONTROL;
   assert.ok(dir, "Use a named synthetic W5 fixture, never a personal diary or a real Copilot login");
   const mode = (v) => writeFile(join(dir, "mode"), v);
   await mode("ready");
   t.after(() => mode("ready"));
-  let session = shareAccount && shared;
+  let session = account?.session;
   if (!session) {
-    const services = await connectToLocalServices(shareAccount ? { after: (close) => { closeShared = close; } } : t, {
+    const services = await connectToLocalServices(account ? { after: (close) => { account.close = close; } } : t, {
       appVariable: "W5_URL", mailVariable: "W5_MAILPIT_URL", temp: join(dir, "model-browser"),
     });
     const context = await services.browser.newContext({ viewport: { width: 320, height: 800 }, locale: "en-US", timezoneId: "UTC", colorScheme: "dark" });
     session = { ...services, context, signedIn: false };
-    if (shareAccount) shared = session;
+    if (account) account.session = session;
   }
   const { app, prefix, context, getCode } = session;
   const page = await context.newPage();
@@ -95,7 +97,7 @@ async function editor(t, shareAccount = false) {
     return route.continue();
   };
   await context.route(scope, handle);
-  if (shareAccount) t.after(async () => { await page.close(); await context.unroute(scope, handle); });
+  if (account) t.after(async () => { await page.close(); await context.unroute(scope, handle); });
   const main = page.getByRole("main");
   const button = (name, root = main) => root.getByRole("button", { name, exact: true });
   const field = (name) => main.getByLabel(name, { exact: true });
@@ -157,10 +159,124 @@ async function form(response) {
   return { form: body, bytes: Buffer.from(await body.get("image").arrayBuffer()) };
 }
 
+// Keep WebKit's actual multipart upload and the server's signed proof. Simulate only
+// the provider metadata a successful Copilot photo generation would return.
+async function reportPhotoProvenance(page) {
+  await page.evaluate(() => {
+    const fetch = window.fetch;
+    window.fetch = async (input, init) => {
+      const response = await fetch(input, init);
+      if (!response.ok || !response.url.endsWith("/analyze")) return response;
+      const headers = new Headers(init?.headers);
+      if (headers.get("X-NomNomCam-Inference-Provider") !== "github-copilot") return response;
+      const effort = headers.get("X-NomNomCam-Reasoning-Effort");
+      return Response.json({ ...await response.json(), hosted: { model: headers.get("X-NomNomCam-Inference-Model"),
+        source: headers.get("X-NomNomCam-Copilot-Source"), ...(effort ? { reasoningEffort: effort } : {}) } });
+    };
+  });
+}
+
+test("applying a photo defaults only this meal’s Chat to its exact verified model and payer, not its approval", { timeout: 65_000 }, async (t) => {
+  const { page, main, button, field, group, fixture, records, posted, count, mode, pick, open, hosted, analyze, result, consent } = await editor(t, handoffAccount);
+  await reportPhotoProvenance(page);
+  await pick();
+  await hosted("Photo", "gpt-6.2-sol", "Notebook Copilot");
+  await field("Photo reasoning effort").selectOption("medium");
+  const analyzed = await analyze(true), photo = await analyzed.json();
+  assert.deepEqual([...(await form(analyzed)).form.keys()].sort(), ["baseRevision", "image"]);
+  const label = "Notebook Copilot · organization plan · gpt-6.2-sol · medium reasoning";
+  await main.getByTestId("proposal-review").getByText(`${label} · Not logged`, { exact: true }).waitFor();
+  const before = records.length;
+  const patch = page.waitForResponse(r => r.request().method() === "PATCH");
+  await button("Apply to draft").click();
+  const saved = await patch;
+  assert.equal(saved.status(), 200);
+  assert.deepEqual(saved.request().postDataJSON(), { expectedRevision: photo.baseRevision, document: photo.document, proposalToken: photo.proposalToken });
+  const draft = await saved.json();
+  await button(`Chat model · ${label}`).waitFor();
+  await open("Chat");
+  assert.deepEqual([await field("Chat GitHub model").inputValue(), await field("Chat reasoning effort").inputValue()], ["gpt-6.2-sol", "medium"]);
+  const message = "I only ate 120 g of the rice.";
+  await field("Meal message").fill(message);
+  await button("Send").click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText(/no photo, transcript or saved history.*Notebook Copilot · organization plan · gpt-6.2-sol · medium reasoning/).waitFor();
+  await consent(false);
+  assert.deepEqual(records.slice(before).map(r => [r.method, r.path]), [["PATCH", `/drafts/${draft.draftId}`]],
+    "Apply, opening Chat, requesting consent and canceling do not check a provider, transmit the photo or send a turn");
+  await mode("meal-chat");
+  const reply = result("/meal-chat");
+  await button("Send").click();
+  await consent();
+  assert.deepEqual((await reply).request().postDataJSON(), { baseRevision: draft.revision, mode: "conversation", message });
+  assert.deepEqual(posted().map(r => [r.path.split("/").pop(), r.provider, r.source, r.model, r.effort]), [
+    ["analyze", "github-copilot", "notebook", "gpt-6.2-sol", "medium"], ["meal-chat", "github-copilot", "notebook", "gpt-6.2-sol", "medium"],
+  ]);
+  assert.equal(count("/confirm"), 0);
+  const prefs = await page.evaluate(() => Object.entries(sessionStorage));
+  assert.equal(prefs.length, 1);
+  assert.ok(prefs[0][0].endsWith(fixture.verifiedOwner));
+  assert.deepEqual(JSON.parse(prefs[0][1]), { "notebook.organization:photo": { id: "gpt-6.2-sol", effort: "medium" } });
+  const checkCatalog = async () => {
+    const checked = page.waitForResponse(r => r.url().endsWith("/account/copilot/models"));
+    await button("Check GitHub models again", group("Chat")).click();
+    await checked;
+    await field("Chat GitHub model").waitFor();
+  };
+  await field("Meal message").fill("Which food was on my plate?");
+  fixture.eligibility = "removed";
+  await checkCatalog();
+  await button("Chat model · Photo model unavailable").waitFor();
+  assert.ok(await button("Send").isDisabled());
+  fixture.eligibility = undefined;
+  await checkCatalog();
+  await button(`Chat model · ${label}`).waitFor();
+  fixture.notebook = { available: true, billing: "operator_personal" };
+  await checkCatalog();
+  await button("Chat model · Photo model unavailable").waitFor();
+  assert.equal(await field("Chat GitHub model").inputValue(), "", "same source and model cannot cross funding plans");
+  assert.ok(await button("Send").isDisabled());
+  assert.equal(posted().length, 2);
+  const listed = count("/models");
+  await page.reload();
+  await button("Chat about this meal").click();
+  await button("Chat model · Local · Ollama", group("Chat")).waitFor();
+  assert.equal(count("/models"), listed);
+});
+
+test("a rejected photo Apply cannot leave a stale Chat default or redeem an earlier offer", { timeout: 45_000 }, async t => {
+  const { page, button, field, posted, count, base, pick, hosted, analyze, result } = await editor(t, handoffAccount);
+  await reportPhotoProvenance(page);
+  await pick();
+  await hosted("Photo", "fixture-vision-a");
+  await analyze(true);
+  await button("Back to chat").click();
+  await button("Chat model · My Copilot · your plan · fixture-vision-a").waitFor();
+  const photo = await button("Review original photo").elementHandle();
+  await field("Meal message").fill("Which foods did I eat?");
+  await button("Send").click();
+  await page.getByRole("dialog").waitFor();
+  await photo.evaluate(e => e.click());
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  const path = posted()[0].path.replace(/\/analyze$/, "");
+  await page.route(`${base}/api/v1${path}`, r => r.continue({ postData: JSON.stringify({
+    ...r.request().postDataJSON(), proposalToken: "invalid-fixture-proof",
+  }) }), { times: 1 });
+  const rejected = result(path, 422);
+  await button("Apply to draft").click();
+  assert.equal((await (await rejected).json()).code, "invalid_proposal_token");
+  await button("Back to chat").click();
+  await button("Chat model · Photo model unavailable").waitFor();
+  assert.equal(await field("Meal message").inputValue(), "Which foods did I eat?");
+  assert.ok(await button("Send").isDisabled());
+  assert.deepEqual(posted().map(r => r.path), [`${path}/analyze`]);
+  assert.equal(count("/confirm"), 0);
+});
+
 test("Manual launches the shared meal chat and reviews a complete description before Apply and Log", { timeout: 100_000 }, async (t) => {
   let stage = "fixture";
   t.after(() => t.diagnostic(`W5 manual checkpoint: ${stage}`));
-  const { page, main, field, button, result, records, base, mode, hosted, consent, open } = await editor(t, true);
+  const { page, main, field, button, result, records, base, mode, hosted, consent, open } = await editor(t, mixedIntakeAccount);
   const api = `${base}/api/v1`;
   const writes = () => records.filter(r => r.method !== "GET" && r.path.startsWith("/drafts"));
   const proof = r => ({ document: r.document, proposalToken: r.proposalToken });
@@ -600,6 +716,7 @@ test("switching Copilot sources isolates model lists, payer consent and signed s
 
 test("one reviewed workflow runs A then B then one signed advisory and hands only B to independently chosen Chat", { timeout: 65_000 }, async (t) => {
   const { page, main, button, field, fixture, records, posted, mode, hosted, result, consent } = await editor(t);
+  await reportPhotoProvenance(page);
   const responses = [];
   page.on("response", (r) => { if (r.request().method() === "POST" && /\/(?:drafts|analyze|review-comparison)$/.test(r.url())) responses.push(r); });
   const stills = await observeUploads(page);
@@ -749,7 +866,7 @@ test("declining or replacing a workflow photo sends nothing and a local-only run
 });
 
 test("a reused A survives a denied workflow B without replay, fallback or advisory", { timeout: 50_000 }, async (t) => {
-  const { page, main, button, field, records, posted, fixture, pick, hosted, analyze } = await editor(t);
+  const { page, main, button, field, records, posted, fixture, pick, hosted, analyze } = await editor(t, handoffAccount);
   await pick();
   const first = await (await analyze()).json();
   await button("Back to chat").click();
@@ -779,12 +896,14 @@ test("a reused A survives a denied workflow B without replay, fallback or adviso
 });
 
 test("a reviewer-only workflow can be canceled without rerunning two held estimates or accepting a late advisory", { timeout: 55_000 }, async (t) => {
-  const { page, main, button, posted, fixture, records, mode, pick, hosted } = await editor(t);
+  const { page, main, button, field, group, posted, fixture, records, mode, pick, hosted, open } = await editor(t);
+  await reportPhotoProvenance(page);
   await page.setViewportSize({ width: 1100, height: 900 });
   await pick();
   await button("Analysis workflow").press("Enter");
   await button("Include independent estimate B").click();
-  await hosted("Second opinion", "fixture-vision-b");
+  await hosted("Second opinion", "fixture-vision-b", "Notebook Copilot");
+  await field("Second opinion reasoning effort").selectOption("high");
   fixture.onHosted = async (path) => { if (path.endsWith("/analyze")) await mode("meal-chat"); };
   await button("Review one-run plan").click();
   const dialog = page.getByRole("dialog");
@@ -792,7 +911,7 @@ test("a reviewer-only workflow can be canceled without rerunning two held estima
   await button("Run these 2 steps", dialog).press("Enter");
   await main.getByText(/Workflow complete/).waitFor();
   await button("Include advisory on A and B").press("Enter");
-  await hosted("Reviewer", "fixture-vision-a");
+  await hosted("Reviewer", "fixture-vision-b"); // Same ID as B, but a different connection and reasoning.
   // Keep the real multipart transport; delay only delivery of its verified advisory to the client.
   const delayed = await page.evaluateHandle(() => {
     const original = window.fetch;
@@ -826,12 +945,29 @@ test("a reviewer-only workflow can be canceled without rerunning two held estima
   assert.equal(await main.getByTestId("comparison-advisory").count(), 0);
   await button("Use B in chat").press("Enter");
   await main.getByText(/Using estimate B .*fixture-vision-b/).waitFor();
+  const bModel = button("Chat model · Notebook Copilot · organization plan · fixture-vision-b · high reasoning");
+  await bModel.waitFor();
+  await button("Review original photo").click();
+  await button("Use A in chat").click();
+  await button("Chat model · Local · Ollama · qwen3-vl:2b-instruct").waitFor();
+  await button("Review original photo").click();
+  await button("Use B in chat").click();
+  await bModel.waitFor();
+  await page.route("**/api/v1/inference/azure-chat", r => r.fulfill({ json: {
+    code: "ready", deployment: "fixture-vision-b", guidance: "Synthetic operator deployment." } }));
+  await open("Chat");
+  await button("Azure OpenAI", group("Chat")).click();
+  const azure = button("Chat model · Azure OpenAI · notebook operator’s deployment · fixture-vision-b");
+  await azure.waitFor();
+  await button("Review original photo").click();
+  await button("Use A in chat").click();
+  await azure.waitFor();
   assert.equal(await main.getByTestId("comparison-advisory").count(), 0);
   await page.reload();
   await button("Analysis workflow").waitFor();
   assert.equal(await button("Analysis workflow").getAttribute("aria-expanded"), "false");
   assert.deepEqual(posted().map((r) => [r.path.split("/").pop(), r.model]), [
-    ["analyze", undefined], ["analyze", "fixture-vision-b"], ["review-comparison", "fixture-vision-a"],
+    ["analyze", undefined], ["analyze", "fixture-vision-b"], ["review-comparison", "fixture-vision-b"],
   ]);
   assert.equal(records.some((r) => r.method === "PATCH" || r.path.endsWith("/confirm")), false);
 });
@@ -946,9 +1082,11 @@ test("one second photo, optional advisory and independently consented text chat 
   await review.getByRole("heading", { name: "Rice plate" }).waitFor();
   await button("Use B in chat").press("Enter");
   await main.getByText("Using estimate B · No hosted generation reported · Requested: My Copilot · your plan · fixture-vision-b · max reasoning · Not applied").waitFor();
+  await button("Chat model · Photo model unavailable").waitFor();
   const composer = field("Meal message"), send = button("Send");
   assert.ok(await composer.evaluate((e) => e === document.activeElement), "using B in Chat focuses the composer");
   await composer.fill("deliberate unsent note");
+  assert.ok(await send.isDisabled(), "a requested hosted model without reported photo provenance isn't a Chat choice");
   await button("Review original photo").click();
   assert.ok(await button("Use first review").isDisabled());
   await button("Use B in chat").click();
@@ -997,7 +1135,7 @@ test("one second photo, optional advisory and independently consented text chat 
 });
 
 test("canceling an in-flight comparison and disconnecting never replace the photo or revive an old proof", { timeout: 55_000 }, async (t) => {
-  const { page, main, button, field, count, posted, fixture, pick, hosted, consent, analyze, base } = await editor(t, true);
+  const { page, main, button, field, count, posted, fixture, pick, hosted, consent, analyze, base } = await editor(t, mixedIntakeAccount);
   await page.setViewportSize({ width: 1100, height: 900 });
   await pick();
   await hosted("Photo", "fixture-vision-a");
@@ -1063,7 +1201,7 @@ test("canceling an in-flight comparison and disconnecting never replace the phot
 });
 
 test("menu and recipe inference require one confirmation while catalog and portion operations stay private", { timeout: 55_000 }, async (t) => {
-  const { page, main, button, field, count, hosted, consent, records, result, image } = await editor(t, true);
+  const { page, main, button, field, count, hosted, consent, records, result, image } = await editor(t, mixedIntakeAccount);
   await button("Menu photo or text").click();
   const menu = main.getByRole("group", { name: "Read one printed menu item" });
   await field("Menu photo file").setInputFiles(image);
@@ -1130,7 +1268,12 @@ test("menu and recipe inference require one confirmation while catalog and porti
 });
 
 test("hosted photo comparison excludes duplicate models and retains the signed first review on quota failure", { timeout: 60_000 }, async (t) => {
-  const { page, main, button, field, group, result, count, posted, fixture, pick, hosted, consent, analyze } = await editor(t, true);
+  const { page, main, button, field, group, result, count, posted, fixture, pick, hosted, consent, analyze, open } = await editor(t, mixedIntakeAccount);
+  await reportPhotoProvenance(page);
+  await button("Chat about this meal").click();
+  await open("Chat");
+  await button("Local · Ollama", group("Chat")).click();
+  await button("Meal photo").click();
   await pick();
   await hosted("Photo", "gpt-6.2-sol");
   await field("Photo reasoning effort").selectOption("max");
@@ -1155,7 +1298,7 @@ test("hosted photo comparison excludes duplicate models and retains the signed f
   await main.getByText(/Retry available after/).waitFor();
   await button("Close comparison").click();
   const review = main.getByTestId("proposal-review");
-  await review.getByText("No hosted generation reported · Requested: My Copilot · your plan · gpt-6.2-sol · max reasoning").waitFor();
+  await review.getByText("My Copilot · your plan · gpt-6.2-sol · max reasoning · Not logged", { exact: true }).waitFor();
   await button("Compare with another model").click();
   await retry.click();
   await page.getByRole("dialog").getByText(/Last manual retry.*additional Copilot credits/).waitFor();
@@ -1175,11 +1318,12 @@ test("hosted photo comparison excludes duplicate models and retains the signed f
   });
   assert.deepEqual(posted().map(({ model }) => model), ["gpt-6.2-sol", "fixture-vision-b", "fixture-vision-b"],
     "one approved retry, no rerun of A or fallback");
+  await button("Chat model · Local · Ollama").waitFor();
   assert.equal(count("/confirm"), 0);
 });
 
 test("photo diagnostics distinguish preparing the draft from a gateway timeout without resending the photo", { timeout: 45_000 }, async (t) => {
-  const { page, main, field, button, group, hosted, consent, result, base } = await editor(t, true);
+  const { page, main, field, button, group, hosted, consent, result, base } = await editor(t, mixedIntakeAccount);
   const encoded = await page.evaluate(() => {
     const c = document.createElement("canvas"); c.width = c.height = 16;
     c.getContext("2d").fillRect(4, 4, 8, 8);
@@ -1268,5 +1412,7 @@ test("photo diagnostics distinguish preparing the draft from a gateway timeout w
   ], "same draft; each send uses the payer in its own consent dialog");
   await button("Manual entry").click();
   assert.ok(await field("Meal name").isEditable());
+  await button("Describe meal in chat").click();
+  await button("Chat model · Local · Ollama").waitFor();
   assert.equal(writes.length, 7, "no Apply, Log or automatic retry");
 });

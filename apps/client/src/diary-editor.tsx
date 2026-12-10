@@ -62,7 +62,6 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   const narrow = useWindowDimensions().width < 820;
   const { privateRequest } = useSession();
   const { pending, failure, run } = useDiaryAction();
-  const inference = useDraftInference();
   const mealName = useRef<ComponentRef<typeof TextInput>>(null);
   const launcher = useRef<ComponentRef<typeof View>>(null);
   const returningToLauncher = useRef(false);
@@ -70,6 +69,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   const writeScope = useRef(new AbortController());
   const confirmRequest = useRef<AbortController | null>(null);
   const [draft, setDraft] = useState(startingDraft);
+  const inference = useDraftInference(draft);
   const [fields, setFields] = useState(() => startingDraft ? editDiaryDraft(startingDraft.document) : blankDiaryDraft(timeZone));
   const [dirty, setDirty] = useState(false);
   const [intent, setIntent] = useState<ConfirmIntent>();

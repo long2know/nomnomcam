@@ -3,8 +3,8 @@ import { StyleSheet, View } from "react-native";
 import { ChoiceField } from "./choice-field";
 import { ConfirmationDialog } from "./confirmation-dialog";
 import type { CopilotModelV1, GetAzureChatStatusResponse, GetCopilotModelsResponse } from "./generated/types.gen";
-import { checkedModels, connectionEvent, connectionFor, connectionHelp, connectionLabel, copilotGuidance, localModel, sameConnection, selectionLabel, sourceNames, validModelId,
-  type Connection, type CopilotSource, type HostedSelection, type InferenceSelection, type ReasoningEffort } from "./inference-selection";
+import { checkedModels, connectionEvent, connectionFor, connectionHelp, connectionLabel, copilotGuidance, localModel, sameConnection, selectionLabel, sourceNames, validLocalTag, validModelId,
+  type Connection, type CopilotSource, type HostedSelection, type InferenceSelection, type PhotoModelBasis, type ReasoningEffort } from "./inference-selection";
 import type { ModelPreference } from "./model-preferences";
 import { useSession } from "./session";
 import { space } from "./tokens";
@@ -23,12 +23,13 @@ const operations = {
 } as const;
 type Operation = keyof typeof operations;
 type Source = CopilotSource | "azure-openai";
-type Sources = Partial<Record<Operation, Source>>; // No active hosted source means Ollama, regardless of remembered models.
-type Catalog = { status: "idle" | "loading" | "ready" | "error"; models: CopilotModelV1[]; connection?: Connection; deployment?: string; message?: string };
+type Sources = Partial<Record<Operation, Source>>;
+type Catalog = { status: "idle" | "loading" | "ready" | "error"; models: CopilotModelV1[]; connection?: Connection; accountId?: string; deployment?: string; message?: string };
 const emptyCatalog: Catalog = { status: "idle", models: [] };
 type Offer = { slot: Operation; selection: HostedSelection; owner: AbortSignal; action: () => void; detail?: string };
 
-export function useModelSettings(onConnectionChange?: () => void, onSelectionChange?: () => void) {
+export function useModelSettings(onConnectionChange?: () => void, onSelectionChange?: () => void,
+  chat?: { photo?: PhotoModelBasis | "unavailable"; localTag?: string }) {
   const { privateRequest, readCopilotStatus, privateSignal, modelPreferences } = useSession();
   const [sources, setSources] = useState<Sources>({});
   const [catalogs, setCatalogs] = useState<Partial<Record<Source, Catalog>>>({});
@@ -62,6 +63,12 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
     setCatalogs({});
     setSources({});
   }, [clearConsent]);
+  const clearPhoto = () => {
+    clearConsent();
+    stopOtherDiscovery(sources.chat);
+    setCatalogs(old => sources.chat ? { [sources.chat]: old[sources.chat] } : {});
+    setSources(old => Object.hasOwn(old, "chat") ? { chat: old.chat } : {});
+  };
   const connectionChanged = useEffectEvent(() => {
     stopOtherDiscovery("azure-openai");
     clearConsent();
@@ -118,7 +125,7 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
       }
       const result = await privateRequest<GetCopilotModelsResponse>("/api/v1/account/copilot/models", { signal, copilotSource: source });
       signal.throwIfAborted();
-      publish({ status: "ready", models: checkedModels(result, source), connection });
+      publish({ status: "ready", models: checkedModels(result, source), connection, accountId: account.accountId });
     } catch (error) {
       if (!signal.aborted) {
         if (source === "azure-openai") {
@@ -138,17 +145,30 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
   };
   const forOperation = (slot: Operation, exclude?: InferenceSelection) => {
     const { title, input, image } = operations[slot];
-    const source = sources[slot];
+    // An explicit Local choice has its own (undefined-valued) slot too. An
+    // inherited choice never changes that slot or the tab's model preferences.
+    const explicit = Object.hasOwn(sources, slot);
+    const inherited = slot === "chat" && !explicit ? chat?.photo : undefined;
+    const basis = inherited === "unavailable" ? undefined : inherited;
+    const photoModel = basis?.selection;
+    const copilot = photoModel?.provider === "github-copilot" ? photoModel : undefined;
+    const source = copilot?.source ?? sources[slot];
     const catalog = source && catalogs[source] || emptyCatalog;
-    const choice = catalog.connection && modelPreferences.get(slot, catalog.connection);
+    let choice: ModelPreference | undefined;
+    if (copilot) {
+      if (basis?.accountId && catalog.accountId === basis.accountId && sameConnection(copilot, catalog.connection))
+        choice = { id: copilot.model, effort: copilot.reasoningEffort };
+    } else if (catalog.connection) choice = modelPreferences.get(slot, catalog.connection);
     const models = catalog.models.filter((m) => m.supportsCompletion && (!image || m.supportsVision) &&
       !(exclude?.provider === "github-copilot" && exclude.model === m.id));
     const model = models.find((m) => m.id === choice?.id);
     const effort = choice?.effort && model?.reasoningEfforts.includes(choice.effort) ? choice.effort : undefined;
     const unavailableChoice = !!choice && (!model || !!choice.effort && !effort);
     let selection: InferenceSelection | undefined;
-    if (!source) selection = localModel;
-    else if (source === "azure-openai") {
+    if (!source) {
+      if (!inherited) selection = localModel;
+      else if (photoModel?.provider === "ollama" && validLocalTag(photoModel.model) && photoModel.model === chat?.localTag) selection = photoModel;
+    } else if (source === "azure-openai") {
       if (slot === "chat" && catalog.deployment) selection = { provider: source, model: catalog.deployment };
     } else if (model && catalog.connection && !unavailableChoice) {
       selection = { provider: "github-copilot", ...catalog.connection, model: model.id, ...(effort ? { reasoningEffort: effort } : {}) };
@@ -164,11 +184,17 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
         selection.provider === "github-copilot" && intent.selection.provider === "github-copilot" && sameConnection(intent.selection, selection) &&
         intent.selection.reasoningEffort === effort);
     return {
-      slot, title, input, image, hosted: !!source, source, models, model, effort, unavailableChoice, confirming: matches(offer), detail: offer?.detail, selection, ready, catalog,
+      slot, title, input, image, hosted: !!source, source, models, model, effort, inherited, explicit, unavailableChoice, confirming: matches(offer), detail: offer?.detail, selection, ready, catalog,
       local: () => change(slot),
       select: (next: Source) => {
         if (next === "azure-openai" && slot !== "chat") return;
-        if (next === source && catalog.status === "ready") return;
+        if (next === source && catalog.status === "ready") {
+          if (inherited) {
+            if (selection && model) remember({ id: model.id, ...(effort ? { effort } : {}) });
+            else change(slot, next);
+          }
+          return;
+        }
         change(slot, next);
         void discover(next);
       },
@@ -207,7 +233,7 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
     clearConsent("chat");
     setCatalogs(old => ({ ...old, "azure-openai": emptyCatalog }));
   };
-  return { forOperation, reset, clearConsent, invalidateAzure };
+  return { forOperation, reset, clearPhoto, clearConsent, invalidateAzure };
 }
 
 export type ModelControl = ReturnType<ReturnType<typeof useModelSettings>["forOperation"]>;
@@ -228,14 +254,17 @@ export function ModelSettings({ control: c, disabled, expanded = false }: {
 }) {
   const [open, setOpen] = useState(expanded);
   const azure = c.source === "azure-openai";
-  const label = c.selection ? selectionLabel(c.selection) : azure ? "Azure OpenAI · Check deployment" : `${sourceNames[c.source!]} · Choose a model`;
+  const label = c.selection ? selectionLabel(c.selection) + (c.selection.provider === "ollama" && c.selection.model ? ` · ${c.selection.model}` : "")
+    : c.inherited ? "Photo model unavailable" : azure ? "Azure OpenAI · Check deployment" : `${sourceNames[c.source!]} · Choose a model`;
   return (
     <View style={styles.group} role="group" accessibilityLabel={`${c.title} model settings`}>
       <Action variant="nav" disabled={disabled} selected={open} expanded={open} onPress={() => { c.cancel(); setOpen(!open); }}>{`${c.title} model · ${label}`}</Action>
+      {c.inherited && (c.selection ? <Caption>From this meal’s photo estimate. Choose a different Chat model here if you prefer.</Caption> :
+        <Message>Can’t verify the photo model for Chat with its original settings. Choose a Chat model before sending.</Message>)}
       {open && <>
         <Caption>Ollama runs locally. Choosing a Copilot connection checks its available models with GitHub; no meal data is sent. This tab can remember your model and reasoning for each task and payer, never your approval.</Caption>
         <ActionGroup>
-          <Action variant="secondary" selected={!c.hosted} disabled={disabled} onPress={c.local}>Local · Ollama</Action>
+          <Action variant="secondary" selected={c.selection?.provider === "ollama"} disabled={disabled} onPress={c.local}>Local · Ollama</Action>
           {(["notebook", "personal"] as const).map(source =>
             <Action key={source} variant="secondary" selected={c.source === source} disabled={disabled} onPress={() => c.select(source)}>{sourceNames[source]}</Action>)}
           {c.slot === "chat" && <Action variant="secondary" selected={azure} disabled={disabled} onPress={() => c.select("azure-openai")}>Azure OpenAI</Action>}

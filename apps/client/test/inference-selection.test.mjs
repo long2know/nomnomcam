@@ -107,12 +107,12 @@ test("only correctly scoped catalogs and observed hosted provenance can identify
     assert.equal(connectionFor({ status: "connected", notebook }, "notebook"), undefined);
 });
 
-test("a qualified local tag pins only photo analysis and review, never a provider selector", () => {
+test("a qualified local tag pins photo analysis, review or draft Chat, never a provider selector", () => {
   const pinned = { provider: "ollama", model: "qualified:local" };
-  for (const route of ["analyze", "review-comparison"]) {
+  for (const route of ["analyze", "review-comparison", "meal-chat", "chat"]) {
     assert.deepEqual(inferenceHeaders(`/api/v1/drafts/d-1/${route}`, "POST", pinned), { "X-NomNomCam-Expected-Local-Model": "qualified:local" });
   }
-  for (const path of ["/api/v1/drafts/d-1/chat", "/api/v1/drafts/d-1/confirm", "/api/v1/inference/availability"]) {
+  for (const path of ["/api/v1/drafts/d-1/nutrition-review", "/api/v1/drafts/d-1/confirm", "/api/v1/inference/availability"]) {
     assert.throws(() => inferenceHeaders(path, "POST", pinned), /invalid_inference_selection/);
   }
   assert.throws(() => inferenceHeaders("/api/v1/drafts/d-1/analyze", "POST", { ...pinned, model: "http://other" }));

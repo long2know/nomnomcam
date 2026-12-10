@@ -60,7 +60,8 @@ export function AnalysisWorkflow({ inference, prepare, draft, locked, blocked, o
   const reviewer = inference.models.forOperation("reviewer");
   const chat = inference.models.forOperation("chat");
   const localChat = inference.availability?.proposeEdit.localModel;
-  const chatChoice = chat.selection?.provider === "ollama" ? localChat ? planModel({ provider: "ollama", model: localChat }) : "Local · Ollama (not verified for Chat)"
+  const chatChoice = !chat.explicit ? "the model of the working estimate, if available for Chat"
+    : chat.selection?.provider === "ollama" ? localChat ? planModel({ provider: "ollama", model: localChat }) : "Local · Ollama (not verified for Chat)"
     : chat.selection ? planModel(chat.selection) : "choose a Chat model before sending a correction";
   const notice = inference.notice?.tool === "photo" || inference.notice?.tool === "all" ? inference.notice : undefined;
   const { plan, problem } = inference.analysisPlan(draft, blocked ? undefined : prepare, wantB, wantReviewer);
@@ -85,7 +86,7 @@ export function AnalysisWorkflow({ inference, prepare, draft, locked, blocked, o
       }}>Include advisory on A and B</Action>
       {wantReviewer && <ModelSettings control={reviewer} disabled={busy} />}
     </>}
-    <Caption>Continue later in Chat with your own model choice. Choosing a model here won’t send a message or the image.</Caption>
+    <Caption>Chat follows the working estimate unless you choose a Chat model. Choosing one won’t send a message or the image.</Caption>
     <ModelSettings control={chat} disabled={busy} />
     {problem && !inference.chainRunning && <Caption>{problem}</Caption>}
     {a.hosted && !inference.availability?.analyzePhoto.available && <Action variant="nav" disabled={busy}
