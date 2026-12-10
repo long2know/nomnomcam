@@ -17,23 +17,25 @@ const catalog = [
   { id: "gpt-6.2-sol", name: "Synthetic model with optional max reasoning", supportsVision: true, supportsCompletion: true, reasoningEfforts: ["low", "max"] },
 ];
 
-let shared, closeShared;
-after(async () => closeShared?.());
+// Reuse logins within W5's email-code budget. Each group fits one minute's
+// inference allowance even on a fast runner: handoff uses 4 calls (3 photos), mixed intake 8 (3 photos).
+const handoffAccount = {}, mixedIntakeAccount = {};
+after(() => Promise.all([handoffAccount.close?.(), mixedIntakeAccount.close?.()]));
 
-async function editor(t, shareAccount = false) {
+async function editor(t, account) {
   const dir = process.env.W5_FIXTURE_CONTROL;
   assert.ok(dir, "Use a named synthetic W5 fixture, never a personal diary or a real Copilot login");
   const mode = (v) => writeFile(join(dir, "mode"), v);
   await mode("ready");
   t.after(() => mode("ready"));
-  let session = shareAccount && shared;
+  let session = account?.session;
   if (!session) {
-    const services = await connectToLocalServices(shareAccount ? { after: (close) => { closeShared = close; } } : t, {
+    const services = await connectToLocalServices(account ? { after: (close) => { account.close = close; } } : t, {
       appVariable: "W5_URL", mailVariable: "W5_MAILPIT_URL", temp: join(dir, "model-browser"),
     });
     const context = await services.browser.newContext({ viewport: { width: 320, height: 800 }, locale: "en-US", timezoneId: "UTC", colorScheme: "dark" });
     session = { ...services, context, signedIn: false };
-    if (shareAccount) shared = session;
+    if (account) account.session = session;
   }
   const { app, prefix, context, getCode } = session;
   const page = await context.newPage();
@@ -95,7 +97,7 @@ async function editor(t, shareAccount = false) {
     return route.continue();
   };
   await context.route(scope, handle);
-  if (shareAccount) t.after(async () => { await page.close(); await context.unroute(scope, handle); });
+  if (account) t.after(async () => { await page.close(); await context.unroute(scope, handle); });
   const main = page.getByRole("main");
   const button = (name, root = main) => root.getByRole("button", { name, exact: true });
   const field = (name) => main.getByLabel(name, { exact: true });
@@ -175,7 +177,7 @@ async function reportPhotoProvenance(page) {
 }
 
 test("applying a photo defaults only this meal’s Chat to its exact verified model and payer, not its approval", { timeout: 65_000 }, async (t) => {
-  const { page, main, button, field, group, fixture, records, posted, count, mode, pick, open, hosted, analyze, result, consent } = await editor(t, true);
+  const { page, main, button, field, group, fixture, records, posted, count, mode, pick, open, hosted, analyze, result, consent } = await editor(t, handoffAccount);
   await reportPhotoProvenance(page);
   await pick();
   await hosted("Photo", "gpt-6.2-sol", "Notebook Copilot");
@@ -243,7 +245,7 @@ test("applying a photo defaults only this meal’s Chat to its exact verified mo
 });
 
 test("a rejected photo Apply cannot leave a stale Chat default or redeem an earlier offer", { timeout: 45_000 }, async t => {
-  const { page, button, field, posted, count, base, pick, hosted, analyze, result } = await editor(t, true);
+  const { page, button, field, posted, count, base, pick, hosted, analyze, result } = await editor(t, handoffAccount);
   await reportPhotoProvenance(page);
   await pick();
   await hosted("Photo", "fixture-vision-a");
@@ -274,7 +276,7 @@ test("a rejected photo Apply cannot leave a stale Chat default or redeem an earl
 test("Manual launches the shared meal chat and reviews a complete description before Apply and Log", { timeout: 100_000 }, async (t) => {
   let stage = "fixture";
   t.after(() => t.diagnostic(`W5 manual checkpoint: ${stage}`));
-  const { page, main, field, button, result, records, base, mode, hosted, consent, open } = await editor(t, true);
+  const { page, main, field, button, result, records, base, mode, hosted, consent, open } = await editor(t, mixedIntakeAccount);
   const api = `${base}/api/v1`;
   const writes = () => records.filter(r => r.method !== "GET" && r.path.startsWith("/drafts"));
   const proof = r => ({ document: r.document, proposalToken: r.proposalToken });
@@ -864,7 +866,7 @@ test("declining or replacing a workflow photo sends nothing and a local-only run
 });
 
 test("a reused A survives a denied workflow B without replay, fallback or advisory", { timeout: 50_000 }, async (t) => {
-  const { page, main, button, field, records, posted, fixture, pick, hosted, analyze } = await editor(t);
+  const { page, main, button, field, records, posted, fixture, pick, hosted, analyze } = await editor(t, handoffAccount);
   await pick();
   const first = await (await analyze()).json();
   await button("Back to chat").click();
@@ -1133,7 +1135,7 @@ test("one second photo, optional advisory and independently consented text chat 
 });
 
 test("canceling an in-flight comparison and disconnecting never replace the photo or revive an old proof", { timeout: 55_000 }, async (t) => {
-  const { page, main, button, field, count, posted, fixture, pick, hosted, consent, analyze, base } = await editor(t, true);
+  const { page, main, button, field, count, posted, fixture, pick, hosted, consent, analyze, base } = await editor(t, mixedIntakeAccount);
   await page.setViewportSize({ width: 1100, height: 900 });
   await pick();
   await hosted("Photo", "fixture-vision-a");
@@ -1199,7 +1201,7 @@ test("canceling an in-flight comparison and disconnecting never replace the phot
 });
 
 test("menu and recipe inference require one confirmation while catalog and portion operations stay private", { timeout: 55_000 }, async (t) => {
-  const { page, main, button, field, count, hosted, consent, records, result, image } = await editor(t, true);
+  const { page, main, button, field, count, hosted, consent, records, result, image } = await editor(t, mixedIntakeAccount);
   await button("Menu photo or text").click();
   const menu = main.getByRole("group", { name: "Read one printed menu item" });
   await field("Menu photo file").setInputFiles(image);
@@ -1266,7 +1268,7 @@ test("menu and recipe inference require one confirmation while catalog and porti
 });
 
 test("hosted photo comparison excludes duplicate models and retains the signed first review on quota failure", { timeout: 60_000 }, async (t) => {
-  const { page, main, button, field, group, result, count, posted, fixture, pick, hosted, consent, analyze, open } = await editor(t, true);
+  const { page, main, button, field, group, result, count, posted, fixture, pick, hosted, consent, analyze, open } = await editor(t, mixedIntakeAccount);
   await reportPhotoProvenance(page);
   await button("Chat about this meal").click();
   await open("Chat");
@@ -1321,7 +1323,7 @@ test("hosted photo comparison excludes duplicate models and retains the signed f
 });
 
 test("photo diagnostics distinguish preparing the draft from a gateway timeout without resending the photo", { timeout: 45_000 }, async (t) => {
-  const { page, main, field, button, group, hosted, consent, result, base } = await editor(t, true);
+  const { page, main, field, button, group, hosted, consent, result, base } = await editor(t, mixedIntakeAccount);
   const encoded = await page.evaluate(() => {
     const c = document.createElement("canvas"); c.width = c.height = 16;
     c.getContext("2d").fillRect(4, 4, 8, 8);
