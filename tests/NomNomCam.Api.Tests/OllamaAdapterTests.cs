@@ -139,6 +139,7 @@ public sealed class OllamaAdapterTests
         }
         Assert.True(JsonElement.DeepEquals(contracts.Format(InferenceRoute.AnalyzePhoto), p.Body.GetProperty("format")));
         Assert.True(JsonElement.DeepEquals(contracts.Format(InferenceRoute.ProposeEdit), t.Body.GetProperty("format")));
+        Assert.Contains("\"Likely <food>\"", p.Body.GetProperty("messages")[0].GetProperty("content").GetString());
         var photoUser = p.Body.GetProperty("messages")[1];
         Assert.Equal(Convert.ToBase64String(image), Assert.Single(photoUser.GetProperty("images").EnumerateArray()).GetString());
         Assert.DoesNotContain("private draft", p.Body.GetRawText(), StringComparison.Ordinal);

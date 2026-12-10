@@ -382,7 +382,7 @@ export type EditDraftProposalV1 = {
 };
 
 /**
- * Present only on decision=answer. Plain, read-only qualitative explanation or recorded facts; any portion or nutrient values come from the saved or signed working document. No edit, proof or logging action.
+ * Present only on decision=answer. Read-only explanation or server-grounded facts. A row without recorded nutrients can show a generic catalog estimate for its listed amount or an explicitly assumed reference serving, separate from the meal totals. No edit, proof or logging action.
  */
 export type MealAnswerV1 = {
     message: string;

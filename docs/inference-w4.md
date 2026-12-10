@@ -179,7 +179,26 @@ and `I meant ranch when I said white dipping sauce` can replace the same
 uniquely grounded row. `Is the white sauce ranch?` asks about its label; it
 does not identify the sauce or change the meal. `Why are the sauce macros
 unknown?` and `Do I count the sauce if I didn’t eat it?` can be answered from
-the current draft or signed working preview.
+the current draft or signed working preview. If a row has no recorded nutrients,
+a nutrition question can also return a **generic reference estimate** using
+the same preferred food, preparation and portion math as nutrition review.
+The answer uses the row's listed amount, or a single amount explicitly tied
+to that food in the question (“2 tbsp of ranch”). If the amount isn't supported,
+it explicitly compares one documented reference serving (or 100 g). That serving is not
+assumed eaten, official restaurant data, or added to the draft or its totals.
+An ambiguous match still needs review. Partial entered values are not filled
+with a generic estimate.
+
+On explicit photo analysis, placement and appearance can support a **tentative**
+identity for a distinct food: for example, a smooth spread on a burger might
+be mayonnaise or aioli; a speckled dip beside fries might be ranch. The
+photo review keeps `Likely …` in the editable row name, the cues and serving
+assumptions in the review notes, and any rough nutrient range marked as an
+estimate. A plain pale dip need not be either food. The image does not
+establish a recipe, allergen safety, or what was eaten. Nutrition review
+can offer a reference for the suggested identity but won't link it without
+a choice. Text chat can discuss that signed label and compare a serving
+conditionally; it does not inspect the photo or invent visual evidence.
 
 Both providers use the internal [`meal-dialogue.v1`](../contracts/schemas/meal-dialogue.v1.schema.json)
 contract. The input is `{message,rows:[{handle,label}]}` only. Labels are

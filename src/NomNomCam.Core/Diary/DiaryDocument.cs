@@ -226,28 +226,15 @@ public static class DiaryEditor
                 : foodId.StartsWith(RestaurantCatalog.IdPrefix, StringComparison.Ordinal)
                     ? RestaurantCatalog.Find(foodId, version)
                     : FoodCatalog.Find(foodId, version);
-            if (food is null || food.Servings.FirstOrDefault(serving => serving.Unit == unit) is not { } serving)
+            if (food is null)
             {
                 throw new DiaryValidationException("Select a known catalog food version and one of its documented units.");
             }
 
             name = food.Name;
-            if (food.NutritionPerServing is { } perServing && food.Per100Grams is null &&
-                unit == RestaurantCatalog.ServingUnit && serving.MilligramsPerUnit is null)
-            {
-                nutrition = NutritionFields.From(perServing.Scale(portion.Quantity));
-            }
-            else if (food.Per100Grams is { } per100Grams && serving.MilligramsPerUnit is long milligramsPerUnit)
-            {
-                weight = RoundWeight(portion.Quantity, milligramsPerUnit);
-                // Scale a manufacturer's published serving directly, not the rounded per-100 g display.
-                nutrition = NutritionFields.From(food.NutritionPerServing is { } label && food.NutritionServingWeightMg is > 0 and var labelWeight
-                    ? label.Scale(weight.Value / (decimal)labelWeight) : per100Grams.Scale(weight.Value / 100000m));
-            }
-            else
-            {
-                throw new DiaryValidationException("The selected food version does not document nutrition for that unit.");
-            }
+            var measured = MeasureReference(food, portion with { Unit = unit });
+            weight = measured.WeightMg;
+            nutrition = NutritionFields.From(measured.Nutrition);
         }
         else
         {
@@ -287,6 +274,22 @@ public static class DiaryEditor
 
         FieldOrigin Origin(long? entered) => food is not null ? FieldOrigin.Catalog : entered is not null ?
             FieldOrigin.Manual : basis is not null ? FieldOrigin.Estimated : FieldOrigin.Unknown;
+    }
+
+    public static (long? WeightMg, Nutrition Nutrition) MeasureReference(FoodSnapshot food, Portion portion)
+    {
+        if (food.Servings.FirstOrDefault(serving => serving.Unit == portion.Unit) is not { } serving)
+            throw new DiaryValidationException("Select a known catalog food version and one of its documented units.");
+        if (food.NutritionPerServing is { } perServing && food.Per100Grams is null &&
+            portion.Unit == RestaurantCatalog.ServingUnit && serving.MilligramsPerUnit is null)
+            return (null, perServing.Scale(portion.Quantity));
+        if (food.Per100Grams is not { } per100Grams || serving.MilligramsPerUnit is not long milligramsPerUnit)
+            throw new DiaryValidationException("The selected food version does not document nutrition for that unit.");
+
+        var weight = RoundWeight(portion.Quantity, milligramsPerUnit);
+        // Scale a manufacturer's published serving directly, not the rounded per-100 g display.
+        return (weight, food.NutritionPerServing is { } label && food.NutritionServingWeightMg is > 0 and var labelWeight
+            ? label.Scale(weight / (decimal)labelWeight) : per100Grams.Scale(weight / 100000m));
     }
 
     private static FieldOrigin KeepEstimate(FieldOrigin? before, bool unchanged, FieldOrigin next) =>
