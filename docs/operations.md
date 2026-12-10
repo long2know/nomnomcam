@@ -250,6 +250,40 @@ Do not use the holdout or any real account or photo for this smoke. If it
 fails, leave the serving app disabled. Use the narrow
 [TLS proxy photo limits](#tls-proxy-and-startup) above for either overlay.
 
+### Azure OpenAI for text chat
+
+Both Compose files pass these optional settings to ASP.NET under `NomNomCam:Azure`.
+There is no enable switch. Leave all five empty to disable Azure without changing
+Ollama, Copilot, or the diary. Supplying a key, deployment and origin makes the
+deployment available to **every signed-in account**, including future signups.
+The notebook operator pays Azure for any usage; a GitHub login or plan is not needed.
+
+| Compose setting | Value |
+|---|---|
+| `NOMNOMCAM_AZURE_OPENAI_API_KEY` | Operator’s private Azure resource API key. Never enter it in the browser or share rendered Compose output. |
+| `NOMNOMCAM_AZURE_OPENAI_DEPLOYMENT` | Exact deployment name, not necessarily the underlying model name. |
+| `NOMNOMCAM_AZURE_OPENAI_ENDPOINT` | HTTPS resource origin only, e.g. `https://<resource>.openai.azure.com` (also supports `<resource>.cognitiveservices.azure.com`). No port, credentials, path or query. |
+| `NOMNOMCAM_AZURE_RESOURCE_NAME` | Alternative when endpoint is empty: a single DNS label used to form `https://<resource>.openai.azure.com`. An explicit endpoint takes precedence; an invalid one is never replaced. |
+| `NOMNOMCAM_AZURE_OPENAI_API_VERSION` | `v1` or a dated Azure version, e.g. `2025-01-01-preview`. Defaults to `v1` on OpenAI origins and `2025-01-01-preview` on Cognitive Services origins. |
+
+Protect the operator’s environment file and container inspection access. Recreate
+the app container with your usual Compose files after changing or rotating settings;
+restarting an existing container does not update its environment. In the signed-in
+editor, open **Chat model → Azure OpenAI**. Checking configuration shows only the
+deployment or setup guidance, not the key or origin, and does not call Azure.
+Local Ollama remains the default. Review **Send once to Azure OpenAI** each time.
+
+Microsoft processes the current typed message (including any place you type) and
+the relevant food handles, labels or selected edit fields. No photo, capture GPS,
+saved diary history, or transcript is uploaded. No tools, browsing, conversation
+store, automatic retry or fallback. Azure service processing and retention policies
+still apply. GPT-6 and GPT-5.6 family deployment names use stateless
+`POST /openai/v1/responses` (`store: false`) even with a dated version.
+Other deployments use dated deployment chat completions or `/openai/v1/chat/completions`
+with `v1`. The model field is the configured deployment. Responses pass the same
+server validators as local chat: only a separately reviewed **Apply** updates the
+draft, and **Log meal** is separate. Azure is not a photo, recipe or research source.
+
 ### GitHub Copilot is a separate opt-in
 
 Set `NomNomCam__Copilot__Enabled` and `NomNomCam__Copilot__ClientId` only for

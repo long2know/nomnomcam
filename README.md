@@ -22,6 +22,8 @@ saved row, review the proposal, and choose whether to apply it to the draft.
 **Log meal** or **Save correction** is separate and explicit. AI is off by
 default. Configured Ollama remains local by default. Operators may separately enable
 [Notebook Copilot, My Copilot for personal connections, or both](docs/github-copilot-connection.md).
+For signed-in **text chat only**, operators can also configure an [Azure OpenAI deployment](docs/operations.md#azure-openai-for-text-chat).
+It needs no GitHub connection. Choose **Chat model → Azure OpenAI**, then review each send; the notebook operator pays.
 Notebook access normally uses an allowlist. An organization can instead explicitly fund every verified signed-in user, including future signups.
 Hosted requests require an explicitly selected connection and model.
 There is no automatic cloud or local fallback.

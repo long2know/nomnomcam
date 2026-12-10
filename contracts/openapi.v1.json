@@ -651,6 +651,24 @@
         }
       }
     },
+    "/api/v1/inference/azure-chat": {
+      "get": {
+        "operationId": "getAzureChatStatus",
+        "summary": "Check the operator's Azure text chat deployment",
+        "description": "Signed-in configuration check only. No model selection headers, query, credentials, Azure probe or GitHub connection. Returns one deployment only when configured.",
+        "security": [{ "nomNomCamSession": [] }],
+        "responses": {
+          "200": {
+            "description": "Redacted chat configuration status; not a guarantee of upstream access or quota.",
+            "headers": { "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }, "X-Request-ID": { "$ref": "#/components/headers/RequestId" } },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AzureChatStatusV1" } } }
+          },
+          "400": { "$ref": "#/components/responses/ApiProblem" },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      }
+    },
     "/api/v1/inference/availability": {
       "get": {
         "operationId": "getInferenceAvailability",
@@ -1072,13 +1090,13 @@
       "post": {
         "operationId": "proposeDiaryDraftEdit",
         "summary": "Answer a meal question, propose one grounded row edit, or clarify",
-        "description": "Read-only, no transcript or photo. Uses the local model by default or an explicitly selected GitHub Copilot text model. Natural interpretation uses the current message and at most six candidate row labels with per-request handles. Optionally use an unexpired server proposal for this account, draft and baseRevision; otherwise use the saved draft. Answers can provide a model-written qualitative explanation or describe recorded draft facts. Only the server supplies nutrient and portion values; a label does not verify a food identity. Review an edit preview and explicitly PATCH at baseRevision to accept. The original draft remains unchanged.",
+        "description": "Read-only, no transcript or photo. Uses the local model by default, or an explicitly selected GitHub Copilot text model or operator-paid Azure OpenAI deployment. Natural interpretation uses the current message and at most six candidate row labels with per-request handles. Optionally use an unexpired server proposal for this account, draft and baseRevision; otherwise use the saved draft. Answers can provide a model-written qualitative explanation or describe recorded draft facts. Only the server supplies nutrient and portion values; a label does not verify a food identity. Review an edit preview and explicitly PATCH at baseRevision to accept. The original draft remains unchanged.",
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/DraftId" },
           { "$ref": "#/components/parameters/SameOrigin" },
           { "$ref": "#/components/parameters/CsrfToken" },
-          { "$ref": "#/components/parameters/InferenceProvider" },
+          { "$ref": "#/components/parameters/ChatInferenceProvider" },
           { "$ref": "#/components/parameters/InferenceModel" },
           { "$ref": "#/components/parameters/InferenceReasoningEffort" },
           { "$ref": "#/components/parameters/CopilotSource" }
@@ -1484,13 +1502,13 @@
       "post": {
         "operationId": "proposeMealChat",
         "summary": "Describe an empty meal or talk about the current working meal",
-        "description": "Text only, no query. Opening chat or declining consent does not write. On explicit Send the editor may create an empty unlogged parent, preserving the user's date/time; never implicitly save dirty hand edits. Use the same per-operation Chat selection as /chat: Ollama by default; hosted requires fresh explicit consent for the exact model and payer source, with the source header explicit and hosted provenance only when generation contributed. No photo, capture point, venue pins/IDs, addresses or transcript from the basis in model input. The verified source document (or owned draft) is the authoritative basis, not model input to forward wholesale. Limit structured meal-intake model output to 8 KiB before server validation. In conversation mode a stated dish/restaurant/locality correction may also review the portion of one unambiguously identified row. If its amount cannot be resolved, sign only the context change and ask about that row. Other mixed edits must be split; legacy /chat and its single-row safeguards remain available. Never append foods in bulk outside initial mode, infer a branch, or replace a row as a side effect of a context correction. Only PATCH of the exact reviewed document/token at baseRevision saves the draft. Never confirms a meal.",
+        "description": "Text only, no query. Opening chat or declining consent does not write. On explicit Send the editor may create an empty unlogged parent, preserving the user's date/time; never implicitly save dirty hand edits. Use the same per-operation Chat selection as /chat: Ollama by default; hosted requires fresh explicit consent for the exact model and payer. For GitHub Copilot explicitly include its source header. For operator-paid Azure send only provider and exact deployment. Hosted provenance appears only when generation contributed. No photo, capture point, venue pins/IDs, addresses or transcript from the basis in model input. The verified source document (or owned draft) is the authoritative basis, not model input to forward wholesale. Limit structured meal-intake model output to 8 KiB before server validation. In conversation mode a stated dish/restaurant/locality correction may also review the portion of one unambiguously identified row. If its amount cannot be resolved, sign only the context change and ask about that row. Other mixed edits must be split; legacy /chat and its single-row safeguards remain available. Never append foods in bulk outside initial mode, infer a branch, or replace a row as a side effect of a context correction. Only PATCH of the exact reviewed document/token at baseRevision saves the draft. Never confirms a meal.",
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/DraftId" },
           { "$ref": "#/components/parameters/SameOrigin" },
           { "$ref": "#/components/parameters/CsrfToken" },
-          { "$ref": "#/components/parameters/InferenceProvider" },
+          { "$ref": "#/components/parameters/ChatInferenceProvider" },
           { "$ref": "#/components/parameters/InferenceModel" },
           { "$ref": "#/components/parameters/InferenceReasoningEffort" },
           { "$ref": "#/components/parameters/CopilotSource" }
@@ -1564,9 +1582,14 @@
         "description": "Omit all inference selection headers for Ollama. With github-copilot, supply the exact model ID. Never falls back to Ollama.",
         "schema": { "type": "string", "const": "github-copilot" }
       },
+      "ChatInferenceProvider": {
+        "in": "header", "name": "X-NomNomCam-Inference-Provider",
+        "description": "Omit hosted headers for Ollama. On /chat and /meal-chat only, azure-openai requires the operator's exact deployment; never mix it with Copilot source, effort or expected-local-model headers. No automatic retry or fallback.",
+        "schema": { "type": "string", "enum": ["github-copilot", "azure-openai"] }
+      },
       "InferenceModel": {
         "in": "header", "name": "X-NomNomCam-Inference-Model",
-        "description": "Required with github-copilot: exact case-sensitive ID from the selected source's live catalog. Otherwise omit.",
+        "description": "Required with a hosted provider: exact case-sensitive ID from the selected Copilot source or, on chat routes only, the deployment from getAzureChatStatus. Otherwise omit.",
         "schema": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
       },
       "ExpectedLocalModel": {
@@ -1785,6 +1808,26 @@
           "available": { "type": "boolean" },
           "billing": { "oneOf": [{ "type": "string", "enum": ["operator_personal", "organization"] }, { "type": "null" }] }
         }
+      },
+      "AzureChatStatusV1": {
+        "oneOf": [
+          { "type": "object", "additionalProperties": false, "required": ["code", "deployment", "guidance"], "properties": {
+            "code": { "const": "ready" }, "deployment": { "type": "string", "minLength": 1, "maxLength": 120 },
+            "guidance": { "type": "string", "maxLength": 360 }
+          } },
+          { "type": "object", "additionalProperties": false, "required": ["code", "guidance"], "properties": {
+            "code": { "enum": ["azure_not_configured", "azure_misconfigured"] }, "guidance": { "type": "string", "maxLength": 360 }
+          } }
+        ]
+      },
+      "ChatProvenanceV1": {
+        "description": "Only present for an actual hosted generation. For Azure the model is the selected operator deployment, not the underlying product/version.",
+        "oneOf": [
+          { "$ref": "#/components/schemas/CopilotProvenanceV1" },
+          { "type": "object", "additionalProperties": false, "required": ["source", "model"], "properties": {
+            "source": { "const": "azure-openai" }, "model": { "type": "string", "minLength": 1, "maxLength": 120 }
+          } }
+        ]
       },
       "CopilotProvenanceV1": {
         "type": "object", "additionalProperties": false, "required": ["source", "model"],
@@ -2025,7 +2068,7 @@
         "description": "Reply envelope for new text intake/context. A proposal returns preview plus the exact document/token pair for continuation or explicit Apply. A clarification has only the question, no applicable payload; retain the prior source and ask again. No calories are required to review an unlogged draft.",
         "properties": {
           "schemaVersion": { "const": "meal-intake.v1" },
-          "hosted": { "$ref": "#/components/schemas/CopilotProvenanceV1" },
+          "hosted": { "$ref": "#/components/schemas/ChatProvenanceV1" },
           "suggestedPortions": { "$ref": "#/components/schemas/MealSuggestedPortionsV1" },
           "baseRevision": { "type": "integer", "minimum": 1 },
           "decision": { "enum": ["proposal", "clarification"] },
@@ -2142,7 +2185,7 @@
         "required": ["schemaVersion", "baseRevision", "decision", "proposal", "preview", "document", "proposalToken", "question"],
         "properties": {
           "schemaVersion": { "const": "edit-proposal.v1" },
-          "hosted": { "$ref": "#/components/schemas/CopilotProvenanceV1" },
+          "hosted": { "$ref": "#/components/schemas/ChatProvenanceV1" },
           "baseRevision": { "type": "integer", "minimum": 1 },
           "decision": { "enum": ["proposal", "clarification", "answer"] },
           "proposal": { "oneOf": [{ "$ref": "#/components/schemas/EditProposalV1" }, { "type": "null" }] },

@@ -2,8 +2,8 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import { StyleSheet, View } from "react-native";
 import { ChoiceField } from "./choice-field";
 import { ConfirmationDialog } from "./confirmation-dialog";
-import type { CopilotModelV1, GetCopilotModelsResponse } from "./generated/types.gen";
-import { checkedModels, connectionEvent, connectionFor, connectionHelp, connectionLabel, copilotGuidance, localModel, sameConnection, selectionLabel, sourceNames,
+import type { CopilotModelV1, GetAzureChatStatusResponse, GetCopilotModelsResponse } from "./generated/types.gen";
+import { checkedModels, connectionEvent, connectionFor, connectionHelp, connectionLabel, copilotGuidance, localModel, sameConnection, selectionLabel, sourceNames, validModelId,
   type Connection, type CopilotSource, type HostedSelection, type InferenceSelection, type ReasoningEffort } from "./inference-selection";
 import type { ModelPreference } from "./model-preferences";
 import { useSession } from "./session";
@@ -22,25 +22,26 @@ const operations = {
   aliases: { title: "Search terms", image: false, input: "only the public food query you enter separately; no previous search, photo, draft or diary history" },
 } as const;
 type Operation = keyof typeof operations;
-type Sources = Partial<Record<Operation, CopilotSource>>; // No active hosted source means Ollama, regardless of remembered models.
-type Catalog = { status: "idle" | "loading" | "ready" | "error"; models: CopilotModelV1[]; connection?: Connection; message?: string };
+type Source = CopilotSource | "azure-openai";
+type Sources = Partial<Record<Operation, Source>>; // No active hosted source means Ollama, regardless of remembered models.
+type Catalog = { status: "idle" | "loading" | "ready" | "error"; models: CopilotModelV1[]; connection?: Connection; deployment?: string; message?: string };
 const emptyCatalog: Catalog = { status: "idle", models: [] };
 type Offer = { slot: Operation; selection: HostedSelection; owner: AbortSignal; action: () => void; detail?: string };
 
 export function useModelSettings(onConnectionChange?: () => void, onSelectionChange?: () => void) {
   const { privateRequest, readCopilotStatus, privateSignal, modelPreferences } = useSession();
   const [sources, setSources] = useState<Sources>({});
-  const [catalogs, setCatalogs] = useState<Partial<Record<CopilotSource, Catalog>>>({});
+  const [catalogs, setCatalogs] = useState<Partial<Record<Source, Catalog>>>({});
   const [offer, setOffer] = useState<Offer>();
   const liveOffer = useRef<Offer | undefined>(undefined);
   const approved = useRef<Offer | undefined>(undefined);
-  const active = useRef<{ source: CopilotSource; controller: AbortController } | null>(null);
+  const active = useRef<{ source: Source; controller: AbortController } | null>(null);
   const clearConsent = useCallback((slot?: Operation) => {
     if (!slot || approved.current?.slot === slot) approved.current = undefined;
     if (!slot || liveOffer.current?.slot === slot) liveOffer.current = undefined;
     setOffer((o) => !slot || o?.slot === slot ? undefined : o);
   }, []);
-  const stopOtherDiscovery = (next?: CopilotSource) => {
+  const stopOtherDiscovery = (next?: Source) => {
     if (active.current && active.current.source !== next) {
       const { source, controller } = active.current;
       controller.abort();
@@ -48,7 +49,7 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
       setCatalogs(old => ({ ...old, [source]: emptyCatalog }));
     }
   };
-  const change = (slot: Operation, source?: CopilotSource) => {
+  const change = (slot: Operation, source?: Source) => {
     onSelectionChange?.();
     clearConsent();
     stopOtherDiscovery(source);
@@ -62,10 +63,9 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
     setSources({});
   }, [clearConsent]);
   const connectionChanged = useEffectEvent(() => {
-    active.current?.controller.abort();
-    active.current = null;
+    stopOtherDiscovery("azure-openai");
     clearConsent();
-    setCatalogs({});
+    setCatalogs(old => ({ "azure-openai": old["azure-openai"] }));
     onConnectionChange?.();
   });
   useEffect(() => {
@@ -77,7 +77,7 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
       if (typeof window !== "undefined") window.removeEventListener(connectionEvent, changed);
     };
   }, []);
-  const discover = async (source: CopilotSource) => {
+  const discover = async (source: Source) => {
     if (active.current?.source === source || privateSignal.aborted) return;
     onSelectionChange?.();
     stopOtherDiscovery(source);
@@ -88,6 +88,18 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
     clearConsent();
     publish({ status: "loading", models: [] });
     try {
+      if (source === "azure-openai") {
+        const status = await privateRequest<GetAzureChatStatusResponse>("/api/v1/inference/azure-chat", { signal });
+        signal.throwIfAborted();
+        if (typeof status?.guidance !== "string" || !status.guidance.trim() || status.guidance.length > 360)
+          throw new Error("invalid_status");
+        if (status.code === "ready" && validModelId(status.deployment))
+          publish({ status: "ready", models: [], deployment: status.deployment, message: status.guidance });
+        else if (status.code === "azure_not_configured" || status.code === "azure_misconfigured")
+          publish({ status: "error", models: [], message: status.guidance });
+        else throw new Error("invalid_status");
+        return;
+      }
       const account = await readCopilotStatus(signal);
       signal.throwIfAborted();
       const other = source === "personal" ? "notebook" : "personal";
@@ -109,6 +121,10 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
       publish({ status: "ready", models: checkedModels(result, source), connection });
     } catch (error) {
       if (!signal.aborted) {
+        if (source === "azure-openai") {
+          publish({ status: "error", models: [], message: "Couldn’t check the notebook’s Azure OpenAI deployment. Check again or ask the operator about chat configuration." });
+          return;
+        }
         if (error instanceof ApiError && (error.code === "copilot_not_connected" || error.code === "copilot_notebook_unavailable")) {
           if (error.status === 403 || error.status === 409) modelPreferences.forget(source);
           onConnectionChange?.();
@@ -130,8 +146,13 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
     const model = models.find((m) => m.id === choice?.id);
     const effort = choice?.effort && model?.reasoningEfforts.includes(choice.effort) ? choice.effort : undefined;
     const unavailableChoice = !!choice && (!model || !!choice.effort && !effort);
-    const selection: InferenceSelection | undefined = !source ? localModel : model && catalog.connection && !unavailableChoice ?
-      { provider: "github-copilot", ...catalog.connection, model: model.id, ...(effort ? { reasoningEffort: effort } : {}) } : undefined;
+    let selection: InferenceSelection | undefined;
+    if (!source) selection = localModel;
+    else if (source === "azure-openai") {
+      if (slot === "chat" && catalog.deployment) selection = { provider: source, model: catalog.deployment };
+    } else if (model && catalog.connection && !unavailableChoice) {
+      selection = { provider: "github-copilot", ...catalog.connection, model: model.id, ...(effort ? { reasoningEffort: effort } : {}) };
+    }
     const ready = !!selection && (!!source || exclude?.provider !== "ollama");
     const remember = (value?: ModelPreference) => {
       if (!source || !catalog.connection || privateSignal.aborted) return;
@@ -139,12 +160,14 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
       change(slot, source);
     };
     const matches = (intent?: Offer) => !!intent && intent.slot === slot && intent.owner === privateSignal && !intent.owner.aborted &&
-      selection?.provider === "github-copilot" && intent.selection.model === selection.model && sameConnection(intent.selection, selection) &&
-      intent.selection.reasoningEffort === effort;
+      !!selection && intent.selection.model === selection.model && (selection.provider === "azure-openai" ? intent.selection.provider === "azure-openai" :
+        selection.provider === "github-copilot" && intent.selection.provider === "github-copilot" && sameConnection(intent.selection, selection) &&
+        intent.selection.reasoningEffort === effort);
     return {
-      title, input, image, hosted: !!source, source, models, model, effort, unavailableChoice, confirming: matches(offer), detail: offer?.detail, selection, ready, catalog,
+      slot, title, input, image, hosted: !!source, source, models, model, effort, unavailableChoice, confirming: matches(offer), detail: offer?.detail, selection, ready, catalog,
       local: () => change(slot),
-      github: (next: CopilotSource) => {
+      select: (next: Source) => {
+        if (next === "azure-openai" && slot !== "chat") return;
         if (next === source && catalog.status === "ready") return;
         change(slot, next);
         void discover(next);
@@ -180,14 +203,21 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
       },
     };
   };
-  return { forOperation, reset, clearConsent };
+  const invalidateAzure = () => {
+    clearConsent("chat");
+    setCatalogs(old => ({ ...old, "azure-openai": emptyCatalog }));
+  };
+  return { forOperation, reset, clearConsent, invalidateAzure };
 }
 
 export type ModelControl = ReturnType<ReturnType<typeof useModelSettings>["forOperation"]>;
 export function HostedConfirmation({ control: c, retry = false }: {
   control: ModelControl; retry?: boolean;
 }) {
-  if (!c.confirming || !c.selection || c.selection.provider !== "github-copilot") return null;
+  if (!c.confirming || !c.selection || c.selection.provider === "ollama") return null;
+  if (c.selection.provider === "azure-openai") return <ConfirmationDialog open title="Send once to Azure OpenAI?"
+    confirmLabel="Send once to Azure OpenAI" confirmVariant="primary" onCancel={c.cancel} onConfirm={c.confirm}
+    description={`Microsoft Azure OpenAI will process ${c.input} using deployment ${c.selection.model}. ${c.detail ?? ""} The notebook operator pays for this request. No tools or stored conversation; nothing is applied or logged. Cancel sends nothing.`} />;
   return <ConfirmationDialog open title="Send once to GitHub?" confirmLabel="Send once to GitHub" confirmVariant="primary"
     description={`${retry ? "Last manual retry. " : ""}Send ${c.input} to ${selectionLabel(c.selection)}.${c.detail ? ` ${c.detail}` : ""} ${retry
       ? "This is another request and may use additional Copilot credits." : "This single request may use Copilot credits."} Cancel sends nothing.`}
@@ -197,18 +227,27 @@ export function ModelSettings({ control: c, disabled, expanded = false }: {
   control: ModelControl; disabled: boolean; expanded?: boolean;
 }) {
   const [open, setOpen] = useState(expanded);
-  const label = c.selection ? selectionLabel(c.selection) : `${sourceNames[c.source!]} · Choose a model`;
+  const azure = c.source === "azure-openai";
+  const label = c.selection ? selectionLabel(c.selection) : azure ? "Azure OpenAI · Check deployment" : `${sourceNames[c.source!]} · Choose a model`;
   return (
     <View style={styles.group} role="group" accessibilityLabel={`${c.title} model settings`}>
-      <Action variant="nav" disabled={disabled} selected={open} expanded={open} onPress={() => setOpen(!open)}>{`${c.title} model · ${label}`}</Action>
+      <Action variant="nav" disabled={disabled} selected={open} expanded={open} onPress={() => { c.cancel(); setOpen(!open); }}>{`${c.title} model · ${label}`}</Action>
       {open && <>
         <Caption>Ollama runs locally. Choosing a Copilot connection checks its available models with GitHub; no meal data is sent. This tab can remember your model and reasoning for each task and payer, never your approval.</Caption>
         <ActionGroup>
           <Action variant="secondary" selected={!c.hosted} disabled={disabled} onPress={c.local}>Local · Ollama</Action>
           {(["notebook", "personal"] as const).map(source =>
-            <Action key={source} variant="secondary" selected={c.source === source} disabled={disabled} onPress={() => c.github(source)}>{sourceNames[source]}</Action>)}
+            <Action key={source} variant="secondary" selected={c.source === source} disabled={disabled} onPress={() => c.select(source)}>{sourceNames[source]}</Action>)}
+          {c.slot === "chat" && <Action variant="secondary" selected={azure} disabled={disabled} onPress={() => c.select("azure-openai")}>Azure OpenAI</Action>}
         </ActionGroup>
-        {c.hosted && <>
+        {azure && <>
+          <Caption>Azure OpenAI is text chat only. Checking the operator’s deployment sends no meal data and doesn’t contact Microsoft or GitHub.</Caption>
+          {c.catalog.status === "loading" && <Caption>Checking the notebook configuration…</Caption>}
+          {c.catalog.status === "idle" && <Message>Check the Azure deployment again before sending anything.</Message>}
+          {c.catalog.message && <Message>{c.catalog.message}</Message>}
+          <Action variant="nav" disabled={disabled || c.catalog.status === "loading"} onPress={c.refresh}>Check Azure deployment again</Action>
+        </>}
+        {c.hosted && !azure && <>
           {c.catalog.connection && <Caption>{connectionLabel(c.catalog.connection)}</Caption>}
           {c.catalog.status === "loading" && <Caption>Checking this connection’s available models… No meal data is sent.</Caption>}
           {c.catalog.status === "idle" && <Message>Check this connection’s models again before sending anything.</Message>}
@@ -233,6 +272,10 @@ export function ModelSettings({ control: c, disabled, expanded = false }: {
       </>}
       {c.hosted && c.selection && c.model && <>
         <Caption>{`GitHub receives ${c.input} using ${label}. This may use Copilot credits. No automatic retry or fallback.`}</Caption>
+        <HostedConfirmation control={c} />
+      </>}
+      {c.selection?.provider === "azure-openai" && <>
+        <Caption>{`Sending to ${label} requires your approval each time. The notebook operator pays. No automatic upload, retry or fallback.`}</Caption>
         <HostedConfirmation control={c} />
       </>}
     </View>

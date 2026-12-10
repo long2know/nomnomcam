@@ -9,6 +9,13 @@ model and payer. Nothing is sent just by opening Chat. A hosted send asks for
 fresh approval: your words may include a dish, restaurant and locality, but
 Chat never sends an image, embedded GPS or the transcript.
 
+**Azure OpenAI** is an independent, text-chat-only choice. Selecting it checks
+this notebook’s configuration, not Microsoft or GitHub. If configured, the
+chooser shows the one operator deployment. Review **Send once to Azure OpenAI**
+to send that turn for Microsoft processing at the notebook operator’s expense.
+Cancel sends nothing. If unavailable, ask the operator about [Azure chat
+setup](operations.md#azure-openai-for-text-chat) or explicitly choose another source.
+
 Describe the meal in one message, for example “I had a burger, steak fries
 and ranch at Red Robin in Kent, WA.” Only Send starts an empty, unlogged
 draft if necessary. Unsaved manual work requires an explicit save decision.

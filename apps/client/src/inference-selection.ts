@@ -1,5 +1,5 @@
-import type { AnalyzeDiaryDraftPhotoData, CopilotModelCatalogV1, CopilotProvenanceV1, CopilotReasoningEffortV1,
-  CopilotSourceV1, CopilotStatusV1, GetCopilotModelsData, GetInferenceAvailabilityData, NotebookCopilotV1 } from "./generated/types.gen";
+import type { AnalyzeDiaryDraftPhotoData, ChatProvenanceV1, CopilotModelCatalogV1, CopilotReasoningEffortV1,
+  CopilotSourceV1, CopilotStatusV1, GetCopilotModelsData, GetInferenceAvailabilityData, NotebookCopilotV1, ProposeMealChatData } from "./generated/types.gen";
 
 const efforts = ["low", "medium", "high", "xhigh", "max"] as const;
 export type ReasoningEffort = CopilotReasoningEffortV1;
@@ -7,13 +7,14 @@ export const validEffort = (value: unknown): value is ReasoningEffort => efforts
 export const validModelId = (value: unknown): value is string => typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,119}$/.test(value);
 export type CopilotSource = CopilotSourceV1;
 export type Connection = { source: "personal" } | { source: "notebook"; billing: NonNullable<NotebookCopilotV1["billing"]> };
-export type HostedSelection = Connection & { provider: "github-copilot"; model: string; reasoningEffort?: ReasoningEffort };
+export type HostedSelection = (Connection & { provider: "github-copilot"; model: string; reasoningEffort?: ReasoningEffort }) |
+  { provider: "azure-openai"; model: string };
 export type InferenceSelection = { provider: "ollama"; model?: string } | HostedSelection;
 export const localModel: InferenceSelection = { provider: "ollama" };
 export const validLocalTag = (tag: unknown): tag is string => typeof tag === "string" && tag.length <= 120 &&
   /^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)?:[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(tag);
 
-export const sourceNames = { personal: "My Copilot", notebook: "Notebook Copilot" } as const;
+export const sourceNames = { personal: "My Copilot", notebook: "Notebook Copilot", "azure-openai": "Azure OpenAI" } as const;
 export const notebookUnavailable = "Notebook Copilot isn’t available to this account. Ask the notebook operator about access, or explicitly choose another source.";
 export const personalSetup = "For My Copilot in stock Compose, the operator sets NOMNOMCAM_COPILOT_ENABLED=true and NOMNOMCAM_COPILOT_CLIENT_ID to the GitHub App’s public Client ID (not the App ID), then recreates the app container.";
 
@@ -54,22 +55,25 @@ export function checkedModels(catalog: CopilotModelCatalogV1, source: CopilotSou
 
 export function selectionLabel(selection: InferenceSelection) {
   return selection.provider === "ollama" ? "Local · Ollama" :
+    selection.provider === "azure-openai" ? `Azure OpenAI · notebook operator’s deployment · ${selection.model}` :
     `${connectionLabel(selection)} · ${selection.model}${selection.reasoningEffort ? ` · ${selection.reasoningEffort} reasoning` : ""}`;
 }
 
-export function matchesProvenance(selection: InferenceSelection, hosted?: CopilotProvenanceV1) {
-  return hosted === undefined || !!hosted && selection.provider === "github-copilot" &&
-    hosted.source === selection.source && hosted.model === selection.model && hosted.reasoningEffort === selection.reasoningEffort;
+export function matchesProvenance(selection: InferenceSelection, hosted?: ChatProvenanceV1) {
+  if (hosted === undefined) return true;
+  if (!hosted || selection.model !== hosted.model) return false;
+  return hosted.source === "azure-openai" ? selection.provider === "azure-openai" && !("reasoningEffort" in hosted) :
+    selection.provider === "github-copilot" && hosted.source === selection.source && hosted.reasoningEffort === selection.reasoningEffort;
 }
 
 // A selected connection is permission for one request, not evidence that a generation happened.
-export function replyLabel(selection: InferenceSelection, reply: { hosted?: CopilotProvenanceV1; decision?: string }) {
+export function replyLabel(selection: InferenceSelection, reply: { hosted?: ChatProvenanceV1; decision?: string }) {
   if (!reply.hosted && reply.decision === "answer") return "Notebook answer · No hosted generation reported";
-  return !reply.hosted && selection.provider === "github-copilot" ? `No hosted generation reported · Requested: ${selectionLabel(selection)}` : selectionLabel(selection);
+  return !reply.hosted && selection.provider !== "ollama" ? `No hosted generation reported · Requested: ${selectionLabel(selection)}` : selectionLabel(selection);
 }
 
 export function sameModel(a: InferenceSelection, b: InferenceSelection) {
-  return a.provider === b.provider && (a.provider === "ollama" || b.provider === "github-copilot" && a.model === b.model);
+  return a.provider === b.provider && (a.provider === "ollama" || a.model === b.model);
 }
 
 export type ComparisonAttempt = { count: 1 | 2; selection: InferenceSelection; retryAt?: number };
@@ -77,7 +81,7 @@ export type ComparisonAttempt = { count: 1 | 2; selection: InferenceSelection; r
 export function retryMatches(attempt: ComparisonAttempt, current?: InferenceSelection): attempt is ComparisonAttempt & { count: 1; retryAt: number } {
   const prior = attempt.selection;
   return attempt.count === 1 && attempt.retryAt !== undefined && !!current && sameModel(prior, current) &&
-    (prior.provider === "ollama" || current.provider === "github-copilot" && sameConnection(prior, current) &&
+    (prior.provider === "ollama" || prior.provider === "github-copilot" && current.provider === "github-copilot" && sameConnection(prior, current) &&
       current.reasoningEffort === prior.reasoningEffort);
 }
 
@@ -98,6 +102,13 @@ export function inferenceHeaders(path: string, method: string, selection?: Infer
     return { "X-NomNomCam-Copilot-Source": source } satisfies NonNullable<GetCopilotModelsData["headers"]>;
   }
   if (!selection) return;
+  if (selection.provider === "azure-openai") {
+    if (method !== "POST" || !/^\/api\/v1\/drafts\/[a-zA-Z0-9-]+\/(?:meal-chat|chat)$/.test(path) ||
+        !validModelId(selection.model) || Object.keys(selection).some(key => key !== "model" && key !== "provider"))
+      throw new Error("invalid_inference_selection");
+    return { "X-NomNomCam-Inference-Provider": selection.provider, "X-NomNomCam-Inference-Model": selection.model } satisfies
+      Pick<ProposeMealChatData["headers"], "X-NomNomCam-Inference-Provider" | "X-NomNomCam-Inference-Model">;
+  }
   if (selection.provider === "ollama") {
     if (selection.model === undefined) return;
     if (!validLocalTag(selection.model) || method !== "POST" || !/^\/api\/v1\/drafts\/[a-zA-Z0-9-]+\/(?:analyze|review-comparison)$/.test(path))

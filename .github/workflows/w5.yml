@@ -38,11 +38,12 @@ jobs:
             echo "W6_CANDIDATE_IMAGE=$image"
             echo "W6_CANDIDATE_ID=$(docker image inspect --format '{{.Id}}' "$image")"
           } >> "$GITHUB_ENV"
-      - name: Verify the opt-in food research panel without provider access
+      - name: Verify opt-in food research and Azure chat without provider access
         working-directory: apps/client
         run: |
           for engine in chromium webkit; do
             NOMNOMCAM_TEST_BROWSER="$engine" npm run test:food-research
+            NOMNOMCAM_TEST_BROWSER="$engine" npm run test:azure-chat
           done
       - name: Test the exact local candidate in Chromium and WebKit
         env:

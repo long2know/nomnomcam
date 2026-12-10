@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.DataProtection.Repositories;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using NomNomCam.Api.Diary;
 using NomNomCam.Api.Storage;
 using HeaderNames = Microsoft.Net.Http.Headers.HeaderNames;
 
@@ -99,6 +100,19 @@ internal sealed class SessionAuthenticationHandler(
     }
 }
 
+internal sealed class LiveNotebookSession(IdentityDbContext db, TimeProvider time, IHttpContextAccessor http)
+{
+    internal async Task RequireOwnerAsync(string owner, CancellationToken ct)
+    {
+        var principal = http.HttpContext?.User;
+        var now = time.GetUtcNow().ToUnixTimeMilliseconds();
+        if (principal?.Identity?.IsAuthenticated != true || principal.FindFirstValue(ClaimTypes.NameIdentifier) != owner ||
+            principal.FindFirstValue(IdentityClaims.SessionId) is not { } session ||
+            !await db.Sessions.AnyAsync(row => row.Id == session && row.AccountId == owner && row.ExpiresAt > now, ct))
+            throw new DiaryFailure(401, "authentication_required");
+    }
+}
+
 internal static class IdentitySecurity
 {
     internal const string CsrfHeader = "X-CSRF-Token";
@@ -118,6 +132,8 @@ internal static class IdentitySecurity
         services.AddSingleton<IdentityCookies>();
         services.AddSingleton<IIdentityMail, SmtpIdentityMail>();
         services.AddScoped<IdentityFlow>();
+        services.AddHttpContextAccessor();
+        services.AddScoped<LiveNotebookSession>();
         services.AddAuthentication(SessionAuthenticationHandler.SchemeName)
             .AddScheme<AuthenticationSchemeOptions, SessionAuthenticationHandler>(SessionAuthenticationHandler.SchemeName, _ => { });
         services.AddAuthorization();
