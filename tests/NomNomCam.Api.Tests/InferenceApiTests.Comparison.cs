@@ -294,7 +294,7 @@ public sealed partial class InferenceApiTests
         var published = schema.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("ComparisonReviewV1");
         var properties = published.GetProperty("properties").EnumerateObject().ToDictionary(p => p.Name, p => p.Value);
         Assert.True(properties.Remove("hosted", out var provenance));
-        Assert.Equal("#/components/schemas/CopilotProvenanceV1", provenance.GetProperty("$ref").GetString());
+        Assert.Equal("#/components/schemas/ChatProvenanceV1", provenance.GetProperty("$ref").GetString());
         Assert.True(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(properties),
             contracts.Format(InferenceRoute.ReviewComparison).GetProperty("properties")));
     }

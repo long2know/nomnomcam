@@ -23,6 +23,8 @@ const supportCodes = new Set([
   "copilot_disabled", "copilot_not_connected", "copilot_notebook_unavailable", "copilot_model_unavailable", "copilot_reasoning_effort_unsupported",
   "copilot_vision_required", "copilot_image_limit", "copilot_unavailable", "copilot_authentication_failed", "copilot_selection_conflict",
   "copilot_access_denied", "copilot_policy_unverified", "copilot_quota", "copilot_rate_limited",
+  "azure_not_configured", "azure_misconfigured", "azure_deployment_changed", "azure_image_rejected", "azure_authentication_failed",
+  "azure_access_denied", "azure_rate_limited", "azure_timeout", "azure_unavailable",
   "invalid_inference_selection", "invalid_proposal_token", "invalid_response", "request_failed", "request_timeout",
   "offline", "bootstrap_required",
 ]);

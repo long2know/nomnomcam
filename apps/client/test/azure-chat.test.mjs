@@ -6,6 +6,7 @@ test("signed chat checks only local Azure configuration and sends one reviewed t
   const bundle = await embedBrowserFixture(t, "test/azure-chat-harness.tsx");
   const browser = await launchTestBrowser(t, process.env.CHROMIUM_PATH);
   const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+  await page.clock.install();
   page.setDefaultTimeout(8000);
   const origin = "http://127.0.0.1:4567", deployment = "gpt-6.2-sol";
   const path = "/api/v1/drafts/00000000-0000-4000-8000-000000000001/meal-chat";
@@ -28,7 +29,7 @@ test("signed chat checks only local Azure configuration and sends one reviewed t
       requests.push({ path: url.pathname, method: request.method(), body, headers });
       if (url.pathname === "/api/v1/auth/session") return r.fulfill({ json: { authenticated: true, available: true, timeZone: "UTC", csrfToken: "fixture-csrf" } });
       if (url.pathname === modelStatus && request.method() === "GET") return r.fulfill({ json: ready ?
-        { code: "ready", deployment, guidance: "Operator deployment configured for text chat." } :
+        { code: "ready", deployment, guidance: "Configured locally. Image capability has not been checked." } :
         { code: "azure_not_configured", guidance: "Ask the notebook operator to configure the Azure deployment." } });
       if (url.pathname === path && request.method() === "POST") {
         const common = { baseRevision: 1, hosted: { source: "azure-openai", model: deployment } };
@@ -45,7 +46,9 @@ test("signed chat checks only local Azure configuration and sends one reviewed t
   await page.goto(origin);
   const button = name => page.getByRole("button", { name, exact: true });
   await button("Photo model · Local · Ollama").click();
-  assert.equal(await button("Azure OpenAI").count(), 0, "Azure must not appear in the photo chooser");
+  await button("Azure OpenAI").click();
+  await page.getByText("Ask the notebook operator to configure the Azure deployment.").waitFor();
+  assert.equal(requests.filter(r => r.method !== "GET").length, 0, "checking the photo chooser sends nothing");
   await button("Open test draft chat").click();
   await button("Chat model · Local · Ollama").click();
   const composer = page.getByRole("textbox", { name: "Meal message" });
@@ -63,6 +66,11 @@ test("signed chat checks only local Azure configuration and sends one reviewed t
   assert.match(await dialog.innerText(), /Microsoft Azure OpenAI.*no photo.*no capture GPS[\s\S]*gpt-6.2-sol[\s\S]*I ate one pear[\s\S]*notebook operator pays/i);
   await button("Cancel").click();
   assert.deepEqual(posts(), []);
+  await button("Send").click();
+  await dialog.waitFor();
+  await page.clock.fastForward(15 * 60_000 + 1);
+  await dialog.waitFor({ state: "hidden" });
+  assert.deepEqual(posts(), [], "an expired approval does not send anything");
   const localButton = await button("Local · Ollama").elementHandle();
   await button("Send").click();
   await dialog.waitFor();

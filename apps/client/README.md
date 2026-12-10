@@ -38,7 +38,9 @@ today without a photo or model request; check the portions before logging.
 
 Signed-in users can optionally [review a photo or an edit suggestion](../../docs/photo-edit-w5.md)
 in the same editor. Local Ollama is the default. Signed-in editors can explicitly
-compare two photo models and use a separate Chat model. **My Copilot** uses your
+compare two photo models and use a separate Chat model. **Add Meal → Meal photo → Photo model → Azure OpenAI**
+uses the operator’s one image-capable deployment. Each Azure step requires approval; the operator pays.
+Chat follows the verified model of this meal’s working estimate unless explicitly changed, and never sends its photo. **My Copilot** uses your
 own GitHub device approval and plan. The operator or publisher registers one
 device-flow GitHub App, not one per person. **Notebook Copilot**, if available to
 your account, uses the operator’s individual seat (one authorized owner, no GitHub

@@ -6,16 +6,18 @@ API routes. This is not an accuracy claim. Ollama must be an
 operator-controlled local service. No route automatically downloads a model,
 switches providers or keeps a conversation history.
 
-## Optional Azure OpenAI text chat
+## Optional Azure OpenAI meal photos and text chat
 
 The signed-in `GET /api/v1/inference/azure-chat` reports only the notebook's
 local configuration status and, when ready, one deployment. It does not probe
 Azure. With approval for this send, use `X-NomNomCam-Inference-Provider: azure-openai`
-and `X-NomNomCam-Inference-Model: <exact deployment>` on draft `meal-chat` or
-`chat`. Omit Copilot source, reasoning effort and local model headers. Other
+and `X-NomNomCam-Inference-Model: <exact deployment>` on draft `analyze`, `review-comparison`,
+`meal-chat` or `chat`. The photo routes require an image-capable deployment and send one
+sanitized JPEG; an advisory also sends only the verified candidate differences. Text chat
+does not send an image. Omit Copilot source, reasoning effort and local model headers. Other
 operations reject that provider. A generated reply reports `hosted.source` as
 `azure-openai` and `hosted.model` as the deployment; a notebook-only answer
-has no hosted provenance. See [operator setup, billing and transport](operations.md#azure-openai-for-text-chat).
+has no hosted provenance. See [operator setup, billing and transport](operations.md#azure-openai-for-meal-photos-and-chat).
 
 ## Optional GitHub Copilot
 

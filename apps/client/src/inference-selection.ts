@@ -10,8 +10,8 @@ export type Connection = { source: "personal" } | { source: "notebook"; billing:
 export type HostedSelection = (Connection & { provider: "github-copilot"; model: string; reasoningEffort?: ReasoningEffort }) |
   { provider: "azure-openai"; model: string };
 export type InferenceSelection = { provider: "ollama"; model?: string } | HostedSelection;
-export type PhotoSelection = Exclude<InferenceSelection, { provider: "azure-openai" }>;
-export type PhotoModelBasis = { selection: PhotoSelection; accountId?: string };
+export type PhotoModelBasis = { selection: InferenceSelection; owner?: AbortSignal; accountId?: string };
+export const consentLifetime = 15 * 60 * 1000;
 export const localModel: InferenceSelection = { provider: "ollama" };
 export const validLocalTag = (tag: unknown): tag is string => typeof tag === "string" && tag.length <= 120 &&
   /^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)?:[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(tag);
@@ -64,7 +64,7 @@ export function selectionLabel(selection: InferenceSelection) {
 export function matchesProvenance(selection: InferenceSelection, hosted?: ChatProvenanceV1) {
   if (hosted === undefined) return true;
   if (!hosted || selection.model !== hosted.model) return false;
-  return hosted.source === "azure-openai" ? selection.provider === "azure-openai" && !("reasoningEffort" in hosted) :
+  return hosted.source === "azure-openai" ? selection.provider === "azure-openai" && Object.keys(hosted).every(key => key === "source" || key === "model") :
     selection.provider === "github-copilot" && hosted.source === selection.source && hosted.reasoningEffort === selection.reasoningEffort;
 }
 
@@ -83,7 +83,7 @@ export type ComparisonAttempt = { count: 1 | 2; selection: InferenceSelection; r
 export function retryMatches(attempt: ComparisonAttempt, current?: InferenceSelection): attempt is ComparisonAttempt & { count: 1; retryAt: number } {
   const prior = attempt.selection;
   return attempt.count === 1 && attempt.retryAt !== undefined && !!current && sameModel(prior, current) &&
-    (prior.provider === "ollama" || prior.provider === "github-copilot" && current.provider === "github-copilot" && sameConnection(prior, current) &&
+    (prior.provider === "ollama" || prior.provider === "azure-openai" || prior.provider === "github-copilot" && current.provider === "github-copilot" && sameConnection(prior, current) &&
       current.reasoningEffort === prior.reasoningEffort);
 }
 
@@ -91,7 +91,7 @@ export function comparisonRetryAt(failure: { status: number; code: string; retry
   if (failure === "canceled") return now + 2_000;
   const { status, code, retryAt } = failure;
   const quota = status === 429 || code === "ai_quota";
-  if (!quota && !["offline", "request_timeout", "ai_busy", "ai_unavailable", "ai_timeout", "ai_input_timeout", "copilot_unavailable"].includes(code) &&
+  if (!quota && !["offline", "request_timeout", "ai_busy", "ai_unavailable", "ai_timeout", "ai_input_timeout", "copilot_unavailable", "azure_unavailable", "azure_timeout"].includes(code) &&
       !(code === "request_failed" && [408, 500, 502, 503, 504].includes(status))) return;
   return Math.max(now, retryAt ?? now + (quota ? 60_000 : 2_000));
 }
@@ -105,7 +105,7 @@ export function inferenceHeaders(path: string, method: string, selection?: Infer
   }
   if (!selection) return;
   if (selection.provider === "azure-openai") {
-    if (method !== "POST" || !/^\/api\/v1\/drafts\/[a-zA-Z0-9-]+\/(?:meal-chat|chat)$/.test(path) ||
+    if (method !== "POST" || !/^\/api\/v1\/drafts\/[a-zA-Z0-9-]+\/(?:analyze|review-comparison|meal-chat|chat)$/.test(path) ||
         !validModelId(selection.model) || Object.keys(selection).some(key => key !== "model" && key !== "provider"))
       throw new Error("invalid_inference_selection");
     return { "X-NomNomCam-Inference-Provider": selection.provider, "X-NomNomCam-Inference-Model": selection.model } satisfies

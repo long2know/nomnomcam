@@ -44,8 +44,8 @@ internal static partial class InferenceEndpoints
         api.MapPost("/inference/menu-photo", ReadMenuPhoto);
         MapRecipeIntake(api);
         api.MapPost("/inference/food-aliases", SuggestFoodAliases);
-        api.MapPost("/drafts/{draftId}/analyze", Analyze);
-        api.MapPost("/drafts/{draftId}/review-comparison", ReviewComparison);
+        api.MapPost("/drafts/{draftId}/analyze", Analyze).WithMetadata(new InferenceSelection.AzureChatRoute());
+        api.MapPost("/drafts/{draftId}/review-comparison", ReviewComparison).WithMetadata(new InferenceSelection.AzureChatRoute());
         api.MapPost("/drafts/{draftId}/nutrition-review", ReviewNutrition);
         api.MapPost("/drafts/{draftId}/chat", Chat).WithMetadata(new InferenceSelection.AzureChatRoute());
         api.MapPost("/drafts/{draftId}/meal-chat", MealChat).WithMetadata(new InferenceSelection.AzureChatRoute());
@@ -140,6 +140,7 @@ internal static partial class InferenceEndpoints
                         new("draft_item_limit", "This draft already has 100 items.")));
 
                 var photo = upload.Sanitize(cancellation);
+                if (hosted is not null) await Recheck(store, owner, draft, cancellation);
                 var context = new PhotoContext(Math.Min(24, 100 - draft.Document.Items.Count));
                 return await runtime.Run(route, http.TraceIdentifier, selection, hosted,
                     (provider, profile, ct) => provider.AnalyzePhoto(profile, photo, context, ct),

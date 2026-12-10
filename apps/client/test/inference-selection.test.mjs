@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { checkedModels, comparisonRetryAt, connectionFor, inferenceHeaders, localModel, matchesProvenance, replyLabel, retryMatches, sameModel } from "../src/inference-selection.ts";
 import { searchTerms } from "../src/food-search-terms.ts";
@@ -51,25 +52,43 @@ test("comparison retries honor cooldowns and cannot change provider, effort, or 
   }
 });
 
-test("Azure uses only chat headers, and a shared model name cannot cross billing sources", () => {
+test("Azure uses only deployment headers on meal photo and text routes; a shared name cannot cross providers", () => {
   const azure = { provider: "azure-openai", model: "shared-deployment" };
   const hosted = { source: "azure-openai", model: azure.model };
   const headers = { "X-NomNomCam-Inference-Provider": azure.provider, "X-NomNomCam-Inference-Model": azure.model };
-  for (const route of ["meal-chat", "chat"]) assert.deepEqual(inferenceHeaders(`/api/v1/drafts/d-1/${route}`, "POST", azure), headers);
-  for (const route of ["drafts/d-1/analyze", "drafts/d-1/review-comparison", "drafts/d-1/nutrition-review",
+  const routes = ["analyze", "review-comparison", "meal-chat", "chat"];
+  const api = JSON.parse(readFileSync(new URL("../../../contracts/openapi.v1.json", import.meta.url), "utf8"));
+  const published = Object.entries(api.paths).flatMap(([path, ops]) => Object.entries(ops).filter(([, op]) => op.parameters?.some(p => {
+    const header = p.$ref ? api.components.parameters[p.$ref.split("/").at(-1)] : p;
+    return header.name === "X-NomNomCam-Inference-Provider" && header.schema.enum?.includes(azure.provider);
+  })).map(([method]) => `${method} ${path}`));
+  assert.deepEqual(published.sort(), routes.map(r => `post /api/v1/drafts/{draftId}/${r}`).sort());
+  for (const route of routes) {
+    const path = `/api/v1/drafts/d-1/${route}`;
+    assert.deepEqual(inferenceHeaders(path, "POST", azure), headers);
+    for (const mixed of [{ reasoningEffort: "high" }, { source: "personal" }, { billing: "organization" }])
+      assert.throws(() => inferenceHeaders(path, "POST", { ...azure, ...mixed }));
+    assert.throws(() => inferenceHeaders(path, "GET", azure));
+  }
+  for (const route of ["drafts/d-1/venue", "drafts/d-1/nutrition-review", "inference/recipe-photo", "foods/barcode",
     "inference/recipe-text", "inference/menu-photo", "food-research/copilot/compare", "drafts/d-1/confirm"])
     assert.throws(() => inferenceHeaders(`/api/v1/${route}`, "POST", azure));
   assert.throws(() => inferenceHeaders("/api/v1/inference/availability", "GET", azure));
   assert.throws(() => inferenceHeaders("/api/v1/drafts/d-1/chat", "POST", { ...azure, source: "personal" }));
   assert.throws(() => inferenceHeaders("/api/v1/drafts/d-1/chat", "POST", { ...azure, reasoningEffort: "high" }));
   assert.ok(matchesProvenance(azure, hosted));
+  const attempt = { count: 1, selection: azure, retryAt: 12_000 };
+  assert.ok(retryMatches(attempt, { ...azure }));
+  assert.ok(!retryMatches(attempt, { ...azure, model: "changed" }));
   for (const source of ["personal", "notebook"]) {
     const copilot = { provider: "github-copilot", source, model: azure.model };
     assert.ok(!matchesProvenance(copilot, hosted));
     assert.ok(!matchesProvenance(azure, { source, model: azure.model }));
     assert.ok(!sameModel(azure, copilot));
+    assert.ok(!retryMatches(attempt, copilot));
   }
   assert.ok(!matchesProvenance(azure, { ...hosted, model: "other" }));
+  assert.ok(!matchesProvenance(azure, { ...hosted, endpoint: "https://other.invalid" }));
   assert.equal(matchesProvenance(localModel, hosted), false);
   assert.match(replyLabel(azure, { hosted }), /Azure OpenAI.*shared-deployment/);
   assert.equal(replyLabel(azure, { decision: "answer" }), "Notebook answer · No hosted generation reported");

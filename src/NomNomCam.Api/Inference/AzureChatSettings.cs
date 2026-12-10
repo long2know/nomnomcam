@@ -25,7 +25,7 @@ internal sealed partial class AzureChatSettings
         var resource = section["ResourceName"];
         if (new[] { key, model, endpoint, version, resource }.All(string.IsNullOrEmpty))
         {
-            Status = new("azure_not_configured", "Azure OpenAI is optional. Ask the notebook operator to configure a key, deployment and Azure endpoint or resource name, then recreate the app.");
+            Status = new("azure_not_configured", "Ask the notebook operator to set NOMNOMCAM_AZURE_OPENAI_API_KEY, NOMNOMCAM_AZURE_OPENAI_DEPLOYMENT and an Azure endpoint or resource name, then recreate the app. Meal photos require image input support.");
             return;
         }
         if (key is not { Length: > 0 and <= 512 } || key.Any(c => c is < '!' or > '~'))
@@ -57,14 +57,14 @@ internal sealed partial class AzureChatSettings
             $"/openai/deployments/{Uri.EscapeDataString(model!)}/chat/completions?api-version={Uri.EscapeDataString(version)}";
         target = new Uri(new Uri(endpoint), route);
         apiKey = key;
-        Status = new("ready", "Operator deployment configured for text chat. No Azure request was made to check it.", model);
+        Status = new("ready", "Operator deployment configured. Photo analysis needs an image-capable deployment. No Azure request was made to check its capabilities.", model);
     }
 
     internal void Require(InferenceSelection selection)
     {
         if (Status.Deployment is null) throw new DiaryFailure(503, Status.Code, Status.Guidance);
         if (!selection.IsAzure || selection.Model != Status.Deployment || selection.Effort is not null)
-            throw new DiaryFailure(422, "azure_deployment_changed", "Check the operator's Azure chat deployment again. No request was sent.");
+            throw new DiaryFailure(422, "azure_deployment_changed", "Check the operator's Azure deployment again. No request was sent.");
     }
 
     internal HttpRequestMessage Request(InferenceSelection selection)

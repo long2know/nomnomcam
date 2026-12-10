@@ -3,7 +3,7 @@ import { StyleSheet, View } from "react-native";
 import { ChoiceField } from "./choice-field";
 import { ConfirmationDialog } from "./confirmation-dialog";
 import type { CopilotModelV1, GetAzureChatStatusResponse, GetCopilotModelsResponse } from "./generated/types.gen";
-import { checkedModels, connectionEvent, connectionFor, connectionHelp, connectionLabel, copilotGuidance, localModel, sameConnection, selectionLabel, sourceNames, validLocalTag, validModelId,
+import { checkedModels, connectionEvent, connectionFor, connectionHelp, connectionLabel, consentLifetime, copilotGuidance, localModel, sameConnection, sameModel, selectionLabel, sourceNames, validLocalTag, validModelId,
   type Connection, type CopilotSource, type HostedSelection, type InferenceSelection, type PhotoModelBasis, type ReasoningEffort } from "./inference-selection";
 import type { ModelPreference } from "./model-preferences";
 import { useSession } from "./session";
@@ -14,7 +14,7 @@ import { ApiError } from "./web-api";
 const operations = {
   photo: { title: "Photo", image: true, input: "one sanitized copy of this meal photo" },
   second: { title: "Second opinion", image: true, input: "one sanitized copy of the same meal photo; not the first review" },
-  reviewer: { title: "Reviewer", image: true, input: "one sanitized copy of this photo and structured food estimates from both candidates; no chat or diary history" },
+  reviewer: { title: "Reviewer", image: true, input: "one sanitized copy of this photo and differing structured food estimates from both candidates; no chat or diary history" },
   chat: { title: "Chat", image: false, input: "your typed statement (including any dish, restaurant or locality you type) and relevant food fields; no photo, transcript or saved history, and no capture GPS" },
   menu: { title: "Menu", image: true, input: "one sanitized copy of this menu photo" },
   recipePhoto: { title: "Recipe photo", image: true, input: "one sanitized copy of this recipe photo" },
@@ -22,13 +22,14 @@ const operations = {
   aliases: { title: "Search terms", image: false, input: "only the public food query you enter separately; no previous search, photo, draft or diary history" },
 } as const;
 type Operation = keyof typeof operations;
+const allowsAzure = (slot: Operation) => slot === "photo" || slot === "second" || slot === "reviewer" || slot === "chat";
 type Source = CopilotSource | "azure-openai";
 type Sources = Partial<Record<Operation, Source>>;
-type Catalog = { status: "idle" | "loading" | "ready" | "error"; models: CopilotModelV1[]; connection?: Connection; accountId?: string; deployment?: string; message?: string };
+type Catalog = { status: "idle" | "loading" | "ready" | "error"; models: CopilotModelV1[]; connection?: Connection; accountId?: string; deployment?: string; owner?: AbortSignal; message?: string };
 const emptyCatalog: Catalog = { status: "idle", models: [] };
-type Offer = { slot: Operation; selection: HostedSelection; owner: AbortSignal; action: () => void; detail?: string };
+type Offer = { slot: Operation; selection: HostedSelection; owner: AbortSignal; expires: number; action: () => void; detail?: string };
 
-export function useModelSettings(onConnectionChange?: () => void, onSelectionChange?: () => void,
+export function useModelSettings(onConnectionChange?: (provider: HostedSelection["provider"]) => void, onSelectionChange?: () => void,
   chat?: { photo?: PhotoModelBasis | "unavailable"; localTag?: string }) {
   const { privateRequest, readCopilotStatus, privateSignal, modelPreferences } = useSession();
   const [sources, setSources] = useState<Sources>({});
@@ -42,6 +43,11 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
     if (!slot || liveOffer.current?.slot === slot) liveOffer.current = undefined;
     setOffer((o) => !slot || o?.slot === slot ? undefined : o);
   }, []);
+  useEffect(() => {
+    if (!offer) return;
+    const timer = setTimeout(() => { if (liveOffer.current === offer) clearConsent(); }, Math.max(0, offer.expires - Date.now()));
+    return () => clearTimeout(timer);
+  }, [offer, clearConsent]);
   const stopOtherDiscovery = (next?: Source) => {
     if (active.current && active.current.source !== next) {
       const { source, controller } = active.current;
@@ -73,7 +79,7 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
     stopOtherDiscovery("azure-openai");
     clearConsent();
     setCatalogs(old => ({ "azure-openai": old["azure-openai"] }));
-    onConnectionChange?.();
+    onConnectionChange?.("github-copilot");
   });
   useEffect(() => {
     const changed = () => connectionChanged();
@@ -101,7 +107,7 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
         if (typeof status?.guidance !== "string" || !status.guidance.trim() || status.guidance.length > 360)
           throw new Error("invalid_status");
         if (status.code === "ready" && validModelId(status.deployment))
-          publish({ status: "ready", models: [], deployment: status.deployment, message: status.guidance });
+          publish({ status: "ready", models: [], deployment: status.deployment, message: status.guidance, owner: privateSignal });
         else if (status.code === "azure_not_configured" || status.code === "azure_misconfigured")
           publish({ status: "error", models: [], message: status.guidance });
         else throw new Error("invalid_status");
@@ -115,11 +121,11 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
       if (cached && !sameConnection(cached, current)) {
         clearConsent();
         setCatalogs(old => ({ ...old, [other]: emptyCatalog }));
-        onConnectionChange?.();
+        onConnectionChange?.("github-copilot");
       }
       const connection = connectionFor(account, source);
       if (!connection) {
-        if (catalogs[source]?.status === "ready") onConnectionChange?.();
+        if (catalogs[source]?.status === "ready") onConnectionChange?.("github-copilot");
         publish({ status: "error", models: [], message: connectionHelp(account, source) });
         return;
       }
@@ -129,12 +135,12 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
     } catch (error) {
       if (!signal.aborted) {
         if (source === "azure-openai") {
-          publish({ status: "error", models: [], message: "Couldn’t check the notebook’s Azure OpenAI deployment. Check again or ask the operator about chat configuration." });
+          publish({ status: "error", models: [], message: "Couldn’t check the notebook’s Azure OpenAI deployment. Check again or ask the operator about configuration." });
           return;
         }
         if (error instanceof ApiError && (error.code === "copilot_not_connected" || error.code === "copilot_notebook_unavailable")) {
           if (error.status === 403 || error.status === 409) modelPreferences.forget(source);
-          onConnectionChange?.();
+          onConnectionChange?.("github-copilot");
         }
         publish({ status: "error", models: [], message:
           (error instanceof ApiError && copilotGuidance(error.code, source)) || `Couldn’t verify models for ${sourceNames[source]}. Check the connection in Account, then try again.` });
@@ -152,11 +158,12 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
     const basis = inherited === "unavailable" ? undefined : inherited;
     const photoModel = basis?.selection;
     const copilot = photoModel?.provider === "github-copilot" ? photoModel : undefined;
-    const source = copilot?.source ?? sources[slot];
+    const azureBasis = photoModel?.provider === "azure-openai" ? photoModel : undefined;
+    const source = azureBasis?.provider ?? copilot?.source ?? sources[slot];
     const catalog = source && catalogs[source] || emptyCatalog;
     let choice: ModelPreference | undefined;
     if (copilot) {
-      if (basis?.accountId && catalog.accountId === basis.accountId && sameConnection(copilot, catalog.connection))
+      if (basis?.owner === privateSignal && basis.accountId && catalog.accountId === basis.accountId && sameConnection(copilot, catalog.connection))
         choice = { id: copilot.model, effort: copilot.reasoningEffort };
     } else if (catalog.connection) choice = modelPreferences.get(slot, catalog.connection);
     const models = catalog.models.filter((m) => m.supportsCompletion && (!image || m.supportsVision) &&
@@ -169,17 +176,19 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
       if (!inherited) selection = localModel;
       else if (photoModel?.provider === "ollama" && validLocalTag(photoModel.model) && photoModel.model === chat?.localTag) selection = photoModel;
     } else if (source === "azure-openai") {
-      if (slot === "chat" && catalog.deployment) selection = { provider: source, model: catalog.deployment };
+      if (allowsAzure(slot) && catalog.owner === privateSignal && catalog.deployment &&
+          (!azureBasis || basis?.owner === privateSignal && azureBasis.model === catalog.deployment))
+        selection = { provider: source, model: catalog.deployment };
     } else if (model && catalog.connection && !unavailableChoice) {
       selection = { provider: "github-copilot", ...catalog.connection, model: model.id, ...(effort ? { reasoningEffort: effort } : {}) };
     }
-    const ready = !!selection && (!!source || exclude?.provider !== "ollama");
+    const ready = !privateSignal.aborted && !!selection && (!exclude || !sameModel(exclude, selection));
     const remember = (value?: ModelPreference) => {
       if (!source || !catalog.connection || privateSignal.aborted) return;
       modelPreferences.set(slot, catalog.connection, value);
       change(slot, source);
     };
-    const matches = (intent?: Offer) => !!intent && intent.slot === slot && intent.owner === privateSignal && !intent.owner.aborted &&
+    const matches = (intent?: Offer) => !!intent && intent.expires > Date.now() && intent.slot === slot && intent.owner === privateSignal && !intent.owner.aborted &&
       !!selection && intent.selection.model === selection.model && (selection.provider === "azure-openai" ? intent.selection.provider === "azure-openai" :
         selection.provider === "github-copilot" && intent.selection.provider === "github-copilot" && sameConnection(intent.selection, selection) &&
         intent.selection.reasoningEffort === effort);
@@ -187,7 +196,7 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
       slot, title, input, image, hosted: !!source, source, models, model, effort, inherited, explicit, unavailableChoice, confirming: matches(offer), detail: offer?.detail, selection, ready, catalog,
       local: () => change(slot),
       select: (next: Source) => {
-        if (next === "azure-openai" && slot !== "chat") return;
+        if (next === "azure-openai" && !allowsAzure(slot)) return;
         if (next === source && catalog.status === "ready") {
           if (inherited) {
             if (selection && model) remember({ id: model.id, ...(effort ? { effort } : {}) });
@@ -210,7 +219,7 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
         if (!ready || !selection || privateSignal.aborted) return;
         if (selection.provider === "ollama") action();
         else {
-          liveOffer.current = { slot, selection, owner: privateSignal, action, detail };
+          liveOffer.current = { slot, selection, owner: privateSignal, expires: Date.now() + consentLifetime, action, detail };
           setOffer(liveOffer.current);
         }
       },
@@ -229,9 +238,10 @@ export function useModelSettings(onConnectionChange?: () => void, onSelectionCha
       },
     };
   };
-  const invalidateAzure = () => {
-    clearConsent("chat");
+  const invalidateAzure = (permissionLost: boolean) => {
+    clearConsent();
     setCatalogs(old => ({ ...old, "azure-openai": emptyCatalog }));
+    if (permissionLost) onConnectionChange?.("azure-openai");
   };
   return { forOperation, reset, clearPhoto, clearConsent, invalidateAzure };
 }
@@ -243,7 +253,7 @@ export function HostedConfirmation({ control: c, retry = false }: {
   if (!c.confirming || !c.selection || c.selection.provider === "ollama") return null;
   if (c.selection.provider === "azure-openai") return <ConfirmationDialog open title="Send once to Azure OpenAI?"
     confirmLabel="Send once to Azure OpenAI" confirmVariant="primary" onCancel={c.cancel} onConfirm={c.confirm}
-    description={`Microsoft Azure OpenAI will process ${c.input} using deployment ${c.selection.model}. ${c.detail ?? ""} The notebook operator pays for this request. No tools or stored conversation; nothing is applied or logged. Cancel sends nothing.`} />;
+    description={`${retry ? "Last manual retry. " : ""}Microsoft Azure OpenAI will process ${c.input} using deployment ${c.selection.model}. ${c.image ? "This sanitized image leaves the notebook. " : ""}${c.detail ?? ""} The notebook operator pays for any Azure usage. No tools or stored conversation; nothing is applied or logged. Cancel sends nothing.`} />;
   return <ConfirmationDialog open title="Send once to GitHub?" confirmLabel="Send once to GitHub" confirmVariant="primary"
     description={`${retry ? "Last manual retry. " : ""}Send ${c.input} to ${selectionLabel(c.selection)}.${c.detail ? ` ${c.detail}` : ""} ${retry
       ? "This is another request and may use additional Copilot credits." : "This single request may use Copilot credits."} Cancel sends nothing.`}
@@ -267,10 +277,11 @@ export function ModelSettings({ control: c, disabled, expanded = false }: {
           <Action variant="secondary" selected={c.selection?.provider === "ollama"} disabled={disabled} onPress={c.local}>Local · Ollama</Action>
           {(["notebook", "personal"] as const).map(source =>
             <Action key={source} variant="secondary" selected={c.source === source} disabled={disabled} onPress={() => c.select(source)}>{sourceNames[source]}</Action>)}
-          {c.slot === "chat" && <Action variant="secondary" selected={azure} disabled={disabled} onPress={() => c.select("azure-openai")}>Azure OpenAI</Action>}
+          {allowsAzure(c.slot) && <Action variant="secondary" selected={azure} disabled={disabled} onPress={() => c.select("azure-openai")}>Azure OpenAI</Action>}
         </ActionGroup>
         {azure && <>
-          <Caption>Azure OpenAI is text chat only. Checking the operator’s deployment sends no meal data and doesn’t contact Microsoft or GitHub.</Caption>
+          <Caption>Checking the operator’s Azure deployment sends no meal data and doesn’t contact Microsoft or GitHub. Meal photos require an image-capable deployment.</Caption>
+          {c.catalog.deployment && <Caption>{`Configured deployment: ${c.catalog.deployment}`}</Caption>}
           {c.catalog.status === "loading" && <Caption>Checking the notebook configuration…</Caption>}
           {c.catalog.status === "idle" && <Message>Check the Azure deployment again before sending anything.</Message>}
           {c.catalog.message && <Message>{c.catalog.message}</Message>}

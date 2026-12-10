@@ -161,7 +161,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
     <View ref={workspace} testID="draft-tools" style={[tool ? styles.workspace : styles.hidden, floating && styles.floatingWorkspace]}>
       {tool && (
         <View ref={toolIntro} tabIndex={-1} aria-labelledby={toolTitle} style={[styles.intro, wide && !floating && styles.introWide]}>
-          {tool === "photo" && <Kicker>{`Optional · ${control.selection ? selectionLabel(control.selection) : "Configure GitHub Copilot"}`}</Kicker>}
+          {tool === "photo" && <Kicker>{`Optional · ${control.selection ? selectionLabel(control.selection) : "Choose a photo model"}`}</Kicker>}
           <View style={styles.header}>
             <Heading level={2} id={toolTitle}>{tool === "chat" ? "Meal chat" : "Add from a photo"}</Heading>
             {tool === "chat" && <View style={styles.headerActions}>
@@ -186,7 +186,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
                 </PhotoPicker>
                 <View style={styles.copy}>
                   {photo && <View role="status"><Heading level={3}>{reviewing === "photo" ? "Photo ready to review" : photoAnswer ? "Original photo" : "Photo selected"}</Heading></View>}
-                  <Caption>{control.hosted ? "The photo stays in this tab until you request analysis. GitHub-hosted analysis sends one sanitized image. Chat doesn’t send the image."
+                  <Caption>{control.hosted ? `Choosing a photo doesn’t upload it. Approving analysis sends one sanitized image to ${control.source === "azure-openai" ? "Microsoft Azure" : "GitHub"}. Chat doesn’t send the image.`
                     : "The photo and its review stay in this tab while you edit. Analyze sends the photo to the local model without keeping it. Chat doesn’t send the image."}</Caption>
                   {!photo && <Caption>Take photo opens a picker if capture isn’t available. Paste with Ctrl+V or Command+V outside a text field.</Caption>}
                 </View>
@@ -207,6 +207,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
                 )}
                 <Action variant="nav" expanded={workflowOpen} disabled={switchingDisabled} onPress={() => {
                   inference.invalidatePlan();
+                  inference.models.clearConsent();
                   setWorkflowOpen(!workflowOpen);
                   if (!workflowOpen && !inference.availability) void inference.check("photo");
                 }}>Analysis workflow</Action>

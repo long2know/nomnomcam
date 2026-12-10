@@ -453,7 +453,7 @@ public sealed partial class DiaryIdentityApiTests
         return jpeg;
     }
 
-    private static byte[] FixturePhotoWithMetadata()
+    internal static byte[] FixturePhotoWithMetadata()
     {
         var jpeg = InferenceApiTests.Encode(2000, 800, SKEncodedImageFormat.Jpeg);
         byte[] rotatedExif =
