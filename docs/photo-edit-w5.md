@@ -221,7 +221,7 @@ entry** and the guest sample do not require a model.
 
 ## Optional GitHub-hosted models and comparisons
 
-**Local · Ollama** is the default even when GitHub Copilot is connected in Account.
+New meals start with **Local · Ollama**, even when GitHub Copilot is connected in Account.
 Open **Photo model** or **Chat model**, then choose **My Copilot** (your plan)
 or **Notebook Copilot** (the notebook owner’s individual seat or the paying
 organization) to check that connection’s available models. [Account setup](github-copilot-connection.md)
@@ -252,7 +252,12 @@ default** sends no effort override. Changing a model never runs it.
   used once after a temporary failure while both signed sources are current.
   There is no automatic retry. You can still choose yourself if retries run out.
 - **Working review:** Select A or B to review/apply it, or use **Use A in chat**
-  or **Use B in chat**. Chat has its own model selection. An informational
+  or **Use B in chat**. When correcting a working photo estimate or after
+  applying it, Chat defaults to that estimate’s verified model. For Copilot
+  this includes the same connection, payer and reasoning effort. For Ollama
+  the photo’s tag must also be qualified for Chat. If the exact choice can’t
+  be verified, choose a Chat model explicitly; nothing falls back or runs.
+  An explicit Chat choice (including Local or Azure) takes precedence. An informational
   breakdown is a **Notebook calculation** with no model request. A hosted
   turn requires fresh confirmation for the new note and relevant
   structured food fields (up to six candidate food labels for interpretation),
@@ -285,8 +290,9 @@ stops unstarted steps; a request already sent may have used credits. Earlier
 valid results remain available. A failed B or advisory is not retried by a
 workflow; close it to check the ordinary comparison's manual retry option.
 
-**Use A in chat** or **Use B in chat** opens that working review. Your Chat
-model choice is independent, and your typed message stays yours. Opening
+**Use A in chat** or **Use B in chat** opens that working review. Switching
+candidates changes the default, not an explicit Chat choice. The advisory
+never chooses a model for Chat, and your typed message stays yours. Opening
 Chat sends nothing. A hosted correction still needs fresh consent for that
 note and the relevant structured foods, never the photo or prior transcript.
 
@@ -409,5 +415,7 @@ validation and Apply run through the diary API. No real GitHub account or
 image is needed, and passing is not evidence of any particular entitlement.
 Workflow cases check exact A → B → advisory inputs, reused signed results,
 late cancellation, stale consent after photo replacement, stopping on lost
-model access, and a separate Chat send. Each browser gets its own disposable
+model access, and a separate Chat send. A signed Apply case checks that Chat
+offers the accepted model and payer without storing a Chat preference, and
+sends a text correction only after fresh consent, never the photo. Each browser gets its own disposable
 diary so these extra synthetic sign-ins respect the standard limits.

@@ -75,6 +75,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
   const previousTool = useRef<InferenceTool | null>(null);
   const previousLaunch = useRef(launch);
 
+  useLayoutEffect(() => { inference.models.clearConsent(); }, [tool, inference.models.clearConsent]);
   useEffect(() => {
     if (Platform.OS !== "web" || tool !== "chat" || !(workspace.current instanceof HTMLElement)) return;
     const panel = workspace.current;
@@ -333,8 +334,8 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
     setSelectedId(undefined); setIntent(undefined); setAdvanced(false); setSubmittedBasis(undefined); setSaveOffer(undefined);
   }, [draft?.draftId, draft?.revision, dirty, blocked]);
   useEffect(() => {
-    if (!visible) { setSaveOffer(undefined); inference.models.clearConsent("chat"); }
-  }, [visible, inference.models.clearConsent]);
+    if (!visible) setSaveOffer(undefined);
+  }, [visible]);
   const rows = (basis?.reply.preview ?? draft?.document)?.items ?? [];
   const snapshot = () => mealSnapshot({
     chat: answers.chat?.reply.preview ?? undefined, photo: answers.photo?.reply.preview ?? undefined,

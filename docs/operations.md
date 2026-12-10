@@ -271,7 +271,9 @@ the app container with your usual Compose files after changing or rotating setti
 restarting an existing container does not update its environment. In the signed-in
 editor, open **Chat model → Azure OpenAI**. Checking configuration shows only the
 deployment or setup guidance, not the key or origin, and does not call Azure.
-Local Ollama remains the default. Review **Send once to Azure OpenAI** each time.
+New meals start local. Chat can follow a verified photo estimate on the same
+meal; it never infers Azure from a photo or replaces an explicit Chat choice.
+Review **Send once to Azure OpenAI** each time.
 
 Microsoft processes the current typed message (including any place you type) and
 the relevant food handles, labels or selected edit fields. No photo, capture GPS,

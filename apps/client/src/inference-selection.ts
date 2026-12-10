@@ -10,6 +10,8 @@ export type Connection = { source: "personal" } | { source: "notebook"; billing:
 export type HostedSelection = (Connection & { provider: "github-copilot"; model: string; reasoningEffort?: ReasoningEffort }) |
   { provider: "azure-openai"; model: string };
 export type InferenceSelection = { provider: "ollama"; model?: string } | HostedSelection;
+export type PhotoSelection = Exclude<InferenceSelection, { provider: "azure-openai" }>;
+export type PhotoModelBasis = { selection: PhotoSelection; accountId?: string };
 export const localModel: InferenceSelection = { provider: "ollama" };
 export const validLocalTag = (tag: unknown): tag is string => typeof tag === "string" && tag.length <= 120 &&
   /^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)?:[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(tag);
@@ -111,7 +113,7 @@ export function inferenceHeaders(path: string, method: string, selection?: Infer
   }
   if (selection.provider === "ollama") {
     if (selection.model === undefined) return;
-    if (!validLocalTag(selection.model) || method !== "POST" || !/^\/api\/v1\/drafts\/[a-zA-Z0-9-]+\/(?:analyze|review-comparison)$/.test(path))
+    if (!validLocalTag(selection.model) || method !== "POST" || !/^\/api\/v1\/drafts\/[a-zA-Z0-9-]+\/(?:analyze|review-comparison|meal-chat|chat)$/.test(path))
       throw new Error("invalid_inference_selection");
     return { "X-NomNomCam-Expected-Local-Model": selection.model } satisfies Pick<AnalyzeDiaryDraftPhotoData["headers"], "X-NomNomCam-Expected-Local-Model">;
   }

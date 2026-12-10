@@ -104,6 +104,8 @@ for browser in chromium webkit; do
         'Add Meal name searches offer sourced alternatives and scale only explicitly selected label pieces'
       );;
       model-selection) scenarios=(
+        'applying a photo defaults only this meal’s Chat to its exact verified model and payer, not its approval'
+        'a rejected photo Apply cannot leave a stale Chat default or redeem an earlier offer'
         'Manual launches the shared meal chat and reviews a complete description before Apply and Log'
         'the local default restores only a verified account’s eligible model and effort for the chosen task and payer'
         'switching Copilot sources isolates model lists, payer consent and signed sessions'

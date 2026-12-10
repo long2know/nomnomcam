@@ -53,7 +53,9 @@ supported on availability, draft analyze, comparison review and chat, menu photo
 recipe text and food-alias suggestions. Use a JPEG-capable model for any photo; a text-only model
 can handle chat or pasted recipe text. The same selection headers on
 availability qualify the selected model and effort and distinguish text from
-photo support. Photo and chat can choose independently. A second opinion is
+photo support. The editor offers the working or applied photo estimate’s
+verified model as a meal-scoped Chat default, unless the user explicitly
+chooses another. This is not authorization for a Chat send. A second opinion is
 a second explicit analyze request that counts toward the same quota; neither
 proposal replaces or applies the other. On generated photo/chat/reviewer results,
 `hosted` records the source, exact model and optional reasoning effort.
@@ -122,8 +124,10 @@ can prepare a single still locally from supported phone/animation formats. Raw
 clients must do their own selection: appending a movie to a JPEG, or uploading
 an animated PNG/WebP directly, still returns `422 invalid_image`.
 
-For local Analyze or comparison review, `X-NomNomCam-Expected-Local-Model`
-can require the exact tag shown in the one-run plan. This **precondition**
+For local Analyze, comparison review, `/chat` or `/meal-chat`,
+`X-NomNomCam-Expected-Local-Model` can require the exact qualified tag.
+An inherited photo model must match the configured `proposeEdit` profile
+to continue in Chat. This **precondition**
 cannot route a request or select another profile. A mismatch returns `412
 local_model_changed` before any generation. Never combine it with hosted
 selection headers.
