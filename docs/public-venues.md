@@ -34,10 +34,19 @@ Robin entries**. Never invent a menu match or listed serving from a venue.
   service is involved. No point appears in a URL, response as a search marker,
   log, draft, meal, retained photo or search history. Do not send search
   request bodies to analytics or enable body logging at a reverse proxy.
+* **Choose this branch** fills the restaurant and locality in Meal details.
+  The picker hides the matches and pins; **Change branch** reopens the search.
+  On an ordinary draft this is a local text edit, not a save or a verified
+  venue link. With a working photo or Chat proposal, the fields show the
+  pending details; **Apply to draft** accepts them with the proposed foods.
+  Dismissing a venue preview leaves the saved draft unchanged.
 * `POST /api/v1/drafts/{draftId}/venue` accepts the current `baseRevision`,
   optional unchanged `sourceProposal` and a looked-up `placeId` (or `null`
   to clear). An ID not in the local directory is rejected. A selection that
   does not match the user's stated city/ZIP is rejected, not silently moved.
+  With `useVenueDetails: true`, a selection also copies the resolved catalog
+  label and locality into the signed meal details. By default only the link
+  changes; clearing a link always preserves the text.
   Read the returned signed preview, then PATCH the exact document/token only
   on **Apply**. The diary retains only the selected public ID/label/locality
   and separately stated meal details—not the public pin/address, capture point

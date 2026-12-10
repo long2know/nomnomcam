@@ -1000,7 +1000,7 @@
       "post": {
         "operationId": "proposeDraftVenue",
         "summary": "Preview an explicit public venue selection or clear it",
-        "description": "Local, no model, query or write. Rehydrate the current unexpired signed source for this account, draft and revision, or read the owned draft. Resolve a non-null placeId against the installed catalog; never accept client-supplied display fields or coordinates. A stated locality must match a tagged city/ZIP for that venue. Change only metadata.venue, preserving typed context, date/time, row IDs, portions and source estimates. Recheck revision and source expiry before issuing the preview. Send its exact document/token as sourceProposal for a follow-up or PATCH at expectedRevision only on Apply. Never log the meal.",
+        "description": "Local, no model, query or write. Rehydrate the current unexpired signed source for this account, draft and revision, or read the owned draft. Resolve a non-null placeId against the installed catalog; never accept client-supplied display fields or coordinates. A stated locality must match a tagged city/ZIP for that venue. Change metadata.venue and, only if requested on selection, the restaurant name and locality. Preserve other typed context, date/time, row IDs, portions and source estimates. Recheck revision and source expiry before issuing the preview. Send its exact document/token as sourceProposal for a follow-up or PATCH at expectedRevision only on Apply. Never log the meal.",
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/DraftId" },
@@ -2594,12 +2594,13 @@
         "properties": {
           "baseRevision": { "type": "integer", "minimum": 1 },
           "sourceProposal": { "$ref": "#/components/schemas/DraftSignedSourceV1" },
-          "placeId": { "oneOf": [{ "$ref": "#/components/schemas/PublicPlaceIdV1" }, { "type": "null" }] }
+          "placeId": { "oneOf": [{ "$ref": "#/components/schemas/PublicPlaceIdV1" }, { "type": "null" }] },
+          "useVenueDetails": { "type": "boolean", "description": "When selecting a branch, also use its catalog label and locality for the meal's restaurant name and locality. Omitted or false preserves stated details. Clearing always removes only the link." }
         }
       },
       "DraftVenuePreviewV1": {
         "type": "object", "additionalProperties": false, "required": ["baseRevision", "preview", "document", "proposalToken"],
-        "description": "Exact signed continuation/Apply pair, even for an already-selected or already-cleared link. Changes only metadata.venue, never the stated name/locality, rows or diary time.",
+        "description": "Exact signed continuation/Apply pair, even for an already-selected or already-cleared link. Contains the selected link and any requested restaurant and locality details, without changing rows or diary time.",
         "properties": {
           "baseRevision": { "type": "integer", "minimum": 1 },
           "preview": { "$ref": "#/components/schemas/DiaryDocumentV1" },

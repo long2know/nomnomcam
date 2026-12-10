@@ -678,9 +678,15 @@ export function useDraftInference() {
     setLookup(undefined);
     setNotice(undefined);
   };
-  const previewVenue = (draft: DiaryDraftV1, placeId: string | null, source?: ChatBasis) => run("venue", "chat", async (signal) => {
+  const previewVenue = (draft: DiaryDraftV1, placeId: string | null, workingBasis?: ChatBasis) => run("venue", "chat", async (signal) => {
+    // Replace an unapplied branch on its original food preview, not on the locality copied by the first pick.
+    const undo = contextParent.current;
+    const source = placeId && workingBasis && "kind" in workingBasis && workingBasis.kind === "venue" &&
+      workingBasis.reply.preview.metadata?.venue && undo?.child === workingBasis && activeProposal(undo.parent, draft)
+      ? undo.parent : workingBasis;
     const sourceProposal = currentProof(source, draft);
-    const body: DraftVenueInputV1 = { baseRevision: draft.revision, placeId, ...(sourceProposal ? { sourceProposal } : {}) };
+    const body: DraftVenueInputV1 = { baseRevision: draft.revision, placeId, ...(placeId && { useVenueDetails: true }),
+      ...(sourceProposal ? { sourceProposal } : {}) };
     const validUntil = Date.now() + proofLifetime;
     try {
       const reply = await privateRequest<DraftVenuePreviewV1>(`/api/v1/drafts/${draft.draftId}/venue`, { method: "POST", body, signal });
@@ -688,7 +694,8 @@ export function useDraftInference() {
       currentProof(source, draft);
       if (reply.baseRevision !== draft.revision) throw new ApiError(409, "draft_revision_conflict");
       const venue = reply.preview?.metadata?.venue;
-      if (!reply.proposalToken || !reply.document || !reply.preview || (venue?.placeId ?? null) !== placeId)
+      if (!reply.proposalToken || !reply.document || !reply.preview || (venue?.placeId ?? null) !== placeId ||
+        venue && (reply.preview.metadata?.restaurantName !== venue.label || reply.preview.metadata.locality !== venue.locality))
         throw new ApiError(502, "invalid_response");
       const context = contextFor(draft, validUntil, source);
       const answer: VenueAnswer = { ...context, kind: "venue", reply };
@@ -698,7 +705,7 @@ export function useDraftInference() {
       setChatQuestion(undefined);
       if (context.basis === "photo") settlePhoto("superseded");
       addChatMessages({ speaker: "assistant", proposed: true, text: venue ?
-        `Selected public venue: ${venue.label} · ${venue.locality}. © OpenStreetMap contributors. Foods and stated details are unchanged.`
+        `Selected public venue: ${venue.label} · ${venue.locality}. © OpenStreetMap contributors. Apply to use this restaurant and locality with the working foods.`
         : "Cleared the public venue in this preview. Foods and stated details are unchanged.", snapshot: {
         source: "chat", title: "Venue preview", description: "Not applied.", document: reply.preview,
       } });
@@ -706,7 +713,7 @@ export function useDraftInference() {
       if (!signal.aborted && source && error instanceof ApiError && error.code === "invalid_proposal_token") invalidateBasis(source);
       throw error;
     }
-  }, localModel, hostedBasis(source));
+  }, localModel, hostedBasis(workingBasis));
   const apply = (tool: InferenceTool, draft: DiaryDraftV1, accept: (draft: DiaryDraftV1) => void) => {
     const answers = answersForDraft({ photoAnswer, chatAnswer }, draft);
     const answer = answers[tool];

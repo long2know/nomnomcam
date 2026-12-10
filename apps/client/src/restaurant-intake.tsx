@@ -1,10 +1,10 @@
 import { Link } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { diaryError } from "./diary-requests";
 import { newDiaryItem, portionQuantity, type ItemFields } from "./draft-editor-state";
 import { Field } from "./fields";
-import type { FoodV1, LookupRestaurantDishData, LookupRestaurantDishResponse, MealMetadataV1 } from "./generated/types.gen";
+import type { FoodV1, LookupRestaurantDishData, LookupRestaurantDishResponse, MealMetadataV1, PublicVenueRefV1 } from "./generated/types.gen";
 import { formatNutrition, nutrients } from "./nutrition";
 import { useSession } from "./session";
 import { space } from "./tokens";
@@ -15,14 +15,15 @@ const route = "/api/v1/restaurants/lookup" satisfies LookupRestaurantDishData["u
 
 export type RestaurantIntakeProps = {
   disabled: boolean;
-  matching?: { restaurant: string; dish: string; canUse: boolean };
+  restaurantName?: string;
+  matching?: { branch?: PublicVenueRefV1; dish: string; canUse: boolean };
   onUse: (items: ItemFields[], title?: string, metadata?: MealMetadataV1) => boolean | void;
 };
 
-export function RestaurantIntake({ disabled, onUse, matching }: RestaurantIntakeProps) {
+export function RestaurantIntake({ disabled, onUse, matching, restaurantName = "" }: RestaurantIntakeProps) {
   const { privateRequest } = useSession();
   const active = useRef<AbortController | null>(null);
-  const [restaurant, setRestaurant] = useState(matching?.restaurant ?? "");
+  const [restaurant, setRestaurant] = useState(restaurantName);
   const [dish, setDish] = useState(matching?.dish ?? "");
   const [result, setResult] = useState<LookupRestaurantDishResponse>();
   const [error, setError] = useState<string>();
@@ -44,7 +45,7 @@ export function RestaurantIntake({ disabled, onUse, matching }: RestaurantIntake
     request?.abort();
   }, []);
 
-  const clear = () => {
+  const clear = useCallback(() => {
     active.current?.abort();
     active.current = null;
     setSearching(false);
@@ -54,7 +55,11 @@ export function RestaurantIntake({ disabled, onUse, matching }: RestaurantIntake
     setQuantity("");
     setMetadata({});
     setAdded(false);
-  };
+  }, []);
+  useEffect(() => {
+    clear();
+    setRestaurant(restaurantName);
+  }, [clear, restaurantName, matching?.branch]);
   const lookup = async () => {
     if (!canSearch || disabled || active.current) return;
     clear();

@@ -100,7 +100,7 @@ public sealed partial class InferenceApiTests
         using var other = IdentityTestSite.Browser(app);
         await SignInAsync(browser, site.Mail, Alice);
         await SignInAsync(other, site.Mail, Bob);
-        var draft = await CreateDraftAsync(browser, Lunch with { Metadata = new("Synthetic dish", "Red Robin", "User note.", "Kent WA") });
+        var draft = await CreateDraftAsync(browser, Lunch with { Metadata = new("Synthetic dish", "Earlier name", "User note.", "Kent WA") });
         var path = PathFor(draft);
         var pendingPhoto = await JsonAsync(Photo(browser, path, Encode(16, 16, SKEncodedImageFormat.Jpeg)));
         var photo = Source(pendingPhoto);
@@ -116,7 +116,7 @@ public sealed partial class InferenceApiTests
             HttpStatusCode.RequestEntityTooLarge, "request_too_large");
         await ProblemAsync(Choose(new { baseRevision = 1, placeId = KentVenueId, label = "forged" }), HttpStatusCode.BadRequest, "invalid_request");
         await ProblemAsync(Choose(new { baseRevision = 1, placeId = "osm:node:988877766655544433" }), HttpStatusCode.UnprocessableEntity, "unknown_venue");
-        await ProblemAsync(Choose(new { baseRevision = 1, placeId = RentonVenueId, sourceProposal = photo }), HttpStatusCode.UnprocessableEntity, "venue_area_conflict");
+        await ProblemAsync(Choose(new { baseRevision = 1, placeId = RentonVenueId, sourceProposal = photo, useVenueDetails = true }), HttpStatusCode.UnprocessableEntity, "venue_area_conflict");
         var selected = await JsonAsync(browser.SendAsync(HttpMethod.Post, path + "/venue", change: r => r.Content =
             new StringContent(padding + JsonSerializer.Serialize(pick, JsonSerializerOptions.Web), Encoding.UTF8, "application/json")));
         var preview = selected.GetProperty("preview");
@@ -128,14 +128,19 @@ public sealed partial class InferenceApiTests
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(pendingPhoto.GetProperty("preview").GetRawText()), withoutLink));
         var cleared = await JsonAsync(Choose(new { baseRevision = 1, placeId = (string?)null, sourceProposal = Source(selected) }));
         Assert.True(JsonElement.DeepEquals(pendingPhoto.GetProperty("preview"), cleared.GetProperty("preview")));
+        var withDetails = await JsonAsync(Choose(new { baseRevision = 1, sourceProposal = photo, placeId = KentVenueId, useVenueDetails = true }));
+        var expected = JsonNode.Parse(preview.GetRawText())!;
+        expected["metadata"]!["restaurantName"] = "Red Robin";
+        expected["metadata"]!["locality"] = "Kent";
+        Assert.True(JsonNode.DeepEquals(expected, JsonNode.Parse(withDetails.GetProperty("preview").GetRawText())));
         Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
         await AssertNoMeal(browser);
         var payload = Source(selected);
         await ProblemAsync(browser.SendAsync(HttpMethod.Patch, path, new { expectedRevision = 1, payload.ProposalToken,
             document = payload.Document with { Metadata = payload.Document.Metadata! with { Venue = null } } }),
             HttpStatusCode.UnprocessableEntity, "invalid_proposal_token");
-        var applied = await Apply(browser, path, selected);
-        Assert.True(JsonElement.DeepEquals(preview, applied.GetProperty("document")));
+        var applied = await Apply(browser, path, withDetails);
+        Assert.True(JsonElement.DeepEquals(withDetails.GetProperty("preview"), applied.GetProperty("document")));
         await ProblemAsync(Choose(pick), HttpStatusCode.Conflict, "draft_revision_conflict");
         var clear = new { baseRevision = 2, placeId = (string?)null };
         var expiring = await JsonAsync(Choose(clear));
@@ -144,7 +149,7 @@ public sealed partial class InferenceApiTests
             HttpStatusCode.UnprocessableEntity, "invalid_proposal_token");
         var final = await Apply(browser, path, await JsonAsync(Choose(clear)));
         Assert.False(final.GetProperty("document").GetProperty("metadata").TryGetProperty("venue", out _));
-        Assert.Equal("Kent WA", Text(final.GetProperty("document").GetProperty("metadata"), "locality"));
+        Assert.Equal("Kent", Text(final.GetProperty("document").GetProperty("metadata"), "locality"));
         await AssertNoMeal(browser);
         Assert.Equal(1, fake.Generations);
 

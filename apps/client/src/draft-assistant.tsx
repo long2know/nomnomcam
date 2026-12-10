@@ -12,7 +12,7 @@ import { isMealBreakdownRequest, isNutritionLookupRequest, mealSnapshot } from "
 import { inferenceGuidance, isProposal, nutritionChanges, type answersForDraft, type ChatRequest, type DraftInference, type InferenceTool, type NutritionChoice } from "./draft-inference";
 import { decimalValue, Field } from "./fields";
 import type { ItemFields } from "./draft-editor-state";
-import type { DiaryDraftV1, DraftChatContextV1, InferenceQuestionV1, MealMetadataV1 } from "./generated/types.gen";
+import type { DiaryDraftV1, DraftChatContextV1, InferenceQuestionV1, MealMetadataV1, PublicVenueRefV1 } from "./generated/types.gen";
 import { formatNutrition, formatPortion, portionUnitLabel } from "./nutrition";
 import { PhotoMatches } from "./photo-matches";
 import { PhotoComparison } from "./photo-comparison";
@@ -39,7 +39,9 @@ type Props = {
   preparePhotoDraft?: (signal: AbortSignal) => Promise<DiaryDraftV1>;
   prepareChatDraft: (signal: AbortSignal) => Promise<DiaryDraftV1>;
   chatNeedsSave: boolean;
-  editedMetadata?: MealMetadataV1 | null;
+  venueMetadata?: MealMetadataV1 | null;
+  requestedVenueId?: string;
+  onChooseVenue: (venue: PublicVenueRefV1) => void;
   launch: number;
   onApplied: (draft: DiaryDraftV1) => void;
   onMenuReplace: (id: string, item: ItemFields) => boolean;
@@ -58,7 +60,7 @@ const progress = {
 };
 
 export function DraftAssistant({ inference, draft, range, answers, reviewing, dirty, locked, blocked, tool, onToolChange, preparePhotoDraft,
-  launch, prepareChatDraft, chatNeedsSave, editedMetadata, onApplied, onMenuReplace, onManual }: Props) {
+  launch, prepareChatDraft, chatNeedsSave, venueMetadata, requestedVenueId, onChooseVenue, onApplied, onMenuReplace, onManual }: Props) {
   const styles = useStyles();
   const color = usePalette();
   const wide = useWindowDimensions().width >= 820;
@@ -122,7 +124,6 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
   const canRequest = !disabled && status?.available !== false && control.ready;
   const basis = answers.chat ?? answers.photo;
   const workingDocument = basis?.reply.preview ?? draft?.document;
-  const searchMeta = dirty ? editedMetadata : workingDocument?.metadata;
   const closePhoto = () => {
     setAttachment(null);
     if (reviewing === "chat") {
@@ -237,9 +238,9 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
             dirty={dirty} blocked={blocked} wide={wide} floating={floating} inference={inference} composer={composer} reviewActions={reviewActions} activity={activity} />
           {tool && (
             <View style={styles.stack}>
-          <VenueChooser key={JSON.stringify([photo?.previewUrl, draft?.draftId, draft?.revision, searchMeta?.restaurantName, searchMeta?.locality,
-            searchMeta?.venue?.placeId, dirty])}
-            document={workingDocument} metadata={searchMeta} nearbyPoint={photo?.nearbyPoint} disabled={disabled} canPreview={!!draft && !dirty}
+          <VenueChooser key={JSON.stringify([photo?.previewUrl, draft?.draftId])}
+            document={workingDocument} metadata={venueMetadata} revision={draft?.revision} nearbyPoint={photo?.nearbyPoint}
+            reviewing={!!basis} requestedVenueId={requestedVenueId} disabled={disabled} onChoose={onChooseVenue} canPreview={!!draft && !dirty}
             canReplace={!!draft && !dirty && !basis} onReplace={onMenuReplace} onPreview={id => {
               if (!draft || dirty || disabled) return;
               onToolChange("chat");
