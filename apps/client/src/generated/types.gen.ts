@@ -754,10 +754,14 @@ export type DraftVenueInputV1 = {
     baseRevision: number;
     sourceProposal?: DraftSignedSourceV1;
     placeId: PublicPlaceIdV1 | null;
+    /**
+     * When selecting a branch, also use its catalog label and locality for the meal's restaurant name and locality. Omitted or false preserves stated details. Clearing always removes only the link.
+     */
+    useVenueDetails?: boolean;
 };
 
 /**
- * Exact signed continuation/Apply pair, even for an already-selected or already-cleared link. Changes only metadata.venue, never the stated name/locality, rows or diary time.
+ * Exact signed continuation/Apply pair, even for an already-selected or already-cleared link. Contains the selected link and any requested restaurant and locality details, without changing rows or diary time.
  */
 export type DraftVenuePreviewV1 = {
     baseRevision: number;

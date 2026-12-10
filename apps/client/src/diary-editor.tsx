@@ -15,7 +15,7 @@ import { decimalValue, Field, PortionControl } from "./fields";
 import { FoodReferenceMethod, FoodReferenceOptions, ReferenceSource, useFoodReferenceSearch } from "./food-reference-search";
 import type {
   CreateDiaryDraftResponse, DiaryDocumentV1, DiaryDraftRevisionV1, DiaryDraftUpdateV1, DiaryDraftV1, DiaryItemV1, FoodV1,
-  GetDiaryDraftResponse, MealConfirmationV1, MealMetadataV1, UpdateDiaryDraftResponse,
+  GetDiaryDraftResponse, MealConfirmationV1, MealMetadataV1, PublicVenueRefV1, UpdateDiaryDraftResponse,
 } from "./generated/types.gen";
 import { EatenAtEditor, ManualItemEditor } from "./meal-editor";
 import { rejectedPhotoUpload } from "./meal-photo-requests";
@@ -80,6 +80,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   const [chatLaunch, setChatLaunch] = useState(0);
   const [intakeNotice, setIntakeNotice] = useState<{ error: boolean; message: string }>();
   const [metadataOpen, setMetadataOpen] = useState(Boolean(startingDraft?.document.metadata));
+  const [requestedVenue, setRequestedVenue] = useState<PublicVenueRefV1>();
   useEffect(() => {
     if (mode !== "manual") return;
     if (returningToLauncher.current) { returningToLauncher.current = false; focusInView(launcher.current); }
@@ -110,6 +111,10 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   const staleMeal = failure instanceof ApiError && failure.code === "meal_version_conflict";
   const locked = pending || !!intent || inference.working === "apply";
   const answers = answersForDraft(inference, !dirty && !staleDraft && !staleMeal ? draft : undefined);
+  const basis = answers.chat ?? answers.photo;
+  const metadata = basis ? basis.reply.preview?.metadata : fields.metadata;
+  const requestingVenue = inference.working === "venue" ? requestedVenue : undefined;
+  const displayedMetadata = requestingVenue ? { ...metadata, restaurantName: requestingVenue.label, locality: requestingVenue.locality } : metadata;
   const reviewing = answers.chat ? "chat" : answers.photo ? "photo" : undefined;
   const suggesting = !!inference.working && inference.working !== "availability";
   const intakeDisabled = locked || dialog !== null || !!inference.working;
@@ -123,6 +128,23 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
     inference.invalidateDraft();
     setFields(next);
     setDirty(true);
+  };
+  const chooseVenue = (venue: PublicVenueRefV1) => {
+    if (intakeDisabled || staleDraft || staleMeal) return;
+    setMetadataOpen(true);
+    if (draft && basis) {
+      setRequestedVenue(venue);
+      setMode("chat");
+      void inference.previewVenue(draft, venue.placeId, basis).finally(() =>
+        setRequestedVenue(current => current === venue ? undefined : current));
+      return;
+    }
+    const previous = fields.metadata;
+    if (previous?.restaurantName !== venue.label || previous.locality !== venue.locality ||
+        previous.venue && previous.venue.placeId !== venue.placeId) {
+      change({ ...fields, metadata: { ...previous, restaurantName: venue.label, locality: venue.locality,
+        ...(previous?.venue && { venue: null }) } });
+    }
   };
   const chooseMode = (next: IntakeMode) => {
     setIntakeNotice(undefined);
@@ -293,13 +315,15 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
               research={<PublicFoodResearch disabled={intakeDisabled || staleDraft || staleMeal} />} />}
             {mode === "barcode" && <BarcodeIntake inline disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
             {mode === "recipe" && <RecipeIntake inline disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
-            {mode === "restaurant" && <RestaurantIntake disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
+            {mode === "restaurant" && <RestaurantIntake restaurantName={displayedMetadata?.restaurantName ?? ""}
+              disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
           </LedgerSection>
         )}
         <DraftAssistant key={assistantVersion} inference={inference} draft={draft} range={range} answers={answers} reviewing={reviewing}
           dirty={dirty} locked={locked || dialog !== null}
           blocked={staleDraft ? "draft" : staleMeal ? "meal" : undefined}
-          launch={chatLaunch} chatNeedsSave={chatNeedsSave} editedMetadata={fields.metadata} prepareChatDraft={prepareChatDraft}
+          launch={chatLaunch} chatNeedsSave={chatNeedsSave} venueMetadata={displayedMetadata} requestedVenueId={requestingVenue?.placeId}
+          onChooseVenue={chooseVenue} prepareChatDraft={prepareChatDraft}
           preparePhotoDraft={preparePhotoDraft ? startPhoto : undefined} onApplied={accept}
           onMenuReplace={(id, item) => {
             if (dirty || intakeDisabled || staleDraft || staleMeal || reviewing || !fields.items.some(row => row.id === id)) return false;
@@ -321,15 +345,15 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
             <Field label="Meal name" inputRef={mealName} value={fields.title} onChangeText={(title) => change({ ...fields, title })} maxLength={120} editable={!locked} />
             <EatenAtEditor value={fields.eatenAt} onChange={(eatenAt) => change({ ...fields, eatenAt, occurrence: null })} disabled={locked} />
             <Caption>Entry time zone: {zone}</Caption>
-            {fields.metadata?.venue && <><Body>Public venue: {fields.metadata.venue.label} · {fields.metadata.venue.locality}</Body><VenueAttribution /></>}
+            {fields.metadata?.venue && <><Body>{reviewing ? "Saved public venue" : "Public venue"}: {fields.metadata.venue.label} · {fields.metadata.venue.locality}</Body><VenueAttribution /></>}
             {mode !== "restaurant" && (
               <>
                 <Action variant="secondary" selected={metadataOpen} onPress={() => setMetadataOpen(!metadataOpen)}>
                   Dish, restaurant and description
                 </Action>
                 {metadataOpen && <>
-                  {reviewing && <Caption>To keep the working foods, describe a change to the restaurant or locality in Chat, or apply the preview before editing these details by hand.</Caption>}
-                  <RestaurantMetadataFields value={fields.metadata ?? {}} disabled={locked || !!reviewing}
+                  {reviewing && <Caption>Showing the working preview’s meal details, not saved changes. Apply to use them with the proposed foods, or dismiss the review.</Caption>}
+                  <RestaurantMetadataFields value={displayedMetadata ?? {}} disabled={locked || !!reviewing}
                     onChange={(metadata) => change({ ...fields, metadata })} />
                 </>}
               </>

@@ -244,6 +244,10 @@ test("Only an explicit photo venue search uses embedded coordinates and a chosen
   await pixels(picture, [32, 48], key);
   const bytes = Buffer.from(await picture.evaluate(async img => [...new Uint8Array(await (await fetch(img.src)).arrayBuffer())]));
   assertClean(bytes);
+  await field("Food name").fill("My unsaved sandwich"); await field("Quantity").fill("1.5");
+  await button("Dish, restaurant and description").click();
+  await field("Short meal description").fill("My lunch note");
+  await button("Dish, restaurant and description").click();
   await button("Find a venue").click(); await field("Filter by restaurant name").fill("Starbucks");
   assert.equal(traffic.length, before, "selecting, decoding, opening and typing do not search or contact a model");
   const [nearResponse] = await Promise.all([post("/venues/search"), near.click()]);
@@ -275,10 +279,27 @@ test("Only an explicit photo venue search uses embedded coordinates and a chosen
   assert.ok(await list.getByText(/dashed square P marks the approximate photo area/).isVisible());
   assert.doesNotMatch(await list.innerText(), /47\.382|-122\.23/);
   await button("Hide local pins").click(); assert.equal(await diagram.count(), 0);
-  await list.getByRole("button", { name: /^Choose Starbucks/ }).first().click();
+  await button("Show local pins").click();
+  const chooser = page.getByRole("group", { name: "Optional venue and menu" });
+  const changeBranch = button("Change branch"), area = field("City, area or ZIP");
+  const checkChoice = async hit => {
+    await changeBranch.waitFor();
+    assert.deepEqual(await Promise.all(["Meal restaurant name", "Meal locality", "Filter by restaurant name", "City, area or ZIP"]
+      .map(n => field(n).inputValue())), [hit.venue.label, hit.venue.locality, hit.venue.label, hit.venue.locality]);
+    await chooser.getByRole("status").getByText(`Selected: ${hit.venue.label} · ${hit.venue.locality}${hit.publicAddress ? ` · ${hit.publicAddress}` : ""}`, { exact: true }).waitFor();
+    assert.equal(await list.count(), 0);
+    assert.equal(await page.getByRole("img", { name: /Local diagram of/ }).count(), 0);
+  };
+  await list.getByRole("button", { name: /^Choose Starbucks/ }).nth(1).press("Enter");
+  await checkChoice(second);
+  assert.ok(await changeBranch.evaluate(el => el === document.activeElement));
   assert.equal(traffic.length, before + 1);
+  await changeBranch.press("Enter");
+  await list.getByRole("button", { name: /^Choose Starbucks/ }).first().waitFor();
+  assert.equal(await area.inputValue(), second.venue.locality);
+  assert.equal(await field("Filter by restaurant name").inputValue(), second.venue.label);
   await button("None of these").click(); assert.equal(await list.count(), 0);
-  const area = field("City, area or ZIP");
+  await area.fill("");
   const arrived = Promise.withResolvers(), release = Promise.withResolvers();
   t.after(release.resolve);
   await page.route(`${api}/venues/search`, async route => {
@@ -291,10 +312,16 @@ test("Only an explicit photo venue search uses embedded coordinates and a chosen
   await field("Filter by restaurant name").fill("Red Robin");
   const [inTown] = await Promise.all([post("/venues/search"), button("Search this area").click()]);
   assert.deepEqual(inTown.request().postDataJSON(), { area: "Renton, Washington", name: "Red Robin" });
-  assert.ok((await inTown.json()).venues.some(hit => hit.venue.placeId === "osm:way:222980659" && hit.approximateDistanceMeters === undefined));
+  const renton = (await inTown.json()).venues.find(hit => hit.venue.placeId === "osm:way:222980659");
+  assert.ok(renton && renton.approximateDistanceMeters === undefined);
   const beforeTypedPins = traffic.length;
   await button("Show local pins").click(); await list.getByText(/typed-area search has no photo marker/).waitFor();
   assert.equal(await list.getByTestId("approximate-photo-marker").count(), 0);
+  await list.getByRole("button", { name: /^Choose Red Robin/ }).click();
+  await checkChoice(renton);
+  assert.deepEqual(await Promise.all(["Food name", "Quantity", "Short meal description"].map(n => field(n).inputValue())),
+    ["My unsaved sandwich", "1.5", "My lunch note"]);
+  await changeBranch.click();
   assert.equal(traffic.length, beforeTypedPins);
   await field("Filter by restaurant name").fill("Synthetic absent cafe");
   const [unlisted] = await Promise.all([post("/venues/search"), button("Search this area").click()]);
@@ -312,11 +339,54 @@ test("Only an explicit photo venue search uses embedded coordinates and a chosen
   assert.equal(await list.count(), 0); assert.equal(await page.getByTestId("approximate-photo-marker").count(), 0);
   assert.equal(traffic.length, beforeReplacement, "a replacement neither inherits the capture marker nor launches a search");
   await button("Clear photo").click(); assert.equal(await near.count(), 0); assert.equal(await diagram.count(), 0);
+  await button("Discard draft").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Discard draft", exact: true }).click();
+  assert.equal(traffic.some(r => r.url().includes("/drafts") && r.method() !== "GET"), false, "local selections never created a draft");
   await select(grid); await near.waitFor();
   const [created, analyzed] = await Promise.all([post("/drafts"), post("/analyze"), button("Analyze photo").click()]);
   const draft = await created.json(), photo = await analyzed.json(), path = `/drafts/${draft.draftId}`;
   assert.ok(photo.proposalToken && photo.preview.items.length);
   const read = async () => (await page.request.get(`${api}${path}`)).json();
+  await button("Check a published menu").click();
+  await field("Meal food to match").selectOption(photo.preview.items[0].id);
+  await field("Restaurant or dish from restaurant").fill("Old menu search");
+  await field("Printed dish name and size").fill("Keep this printed dish");
+  const [photoSearch] = await Promise.all([post("/venues/search"), near.click()]);
+  const signedHit = (await photoSearch.json()).venues[1];
+  const held = Promise.withResolvers(), resume = Promise.withResolvers();
+  t.after(resume.resolve);
+  await page.route(`${api}${path}/venue`, async route => {
+    held.resolve(); await resume.promise; await route.continue();
+  }, { times: 1 });
+  const beforeReview = traffic.length, venueAnswer = post("/venue");
+  await list.getByRole("button", { name: /^Choose / }).nth(1).click();
+  await held.promise;
+  await checkChoice(signedHit);
+  assert.ok(!await field("Meal locality").isEditable() && await button("Log meal").isDisabled());
+  assert.equal(await field("Restaurant or dish from restaurant").inputValue(), signedHit.venue.label);
+  assert.equal(await field("Printed dish name and size").inputValue(), "Keep this printed dish");
+  resume.resolve();
+  const venueResponse = await venueAnswer, signed = await venueResponse.json();
+  assert.deepEqual(venueResponse.request().postDataJSON(), { baseRevision: draft.revision, placeId: signedHit.venue.placeId,
+    useVenueDetails: true, sourceProposal: { document: photo.document, proposalToken: photo.proposalToken } });
+  assert.deepEqual(signed.preview.items, photo.preview.items);
+  assert.deepEqual(signed.preview.metadata, { restaurantName: signedHit.venue.label, locality: signedHit.venue.locality, venue: signedHit.venue });
+  await changeBranch.click();
+  await area.fill("Renton"); await field("Filter by restaurant name").fill("Red Robin");
+  await Promise.all([post("/venues/search"), button("Search this area").click()]);
+  const [replacement] = await Promise.all([post("/venue"), list.getByRole("button", { name: /^Choose Red Robin/ }).click()]);
+  assert.equal(replacement.status(), 200);
+  assert.deepEqual(replacement.request().postDataJSON(), { baseRevision: draft.revision, placeId: renton.venue.placeId,
+    useVenueDetails: true, sourceProposal: { document: photo.document, proposalToken: photo.proposalToken } });
+  await checkChoice(renton);
+  await button("Dismiss").click();
+  await page.getByText("Place or meal details dismissed. The previous signed food preview is still here.").waitFor();
+  assert.equal(await field("Meal restaurant name").inputValue(), "");
+  assert.equal(await field("Meal locality").inputValue(), "");
+  assert.deepEqual(traffic.slice(beforeReview).map(r => r.url()), [`${api}${path}/venue`, `${api}/venues/search`, `${api}${path}/venue`]);
+  assert.deepEqual(await read(), draft);
+  await button("Check a published menu").click();
+  await button("Meal photo").click();
   // The actual saved parent is a blank photo draft. In another editor the Manual launcher
   // must accept an initial description without uploading the photo or creating a second parent.
   const other = await page.context().newPage();
@@ -391,7 +461,7 @@ test("Only an explicit photo venue search uses embedded coordinates and a chosen
   assert.match(context.preview.metadata.locality, /Kent/i);
   assert.deepEqual(contextTurn.request().postDataJSON(), { mode: "conversation", baseRevision: draft.revision, message: statement,
     sourceProposal: { document: photo.document, proposalToken: photo.proposalToken } });
-  assert.equal(traffic.filter(r => r.url().endsWith("/venues/search")).length, 6, "photo and chat do not auto-search places");
+  assert.equal(traffic.filter(r => r.url().endsWith("/venues/search")).length, 8, "photo and chat do not auto-search places");
   await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
     writeText: async text => { window.copiedVenueTurn = text; },
   } }));

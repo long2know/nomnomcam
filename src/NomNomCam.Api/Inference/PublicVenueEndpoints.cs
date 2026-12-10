@@ -7,7 +7,8 @@ namespace NomNomCam.Api.Inference;
 
 internal sealed record VenueSearchInput([DisallowNull] VenuePoint? Point = null!, [DisallowNull] string? Area = null!,
     [DisallowNull] string? Name = null!);
-internal sealed record DraftVenueInput(int BaseRevision, string? PlaceId, [DisallowNull] ChatSourceProposal? SourceProposal = null!);
+internal sealed record DraftVenueInput(int BaseRevision, string? PlaceId, [DisallowNull] ChatSourceProposal? SourceProposal = null!,
+    bool UseVenueDetails = false);
 internal sealed record DraftVenuePreview(int BaseRevision, DiaryDocument Preview, DiaryDocumentInput Document, string ProposalToken);
 
 internal static partial class InferenceEndpoints
@@ -52,8 +53,10 @@ internal static partial class InferenceEndpoints
                 if (basis.Metadata?.Locality is { } area && !directory.MatchesArea(id, area))
                     throw new DiaryFailure(422, "venue_area_conflict", "This venue is not indexed in the stated area. Review the area or choose another venue.");
             }
-            var document = ProposalPlanner.Document(basis, basis.Items.Select(ProposalPlanner.Editable).ToArray()) with
-                { Metadata = (basis.Metadata ?? new()) with { Venue = selected } };
+            var metadata = (basis.Metadata ?? new()) with { Venue = selected };
+            if (input.UseVenueDetails && selected is not null)
+                metadata = metadata with { RestaurantName = selected.Label, Locality = selected.Locality };
+            var document = ProposalPlanner.Document(basis, basis.Items.Select(ProposalPlanner.Editable).ToArray()) with { Metadata = metadata };
             var authored = ProposalProof.Author(document, basis, draft.Document, new Dictionary<int, EstimateFields>());
             await Recheck(store, owner, draft, ct);
             proofs.RequireUnexpired(expires);
