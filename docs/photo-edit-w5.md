@@ -9,12 +9,12 @@ model and payer. Nothing is sent just by opening Chat. A hosted send asks for
 fresh approval: your words may include a dish, restaurant and locality, but
 Chat never sends an image, embedded GPS or the transcript.
 
-**Azure OpenAI** is an independent, text-chat-only choice. Selecting it checks
+**Azure OpenAI** is an independent choice for meal photos and Chat. Selecting it checks
 this notebook’s configuration, not Microsoft or GitHub. If configured, the
 chooser shows the one operator deployment. Review **Send once to Azure OpenAI**
 to send that turn for Microsoft processing at the notebook operator’s expense.
-Cancel sends nothing. If unavailable, ask the operator about [Azure chat
-setup](operations.md#azure-openai-for-text-chat) or explicitly choose another source.
+Cancel sends nothing. If unavailable, ask the operator about [Azure
+setup](operations.md#azure-openai-for-meal-photos-and-chat) or explicitly choose another source.
 
 Describe the meal in one message, for example “I had a burger, steak fries
 and ranch at Red Robin in Kent, WA.” Only Send starts an empty, unlogged
@@ -219,7 +219,7 @@ whether Ollama is ready, not enabled in Compose, or unavailable. The notebook
 operator can follow the [W4 local setup guide](inference-w4.md). **Manual
 entry** and the guest sample do not require a model.
 
-## Optional GitHub-hosted models and comparisons
+## Optional hosted models and comparisons
 
 New meals start with **Local · Ollama**, even when GitHub Copilot is connected in Account.
 Open **Photo model** or **Chat model**, then choose **My Copilot** (your plan)
@@ -230,9 +230,11 @@ opening model settings does not fetch models. Only eligible models and their
 reported reasoning levels (including Max only if listed) are offered; **Model
 default** sends no effort override. Changing a model never runs it.
 
-- **Photo:** Analyze normally uses one local call. With a hosted choice, read
-  the data and credit notice and choose **Send once to GitHub** to send one
-  sanitized image. **Cancel** sends nothing. Keeping a photo with a logged
+- **Photo:** Analyze normally uses one local call. In **Add Meal → Meal photo → Photo model**
+  choose **Azure OpenAI** for the operator’s exact deployment. Meal photos require image input;
+  the local configuration check does not verify that capability. With a hosted choice, read
+  the data and billing notice and choose **Send once to Azure OpenAI** or **Send once to GitHub**
+  to send one sanitized image. **Cancel** sends nothing. Keeping a photo with a logged
   meal remains a separate, local choice.
 - **Compare:** Under a fresh first review, **Compare with another model** keeps
   estimate A. Pick a different model and choose **Get a second opinion** for
@@ -254,7 +256,8 @@ default** sends no effort override. Changing a model never runs it.
 - **Working review:** Select A or B to review/apply it, or use **Use A in chat**
   or **Use B in chat**. When correcting a working photo estimate or after
   applying it, Chat defaults to that estimate’s verified model. For Copilot
-  this includes the same connection, payer and reasoning effort. For Ollama
+  this includes the same connection, payer and reasoning effort. For Azure it must be
+  the exact deployment used for the selected estimate, not the advisory. For Ollama
   the photo’s tag must also be qualified for Chat. If the exact choice can’t
   be verified, choose a Chat model explicitly; nothing falls back or runs.
   An explicit Chat choice (including Local or Azure) takes precedence. An informational
@@ -276,11 +279,11 @@ default** sends no effort override. Changing a model never runs it.
 calls together instead, open **Analysis workflow** beside it. Start with A
 (local by default); optionally include a different eligible vision model for
 B, and optionally one advisory on A and B. B sees the same photo, not A's
-answer. The advisory uses the original photo and differing food estimates
+answer. The advisory uses the same sanitized photo and differing food estimates
 from the two signed results. Current results in this tab are reused.
 
 Choose **Review one-run plan** to see each step’s source, payer, model, reasoning, inputs
-and maximum new generations. Allow each GitHub step separately, then choose
+and maximum new generations. Allow each Microsoft Azure or GitHub step separately, then choose
 **Run these … steps** once. Nothing is sent just by choosing models or
 declining the plan. Approvals do not carry over. A new meal needs one empty,
 unlogged draft; the workflow never applies an estimate or logs a meal.
@@ -330,6 +333,12 @@ and requires every browser test to execute and pass without skipping. It uses
 its own networks, diary volume and fixture directory; it removes them on
 exit. Mailpit uses only synthetic addresses. The fake Ollama endpoint is not
 published to the host and is never part of the app image.
+
+For the focused Azure connector check, build the Expo export with
+`BASE_URL=/nomnomcam npm --prefix apps/client run export:web`. From the repository root,
+run `NOMNOMCAM_TEST_AZURE_BROWSER=chromium dotnet test tests/NomNomCam.Api.Tests -c Release --filter FullyQualifiedName~AzureBrowser`
+and repeat with `webkit`. This uses a fresh loopback notebook, separate synthetic accounts, real
+proposal signatures and fake provider responses. It neither contacts Azure nor tests its accuracy.
 
 Without a Docker socket, publish Kestrel with the Expo export, stage a
 disposable diary and local Mailpit, and configure the W4 local profile to

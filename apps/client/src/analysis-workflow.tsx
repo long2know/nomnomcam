@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { StyleSheet, View } from "react-native";
-import { planModel, stepNames, type AnalysisPlan, type AnalysisSlot, type PreparePhotoDraft } from "./analysis-plan";
+import { hasStepApprovals, planModel, stepNames, type AnalysisPlan, type AnalysisSlot, type PreparePhotoDraft } from "./analysis-plan";
 import { ConfirmationDialog } from "./confirmation-dialog";
 import type { DraftInference, PhotoAnswer } from "./draft-inference";
 import type { DiaryDraftV1 } from "./generated/types.gen";
@@ -17,22 +17,26 @@ function PlanConfirmation({ plan, chatChoice, cancel, run }: {
   plan: AnalysisPlan; chatChoice: string; cancel: () => void; run: (allowed: ReadonlySet<AnalysisSlot>) => void;
 }) {
   const [allowed, setAllowed] = useState(new Set<AnalysisSlot>());
-  const hosted = plan.steps.filter((step) => step.selection.provider === "github-copilot");
+  const hosted = plan.steps.filter((step) => step.selection.provider !== "ollama");
+  const github = hosted.filter(step => step.selection.provider === "github-copilot").length;
+  const azure = hosted.length - github;
+  const cost = [github && `${github} may use Copilot credits`, azure && `${azure} may be billed to the notebook operator by Microsoft Azure`].filter(Boolean).join("; ");
   const count = plan.steps.length;
   return <ConfirmationDialog open title="Review this one-run plan" confirmVariant="primary"
-    description={`Up to ${count} new model generation${count === 1 ? "" : "s"}; ${hosted.length ? `${hosted.length} may use Copilot credits` : "no GitHub credits"}. No automatic fallback. Cancel sends nothing.`}
-    confirmLabel={count === 1 ? "Run 1 step" : `Run these ${count} steps`} confirmDisabled={hosted.some((s) => !allowed.has(s.slot))}
+    description={`Up to ${count} new model generation${count === 1 ? "" : "s"}; ${cost || "no hosted charges"}. No automatic fallback. Cancel sends nothing.`}
+    confirmLabel={count === 1 ? "Run 1 step" : `Run these ${count} steps`} confirmDisabled={!hasStepApprovals(plan.steps, allowed)}
     onCancel={cancel} onConfirm={() => run(allowed)}>
     <Caption>{plan.draft ? `This photo · Current unlogged draft · Revision ${plan.draft.revision}.` : "This photo · Create one empty, unlogged draft first."}</Caption>
     {[plan.first, plan.second].map((c, i) => c && <Caption key={i}>{`Reuse ${i ? "B" : "A"} · ${heldModel(c)}. No rerun.`}</Caption>)}
     {plan.steps.map(({ slot, selection, input }, i) => <View key={slot} style={styles.step}>
       <Body>{`${i + 1}. ${stepNames[slot]} · ${planModel(selection)}`}</Body>
-      <Caption>{`${slot === "reviewer" ? "Image + structured text" : "Image"}: send ${input}. ${selection.provider === "ollama" ? "No GitHub credits." : "May use Copilot credits."}`}</Caption>
-      {selection.provider === "github-copilot" && <Action variant="secondary" selected={allowed.has(slot)} onPress={() => setAllowed((old) => {
+      <Caption>{`${slot === "reviewer" ? "Image + structured text" : "Image"}: send ${input}. ${selection.provider === "ollama" ? "Local only; no hosted charges." :
+        selection.provider === "azure-openai" ? "The sanitized image leaves the notebook for Microsoft Azure. The notebook operator pays." : "GitHub receives this input. May use Copilot credits."}`}</Caption>
+      {selection.provider !== "ollama" && <Action variant="secondary" selected={allowed.has(slot)} onPress={() => setAllowed((old) => {
         const next = new Set(old);
         if (next.has(slot)) next.delete(slot); else next.add(slot);
         return next;
-      })}>{`Allow ${stepNames[slot]} to GitHub for this run`}</Action>}
+      })}>{`Allow ${stepNames[slot]} to ${selection.provider === "azure-openai" ? "Microsoft Azure" : "GitHub"} for this run`}</Action>}
     </View>)}
     {plan.steps.some((s) => s.slot !== "reviewer" && s.selection.provider === "ollama") &&
       <Caption>Ollama may retry one transiently rejected estimate on the same local model. The workflow never retries a step.</Caption>}
@@ -47,6 +51,11 @@ export function AnalysisWorkflow({ inference, prepare, draft, locked, blocked, o
   const [wantB, setWantB] = useState(false);
   const [wantReviewer, setWantReviewer] = useState(false);
   const [offer, setOffer] = useState<AnalysisPlan>();
+  useEffect(() => {
+    if (!offer) return;
+    const timer = setTimeout(() => setOffer(undefined), Math.max(0, offer.expires - Date.now()));
+    return () => clearTimeout(timer);
+  }, [offer]);
   const status = useRef<ComponentRef<typeof View>>(null);
   const wasRunning = useRef(false);
   useEffect(() => {
