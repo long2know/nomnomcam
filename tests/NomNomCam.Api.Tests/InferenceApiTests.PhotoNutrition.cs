@@ -23,6 +23,100 @@ public sealed partial class InferenceApiTests
         """;
 
     [Fact]
+    public async Task PhotoContextSuggestsTwoDistinctCondimentsWithoutIdentifyingEveryPaleDip()
+    {
+        // A synthetic provider interpretation, not a test of visual recognition accuracy.
+        var proposed = new PhotoProposalV1([
+            new("Burger", [
+                new("Burger patty and bun without spread", "grilled", "plate", "component", new(1, "piece")),
+                new("Likely mayonnaise", "unknown", "plate", "component", new(1, "tbsp", new(0.5m, 2)),
+                    new([60, 0, 0, 6], [110, 2, 1, 12]))]),
+            new("Fries and dips", [
+                new("French fries", "fried", "plate", "component", new(1, "portion")),
+                new("Likely ranch dressing", "unknown", "plate", "component", new(2, "tbsp", new(1, 3))),
+                new("Pale dip", "unknown", "plate", "component", new(1, "portion"), new([40, 0, 0, 3], [90, 2, 2, 8]))])
+        ], ["The smooth spread on the burger suggests mayonnaise or aioli; assume one tablespoon.",
+            "The speckled dip beside the fries could be ranch; assume two tablespoons."],
+            ["What was the other pale dip?"]);
+        using var site = new IdentityTestSite();
+        var fake = new FakeProvider
+        {
+            Meal = (_, turn, _) => Task.FromResult(Meaning("rowNutrition", Assert.Single(turn.Rows).Label)),
+            Edit = (scope, _) => Task.FromResult(scope.Portion is { } amount ? PortionOperation(scope.ItemId!, amount)
+                : ReplacementOperation(scope.ItemId!, scope.ReplacementFood!))
+        };
+        var sdk = new CopilotSpy { Generate = (_, _, _) => Task.FromResult(JsonSerializer.Serialize(proposed, ProposalContracts.StrictJson)) };
+        using var app = site.StartWith(HostedServices(fake, sdk, new CredentialsSpy()), CopilotConfig);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var draft = await CreateDraftAsync(browser, Lunch);
+        var path = PathFor(draft);
+        var photo = await JsonAsync(Photo(browser, path, Encode(16, 16, SKEncodedImageFormat.Jpeg), change: Select("photo-one")));
+        var preview = photo.GetProperty("preview");
+        var source = Source(photo);
+        var rows = preview.GetProperty("items").EnumerateArray().ToArray();
+        var mayo = rows[^4];
+        var ranch = rows[^2];
+        Assert.Equal("Likely mayonnaise", Text(mayo, "name"));
+        Assert.Equal("Likely ranch dressing", Text(ranch, "name"));
+        Assert.Equal(JsonValueKind.Null, ranch.GetProperty("food").ValueKind);
+        Assert.Equal("estimated", Text(ranch.GetProperty("origins").GetProperty("name"), "kind"));
+        Assert.Equal(proposed.Assumptions, photo.GetProperty("proposal").GetProperty("assumptions").Deserialize<string[]>());
+        Assert.NotEqual(Text(mayo, "groupId"), Text(ranch, "groupId"));
+        Assert.Equal(new NutritionFields(60000, 0, 0, 6000), Nutrients(mayo.GetProperty("nutritionEstimate"), "low"));
+        Assert.Equal(new NutritionFields(110000, 2000, 1000, 12000), Nutrients(mayo.GetProperty("nutritionEstimate"), "high"));
+        Assert.False(Nutrients(rows[^1], "nutrition").HasKnownValue()); // Colour alone supports neither identity nor macros.
+        var review = Review(await JsonAsync(browser.SendAsync(HttpMethod.Post, path + "/nutrition-review", new DraftNutritionReviewInputV1(1, source))));
+        Assert.Equal("fdc-173592", review.Resolutions[^2].SuggestedFoodId);
+        Assert.Equal("chooseReference", review.Resolutions[^2].Status);
+        Assert.Null(review.Preview.Items[^2].Food);
+
+        var rough = await Ask(mayo);
+        Assert.Contains("rough estimate", rough, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Likely mayonnaise", rough);
+        var comparison = await Ask(ranch);
+        Assert.Contains("if", comparison, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("USDA", comparison);
+        Assert.Contains("2 tbsp (30 g)", comparison);
+        Assert.Contains("129 kcal", comparison);
+        Assert.DoesNotContain("I can see", comparison);
+        var target = new ChatContext(SelectedItemId: Text(ranch, "id"));
+        var resized = await JsonAsync(Chat(browser, path, new ChatInput(1, "Set this item to 1 tbsp.", target, source)));
+        var stillTentative = resized.GetProperty("preview").GetProperty("items").EnumerateArray().ToArray()[^2];
+        Assert.Equal("Likely ranch dressing", Text(stillTentative, "name"));
+        Assert.Equal(JsonValueKind.Null, stillTentative.GetProperty("food").ValueKind);
+        Assert.Equal(new Portion(1, "tbsp"), stillTentative.GetProperty("portion").Deserialize<Portion>(ProposalContracts.StrictJson));
+        var revised = await JsonAsync(Chat(browser, path, new ChatInput(1, "Replace this item with barbecue sauce.",
+            target, source)));
+        var changed = revised.GetProperty("preview").GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal(Text(ranch, "id"), Text(changed[^2], "id"));
+        Assert.Contains("barbecue", Text(changed[^2], "name"), StringComparison.OrdinalIgnoreCase);
+        foreach (var i in Enumerable.Range(0, rows.Length).Where(i => i != rows.Length - 2))
+            Assert.Equal(rows[i].GetRawText(), changed[i].GetRawText());
+        Assert.Contains("\"Likely <food>\"", Assert.Single(sdk.Turns).Prompt.System);
+        Assert.Equal(4, fake.Generations);
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+        await AssertNoMeal(browser);
+
+        async Task<string> Ask(JsonElement row)
+        {
+            var answer = AssertAnswer(await JsonAsync(MealTurnRequest(browser, path, $"What nutrition is listed for {Text(row, "name")}?", source)));
+            Assert.Equal(Text(row, "id"), Text(answer, "itemId"));
+            return Text(answer, "message");
+        }
+    }
+
+    [Theory]
+    [InlineData("Peanut-free spread", "What was the spread?")]
+    [InlineData("Likely mayonnaise", "The sauce is safe for anyone with egg allergies.")]
+    public void PhotoAppearanceCannotEstablishAllergenSafety(string name, string note)
+    {
+        var photo = new PhotoProposalV1([new("Burger", [new(name, "unknown", "plate", "component", new(1, "tbsp"))])], [note], []);
+        Assert.Equal(InferenceOutputStage.Semantic, Assert.Throws<InferenceFailure>(() =>
+            PreviewPhoto(JsonSerializer.Serialize(photo, ProposalContracts.StrictJson))).OutputStage);
+    }
+
+    [Fact]
     public async Task InitialPhotoComputesMixedPortionAndRepresentativePotatoesWithoutCountingAnUnknownSauce()
     {
         using var site = new IdentityTestSite();

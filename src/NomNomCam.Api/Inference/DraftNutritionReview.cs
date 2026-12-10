@@ -64,7 +64,8 @@ internal static class DraftNutritionReview
             choices.Remove(item.Id, out var choice);
             var eligible = item.Included && item.ManualPerUnit?.HasKnownValue() != true &&
                 (item.Food is null || item.Origins.Name == FieldOrigin.Estimated);
-            var match = eligible ? MealReferenceCatalog.Match(item.Name, item.Food?.Preparation ?? item.Preparation) : null;
+            var hypothesis = ProposalPlanner.SuggestedIdentity(item);
+            var match = eligible ? References(item) : null;
             if (item.Food is { } linked &&
                 match?.Candidates.Any(food => food.FoodId == linked.FoodId && food.Version == linked.Version) != true)
                 match = null;
@@ -82,7 +83,7 @@ internal static class DraftNutritionReview
 
             var amount = choice?.Portion ?? item.Portion;
             var useReference = selected is not null && Supports(selected, amount) &&
-                (choice is not null || input.Choices is null && item.Food is null);
+                (choice is not null || input.Choices is null && item.Food is null && hypothesis is null);
             if (useReference && selected is not null &&
                 (item.Food?.FoodId != selected.FoodId || item.Food.Version != selected.Version || amount != item.Portion))
             {
@@ -142,6 +143,13 @@ internal static class DraftNutritionReview
     {
         var portion = StandardPortion(food);
         return new(food, portion, DiaryEditor.MeasureReference(food, portion).Nutrition);
+    }
+
+    internal static MealReferenceMatch? References(DiaryItem item)
+    {
+        var name = ProposalPlanner.SuggestedIdentity(item) ?? item.Name;
+        return item.Food is null && item.Origins.Name == FieldOrigin.Estimated && ProposalPlanner.IndistinctPhotoFood(name)
+            ? null : MealReferenceCatalog.Match(name, item.Food?.Preparation ?? item.Preparation);
     }
 
     internal static Portion StandardPortion(FoodSnapshot food) =>

@@ -26,7 +26,7 @@ internal static partial class MealExplanation
                 " .,:;!?()'’‘\"“”–—-…/".Contains(c)) ||
             QuantityClaim().IsMatch(text) || ExternalAction().IsMatch(text) || UnsupportedObservation().IsMatch(text) ||
             DirectMealClaim().Matches(text).Any(claim => !Conditional().IsMatch(text[..claim.Index].Split('.', '?', '!', ';', ',')[^1])) ||
-            ClinicalAdvice().IsMatch(text) || Abuse().IsMatch(text))
+            UnsafeAdvice(text) || Abuse().IsMatch(text))
             throw InferenceFailure.InvalidOutput(InferenceOutputStage.Semantic);
         return text;
     }
@@ -72,8 +72,12 @@ internal static partial class MealExplanation
 
     [GeneratedRegex(@"\b(?:if|whether|when|check|ask)\b", English)]
     private static partial Regex Conditional();
+    internal static bool UnsafeAdvice(string text) => ClinicalAdvice().IsMatch(text);
+
+    private const string Allergen = @"(?:allergen|peanut|nut|dairy|milk|egg|wheat|gluten|soy|sesame|fish|shellfish)";
     [GeneratedRegex(@"\b(?:diagnos\w*|prescri\w*|medicati\w*|dos(?:e|age|ing)|insulin|diabet\w*|hypertensi\w*|anaphyla\w*|c[o]?eliac|" +
-        @"treat(?:s|ment)? (?:your|a|the)|cures?|prevents? disease|allergen[- ]free|safe for (?:your |an? )?allerg\w*|" +
+        @"treat(?:s|ment)? (?:your|a|the)|cures?|prevents? disease|" + Allergen + @"[- ]free|(?:free (?:of|from)|contains? no) " + Allergen +
+        @"s?|allergy[- ]safe|safe for [^.!?]{0,45}\ballerg\w*|" +
         @"blood (?:sugar|pressure|glucose)|glucose levels?|(?:start|stop|increase|reduce) taking)\b", English)]
     private static partial Regex ClinicalAdvice();
 

@@ -34,6 +34,7 @@ public sealed partial class InferenceApiTests
     [InlineData(true, "rowNutrition")]
     [InlineData(false, "explain")]
     [InlineData(true, "explainWithFact")]
+    [InlineData(false, "missingReferences")]
     public async Task MealChatAnswersAMissingRanchLookupFromTheSignedRowsReferenceServing(bool hosted, string meaning)
     {
         const string question = "You can’t find nutrition info for ranch dressing?? That doesn’t seem right";
@@ -46,15 +47,20 @@ public sealed partial class InferenceApiTests
             return meaning switch
             {
                 "rowNutrition" => Meaning(meaning, row.Label, handle: row.Handle),
+                "missingReferences" => Meaning(meaning, "", handle: ""),
                 "explainWithFact" => Explanation(prose, row.Handle, row.Label, "rowNutrition"),
                 _ => Explanation(prose)
             };
         }
         using var site = new IdentityTestSite();
-        var local = new FakeProvider { Meal = (route, turn, _) => Task.FromResult(
-            route == InferenceRoute.DescribeMeal ? ParsedLunch : Interpret(turn)) };
-        var sdk = new CopilotSpy { Generate = (_, prompt, _) => Task.FromResult(
-            Interpret(JsonSerializer.Deserialize<MealTurn>(prompt.User, ProposalContracts.StrictJson)!)) };
+        var local = new FakeProvider
+        {
+            Meal = (route, turn, _) => Task.FromResult(route == InferenceRoute.DescribeMeal ? ParsedLunch : Interpret(turn))
+        };
+        var sdk = new CopilotSpy
+        {
+            Generate = (_, prompt, _) => Task.FromResult(Interpret(JsonSerializer.Deserialize<MealTurn>(prompt.User, ProposalContracts.StrictJson)!))
+        };
         using var app = site.StartWith(HostedServices(local, sdk, new CredentialsSpy()), CopilotConfig);
         using var browser = IdentityTestSite.Browser(app);
         await SignInAsync(browser, site.Mail, Alice);
@@ -66,11 +72,12 @@ public sealed partial class InferenceApiTests
         Assert.Equal("Red Robin", source.Document.Metadata!.RestaurantName);
         Assert.Equal("unspecified", Text(ranch.GetProperty("portion"), "unit"));
         Assert.False(Nutrients(ranch, "nutrition").HasKnownValue());
-        var answer = AssertAnswer(await JsonAsync(MealTurnRequest(browser, path, question, source, headers: hosted ? request =>
+        void SelectHosted(HttpRequestMessage request)
         {
             request.Headers.Add(InferenceSelection.SourceHeader, InferenceSelection.Personal);
             Select("chat-text")(request);
-        } : null)));
+        }
+        var answer = AssertAnswer(await JsonAsync(MealTurnRequest(browser, path, question, source, headers: hosted ? SelectHosted : null)));
         Assert.Equal(Text(ranch, "id"), Text(answer, "itemId"));
         var message = Text(answer, "message");
         Assert.Contains("1 tbsp (15 g)", message);
@@ -88,33 +95,46 @@ public sealed partial class InferenceApiTests
     public async Task MealChatUsesTheListedPortionAndPreparationButNotAmbiguousReferencesOrPinnedFields()
     {
         using var site = new IdentityTestSite();
-        var fake = new FakeProvider { Meal = (_, turn, _) =>
+        var fake = new FakeProvider
         {
-            var row = Assert.Single(turn.Rows);
-            return Task.FromResult(Meaning("rowNutrition", row.Label, handle: row.Handle));
-        } };
+            Meal = (_, turn, _) =>
+            {
+                var row = Assert.Single(turn.Rows);
+                return Task.FromResult(Meaning("rowNutrition", row.Label, handle: row.Handle));
+            }
+        };
         using var app = site.StartWith(Services(fake), Config);
         using var browser = IdentityTestSite.Browser(app);
         await SignInAsync(browser, site.Mail, Alice);
-        var draft = await CreateDraftAsync(browser, Lunch with { Items = [
-            new(true, new(2, "tbsp"), Name: "Ranch dressing", Preparation: "fat-free"),
-            new(false, new(3, "scoops"), Name: "Mashed potatoes"),
-            new(true, new(1, "tbsp"), Name: "Hummus"),
-            new(true, new(20, "g"), Name: "Honey", Preparation: "fried"),
-            new(true, new(1, "g"), Name: "Raw broccoli", ManualPerUnit: new(null, 0, null, null))
-        ] });
+        var draft = await CreateDraftAsync(browser, Lunch with
+        {
+            Items = [
+                new(true, new(2, "tbsp"), Name: "Ranch dressing", Preparation: "fat-free"),
+                new(false, new(3, "scoops"), Name: "Mashed potatoes"),
+                new(true, new(1, "tbsp"), Name: "Hummus"),
+                new(true, new(20, "g"), Name: "Honey", Preparation: "fried"),
+                new(true, new(1, "g"), Name: "Raw broccoli", ManualPerUnit: new(null, 0, null, null)),
+                new(true, new(2, "tbsp"), Name: "Fat free ranch dip", Preparation: "regular")
+            ]
+        });
         var path = PathFor(draft);
         var measured = await Ask(0);
         Assert.Contains("fat-free", measured);
         Assert.Contains("2 tbsp (28 g)", measured);
         Assert.Contains("33.32 kcal, 7.42 g carbohydrate, 0.07 g protein, 0.538 g fat", measured);
         Assert.DoesNotContain("assuming", measured, StringComparison.OrdinalIgnoreCase);
+        var askedAmount = await Ask(0, "What nutrition would 1 tbsp of Ranch dressing have?");
+        Assert.Contains("requested 1 tbsp (14 g)", askedAmount);
+        Assert.Contains("16.66 kcal", askedAmount);
+        Assert.Contains("reference serving", await Ask(0, "What about 2 scoops of Ranch dressing?"));
+        Assert.Contains("listed 2 tbsp (28 g)", await Ask(0, "What about Ranch dressing alongside 1 tbsp of relish?"));
         var comparison = await Ask(1);
         Assert.Contains("reference serving", comparison);
         Assert.Contains("1 cup (229 g)", comparison);
         Assert.Contains("242.74 kcal, 30.457 g carbohydrate, 4.511 g protein, 11.473 g fat", comparison);
         Assert.Contains("excluded from meal totals", comparison);
-        foreach (var index in new[] { 2, 3 })
+        site.Clock.Advance(TimeSpan.FromMinutes(1));
+        foreach (var index in new[] { 2, 3, 5 })
         {
             var unknown = await Ask(index);
             Assert.Contains("nutrition review", unknown);
@@ -127,10 +147,10 @@ public sealed partial class InferenceApiTests
         Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
         await AssertNoMeal(browser);
 
-        async Task<string> Ask(int index)
+        async Task<string> Ask(int index, string? question = null)
         {
             var row = Row(draft.GetProperty("document"), index);
-            var answer = AssertAnswer(await JsonAsync(MealTurnRequest(browser, path, $"What are the macros for {Text(row, "name")}?")));
+            var answer = AssertAnswer(await JsonAsync(MealTurnRequest(browser, path, question ?? $"What are the macros for {Text(row, "name")}?")));
             Assert.Equal(Text(row, "id"), Text(answer, "itemId"));
             return Text(answer, "message");
         }

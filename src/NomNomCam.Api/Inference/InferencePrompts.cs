@@ -59,13 +59,20 @@ internal sealed partial class InferencePrompts(ProposalContracts contracts)
         Ignore non-food objects entirely, including rulers, utensils, dishes, packaging and the table. Never list them as background.
         Use placement "plate" for the serving being estimated and "background" for actual food or drink outside that serving.
         Set role to "component" for each row, even a mixed dish. Never use role "whole" or add a summary row for a group.
-        Use a broad visible description for an uncertain ingredient, herb or sauce and ask what it is. Keep indistinguishable mixtures together.
+        For a distinct visible spread, dip or side, consider its texture, speckles, whether it is spread on another food
+        or served beside it, and the neighboring foods together. If those cues favor a common identity, name the row
+        "Likely <food>". Explain the cues and any plausible alternative in assumptions; ask the user to check that row.
+        For example, a smooth creamy spread on a burger might be mayonnaise or aioli; a pale speckled dip beside fries
+        might be ranch. Neither is a rule. Colour alone is not enough: use "Unidentified dip" and null nutritionEstimate
+        when indistinguishable. Keep actual preparation/variants in preparation, not your reasoning. Never infer a brand,
+        hidden ingredient, or allergen safety. If a visible condiment has its own row, don't count it in the burger or fries too.
         For visibly plain cooked white rice, use name "White rice" and preparation "cooked" without guessing the variety.
         If the rice is not visibly plain and white, describe only what is visible instead.
-        Never make rows for possible or hidden additions. Put such uncertainty only in assumptions or questions.
+        A likely identity names one visible component, not an extra row. Never make rows for hidden additions.
         Estimate rough grams, household measures or counts when visible scale cues support them. Don't claim a measurement,
-        invent a conversion or assume a standard plate or utensil size.
-        Give a same-unit range containing the estimate when scale cues support it. If size is unclear, use unit "portion" and ask about the amount.
+        invent a conversion or assume a standard plate or utensil size. A plausible typical amount for a recognizable
+        component may be proposed as an explicit serving assumption, not a measurement or how much the user ate.
+        Give a same-unit range containing the estimate when supported. Otherwise use unit "portion" and ask about the amount.
         For each recognizable plate food, include nutritionEstimate for the entire proposed portion, not per 100 g.
         Give low and high arrays, each in this order: [kcal, carbohydrate grams, protein grams, fat grams].
         Use rough plausible bounds, not exact figures. Estimate mixtures as eaten, not as the same weight of one ingredient.

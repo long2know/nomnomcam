@@ -84,6 +84,7 @@ internal sealed partial class MealDialogue
             {
                 "mealNutrition" => MealNutrition(),
                 "excludedFoods" => RowList(basis.Items.Where(item => !item.Included), "Excluded from the totals", "No food rows are excluded."),
+                "missingReferences" when FailedLookup().IsMatch(Turn.Message) && MissingNutritionTarget() is { } missing => RowNutrition(missing),
                 "missingReferences" => RowList(basis.Items.Where(item => item.Included && Nutrients(item.Nutrition).Length < 4),
                     "Included rows with incomplete nutrition", "No included row is missing nutrient values."),
                 _ => Contents()
@@ -301,24 +302,45 @@ internal sealed partial class MealDialogue
             : Inform($"The draft counts {included.Length} food row{(included.Length == 1 ? "" : "s")}: {string.Join(", ", included.Take(4).Select(item => Label(item, 42)))}{(included.Length > 4 ? ", …" : "")}. Excluded rows do not count.");
     }
 
-    private static ProposalPlan<EditProposalV1> RowNutrition(DiaryItem item)
+    private ProposalPlan<EditProposalV1> RowNutrition(DiaryItem item)
     {
         var values = Nutrients(item.Nutrition);
         var excluded = item.Included ? "" : " This row is excluded from meal totals.";
+        var hypothesis = ProposalPlanner.SuggestedIdentity(item);
+        if (hypothesis is not null && item.EstimateBasis is not null && item.ManualPerUnit?.HasKnownValue() != true)
+            return Inform($"For {PortionText(item.Portion)} of “{Label(item)}”, the rough estimate is {string.Join(", ", values)}. The suggested identity is not verified.{excluded} Was it a different food or amount?", item);
         if (values.Length > 0)
             return Inform($"For {PortionText(item.Portion)} of {Label(item)}, the draft records {string.Join(", ", values)}.{(values.Length < 4 ? " Other values are unknown; check the nutrition reference." : "")}{excluded}", item);
-        if (item.Food is not null || MealReferenceCatalog.Match(item.Name, item.Preparation).Preferred is not { } food)
+        if (item.Food is not null || DraftNutritionReview.References(item)?.Preferred is not { } food)
             return Inform($"{Label(item)} has no nutrition reference or entered nutrient values for its current portion.{excluded} Choose a matching food in nutrition review and confirm the amount you ate.", item);
 
-        var compatible = DraftNutritionReview.Supports(food, item.Portion);
-        var portion = compatible ? item.Portion : DraftNutritionReview.StandardPortion(food);
+        var (comparison, description) = ComparisonPortion(item);
+        var compatible = comparison is not null && DraftNutritionReview.Supports(food, comparison);
+        var portion = compatible ? comparison! : DraftNutritionReview.StandardPortion(food);
         var (weight, nutrition) = DiaryEditor.MeasureReference(food, portion);
         var size = PortionText(portion);
         if (portion.Unit != "g" && weight is long mg)
             size += $" ({Number(mg / 1000m)} g)";
-        var amount = compatible ? $"For the listed {size}" : $"Assuming one reference serving for comparison, {size}";
+        var amount = compatible ? $"For the {description} {size}" : $"Assuming one reference serving for comparison, {size}";
         var counted = item.Included ? " This estimate is not in your meal totals." : excluded;
-        return Inform($"Generic estimate for “{food.Name}” ({food.Source.Publisher}). {amount}: about {string.Join(", ", Nutrients(NutritionFields.From(nutrition)))}. Not verified restaurant nutrition.{counted} What amount did you have?", item);
+        var lead = hypothesis is null ? "Generic estimate" : "If the suggested identity is right, a generic estimate";
+        return Inform($"{lead} for “{food.Name}” ({food.Source.Publisher}). {amount}: about {string.Join(", ", Nutrients(NutritionFields.From(nutrition)))}. Not verified restaurant nutrition.{counted} What amount did you have?", item);
+    }
+
+    private (Portion? Portion, string Description) ComparisonPortion(DiaryItem item)
+    {
+        var message = Turn.Message;
+        // A quantity elsewhere in the question is not evidence about this row.
+        if (candidates is [var candidate] && candidate.Id == item.Id && IsReadOnly(message) && !UnsafeEdit().IsMatch(message) &&
+            EditScoping.QuotedMeasures(message) is [var measure] && !Compound().IsMatch(message[measure.Index..]))
+        {
+            var end = measure.Index + measure.Length;
+            if (FindReference(item, new(measure.Index, end)) is { } food && food.Start >= end &&
+                FractionBridge().IsMatch(message[end..food.Start]) &&
+                GroundedRows(message[food.Start..food.End]) is [var target] && target.Id == item.Id)
+                return (EditScoping.GroundedPortion(measure.Value, message, item), "requested");
+        }
+        return (item.Portion, item.Origins.Portion == FieldOrigin.Estimated ? "estimated" : "listed");
     }
 
     private ProposalPlan<EditProposalV1> MealNutrition()
@@ -337,11 +359,11 @@ internal sealed partial class MealDialogue
         // row's values really are missing. Check the user's question against the working row.
         if (fact is null or "rowNutrition" && MissingNutritionTarget() is { } asked && (row is null || row.Id == asked.Id))
         {
-            if (asked.Nutrition.HasKnownValue() && MissingField().IsMatch(text)) return RowNutrition(asked);
+            if (asked.Nutrition.HasKnownValue() && MentionsMissing(text)) return RowNutrition(asked);
             row = asked;
             fact = "rowNutrition";
         }
-        if (fact == "rowNutrition" && row is not null && !row.Nutrition.HasKnownValue())
+        if (fact == "rowNutrition" && row is not null && (!row.Nutrition.HasKnownValue() || ProposalPlanner.SuggestedIdentity(row) is not null))
             return RowNutrition(row);
         var reference = fact switch
         {
@@ -358,7 +380,7 @@ internal sealed partial class MealDialogue
 
     private DiaryItem? MissingNutritionTarget()
     {
-        if (candidates is not [var row] || !IsReadOnly(Turn.Message) || !MissingField().IsMatch(Turn.Message) ||
+        if (candidates is not [var row] || !IsReadOnly(Turn.Message) || !MentionsMissing(Turn.Message) ||
             !NutrientField().IsMatch(Turn.Message) || FindReference(row, null) is not { } span)
             return null;
         return GroundedRows(Turn.Message[span.Start..span.End]) is [var match] && match.Id == row.Id ? row : null;
@@ -418,7 +440,10 @@ internal sealed partial class MealDialogue
     private static partial Regex NotAFood();
     [GeneratedRegex(@"\A\s*(?:re)?calculate\b.*\b(?:nutrition|nutrients|macros|calories|protein|carbs|fat)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Calculate();
-    [GeneratedRegex(@"\b(?:missing|unknown|incomplete|unavailable|unresolved|not (?:been )?(?:recorded|provided|entered|available|found)|(?:cannot|can['’]t|(?:can|could|did) not|(?:could|did)n['’]t|unable to) (?:find|locate)|no (?:nutrient |nutritional )?(?:values?|data|reference|entry))\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static bool MentionsMissing(string text) => MissingField().IsMatch(text) || FailedLookup().IsMatch(text);
+    [GeneratedRegex(@"\b(?:cannot|can['’]t|(?:can|could|did) not|(?:could|did)n['’]t|unable to) (?:find|locate)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex FailedLookup();
+    [GeneratedRegex(@"\b(?:missing|unknown|incomplete|unavailable|unresolved|not (?:been )?(?:recorded|provided|entered|available|found)|no (?:nutrient |nutritional )?(?:values?|data|reference|entry))\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex MissingField();
     [GeneratedRegex(@"\b(?:macros?|nutrition|nutrients?|calories|protein|carbs|fat)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex NutrientField();
