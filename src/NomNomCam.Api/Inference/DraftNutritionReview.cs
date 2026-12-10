@@ -140,13 +140,15 @@ internal static class DraftNutritionReview
 
     private static DraftNutritionCandidateV1 Candidate(FoodSnapshot food)
     {
-        var serving = food.Servings.FirstOrDefault(s => s.Unit != "g" && s.MilligramsPerUnit > 0);
-        var portion = serving is null ? new Portion(100, "g") : new Portion(1, serving.Unit);
-        var nutrition = food.Per100Grams!.Value.Scale((serving?.MilligramsPerUnit ?? 100_000) / 100_000m);
-        return new(food, portion, nutrition);
+        var portion = StandardPortion(food);
+        return new(food, portion, DiaryEditor.MeasureReference(food, portion).Nutrition);
     }
 
-    private static bool Supports(FoodSnapshot food, Portion portion) =>
+    internal static Portion StandardPortion(FoodSnapshot food) =>
+        food.Servings.FirstOrDefault(s => s.Unit != "g" && s.MilligramsPerUnit > 0) is { } serving
+            ? new(1, serving.Unit) : new(100, "g");
+
+    internal static bool Supports(FoodSnapshot food, Portion portion) =>
         food.Servings.Any(serving => serving.Unit == portion.Unit && serving.MilligramsPerUnit > 0);
 
     private static bool Complete(NutritionFields value) =>

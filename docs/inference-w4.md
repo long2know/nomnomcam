@@ -179,7 +179,14 @@ and `I meant ranch when I said white dipping sauce` can replace the same
 uniquely grounded row. `Is the white sauce ranch?` asks about its label; it
 does not identify the sauce or change the meal. `Why are the sauce macros
 unknown?` and `Do I count the sauce if I didn’t eat it?` can be answered from
-the current draft or signed working preview.
+the current draft or signed working preview. If a row has no recorded nutrients,
+a nutrition question can also return a **generic reference estimate** using
+the same preferred food, preparation and portion math as nutrition review.
+The answer uses the row's listed amount if supported; otherwise it explicitly
+compares one documented reference serving (or 100 g). That serving is not
+assumed eaten, official restaurant data, or added to the draft or its totals.
+An ambiguous match still needs review. Partial entered values are not filled
+with a generic estimate.
 
 Both providers use the internal [`meal-dialogue.v1`](../contracts/schemas/meal-dialogue.v1.schema.json)
 contract. The input is `{message,rows:[{handle,label}]}` only. Labels are
