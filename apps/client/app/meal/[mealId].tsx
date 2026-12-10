@@ -83,7 +83,7 @@ function MealContent({ mealId, range }: { mealId: string; range: HistoryRange })
       {failure ? <Message error>{diaryError(failure)}</Message> : null}
       {needsReload && <Action onPress={() => void run(async () => read.reload())} variant="secondary">Reload meal</Action>}
       <NotebookGrid
-        summary={<NutritionSummary title="Meal totals" nutrition={document.totals} testID="meal-totals" />}
+        summary={<NutritionSummary title="Meal totals" nutrition={document.totals} knownSubtotal={document.knownSubtotal} testID="meal-totals" />}
         detail={(
           <LedgerSection>
             <Heading level={2}>Items</Heading>
@@ -123,7 +123,7 @@ function SimilarMeals({ mealId, range }: { mealId: string; range: HistoryRange }
         <View role="list" aria-labelledby="similar-saved-dishes">
           {meals?.map((meal) => (
             <MealRow key={meal.mealId} title={meal.title} detail={formatStoredDiaryDate(meal.diaryDate)}
-              nutrition={meal.totals} href={mealHref(meal.mealId, range)} />
+              nutrition={meal.totals} knownSubtotal={meal.knownSubtotal} href={mealHref(meal.mealId, range)} />
           ))}
         </View>
       )}

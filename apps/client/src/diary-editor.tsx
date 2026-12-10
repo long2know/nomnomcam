@@ -223,13 +223,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
     const saved = await save(confirming, signal);
     signal.throwIfAborted();
     if (confirming) {
-      const included = saved.document.items.filter((item) => item.included);
-      if (!included.length) throw new DraftInputError("Include at least one item to log the meal.");
-      if (included.some(item => item.portion.unit === "unspecified"))
-        throw new DraftInputError("An included food still has an unknown amount. Set the portion you ate or exclude it before logging.");
-      if (!included.every((item) => Object.values(item.nutrition).every((value) => value !== null))) {
-        throw new DraftInputError("An included item still has unknown nutrition. Fill it in before logging.");
-      }
+      if (!saved.document.items.some((item) => item.included)) throw new DraftInputError("Include at least one item to log the meal.");
       await confirm({
         draftId: saved.draftId, revision: saved.revision, key: crypto.randomUUID(),
         multipart: chosen?.upload(saved.revision).multipart,
@@ -410,11 +404,8 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
 
 function SavedDraftSummary({ document }: { document: DiaryDocumentV1 }) {
   const included = document.items.filter((row) => row.included);
-  const complete = included.filter((row) => Object.values(row.nutrition).every((value) => value !== null)).length;
   const suggested = document.items.some((row) => Object.values(row.origins).some(({ kind }) => kind === "estimated"));
-  // Keep the manual editor's known individual fields visible while someone fills in a single incomplete food.
-  if (!suggested && included.length && (complete === included.length ||
-    !complete && Object.values(document.totals).some((value) => value !== null))) {
+  if (!suggested && included.length && Object.values(document.totals).every((value) => value !== null)) {
     return <NutritionSummary title="Saved draft totals" nutrition={document.totals} testID="draft-totals" />;
   }
   return <DraftNutritionSummary title="Saved draft totals" document={document} testID="draft-totals" />;
@@ -467,14 +458,18 @@ function ItemEditor({ item, index, disabled, saved, onChange, onRemove }: {
       </ActionGroup>
       {item.mode === "manual" ? (
         <>
-          <Caption>Enter nutrition for one unit. Use 1 portion to enter the full portion’s nutrition.</Caption>
+          <Caption>{active.unit === "unspecified" ? "Leave nutrition blank unless you know it for the food as eaten."
+            : "Enter nutrition for one unit. Use 1 portion to enter the full portion’s nutrition."}</Caption>
           <ManualItemEditor value={item.manual} disabled={disabled} onChange={(manual) => update({ ...item, manual: { ...item.manual, ...manual } })} />
           <Field label="Portion unit" value={item.manual.unit === "unspecified" ? "" : item.manual.unit} maxLength={32} editable={!disabled}
             onChangeText={(unit) => update({ ...item, manual: { ...item.manual, ...(item.manual.unit === "unspecified" && { quantity: "" }), unit } })} />
+          {active.unit !== "unspecified" && ![item.manual.calories, item.manual.carbs, item.manual.protein, item.manual.fat].some((v) => v.trim()) &&
+            <Action variant="secondary" disabled={disabled}
+              onPress={() => update({ ...item, manual: { ...item.manual, unit: "unspecified", quantity: "1" } })}>Amount not measured</Action>}
         </>
       ) : <FoodPicker item={item.catalog} disabled={disabled} onChange={(catalog) => update({ ...item, catalog })} />}
       {(item.mode === "manual" || item.catalog.food) && (active.unit === "unspecified"
-        ? <Caption>Amount unknown. Enter the portion unit and quantity you actually ate; no serving was assumed.</Caption>
+        ? <Caption>Amount unknown. You can log it this way, or enter the portion unit and quantity you ate.</Caption>
         : <PortionControl value={active.quantity} unit={portionUnitLabel(active.unit || "portion")} onChange={changeQuantity} disabled={disabled} />)}
       <ActionGroup>
         <Action variant="secondary" onPress={toggleIncluded} disabled={disabled}>

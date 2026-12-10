@@ -162,7 +162,7 @@ namespace NomNomCam.Api.Diary.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("id");
 
-                    b.Property<long>("CarbsMg")
+                    b.Property<long?>("CarbsMg")
                         .HasColumnType("INTEGER")
                         .HasColumnName("carbs_mg");
 
@@ -188,15 +188,15 @@ namespace NomNomCam.Api.Diary.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("entry_time_zone");
 
-                    b.Property<long>("FatMg")
+                    b.Property<long?>("FatMg")
                         .HasColumnType("INTEGER")
                         .HasColumnName("fat_mg");
 
-                    b.Property<long>("KcalMilli")
+                    b.Property<long?>("KcalMilli")
                         .HasColumnType("INTEGER")
                         .HasColumnName("kcal_milli");
 
-                    b.Property<long>("ProteinMg")
+                    b.Property<long?>("ProteinMg")
                         .HasColumnType("INTEGER")
                         .HasColumnName("protein_mg");
 

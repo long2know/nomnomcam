@@ -27,7 +27,7 @@ function PrivateToday({ timeZone }: { timeZone: string }) {
       <TodayEntry diary />
       {day.value ? (
         <NotebookGrid
-          summary={<NutritionSummary title="Confirmed totals" nutrition={day.value.totals} testID="confirmed-totals" />}
+          summary={<NutritionSummary title="Confirmed totals" nutrition={day.value.totals} knownSubtotal={day.value.knownSubtotal} testID="confirmed-totals" />}
           detail={day.value.mealCount === 0 ? (
             <DiaryNotice kind="empty" detail="No meals have been logged for this day." />
           ) : (

@@ -305,8 +305,9 @@ variants. On `proposal`:
   second estimate from the optional portion-size range); no contributing rows means
   null, not zero. Bounds are a rough envelope, not a statistical confidence
   interval or measured portion. `totals` still propagates missing nutrients.
-  Fill in or exclude incomplete included rows before explicitly logging. A
-  confirmed snapshot retains estimated origins and ranges.
+  You can explicitly log incomplete included rows. A confirmed snapshot
+  retains them, their known fields, estimated origins and ranges. On incomplete
+  documents `knownSubtotal` includes known fields even from partly known rows.
 - To accept the proposal **as shown**, PATCH the existing W2 draft with
   `{ expectedRevision: baseRevision, document, proposalToken }`. The token
   binds that exact document to the account, draft and revision, is valid for
@@ -331,7 +332,7 @@ The nutrition review returns `preview`, per-row `resolutions`, `knownSubtotal` a
 `knownSubtotal` adds each available nutrient of **included** rows; a field with no data stays null.
 If none is known the subtotal itself is null. A positive unresolved count means the subtotal is
 **not** the whole meal total. Excluded foods never count. Label values, including an entered zero,
-are not replaced, and confirmation still requires complete nutrition for every included food.
+are not replaced. Logging is a separate choice and does not require resolving every food.
 
 The server offers references from the [bundled SR ingredients](recipe-intake.md#bundled-usda-data)
 and [prepared foods](fndds-catalog.md), not a brand, restaurant or inferred recipe. A candidate

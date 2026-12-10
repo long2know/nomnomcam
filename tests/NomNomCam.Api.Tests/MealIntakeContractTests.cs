@@ -96,7 +96,8 @@ public sealed class MealIntakeContractTests
         Assert.False(Accepts(schema, Reply(new { kind = "initialItems", foods = new[] { new { name = original.Name } } }, alternative)));
 
         Assert.Null(original.NutritionEstimate);
-        Assert.Throws<DiaryValidationException>(() => DiaryEditor.ConfirmedTotals(primary));
+        Assert.Equal(new NutritionFields(), DiaryEditor.ConfirmedTotals(primary));
+        Assert.Equal(new Portion(1, "unspecified"), original.Portion);
         Assert.Null(Assert.Single(DiaryEditor.Save(document, "UTC", primary).Items).NutritionEstimate);
         Assert.Equal(original.Id, adopted.Items[0].Id);
         Assert.Equal("estimated", adopted.Items[0].Origins.KcalMilli.Kind);

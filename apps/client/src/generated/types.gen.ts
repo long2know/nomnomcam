@@ -224,7 +224,7 @@ export type StatedMealContextV1 = {
 };
 
 /**
- * One food actually named, not an inferred recipe component. Without a stated portion the unlinked preview row uses {quantity:1,unit:'unspecified'} solely as an editor placeholder; display 'amount unknown', not one serving. No inferred listed serving, manual nutrients or catalog link.
+ * One food actually named, not an inferred recipe component. Without a stated portion the unlinked row uses {quantity:1,unit:'unspecified'} for an unknown amount, not one serving. No inferred listed serving, manual nutrients or catalog link.
  */
 export type DescribedFoodV1 = {
     name: string;
@@ -863,6 +863,9 @@ export type RecipeNutritionV1 = {
     nutrition: DiaryNutritionFieldsV1;
 };
 
+/**
+ * The unmeasured amount sentinel is {quantity:1,unit:'unspecified'}; never display it as one measured serving.
+ */
 export type DiaryPortionV1 = {
     quantity: number;
     /**
@@ -1041,6 +1044,7 @@ export type DiaryDocumentV1 = {
     assumptions: Array<DiaryNoteV1>;
     questions: Array<DiaryNoteV1>;
     totals: DiaryNutritionFieldsV1;
+    knownSubtotal?: DiaryKnownSubtotalV1;
     nutritionCoverage?: DiaryNutritionCoverageV1;
     metadata?: MealMetadataV1;
 };
@@ -1105,6 +1109,11 @@ export type DiaryMealV1 = {
     hasPhoto?: boolean;
 };
 
+/**
+ * Present only when nutrition is incomplete. Sums known included contributions for each nutrient; null means none is known. In totals, a nutrient is null if any included contribution is unknown.
+ */
+export type DiaryKnownSubtotalV1 = DiaryNutritionFieldsV1;
+
 export type DiaryMealSummaryV1 = {
     mealId: string;
     version: number;
@@ -1112,7 +1121,8 @@ export type DiaryMealSummaryV1 = {
     eatenAtUtc: string;
     entryTimeZone: string;
     diaryDate: string;
-    totals: Nutrition;
+    totals: DiaryNutritionFieldsV1;
+    knownSubtotal?: DiaryKnownSubtotalV1;
     /**
      * Whether this confirmed meal currently has a kept photo.
      */
@@ -1138,7 +1148,8 @@ export type DiaryDayV1 = {
      */
     timeZone: string;
     mealCount: number;
-    totals: Nutrition;
+    totals: DiaryNutritionFieldsV1;
+    knownSubtotal?: DiaryKnownSubtotalV1;
     meals: Array<DiaryMealSummaryV1>;
     /**
      * Continue via meals with from and to both equal to diaryDate.

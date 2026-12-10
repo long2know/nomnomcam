@@ -411,6 +411,11 @@ does not affect readiness. To disable it or change its CPU budget, set
 
 ### Snapshot before a migration
 
+The `PartialMealNutrition` diary migration preserves existing complete meals
+and lets incomplete totals be null. Older images cannot read those totals.
+Do not roll an image back against this data; keep a pre-upgrade snapshot and
+use the staged restore and deletion-replay procedure below if needed.
+
 Remove the source from ingress and freeze writes before stopping the app; do
 not let a second container, job or SQLite tool write to the source during
 backup. Wait for `stop` to complete. Never tar/copy a live SQLite database.

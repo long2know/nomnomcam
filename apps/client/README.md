@@ -18,6 +18,9 @@ food, drafts and confirmed totals. Open it from Account or use a private diary
 link (`?diary=1`); the bare guest routes do not need a session check. A saved
 draft is not a logged meal. Confirming retries the same draft revision with the
 same idempotency key; corrections and deletions never overwrite a stale version.
+Leave unknown nutrients blank. For a manual food without a measured portion
+or per-unit values, choose **Amount not measured**. You can log it without a
+reference or model. Today, History and meal details label partial subtotals.
 Today’s shortcuts open the photo panel or put the manual form first without
 starting a draft or asking for a photo. **Manual entry → Describe meal in chat**
 opens the same model/payer chooser and conversation without a photo or hand-entered

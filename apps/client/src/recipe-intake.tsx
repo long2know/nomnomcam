@@ -255,7 +255,7 @@ function RecipeReader({ disabled, onUse }: Pick<Props, "disabled" | "onUse">) {
           <Nutrition label="Eaten portion total" value={review.eaten} />
           {!review.readyToUse && <Caption>Set both portion counts and a usable amount for every ingredient before adding your share. Remove an ingredient only if it should not be counted.</Caption>}
           {review.readyToUse && Object.values(review.eaten).some((value) => value === null) &&
-            <Caption>Unknown nutrition stays unknown in the draft. Complete it before logging your meal.</Caption>}
+            <Caption>You can log this meal with missing nutrition. Only known values count toward its subtotal.</Caption>}
           <Action disabled={!review.readyToUse || locked} onPress={usePortion}>Use reviewed portion</Action>
           <Caption>This only adds editable ingredients to your draft, not to the diary. Log the meal separately when it is ready.</Caption>
         </View>

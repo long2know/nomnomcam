@@ -31,7 +31,7 @@ with `npm --prefix apps/client run typegen`.
 `Draft = { draftId, revision, expiresAtUtc, correction, document }` where
 `correction` is `null` or `{ mealId, expectedVersion }`.
 `Meal = { mealId, version, confirmedAtUtc, document, hasPhoto }`.
-`MealSummary = { mealId, version, title, eatenAtUtc, entryTimeZone, diaryDate, totals, hasPhoto }`.
+`MealSummary = { mealId, version, title, eatenAtUtc, entryTimeZone, diaryDate, totals, knownSubtotal?, hasPhoto }`.
 `hasPhoto` is a boolean existence flag, not an image URL or image data.
 IDs are opaque strings. Versions and revisions start at 1.
 
@@ -73,13 +73,22 @@ foodVersion?, manualPerUnit?, groupId?, groupRole? }`:
   to 200 characters. Group IDs accept 1–64 ASCII letters, digits or `._-`.
 
 The returned `document` has `{ title, eatenAtUtc, entryTimeZone, diaryDate, items,
-assumptions, questions, totals, metadata? }`. Each returned item is
+assumptions, questions, totals, knownSubtotal?, metadata? }`. Each returned item is
 `{ id, name, included, portion, weightMg, groupId, groupRole, food, manualPerUnit,
 nutrition, origins }`; inapplicable values are `null`. `nutrition`, `totals`
 and non-null `manualPerUnit` have `{ kcalMilli, carbsMg, proteinMg, fatMg }` in
 thousandths of kcal and milligrams. Included unknown values make that field of
-the draft total unknown; excluded items don't contribute. Confirm requires at
-least one included item and all four values known on every included item.
+the total unknown; excluded items don't contribute. Confirm requires at least
+one included item, not complete nutrition. `{ quantity: 1, unit: "unspecified" }`
+records an unmeasured amount, not one serving.
+
+On an incomplete document, meal summary or diary day, `knownSubtotal` adds each
+known nutrient from included foods, including partial rows. For example, an
+entered zero and an unknown protein give `totals.proteinMg: null` and
+`knownSubtotal.proteinMg: 0`; if neither food has known protein, both are null.
+A complete meal or day omits `knownSubtotal`; an empty day still totals zero.
+Day totals and subtotals include all confirmed meals on that day, not only the
+current page. Correcting a meal replaces its contribution.
 
 `origins` has `name`, `portion`, `included`, `group`, `kcalMilli`, `carbsMg`,
 `proteinMg` and `fatMg`: each is `{ kind, pinned }`. Kinds are `manual` / pinned,
@@ -250,6 +259,10 @@ or a similar-dish reference and its matches. Text search and similar-dish
 queries use the owner/date index and filter snapshots before returning a
 limited page; no search table or migration is needed.
 The indexed live meal row holds the current confirmed snapshot and totals.
+`PartialMealNutrition` makes the four total columns nullable; existing complete
+meals require no recalculation. A downgrade to the old non-nullable schema is
+refused if it would replace an unknown with zero. Use the pre-upgrade backup
+for an image rollback.
 One optional JPEG lives in `diary_meal_photos`, tied to the meal by a composite
 owner/meal foreign key. `diary_meal_photo_embeddings` has a composite foreign
 key to that photo and an owner/model-version index. Removing the photo,

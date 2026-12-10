@@ -197,8 +197,6 @@ public sealed partial class InferenceApiTests
             Assert.Equal(Row(saved, index).GetRawText(), Row(chosen.GetProperty("preview"), index).GetRawText());
         Assert.Equal(new NutritionFields(35550, 2250, 1167, 2670), Review(chosen).KnownSubtotal);
         Assert.Equal(3, Review(chosen).UnresolvedCount);
-        await ProblemAsync(browser.SendAsync(HttpMethod.Post, path + "/confirm", new { expectedRevision = 1 },
-            request => request.Headers.Add("Idempotency-Key", "incomplete-source")), HttpStatusCode.UnprocessableEntity, "invalid_diary");
         var unknown = await CreateDraftAsync(browser, Lunch with { Items =
             [new(true, new(1, "portion"), Name: "Unidentified white sauce"), MeasuredRice with { Included = false }] });
         var none = Review(await JsonAsync(browser.SendAsync(HttpMethod.Post, PathFor(unknown) + "/nutrition-review", new { baseRevision = 1 })));
@@ -214,6 +212,11 @@ public sealed partial class InferenceApiTests
         Assert.Empty(log.Rows);
         Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
         await AssertNoMeal(browser);
+        var receipt = await JsonAsync(browser.SendAsync(HttpMethod.Post, path + "/confirm", new { expectedRevision = 1 },
+            request => request.Headers.Add("Idempotency-Key", "incomplete-source")));
+        var meal = await JsonAsync(browser.SendAsync(HttpMethod.Get, "/meals/" + Text(receipt, "mealId")));
+        Assert.Equal(saved.GetRawText(), meal.GetProperty("document").GetRawText()); // Not the unapplied reference preview.
+        Assert.Equal(new NutritionFields(0, null, null, null), Nutrients(saved, "knownSubtotal"));
     }
 
     [Fact]

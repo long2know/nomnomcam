@@ -30,7 +30,12 @@ public sealed partial class DiaryIdentityApiTests
         using var alice = IdentityTestSite.Browser(app);
         await SignInAsync(alice, site.Mail, Alice);
         var metadata = new MealMetadata("House beans", "Synthetic café", "Lemon and herbs");
-        var id = Text(await CreateDraftAsync(alice, Lunch with { Metadata = metadata }), "draftId");
+        var draft = await CreateDraftAsync(alice, Lunch with
+        {
+            Metadata = metadata,
+            Items = [Lunch.Items[0], new(true, new(1, "unspecified"), Name: "House sauce")]
+        });
+        var id = Text(draft, "draftId");
         var photo = FixturePhotoWithMetadata();
         await using var db = IdentityTestSite.OpenDatabase(app);
         Assert.Equal(0L, await ScalarAsync(db, "SELECT count(*) FROM diary_meal_photos"));
@@ -82,8 +87,11 @@ public sealed partial class DiaryIdentityApiTests
         Assert.Equal(mealId, Text(keptSummary, "mealId"));
         Assert.True(keptSummary.GetProperty("hasPhoto").GetBoolean());
         Assert.Equal(metadata.Description, Text(keptSummary, "description"));
-        Assert.True((await JsonAsync(nextDevice.SendAsync(HttpMethod.Get, $"/meals/{mealId}")))
-            .GetProperty("hasPhoto").GetBoolean());
+        var logged = await JsonAsync(nextDevice.SendAsync(HttpMethod.Get, $"/meals/{mealId}"));
+        Assert.True(logged.GetProperty("hasPhoto").GetBoolean());
+        Assert.Equal(draft.GetProperty("document").GetRawText(), logged.GetProperty("document").GetRawText());
+        Assert.Equal(JsonValueKind.Null, keptSummary.GetProperty("totals").GetProperty("kcalMilli").ValueKind);
+        Assert.Equal(100000, keptSummary.GetProperty("knownSubtotal").GetProperty("kcalMilli").GetInt64());
         var day = await JsonAsync(nextDevice.SendAsync(HttpMethod.Get, "/diary"));
         Assert.True(Assert.Single(day.GetProperty("meals").EnumerateArray(), meal => Text(meal, "mealId") == mealId)
             .GetProperty("hasPhoto").GetBoolean());
@@ -293,7 +301,11 @@ public sealed partial class DiaryIdentityApiTests
         await SignInAsync(alice, site.Mail, Alice);
         await SignInAsync(bob, site.Mail, Bob);
         var aliceId = Text(await CreateDraftAsync(alice, Lunch), "draftId");
-        var bobId = Text(await CreateDraftAsync(bob, Lunch), "draftId");
+        var partial = await CreateDraftAsync(bob, Lunch with
+        {
+            Items = [Lunch.Items[0] with { ManualPerUnit = new(0, null, 7000, null) }]
+        });
+        var bobId = Text(partial, "draftId");
         var aliceMeal = Text(await JsonAsync(RequestKeptConfirm(alice, aliceId, "keep-alice",
             MatchImage(17))), "mealId");
         var bobMeal = Text(await JsonAsync(RequestKeptConfirm(bob, bobId, "keep-bob",
@@ -341,6 +353,12 @@ public sealed partial class DiaryIdentityApiTests
         Assert.Equal(0L, await ScalarAsync(restored, "SELECT count(*) FROM diary_meal_photo_embeddings WHERE meal_id = $id", aliceMeal));
         Assert.Equal(bobVector,
             await ScalarAsync(restored, "SELECT hex(vector) FROM diary_meal_photo_embeddings WHERE meal_id = $id", bobMeal));
+        Assert.Equal(1L, await ScalarAsync(restored, """
+            SELECT COUNT(*) FROM diary_meals WHERE id = $id AND kcal_milli = 0 AND carbs_mg IS NULL
+                AND protein_mg = 7000 AND fat_mg IS NULL
+            """, bobMeal));
+        var snapshot = Assert.IsType<string>(await ScalarAsync(restored, "SELECT document_json FROM diary_meals WHERE id = $id", bobMeal));
+        Assert.True(JsonElement.DeepEquals(partial.GetProperty("document"), JsonSerializer.Deserialize<JsonElement>(snapshot)));
         Assert.Equal(0L, await ScalarAsync(restored, "SELECT count(*) FROM pragma_foreign_key_check"));
     }
 
@@ -375,7 +393,8 @@ public sealed partial class DiaryIdentityApiTests
         var kept = await FetchPhotoAsync(existing, mealId);
         await using var dbAfter = IdentityTestSite.OpenDatabase(upgraded);
         Assert.Equal(1L, await ScalarAsync(dbAfter, "SELECT count(*) FROM __diary_migrations WHERE MigrationId = $id", PhotoMigration));
-        Assert.Equal(PhotoEmbeddingsMigration, await ScalarAsync(dbAfter, "SELECT max(MigrationId) FROM __diary_migrations"));
+        Assert.Equal(1L, await ScalarAsync(dbAfter, "SELECT count(*) FROM __diary_migrations WHERE MigrationId = $id", PhotoEmbeddingsMigration));
+        Assert.Equal(PartialNutritionMigration, await ScalarAsync(dbAfter, "SELECT max(MigrationId) FROM __diary_migrations"));
         var oversize = await Assert.ThrowsAsync<SqliteException>(() => ScalarAsync(dbAfter,
             "UPDATE diary_meal_photos SET jpeg_data = zeroblob(2097153) WHERE meal_id = $id", mealId));
         Assert.Equal(275, oversize.SqliteExtendedErrorCode); // SQLITE_CONSTRAINT_CHECK

@@ -17,6 +17,7 @@ namespace NomNomCam.Api.Tests;
 
 public sealed partial class DiaryIdentityApiTests
 {
+    private const string PartialNutritionMigration = "20261210000616_PartialMealNutrition";
     private const string Alice = "alice-diary@example.test";
     private const string Bob = "bob-diary@example.test";
     private static readonly DiaryDocumentInput Lunch = new("Synthetic lunch", "2026-12-05T00:00:00Z",
@@ -132,7 +133,7 @@ public sealed partial class DiaryIdentityApiTests
         var bobOwner = Assert.IsType<string>(await ScalarAsync(database, "SELECT owner_id FROM diary_meals WHERE id = $id", bobMeal));
         Assert.Equal("wal", await ScalarAsync(database, "PRAGMA journal_mode"));
         Assert.Equal(1L, await ScalarAsync(database, "PRAGMA foreign_keys"));
-        Assert.Equal(PhotoEmbeddingsMigration, await ScalarAsync(database, "SELECT max(MigrationId) FROM __diary_migrations"));
+        Assert.Equal(PartialNutritionMigration, await ScalarAsync(database, "SELECT max(MigrationId) FROM __diary_migrations"));
         Assert.Equal("20261208062000_CopilotConnections",
             await ScalarAsync(database, "SELECT max(MigrationId) FROM __identity_migrations"));
         string[] tables = ["diary_drafts", "diary_meals", "diary_confirmations", "diary_confirmation_receipts", "diary_meal_photos"];
@@ -284,7 +285,7 @@ public sealed partial class DiaryIdentityApiTests
             await restored.OpenAsync();
             Assert.Equal("20261208062000_CopilotConnections",
                 await ScalarAsync(restored, "SELECT max(MigrationId) FROM __identity_migrations"));
-            Assert.Equal(PhotoEmbeddingsMigration, await ScalarAsync(restored, "SELECT max(MigrationId) FROM __diary_migrations"));
+            Assert.Equal(PartialNutritionMigration, await ScalarAsync(restored, "SELECT max(MigrationId) FROM __diary_migrations"));
             Assert.Equal(0L, await ScalarAsync(restored, "SELECT count(*) FROM auth_challenges WHERE email_digest = $id", aliceDigest));
             Assert.Equal(1L, await ScalarAsync(restored, """
                 SELECT count(*) FROM auth_challenges WHERE id = $id AND email_digest IS NULL AND code_digest IS NULL
