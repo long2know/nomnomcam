@@ -130,6 +130,7 @@ test("the mounted Account shows the private GitHub approval, cancel, connect, an
   notebook = { available: true, billing: "organization" };
   await page.reload();
   await page.getByText(/local Ollama model.*no automatic cloud fallback/).waitFor();
+  await page.getByText(/Photo model.*Azure OpenAI deployment.*Each hosted photo request needs your approval.*one sanitized photo.*operator pays for Azure/).waitFor();
   await page.getByText(/only the inputs listed for that action.*Copilot credits/).waitFor();
   await connect.click();
   await page.getByText(humanCode, { exact: true }).waitFor();
