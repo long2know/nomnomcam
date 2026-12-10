@@ -49,7 +49,7 @@ A missing row nutrient makes that total nutrient unknown, not zero.
 
 Use reviewed portion returns only editable eaten ingredient rows to the caller's local draft,
 with USDA IDs and versions for sourced rows. It does not save, replace other foods or log a
-meal; complete any missing nutrition and use the normal confirmation flow separately. The
+meal. Use **Log meal** separately, even if some nutrition is unknown. The
 standalone `RecipeIntake({ disabled, onUse })` callback is the integration point for app
 navigation and draft append; this branch deliberately leaves the shared diary editor unchanged.
 

@@ -30,7 +30,9 @@ transient and chat transcripts are not stored. To revisit a photo, check
 **Keep photo with logged meal** and choose **Log meal**, or attach it from a
 confirmed meal. Only a sanitized copy is kept on your private server; you can
 replace or remove it from meal detail. Keeping a photo, manual entry and core
-readiness work without a model. Estimates need review; the
+readiness work without a model. **Log meal** can record foods with unknown
+amounts or nutrition. The diary shows known nutrients as a partial subtotal;
+missing values are never counted as zero. Estimates need review; the
 [holdout evaluation](docs/model-qualification.md) is separate from smoke tests.
 
 The guest notebook works without an account or API. Its sample changes only

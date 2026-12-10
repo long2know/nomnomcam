@@ -10,8 +10,8 @@ type Bounds = { low: DisplayNutrition | null; high: DisplayNutrition | null };
 const whole = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 const tenth = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
-// Older documents omit coverage. Add only their already-projected, complete rows; do not calculate portions here.
-function sumCovered(rows: DiaryItemV1[], bound?: "low" | "high") {
+// Add already-projected fields, never portions or rounded display values.
+function sumProjected(rows: DiaryItemV1[], bound?: "low" | "high") {
   return knownCoverage(rows.map((row) => ({ included: row.included,
     nutrition: bound && row.nutritionEstimate ? row.nutritionEstimate[bound] : row.nutrition }))).amounts;
 }
@@ -24,10 +24,10 @@ function amount(value: number, unit: "g" | "kcal", precision: Precision) {
 }
 
 function foodFacts(values: DisplayNutrition, precision: Precision, bounds?: Bounds | null) {
-  return nutrients.flatMap(({ key, label, unit }) => {
+  return nutrients.map(({ key, label, unit }) => {
     const value = values[key], low = bounds?.low?.[key], high = bounds?.high?.[key];
-    return value === null ? [] : [{ key, label, amount: `${amount(value, unit, precision)} ${unit}`,
-      range: low != null && high != null && low !== high ? `${amount(low, unit, "rough")}–${amount(high, unit, "rough")} ${unit}` : undefined }];
+    return { key, label, amount: value === null ? "Unknown" : `${amount(value, unit, precision)} ${unit}`,
+      range: low != null && high != null && low !== high ? `${amount(low, unit, "rough")}–${amount(high, unit, "rough")} ${unit}` : undefined };
   });
 }
 
@@ -57,7 +57,7 @@ export function draftRowReadout(row: DiaryItemV1): Readout {
   const source = ai ? known.some(({ key }) => row.origins[key].kind === "manual") ? `${aiLabel} + manual edits` : aiLabel
     : row.food ? `${row.food.source.publisher} · Catalog nutrition` : "Manual nutrition";
   return { heading: source, facts: foodFacts(row.nutrition, ai ? "rough" : row.origins.portion.kind === "estimated" ? "reference" : "exact",
-    ai ? row.nutritionEstimate : undefined), note: known.length < nutrients.length ? "Incomplete nutrition · Not in subtotal" : undefined };
+    ai ? row.nutritionEstimate : undefined), note: known.length < nutrients.length ? "Incomplete nutrition · Only known values count" : undefined };
 }
 
 export function DraftRowNutrition({ row, info = draftRowReadout(row) }: { row: DiaryItemV1; info?: Readout }) {
@@ -72,23 +72,25 @@ export function DraftRowNutrition({ row, info = draftRowReadout(row) }: { row: D
 
 export function draftSummaryReadout(document: DiaryDocumentV1, title: string, readOnly = false) {
   const included = document.items.filter((row) => row.included);
-  const covered = included.filter((row) => nutrients.every(({ key }) => row.nutrition[key] !== null));
-  const ai = covered.filter(hasAiNutrition).length;
-  const portionEstimated = covered.some((row) => row.origins.portion.kind === "estimated");
+  const contributing = included.filter((row) => nutrients.some(({ key }) => row.nutrition[key] !== null));
+  const partlyKnown = contributing.some((row) => nutrients.some(({ key }) => row.nutrition[key] === null));
+  const ai = contributing.filter(hasAiNutrition).length;
+  const portionEstimated = contributing.some((row) => row.origins.portion.kind === "estimated");
   const coverage = document.nutritionCoverage;
-  const coveredCount = coverage?.coveredCount ?? covered.length;
-  const missingNames = coverage?.missingNames ?? included.filter((row) => !covered.includes(row)).map((row) => row.name);
+  const coveredCount = contributing.length;
+  const missingNames = coverage?.missingNames ?? included.filter((row) => nutrients.some(({ key }) => row.nutrition[key] === null)).map((row) => row.name);
   const partial = missingNames.length > 0;
-  const values = !coveredCount ? null : !partial ? document.totals : coverage ? coverage.subtotal : sumCovered(covered);
-  const bounds = coverage ?? (covered.some((row) => row.nutritionEstimate)
-    ? { low: sumCovered(covered, "low"), high: sumCovered(covered, "high") } : undefined);
-  const heading = !included.length ? "No included foods" : !values ? "Nutrition needs a reference"
-    : partial ? `${ai || portionEstimated ? "Estimated" : "Known"} subtotal · ${coveredCount} of ${included.length} foods` : title;
+  const values = !coveredCount ? null : !partial ? document.totals : document.knownSubtotal ?? sumProjected(contributing);
+  const bounds = !ai ? undefined : !partlyKnown && coverage ? coverage :
+    { low: sumProjected(contributing, "low"), high: sumProjected(contributing, "high") };
+  const count = coveredCount === included.length ? "Incomplete nutrition" : `${coveredCount} of ${included.length} foods`;
+  const heading = !included.length ? "No included foods" : !values ? "Nutrition unknown"
+    : partial ? `${ai || portionEstimated ? "Estimated" : "Known"} subtotal · ${count}` : title;
   return { heading, coveredCount, ai, partial, facts: values ? foodFacts(values, ai ? "rough" : portionEstimated ? "reference" : "exact", bounds) : [],
     origin: !values ? undefined : ai ? `Includes ${ai} AI estimate${ai === 1 ? "" : "s"}.` : portionEstimated ? "Based on estimated portions." : undefined,
-    note: partial ? `Not counted: ${missingNames.join(", ")}. ${readOnly ? "This is the original review, not the current draft."
-      : missingNames.length === 1 ? "Identify it in Chat or exclude it before logging."
-        : "Identify them in Chat, add nutrition by hand, or exclude them before logging."}` : !included.length ? "Include a food to see its nutrition." : undefined };
+    note: partial ? `${partlyKnown ? "Missing some nutrition" : "Not counted"}: ${missingNames.join(", ")}. ${readOnly ? "This is the original review, not the current draft."
+      : missingNames.length === 1 ? "Log as is, or identify it in Chat."
+        : "Log as is, or add nutrition by hand or in Chat."}` : !included.length ? "Include a food to see its nutrition." : undefined };
 }
 
 export function DraftNutritionSummary({ document, title, testID, readOnly = false, announce = false, showContext = true,

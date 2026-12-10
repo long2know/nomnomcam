@@ -1,5 +1,8 @@
 using System.Net;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using NomNomCam.Api.Diary;
 using Xunit;
 using static NomNomCam.Core.Tests.Diary.DiaryTestHost;
@@ -8,6 +11,49 @@ namespace NomNomCam.Core.Tests.Diary;
 
 public sealed class DiaryPersistenceApiTests
 {
+    [Fact]
+    public async Task PartialNutritionMigrationPreservesLinkedDataAndRefusesALossyDowngrade()
+    {
+        await using var host = await StartAsync();
+        await using var scope = host.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<DiaryDbContext>();
+        const string previous = "20261208050144_MealPhotoEmbeddings";
+        await db.Database.MigrateAsync(previous);
+        var draft = await host.CreateAsync();
+        var id = Id(draft, "draftId");
+        var receipt = await host.ConfirmAsync(id, 1, "before-upgrade");
+        var mealId = Id(receipt, "mealId");
+        var edit = await JsonAsync(host.SendAsync(HttpMethod.Post, $"meals/{mealId}/edit-draft", new { expectedVersion = 1 }),
+            HttpStatusCode.Created);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT INTO diary_meal_photos (owner_id, meal_id, jpeg_data) VALUES ({Alice}, {mealId}, X'0102')");
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT INTO diary_meal_photo_embeddings (owner_id, meal_id, model_version, vector) VALUES ({Alice}, {mealId}, 'fixture', X'01020304')");
+        var gap = await host.CreateAsync(Lunch with
+        {
+            Items = [Lunch.Items[0] with { ManualPerUnit = new(4500, 0, null, null) },
+                new(true, new(1, "unspecified"), Name: "Unmeasured side")]
+        });
+        var gapId = Id(gap, "draftId");
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE diary_drafts SET document_json = json_remove(document_json, '$.knownSubtotal') WHERE owner_id = {Alice} AND id = {gapId}");
+        var old = await host.MealAsync(mealId);
+        await db.Database.MigrateAsync();
+        Assert.Equal(old.GetRawText(), (await host.MealAsync(mealId)).GetRawText());
+        Assert.Equal(receipt.GetRawText(), (await host.ConfirmAsync(id, 1, "before-upgrade")).GetRawText());
+        Assert.Equal(edit.GetRawText(), (await JsonAsync(host.SendAsync(HttpMethod.Get, $"drafts/{Id(edit, "draftId")}"))).GetRawText());
+        Assert.Equal("0102", await host.ScalarAsync("SELECT hex(jpeg_data) FROM diary_meal_photos"));
+        Assert.Equal("01020304", await host.ScalarAsync("SELECT hex(vector) FROM diary_meal_photo_embeddings"));
+        Assert.Equal(0L, await host.ScalarAsync("SELECT COUNT(*) FROM pragma_foreign_key_check"));
+
+        await host.ConfirmAsync(gapId, 1, "after-upgrade");
+        Assert.Equal(104500, (await host.DayAsync()).GetProperty("knownSubtotal").GetProperty("kcalMilli").GetInt64());
+        var failure = await Assert.ThrowsAsync<SqliteException>(() => db.Database.MigrateAsync(previous));
+        Assert.Equal(275, failure.SqliteExtendedErrorCode); // SQLITE_CONSTRAINT_CHECK
+        Assert.Equal(1L, await host.ScalarAsync("SELECT COUNT(*) FROM diary_meals WHERE kcal_milli IS NULL"));
+        Assert.Equal(2L, (await host.DayAsync()).GetProperty("mealCount").GetInt64());
+    }
+
     [Fact]
     public async Task PrivateRoutesChallengeAndUnknownAndUnownedResourcesReturnTheSameProblems()
     {
@@ -175,7 +221,7 @@ public sealed class DiaryPersistenceApiTests
         await host.Services.MigrateDiaryAsync();
         Assert.Equal("wal", await host.ScalarAsync("PRAGMA journal_mode"));
         Assert.Equal("TestIdentitySeam", await host.ScalarAsync("SELECT MigrationId FROM __identity_migrations"));
-        Assert.Equal("20261208050144_MealPhotoEmbeddings", await host.ScalarAsync("SELECT max(MigrationId) FROM __diary_migrations"));
+        Assert.Equal("20261210000616_PartialMealNutrition", await host.ScalarAsync("SELECT max(MigrationId) FROM __diary_migrations"));
         Assert.Equal(0L, await host.ScalarAsync("SELECT count(*) FROM pragma_foreign_key_check"));
 
         await host.ScalarAsync("DELETE FROM accounts WHERE id = $owner", Alice);

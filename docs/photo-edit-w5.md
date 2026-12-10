@@ -25,11 +25,10 @@ meal details, not foods. A correction such as “Actually Renton, and half the f
 can update the locality and one known portion together. If the fries’ original
 amount is unknown, the preview keeps Renton, leaves the rows alone, and asks
 how much you ate. Answer that question to refine the signed preview without
-saving between turns. **Log meal** is always separate. When every included
-food has a checked estimate or sourced nutrition, you don’t have to re-enter
-the four nutrient values by hand. Otherwise, resolve or exclude the remaining
-foods before logging. Manual editing works
-without an available model.
+saving between turns. **Log meal** is always separate. You can log what you
+ate even if the amount or nutrition is unknown. Included foods stay in the
+meal; known nutrients appear as a subtotal, not a complete total. Use **Edit
+meal** later if you learn more. Manual editing works without an available model.
 
 ## Optional places and menus
 
@@ -81,9 +80,9 @@ another entrée, guess an amount or save the change.
 3. Check calories, carbs, protein and fat **in the first photo review**.
    The amount is approximate: a catalog row names its publisher, while an
    **AI estimate** shows rough values and a range for that portion. When an
-   included food is unresolved, the **subtotal** covers only the named number
-   of foods with all four values; it is not the whole meal. Identify the
-   missing food and portion in Chat, enter nutrition by hand, or exclude it.
+   included food is unresolved, the **subtotal** counts only known nutrients;
+   it is not the whole meal. You may identify the missing food and portion in
+   Chat or enter nutrition by hand. Exclude foods only if you didn’t eat them.
    Background foods and alternative wholes don’t count.
    Open **Chat about this meal** for a conversation about the working plate.
    Ask questions like
@@ -93,8 +92,8 @@ another entrée, guess an amount or save the change.
    unavailable. Excluded foods don’t count, and unknown values aren’t zero.
    Use **Calculate nutrition** (or ask “work out macros”) for a breakdown.
    If anything is missing, the notebook privately checks its bundled food
-   references. The meal subtotal includes only foods with all four nutrients;
-   individual known fields on an incomplete row remain visible. Compare the suggested
+   references. An incomplete row still contributes each known nutrient to the
+   subtotal. Compare the suggested
    sources and documented servings, enter the amount actually eaten, and
    choose **Use reference in preview**. A standard tablespoon shown for
    comparison is not an assumption about what you ate.
@@ -113,8 +112,8 @@ another entrée, guess an amount or save the change.
    If the model is busy or times out, your message stays in the composer.
    Send again when ready; Chat never retries the correction on its own.
 5. Applying a photo saves the reviewed values and their sources; it does not
-   turn an AI estimate into measured intake. For unknown foods, choose
-   a catalog match, enter nutrition by hand, or exclude the item. **Log meal**
+   turn an AI estimate into measured intake. For unknown foods you can leave
+   nutrition blank, choose a catalog match or enter your own values. **Log meal**
    (or **Save correction** for an existing meal) is a separate choice. Neither
    the photo nor chat suggestions are intake until you explicitly log.
 6. To keep the current photo with a new meal, check **Keep photo with logged
@@ -382,8 +381,9 @@ reply for mixed chicken, mashed potatoes and unidentified sauce. Both browsers
 must show the rough ranges, the USDA potato values rather than the model’s
 guess, and a two-of-three subtotal before Apply. It checks the original and
 saved reviews, then excludes the sauce in Chat and logs only by a separate
-explicit action. It also checks that a sauce-only review offers a next step
-instead of four unknowns.
+explicit action. It also checks that a sauce-only review offers a next step,
+and that explicitly logging its saved draft can keep the opted-in photo
+without inventing nutrition.
 
 For plate or chat review, both browsers must abort their pending fetch on a
 manual edit, even after browser garbage collection, and discard a valid late

@@ -28,7 +28,7 @@ export function mealBreakdown(snapshot: MealSnapshot, detailed: boolean, serverS
   const excluded = detailed ? document?.items.filter((row) => !row.included)
     .map((row) => `${row.name} · ${formatPortion(row.portion.quantity, row.portion.unit)}`) ?? [] : [];
   const partialFields = unresolved.some((row) => nutrients.some(({ key }) => row.nutrition[key] !== null));
-  const partial = serverSubtotal && partialFields ? `Available fields across included foods (including incomplete rows, not the meal subtotal): ${nutrientLine(serverSubtotal)}`
+  const partial = serverSubtotal && partialFields ? `Known subtotal across included foods (not a complete meal total): ${nutrientLine(serverSubtotal)}`
     : serverSubtotal && summary?.partial && !summary.ai && summary.coveredCount ?
       `Known subtotal from ${summary.coveredCount} ${summary.coveredCount === 1 ? "food" : "foods"} with complete nutrition.` : undefined;
   return { rows, excluded, total, partial, summary };

@@ -9,6 +9,22 @@ public sealed record NutritionFields(
     long? KcalMilli = null, long? CarbsMg = null, long? ProteinMg = null, long? FatMg = null)
 {
     public bool HasKnownValue() => KcalMilli.HasValue || CarbsMg.HasValue || ProteinMg.HasValue || FatMg.HasValue;
+    public bool IsComplete() => KcalMilli.HasValue && CarbsMg.HasValue && ProteinMg.HasValue && FatMg.HasValue;
+
+    internal static NutritionFields KnownSubtotal(IEnumerable<NutritionFields> rows)
+    {
+        long? energy = null, carbs = null, protein = null, fat = null;
+        foreach (var row in rows)
+        {
+            energy = Add(energy, row.KcalMilli);
+            carbs = Add(carbs, row.CarbsMg);
+            protein = Add(protein, row.ProteinMg);
+            fat = Add(fat, row.FatMg);
+        }
+        return new(energy, carbs, protein, fat);
+
+        static long? Add(long? left, long? right) => left is null ? right : right is null ? left : checked(left + right);
+    }
 
     public static NutritionFields From(Nutrition value) =>
         new(value.KcalMilli, value.CarbsMg, value.ProteinMg, value.FatMg);
@@ -96,6 +112,10 @@ public sealed record DiaryDocument(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MealMetadata? Metadata = null)
 {
     public NutritionCoverage NutritionCoverage => NutritionCoverage.From(Items);
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NutritionFields? KnownSubtotal => Totals.IsComplete() ? null :
+        NutritionFields.KnownSubtotal(Items.Where(item => item.Included).Select(item => item.Nutrition));
 }
 
 public sealed class DiaryValidationException(string message) : Exception(message);
@@ -170,20 +190,16 @@ public static class DiaryEditor
             input.Metadata is null ? previous?.Metadata : SaveMetadata(input.Metadata, previous?.Metadata, trustedProposal));
     }
 
-    public static Nutrition ConfirmedTotals(DiaryDocument document)
+    public static NutritionFields ConfirmedTotals(DiaryDocument document)
     {
         if (!document.Items.Any(item => item.Included))
         {
             throw new DiaryValidationException("At least one item must be included to confirm a meal.");
         }
 
-        if (document.Totals is not
-            { KcalMilli: long kcal, CarbsMg: long carbs, ProteinMg: long protein, FatMg: long fat })
-        {
-            throw new DiaryValidationException("Each included item needs energy and all three macronutrients.");
-        }
-
-        return new Nutrition(kcal, carbs, protein, fat);
+        foreach (var item in document.Items.Where(item => item.Included))
+            ValidateUnmeasuredPortion(item.Portion.Quantity, item.Portion.Unit);
+        return document.Totals;
     }
 
     internal static DiaryItem SaveItem(DiaryItemInput item, DiaryItem? before, bool trustedProposal = false)
@@ -195,6 +211,7 @@ public static class DiaryEditor
         }
 
         var unit = RequiredText(portion.Unit, 32);
+        ValidateUnmeasuredPortion(portion.Quantity, unit);
         if (item.GroupId is not null || item.GroupRole is not null)
         {
             if (item.GroupId is not { Length: > 0 and <= 64 } group ||
@@ -297,6 +314,12 @@ public static class DiaryEditor
 
     private static long RoundWeight(decimal quantity, long milligramsPerUnit) =>
         (long)decimal.Round(quantity * milligramsPerUnit, 0, MidpointRounding.AwayFromZero);
+
+    private static void ValidateUnmeasuredPortion(decimal quantity, string unit)
+    {
+        if (unit == "unspecified" && quantity != 1)
+            throw new DiaryValidationException("An unmeasured amount uses quantity 1 and unit unspecified.");
+    }
 
     private static string[] SaveNotes(IReadOnlyList<string>? notes)
     {

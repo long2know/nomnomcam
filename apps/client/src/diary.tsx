@@ -6,17 +6,22 @@ import { formatNutrition, formatNutritionAmount, nutrients, type DisplayNutritio
 import { space } from "./tokens";
 import { Action, Body, Caption, Card, Heading, LedgerSection } from "./ui";
 
-export function NutritionSummary({ title, nutrition, announce, testID, flat }: {
-  title: string; nutrition: DisplayNutrition; announce?: boolean; testID?: string; flat?: boolean;
+const subtotalTitle = (values: DisplayNutrition) =>
+  nutrients.some(({ key }) => values[key] !== null) ? "Known nutrition subtotal" : "Nutrition unknown";
+
+export function NutritionSummary({ title, nutrition: totals, knownSubtotal, announce, testID, flat }: {
+  title: string; nutrition: DisplayNutrition; knownSubtotal?: DisplayNutrition; announce?: boolean; testID?: string; flat?: boolean;
 }) {
   const styles = useStyles();
+  const nutrition = knownSubtotal ?? totals;
   const [energy, ...macros] = nutrients;
   const calories = nutrition[energy.key];
   const narrowUnknown = useWindowDimensions().width < 380 && macros.some(({ key }) => nutrition[key] === null);
   const Surface = flat ? LedgerSection : Card;
   return (
     <Surface testID={testID}>
-      <Heading level={2}>{title}</Heading>
+      <Heading level={2}>{knownSubtotal ? subtotalTitle(knownSubtotal) : title}</Heading>
+      {knownSubtotal && <Caption>Nutrition is incomplete. Only recorded values are counted.</Caption>}
       <View style={styles.summary} role={announce ? "status" : undefined} aria-live={announce ? "polite" : undefined}>
         <View>
           <Caption>{energy.label}</Caption>
@@ -38,16 +43,19 @@ export function NutritionSummary({ title, nutrition, announce, testID, flat }: {
   );
 }
 
-export function MealRow({ title, detail, description, nutrition, testID, action, href, excluded = false }: {
-  title: string; detail?: string; description?: string; nutrition?: DisplayNutrition; testID?: string; action?: ReactNode; href?: Href; excluded?: boolean;
+export function MealRow({ title, detail, description, nutrition: totals, knownSubtotal, testID, action, href, excluded = false }: {
+  title: string; detail?: string; description?: string; nutrition?: DisplayNutrition; knownSubtotal?: DisplayNutrition;
+  testID?: string; action?: ReactNode; href?: Href; excluded?: boolean;
 }) {
   const styles = useStyles();
+  const nutrition = knownSubtotal ?? totals;
   return (
     <View style={[styles.mealRow, href && styles.linkedRow]} role={href ? "listitem" : undefined} testID={testID}>
       {href ? <Action href={href} variant="entry">{title}</Action> : <Heading level={3}>{title}</Heading>}
       {detail && <Caption>{detail}</Caption>}
       {description && <Body>{description}</Body>}
       {excluded && <Caption>Excluded from totals</Caption>}
+      {knownSubtotal && <Caption>{subtotalTitle(knownSubtotal)} · Incomplete</Caption>}
       {nutrition && (
         <View style={styles.rowNutrition}>
           {nutrients.map(({ key, label, unit }) => (

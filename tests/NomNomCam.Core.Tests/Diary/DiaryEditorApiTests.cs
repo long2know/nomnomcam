@@ -117,7 +117,7 @@ public sealed class DiaryEditorApiTests
     }
 
     [Fact]
-    public async Task IncludedUnknownsCannotConfirmButRealZerosAndExcludedComponentsCan()
+    public async Task PartialNutritionCanBeConfirmedAndCorrectedWithoutChangingIdentityOrCountingExcludedAlternatives()
     {
         await using var host = await StartAsync();
         var whole = new DiaryItemInput(true, new Portion(1, "portion"), Name: "Whole", GroupId: "sample",
@@ -144,22 +144,42 @@ public sealed class DiaryEditorApiTests
             });
 
         await ProblemAsync(Update(1, whole, component with { Included = true }), 422, "invalid_diary");
-        var unknown = await JsonAsync(Update(1, whole with { Included = false }, component with { Included = true }));
-        Assert.Equal(2, unknown.GetProperty("revision").GetInt32());
-        Assert.Equal(0, Document(unknown).GetProperty("totals").GetProperty("kcalMilli").GetInt64());
-        Assert.Equal(JsonValueKind.Null, Document(unknown).GetProperty("totals").GetProperty("fatMg").ValueKind);
+        await JsonAsync(Update(1, whole with { Included = false }, component));
         await ProblemAsync(host.SendAsync(HttpMethod.Post, $"drafts/{id}/confirm", new { expectedRevision = 2 }, "unknown"),
             422, "invalid_diary");
         Assert.Equal(0L, (await host.DayAsync()).GetProperty("mealCount").GetInt64());
         Assert.Equal(0L, await host.ScalarAsync("SELECT count(*) FROM diary_confirmation_receipts"));
 
-        var complete = await JsonAsync(Update(2, whole with { Included = false },
-            component with { Included = true, ManualPerUnit = new(0, 0, 0, 0) }));
+        whole = whole with { Included = false };
+        component = component with { Included = true };
+        var partial = await JsonAsync(Update(2, whole, component));
+        var outcome = await host.ConfirmAsync(id, 3, "unknown");
+        var mealId = Id(outcome, "mealId");
+        Assert.Equal(Document(partial).GetRawText(), Document(await host.MealAsync(mealId)).GetRawText());
+        var day = await host.DayAsync();
+        foreach (var summary in new[] { Document(partial), day, day.GetProperty("meals")[0] })
+        {
+            Assert.Equal(new NutritionFields(0, 0, 0, null), Fields(summary, "totals"));
+            Assert.Equal(new NutritionFields(0, 0, 0, null), Fields(summary, "knownSubtotal"));
+        }
+        Assert.Equal(outcome.GetRawText(), (await host.ConfirmAsync(id, 3, "unknown")).GetRawText());
+
+        var edit = await JsonAsync(host.SendAsync(HttpMethod.Post, $"meals/{mealId}/edit-draft", new { expectedVersion = 1 }),
+            HttpStatusCode.Created);
+        var editId = Id(edit, "draftId");
+        var complete = await JsonAsync(host.SendAsync(HttpMethod.Patch, $"drafts/{editId}", new
+        {
+            expectedRevision = 1,
+            document = input with { Items = [whole, component with { ManualPerUnit = new(0, 0, 0, 0) }] }
+        }));
         var pinned = Items(complete)[1].GetProperty("origins").GetProperty("fatMg");
         Assert.Equal("manual", Id(pinned, "kind"));
         Assert.True(pinned.GetProperty("pinned").GetBoolean());
-        var outcome = await host.ConfirmAsync(id, 3, "unknown");
-        var meal = await host.MealAsync(Id(outcome, "mealId"));
+        var corrected = await host.ConfirmAsync(editId, 2, "filled");
+        Assert.Equal(mealId, Id(corrected, "mealId"));
+        Assert.Equal(2, corrected.GetProperty("version").GetInt32());
+        Assert.Equal(corrected.GetRawText(), (await host.ConfirmAsync(editId, 2, "filled")).GetRawText());
+        var meal = await host.MealAsync(mealId);
         Assert.Equal(default, Totals(Document(meal)));
         var otherDraftId = Id(await host.CreateAsync(), "draftId");
         using var discarded = await host.SendAsync(HttpMethod.Delete, $"drafts/{otherDraftId}?expectedRevision=1");
@@ -170,7 +190,58 @@ public sealed class DiaryEditorApiTests
         var today = await host.DayAsync();
         Assert.Equal(1L, today.GetProperty("mealCount").GetInt64());
         Assert.Equal(default, Totals(today));
+        Assert.False(today.TryGetProperty("knownSubtotal", out _));
     }
+
+    [Fact]
+    public async Task DaySubtotalIncludesEveryPageButOnlyKnownIncludedContributions()
+    {
+        await using var host = await StartAsync();
+        var sauce = new DiaryItemInput(true, new(1, "unspecified"), Name: "House sauce");
+        var unknown = await host.CreateAsync(Lunch with { Items = [sauce] });
+        var first = Id(await host.ConfirmAsync(Id(unknown, "draftId"), 1, "sauce"), "mealId");
+        Assert.Equal(Items(unknown)[0].GetRawText(), Items(await host.MealAsync(first))[0].GetRawText());
+        Assert.Equal(new NutritionFields(), Fields(await host.DayAsync(), "knownSubtotal"));
+        await ProblemAsync(host.SendAsync(HttpMethod.Post, "drafts", Lunch with
+        {
+            Items = [sauce with { Portion = new(2, "unspecified") }]
+        }), 422, "invalid_diary");
+
+        var mixed = await host.CreateAsync(Lunch with
+        {
+            EatenAtUtc = "2026-12-05T13:00:00Z",
+            Items = [sauce, new(true, new(0.5m, "cup"), Name: "Label", ManualPerUnit: new(3, 0, null, 2)),
+                Lunch.Items[0] with { Included = false }]
+        });
+        var second = Id(await host.ConfirmAsync(Id(mixed, "draftId"), 1, "mixed"), "mealId");
+        Assert.Equal(new NutritionFields(2, 0, null, 1), Fields(await host.DayAsync(), "knownSubtotal"));
+        var complete = await host.CreateAsync(Lunch with { EatenAtUtc = "2026-12-05T14:00:00Z" });
+        await host.ConfirmAsync(Id(complete, "draftId"), 1, "beans");
+        var day = await host.DayAsync(query: "?limit=1");
+        Assert.Equal(3, day.GetProperty("mealCount").GetInt32());
+        Assert.Equal(new NutritionFields(), Fields(day, "totals"));
+        Assert.Equal(new NutritionFields(100002, 18000, 7000, 1001), Fields(day, "knownSubtotal"));
+        Assert.False(Assert.Single(day.GetProperty("meals").EnumerateArray()).TryGetProperty("knownSubtotal", out _));
+        var page = await JsonAsync(host.SendAsync(HttpMethod.Get,
+            $"meals?from=2026-12-05&to=2026-12-05&limit=1&cursor={Uri.EscapeDataString(Id(day, "nextCursor"))}"));
+        var summary = Assert.Single(page.GetProperty("meals").EnumerateArray());
+        Assert.Equal(second, Id(summary, "mealId"));
+        Assert.Equal(new NutritionFields(), Fields(summary, "totals"));
+        Assert.Equal(new NutritionFields(2, 0, null, 1), Fields(summary, "knownSubtotal"));
+
+        foreach (var id in new[] { first, second })
+        {
+            using var deleted = await host.SendAsync(HttpMethod.Delete, $"meals/{id}?expectedVersion=1");
+            Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+        }
+        var remaining = await host.DayAsync();
+        Assert.Equal(1, remaining.GetProperty("mealCount").GetInt32());
+        Assert.Equal(Totals(Document(complete)), Totals(remaining));
+        Assert.False(remaining.TryGetProperty("knownSubtotal", out _));
+    }
+
+    private static NutritionFields Fields(JsonElement value, string name) =>
+        value.GetProperty(name).Deserialize<NutritionFields>(JsonSerializerOptions.Web)!;
 
     [Fact]
     public async Task CorrectionReplacesJustTheRiceUsingTheExactW0FixtureAndGuardsVersions()

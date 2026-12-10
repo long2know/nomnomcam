@@ -1117,7 +1117,7 @@
       "post": {
         "operationId": "confirmDiaryDraft",
         "summary": "Atomically confirm a draft or replace the version it corrects",
-        "description": "JSON confirms without keeping a new photo. Multipart explicitly opts into keeping one sanitized photo atomically with confirmation. Retry of the same draft and revision returns the original receipt without changing the photo, even with a different image or a new key. No receipt contains meal details.",
+        "description": "Requires at least one included food; unmeasured amounts and missing nutrients stay unknown. JSON confirms without keeping a new photo. Multipart explicitly opts into keeping one sanitized photo atomically with confirmation. Retry of the same draft and revision returns the original receipt without changing the photo, even with a different image or a new key. No receipt contains meal details.",
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/DraftId" },
@@ -1934,7 +1934,7 @@
       },
       "DescribedFoodV1": {
         "type": "object", "additionalProperties": false, "required": ["name"],
-        "description": "One food actually named, not an inferred recipe component. Without a stated portion the unlinked preview row uses {quantity:1,unit:'unspecified'} solely as an editor placeholder; display 'amount unknown', not one serving. No inferred listed serving, manual nutrients or catalog link.",
+        "description": "One food actually named, not an inferred recipe component. Without a stated portion the unlinked row uses {quantity:1,unit:'unspecified'} for an unknown amount, not one serving. No inferred listed serving, manual nutrients or catalog link.",
         "properties": {
           "name": { "type": "string", "minLength": 1, "maxLength": 120 },
           "statedPortion": { "$ref": "#/components/schemas/DiaryPortionV1" },
@@ -2752,8 +2752,11 @@
       },
       "DiaryPortionV1": {
         "type": "object",
+        "description": "The unmeasured amount sentinel is {quantity:1,unit:'unspecified'}; never display it as one measured serving.",
         "additionalProperties": false,
         "required": ["quantity", "unit"],
+        "if": { "properties": { "unit": { "const": "unspecified" } } },
+        "then": { "properties": { "quantity": { "const": 1 } } },
         "properties": {
           "quantity": { "type": "number", "exclusiveMinimum": 0, "maximum": 10000, "multipleOf": 0.001 },
           "unit": { "type": "string", "minLength": 1, "maxLength": 32, "description": "Catalog portions require an exact unit from that food version's servings." }
@@ -2940,6 +2943,7 @@
           "assumptions": { "type": "array", "maxItems": 12, "items": { "$ref": "#/components/schemas/DiaryNoteV1" } },
           "questions": { "type": "array", "maxItems": 12, "items": { "$ref": "#/components/schemas/DiaryNoteV1" } },
           "totals": { "$ref": "#/components/schemas/DiaryNutritionFieldsV1" },
+          "knownSubtotal": { "$ref": "#/components/schemas/DiaryKnownSubtotalV1" },
           "nutritionCoverage": { "$ref": "#/components/schemas/DiaryNutritionCoverageV1" },
           "metadata": { "$ref": "#/components/schemas/MealMetadataV1" }
         }
@@ -3024,6 +3028,10 @@
           "hasPhoto": { "type": "boolean", "description": "Whether this confirmed meal currently has a kept photo." }
         }
       },
+      "DiaryKnownSubtotalV1": {
+        "$ref": "#/components/schemas/DiaryNutritionFieldsV1",
+        "description": "Present only when nutrition is incomplete. Sums known included contributions for each nutrient; null means none is known. In totals, a nutrient is null if any included contribution is unknown."
+      },
       "DiaryMealSummaryV1": {
         "type": "object",
         "additionalProperties": false,
@@ -3035,7 +3043,8 @@
           "eatenAtUtc": { "type": "string", "format": "date-time" },
           "entryTimeZone": { "type": "string" },
           "diaryDate": { "type": "string", "format": "date" },
-          "totals": { "$ref": "#/components/schemas/Nutrition" },
+          "totals": { "$ref": "#/components/schemas/DiaryNutritionFieldsV1" },
+          "knownSubtotal": { "$ref": "#/components/schemas/DiaryKnownSubtotalV1" },
           "hasPhoto": { "type": "boolean", "description": "Whether this confirmed meal currently has a kept photo." },
           "description": { "type": "string", "maxLength": 240, "description": "Optional notebook description, for the current owner's diary." }
         }
@@ -3057,7 +3066,8 @@
           "diaryDate": { "type": "string", "format": "date" },
           "timeZone": { "type": "string", "description": "The account's current IANA time zone." },
           "mealCount": { "type": "integer", "minimum": 0 },
-          "totals": { "$ref": "#/components/schemas/Nutrition" },
+          "totals": { "$ref": "#/components/schemas/DiaryNutritionFieldsV1" },
+          "knownSubtotal": { "$ref": "#/components/schemas/DiaryKnownSubtotalV1" },
           "meals": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/DiaryMealSummaryV1" } },
           "nextCursor": { "type": ["string", "null"], "description": "Continue via meals with from and to both equal to diaryDate." }
         }
