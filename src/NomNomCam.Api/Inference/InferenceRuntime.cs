@@ -164,7 +164,8 @@ internal sealed class InferenceRuntime(InferenceProfiles profiles, ILocalInferen
 
     private void RequireAzure(InferenceRoute route, InferenceSelection selection)
     {
-        if (route is not (InferenceRoute.ProposeEdit or InferenceRoute.InterpretMeal or InferenceRoute.DescribeMeal or InferenceRoute.RefineMeal or InferenceRoute.ReviewContextPortion))
+        if (route is not (InferenceRoute.AnalyzePhoto or InferenceRoute.ReviewComparison or InferenceRoute.ProposeEdit or
+            InferenceRoute.InterpretMeal or InferenceRoute.DescribeMeal or InferenceRoute.RefineMeal or InferenceRoute.ReviewContextPortion))
             throw InferenceSelection.Invalid();
         azure.Require(selection);
     }
@@ -179,7 +180,8 @@ internal sealed class InferenceRuntime(InferenceProfiles profiles, ILocalInferen
             RequireAzure(route, selection);
             var session = services.GetRequiredService<LiveNotebookSession>();
             var http = services.GetRequiredService<IHttpClientFactory>().CreateClient(AzureChatRequest.ClientName);
-            return new AzureChatRequest(azure, http, ct => session.RequireOwnerAsync(owner, ct));
+            return new AzureChatRequest(azure, http, ct => session.RequireOwnerAsync(owner, ct),
+                photo: route is InferenceRoute.AnalyzePhoto or InferenceRoute.ReviewComparison);
         }
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         timeout.CancelAfter(CopilotInference.CatalogTimeout);

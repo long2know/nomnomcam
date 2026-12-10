@@ -5,7 +5,8 @@ using NomNomCam.Api.Diary;
 
 namespace NomNomCam.Api.Inference;
 
-internal sealed class AzureChatRequest(AzureChatSettings settings, HttpClient http, Func<CancellationToken, Task> requireSession)
+internal sealed class AzureChatRequest(AzureChatSettings settings, HttpClient http, Func<CancellationToken, Task> requireSession,
+    bool photo = false)
     : IHostedInferenceRequest
 {
     internal const string ClientName = "azure-meal-chat";
@@ -23,15 +24,24 @@ internal sealed class AzureChatRequest(AzureChatSettings settings, HttpClient ht
 
     public async Task<string> Complete(InferenceSelection selection, InferencePrompt prompt, CancellationToken cancellation)
     {
-        if (!prompt.Image.IsEmpty) throw InferenceSelection.Invalid();
+        if (photo != (prompt.Image.Length > 0) || prompt.Image.Length > PhotoUpload.MaxImageBytes) throw InferenceSelection.Invalid();
         using var request = settings.Request(selection);
-        var instructions = $"{prompt.System}\n\nReturn only a JSON object matching this schema:\n{prompt.AdditionalSchema}";
+        var instructions = prompt.AdditionalSchema is null ? prompt.System :
+            $"{prompt.System}\n\nReturn only a JSON object matching this schema:\n{prompt.AdditionalSchema}";
         // The diary schemas contain optional fields and unions outside Azure's strict-schema subset.
         // Request JSON mode, supply the full schema, and leave authoritative validation to ProposalContracts.
         var format = new { type = "json_object" };
         var model = selection.Model;
         var tokens = Math.Clamp(prompt.MaxTokens * 4, 1024, 4096);
-        var messages = new[] { new { role = "system", content = instructions }, new { role = "user", content = prompt.User } };
+        object content = prompt.User;
+        if (photo)
+        {
+            var url = "data:image/jpeg;base64," + Convert.ToBase64String(prompt.Image.Span);
+            content = settings.Responses
+                ? new object[] { new { type = "input_text", text = prompt.User }, new { type = "input_image", image_url = url } }
+                : new object[] { new { type = "text", text = prompt.User }, new { type = "image_url", image_url = new { url } } };
+        }
+        var messages = new[] { new { role = "system", content = (object)instructions }, new { role = "user", content } };
         request.Content = settings.Responses
             ? JsonContent.Create(new { model, input = messages, text = new { format }, max_output_tokens = tokens, stream = false, store = false })
             : JsonContent.Create(new { model, messages, response_format = format, max_completion_tokens = tokens, stream = false });
@@ -40,12 +50,14 @@ internal sealed class AzureChatRequest(AzureChatSettings settings, HttpClient ht
         try
         {
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellation);
-            if (!response.IsSuccessStatusCode) throw Failure(response.StatusCode);
+            if (!response.IsSuccessStatusCode) throw Failure(response.StatusCode, photo);
             if (response.Content.Headers.ContentLength > MaxEnvelope) throw Invalid(InferenceOutputStage.ResponseLimit);
             using var bytes = new MemoryStream();
             await using var stream = await response.Content.ReadAsStreamAsync(cancellation);
             if (!await BoundedRead.Copy(stream, bytes, MaxEnvelope, cancellation)) throw Invalid(InferenceOutputStage.ResponseLimit);
-            return ReadEnvelope(bytes.GetBuffer().AsMemory(0, (int)bytes.Length), settings.Responses);
+            var result = ReadEnvelope(bytes.GetBuffer().AsMemory(0, (int)bytes.Length), settings.Responses);
+            await requireSession(cancellation);
+            return result;
         }
         catch (Exception e) when (e is IOException or HttpRequestException)
         {
@@ -111,8 +123,10 @@ internal sealed class AzureChatRequest(AzureChatSettings settings, HttpClient ht
         message.TryGetProperty("tool_calls", out var calls) && calls.ValueKind != JsonValueKind.Null &&
         (calls.ValueKind != JsonValueKind.Array || calls.GetArrayLength() != 0);
     private static InferenceFailure Invalid(InferenceOutputStage stage = InferenceOutputStage.Envelope) => InferenceFailure.InvalidOutput(stage);
-    private static DiaryFailure Failure(HttpStatusCode status) => status switch
+    private static DiaryFailure Failure(HttpStatusCode status, bool photo = false) => status switch
     {
+        HttpStatusCode.BadRequest or HttpStatusCode.UnsupportedMediaType or HttpStatusCode.UnprocessableEntity when photo =>
+            new(422, "azure_image_rejected", "Azure rejected the photo request. Ask the operator to check that this deployment and API version accept image input. No text retry or fallback was attempted."),
         HttpStatusCode.Unauthorized => new(503, "azure_authentication_failed", "Azure rejected the operator credential. Ask the notebook operator to check the API key."),
         HttpStatusCode.Forbidden => new(403, "azure_access_denied", "Azure denied access to the deployment. Ask the notebook operator to check access."),
         HttpStatusCode.TooManyRequests => new(429, "azure_rate_limited", "Azure reported a rate or quota limit. Nothing was retried."),

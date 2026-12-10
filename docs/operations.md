@@ -250,7 +250,9 @@ Do not use the holdout or any real account or photo for this smoke. If it
 fails, leave the serving app disabled. Use the narrow
 [TLS proxy photo limits](#tls-proxy-and-startup) above for either overlay.
 
-### Azure OpenAI for text chat
+<a id="azure-openai-for-text-chat"></a>
+
+### Azure OpenAI for meal photos and chat
 
 Both Compose files pass these optional settings to ASP.NET under `NomNomCam:Azure`.
 There is no enable switch. Leave all five empty to disable Azure without changing
@@ -269,22 +271,26 @@ The notebook operator pays Azure for any usage; a GitHub login or plan is not ne
 Protect the operator’s environment file and container inspection access. Recreate
 the app container with your usual Compose files after changing or rotating settings;
 restarting an existing container does not update its environment. In the signed-in
-editor, open **Chat model → Azure OpenAI**. Checking configuration shows only the
+editor, open **Add Meal → Meal photo → Photo model → Azure OpenAI**. Checking configuration shows only the
 deployment or setup guidance, not the key or origin, and does not call Azure.
-New meals start local. Chat can follow a verified photo estimate on the same
-meal; it never infers Azure from a photo or replaces an explicit Chat choice.
-Review **Send once to Azure OpenAI** each time.
+Photo analysis requires an image-capable deployment; its name alone doesn’t establish support.
+Approve **Analyze photo → Send once to Azure OpenAI** to send one sanitized JPEG, not the original file,
+metadata, capture location, or diary history. The same choice is available for a second estimate
+and an optional advisory; the latter also sends differing food names, portions and inclusion, not proposal proofs.
+Each Azure step needs its own approval. Rejection does not trigger a retry as text or with another provider.
 
-Microsoft processes the current typed message (including any place you type) and
-the relevant food handles, labels or selected edit fields. No photo, capture GPS,
-saved diary history, or transcript is uploaded. No tools, browsing, conversation
+New meals start local. On the same meal, Chat follows the verified deployment of the working or applied
+photo estimate unless you explicitly choose a **Chat model**. If the deployment no longer matches,
+choose again. Photo approval does not authorize Chat. For an approved Chat turn, Microsoft processes
+the current typed message (including any place you type) and the relevant food handles, labels or
+selected edit fields, not the photo, GPS, saved history or transcript. No tools, browsing, conversation
 store, automatic retry or fallback. Azure service processing and retention policies
 still apply. GPT-6 and GPT-5.6 family deployment names use stateless
 `POST /openai/v1/responses` (`store: false`) even with a dated version.
 Other deployments use dated deployment chat completions or `/openai/v1/chat/completions`
 with `v1`. The model field is the configured deployment. Responses pass the same
-server validators as local chat: only a separately reviewed **Apply** updates the
-draft, and **Log meal** is separate. Azure is not a photo, recipe or research source.
+server validators as local proposals: only a separately reviewed **Apply** updates the
+draft, and **Log meal** is separate. Azure is not used for menu/recipe intake, barcodes or research.
 
 ### GitHub Copilot is a separate opt-in
 

@@ -48,7 +48,7 @@ function RetryAction({ attempt, control, expires, reviewer = false, disabled, su
   const waiting = Date.now() < at;
   return <View style={styles.copy}>
     <Caption>{`${name} · First attempt didn’t finish with a review. ${retain} One manual retry remains with ${selectionLabel(attempt.selection)}. It won’t rerun ${reviewer ? "either estimate" : "A"}.`}</Caption>
-    <Caption>{`Retry sends ${control.input}.${control.hosted ? " The first attempt may already have used credits; another request may cost more." : " No GitHub credits."}`}</Caption>
+    <Caption>{`Retry sends ${control.input}.${control.hosted ? " The first attempt may already have incurred charges; another request may cost more." : " No hosted charges."}`}</Caption>
     {waiting && <Caption>{`Retry available after ${new Date(at).toLocaleTimeString()}. Nothing is sent automatically.`}</Caption>}
     <Action disabled={disabled || waiting || !control.ready || Date.now() >= expires}
       onPress={() => control.request(submit)}>{reviewer ? "Retry advisory" : "Retry estimate B"}</Action>
@@ -145,7 +145,7 @@ export function PhotoComparison({ inference, draft, disabled, blocked, onChat, i
             setAskReviewer(!askReviewer);
           }}>Ask a reviewer about differences</Action>
           {askReviewer && <>
-            <Caption>Optional third pass: send the same photo and the two candidates’ food estimates to one reviewer. A hosted call may use additional credits. It won’t choose, edit, apply or log anything.</Caption>
+            <Caption>Optional third pass: send the same sanitized photo and differing food estimates to one reviewer. A hosted call may cost extra. It won’t choose, edit, apply or log anything.</Caption>
             <ModelSettings control={reviewer} disabled={busy} />
             <Action disabled={busy || !reviewer.ready} onPress={() => reviewer.request(() => void inference.reviewComparison(draft))}>Request one advisory</Action>
           </>}

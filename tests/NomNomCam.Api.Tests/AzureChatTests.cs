@@ -85,7 +85,7 @@ public sealed class AzureChatTests
         var checks = 0;
         await using var adapter = new AzureChatRequest(AzureWire.Settings(model, version, endpoint), new(wire), _ => { checks++; return Task.CompletedTask; });
         Assert.Equal(final, await adapter.Complete(AzureWire.Select(model), Prompt, default));
-        Assert.Equal((1, 1), (checks, wire.Calls));
+        Assert.Equal((2, 1), (checks, wire.Calls));
     }
 
     [Theory]

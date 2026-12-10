@@ -61,5 +61,5 @@ internal sealed record InferenceSelection(string Model, string? Effort, string S
     internal static bool KnownEffort(string effort) => effort is "low" or "medium" or "high" or "xhigh" or "max";
 
     internal static DiaryFailure Invalid() => new(400, "invalid_inference_selection",
-        "Send no hosted headers for local inference. Select one hosted provider and exact model; Azure accepts only its configured text chat deployment.");
+        "Send no hosted headers for local inference. Select one hosted provider and exact model; Azure accepts only its configured deployment for meal photos and chat.");
 }

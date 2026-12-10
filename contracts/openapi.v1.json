@@ -654,8 +654,8 @@
     "/api/v1/inference/azure-chat": {
       "get": {
         "operationId": "getAzureChatStatus",
-        "summary": "Check the operator's Azure text chat deployment",
-        "description": "Signed-in configuration check only. No model selection headers, query, credentials, Azure probe or GitHub connection. Returns one deployment only when configured.",
+        "summary": "Check the operator's Azure deployment for meal photos and text chat",
+        "description": "Signed-in configuration check only. No model selection headers, query, credentials, Azure probe or GitHub connection. Returns one deployment only when configured. Does not verify image capability.",
         "security": [{ "nomNomCamSession": [] }],
         "responses": {
           "200": {
@@ -895,14 +895,14 @@
       "post": {
         "operationId": "analyzeDiaryDraftPhoto",
         "summary": "Propose adding foods estimated from a single photo to an owned draft",
-        "description": "Read-only. Uses local vision by default or an explicitly selected GitHub Copilot vision model. Existing rows are not changed. Review the computed preview and explicitly PATCH the document at baseRevision to accept. Only confirm logs the meal.",
+        "description": "Read-only. Uses local vision by default. With explicit per-request consent, send one sanitized JPEG to the selected GitHub Copilot vision model or the operator-paid Azure OpenAI deployment. Azure requires image support; no text retry or fallback. Existing rows are not changed. Review the computed preview and explicitly PATCH the document at baseRevision to accept. Only confirm logs the meal.",
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/DraftId" },
           { "$ref": "#/components/parameters/ExpectedLocalModel" },
           { "$ref": "#/components/parameters/SameOrigin" },
           { "$ref": "#/components/parameters/CsrfToken" },
-          { "$ref": "#/components/parameters/InferenceProvider" },
+          { "$ref": "#/components/parameters/ChatInferenceProvider" },
           { "$ref": "#/components/parameters/InferenceModel" },
           { "$ref": "#/components/parameters/InferenceReasoningEffort" },
           { "$ref": "#/components/parameters/CopilotSource" }
@@ -941,7 +941,7 @@
           "412": { "$ref": "#/components/responses/ApiProblem", "description": "The expected local photo model no longer matches (local_model_changed). No generation." },
           "413": { "$ref": "#/components/responses/ApiProblem" },
           "415": { "$ref": "#/components/responses/ApiProblem" },
-          "422": { "$ref": "#/components/responses/CopilotModelSelection" },
+          "422": { "$ref": "#/components/responses/ApiProblem", "description": "Unusable image or Copilot model selection, changed Azure deployment, or Azure rejected image input (azure_image_rejected)." },
           "429": { "$ref": "#/components/responses/InferenceRetry" },
           "502": { "$ref": "#/components/responses/ApiProblem" },
           "503": { "$ref": "#/components/responses/InferenceRetry" },
@@ -954,14 +954,14 @@
       "post": {
         "operationId": "reviewDraftComparison",
         "summary": "Ask for an optional reviewer suggestion about two photo proposals",
-        "description": "Read-only. Both independently issued photo proposals must be current for the owner, draft, revision and identical sanitized image. No chat or legacy proof is eligible. At most one vision generation, local by default or on an explicitly selected account-authorized GitHub Copilot vision model with per-action photo consent. No fallback. Identical projected options need no generation. This does not select, change, save or log either proposal.",
+        "description": "Read-only. Both independently issued photo proposals must be current for the owner, draft, revision and identical sanitized image. No chat or legacy proof is eligible. At most one vision generation, local by default. With separate consent send the sanitized image and differing new food names, portions and inclusion to the selected GitHub Copilot vision model or the operator-paid, image-capable Azure OpenAI deployment. No fallback. Identical projected options need no generation. This does not select, change, save or log either proposal.",
         "security": [{ "nomNomCamSession": [] }],
         "parameters": [
           { "$ref": "#/components/parameters/DraftId" },
           { "$ref": "#/components/parameters/ExpectedLocalModel" },
           { "$ref": "#/components/parameters/SameOrigin" },
           { "$ref": "#/components/parameters/CsrfToken" },
-          { "$ref": "#/components/parameters/InferenceProvider" },
+          { "$ref": "#/components/parameters/ChatInferenceProvider" },
           { "$ref": "#/components/parameters/InferenceModel" },
           { "$ref": "#/components/parameters/InferenceReasoningEffort" },
           { "$ref": "#/components/parameters/CopilotSource" }
@@ -1005,7 +1005,7 @@
           "412": { "$ref": "#/components/responses/ApiProblem", "description": "The expected local photo model no longer matches (local_model_changed). No generation." },
           "413": { "$ref": "#/components/responses/ApiProblem" },
           "415": { "$ref": "#/components/responses/ApiProblem" },
-          "422": { "$ref": "#/components/responses/ApiProblem", "description": "Unusable image or model selection, duplicate proposal, or invalid, expired or wrong-photo proof." },
+          "422": { "$ref": "#/components/responses/ApiProblem", "description": "Unusable image or model selection (including azure_deployment_changed or azure_image_rejected), duplicate proposal, or invalid, expired or wrong-photo proof." },
           "429": { "$ref": "#/components/responses/InferenceRetry" },
           "502": { "$ref": "#/components/responses/ApiProblem" },
           "503": { "$ref": "#/components/responses/InferenceRetry" },
@@ -1588,12 +1588,12 @@
       },
       "ChatInferenceProvider": {
         "in": "header", "name": "X-NomNomCam-Inference-Provider",
-        "description": "Omit hosted headers for Ollama. On /chat and /meal-chat only, azure-openai requires the operator's exact deployment; never mix it with Copilot source, effort or expected-local-model headers. No automatic retry or fallback.",
+        "description": "Omit hosted headers for Ollama. On /analyze, /review-comparison, /chat and /meal-chat, azure-openai requires the operator's exact deployment; never mix it with Copilot source, effort or expected-local-model headers. No automatic retry or fallback.",
         "schema": { "type": "string", "enum": ["github-copilot", "azure-openai"] }
       },
       "InferenceModel": {
         "in": "header", "name": "X-NomNomCam-Inference-Model",
-        "description": "Required with a hosted provider: exact case-sensitive ID from the selected Copilot source or, on chat routes only, the deployment from getAzureChatStatus. Otherwise omit.",
+        "description": "Required with a hosted provider: exact case-sensitive ID from the selected Copilot source or, on supported draft routes, the deployment from getAzureChatStatus. Otherwise omit.",
         "schema": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
       },
       "ExpectedLocalModel": {
@@ -2138,7 +2138,7 @@
         "type": "object", "additionalProperties": false, "required": ["recommendation", "reason", "checks"],
         "description": "Reviewer suggestion, not a selection or an accuracy claim. Plain, bounded phrases only.",
         "properties": {
-          "hosted": { "$ref": "#/components/schemas/CopilotProvenanceV1" },
+          "hosted": { "$ref": "#/components/schemas/ChatProvenanceV1" },
           "recommendation": { "enum": ["a", "b", "uncertain"] },
           "reason": {
             "type": "string", "maxLength": 160,
@@ -2168,7 +2168,7 @@
         "required": ["schemaVersion", "baseRevision", "decision", "proposal", "preview", "document", "proposalToken", "question"],
         "properties": {
           "schemaVersion": { "const": "photo-proposal.v1" },
-          "hosted": { "$ref": "#/components/schemas/CopilotProvenanceV1" },
+          "hosted": { "$ref": "#/components/schemas/ChatProvenanceV1" },
           "nutritionEstimateIssues": {
             "type": "array", "maxItems": 24, "description": "Per-preview-row notice when the optional photo bounds were unusable. Catalog matches remain authoritative.",
             "items": { "type": "object", "additionalProperties": false, "required": ["itemId", "status"], "properties": {

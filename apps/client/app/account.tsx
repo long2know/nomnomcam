@@ -106,9 +106,9 @@ function AccountSettings({ timeZone, canSendCode, wantsPhoto }: { timeZone: stri
           </Card>
           <Card>
             <Heading level={2}>Photo and edit privacy</Heading>
-            <Body>Suggestions are optional. By default, Analyze sends the photo to this notebook’s local Ollama model without keeping it. There is no automatic cloud fallback. If you choose and confirm GitHub Copilot, GitHub receives only the data listed for that action.</Body>
+            <Body>Suggestions are optional. By default, Analyze uses this notebook’s local Ollama model without keeping the photo. There is no cloud fallback. In Add Meal → Meal photo → Photo model, you can choose GitHub Copilot or the operator’s image-capable Azure OpenAI deployment. After your approval, the selected provider receives one sanitized photo; an advisory also includes differences between the two estimates. The notebook operator pays for Azure.</Body>
             <Body>Photos aren’t kept by default. If you choose Keep photo with logged meal and then Log meal, or save a photo on a confirmed meal, your private server keeps a sanitized copy. You can remove it from meal detail.</Body>
-            <Body>Chat shows recent messages only in the open editor. Each request uses your saved draft and new note, not the photo or earlier messages. Only the changes you apply or enter by hand are saved in the draft. Your diary changes only when you log the meal or save a correction.</Body>
+            <Body>Chat shows recent messages only in the open editor. A follow-up uses your new note and relevant fields from the working meal, not the photo or transcript. Chat follows this meal’s verified photo model unless you choose another. Hosted Chat needs its own approval. Only changes you apply or enter by hand are saved in the draft. Your diary changes only when you log the meal or save a correction.</Body>
           </Card>
           <CopilotConnectionSettings disabled={pending || deleting} />
           <Card>
