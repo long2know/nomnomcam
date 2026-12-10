@@ -629,6 +629,13 @@ gate. Both get `W6_CANDIDATE_IMAGE`, `W6_CANDIDATE_ID`,
 workspace. Use disposable files/mail, check running container image IDs,
 do not rebuild, and clean up even on failure.
 
+Before W5, release qualification copies only `/app/wwwroot` from the verified
+candidate container into a fresh client `dist`. It runs the signed Azure meal-photo
+fixture on Chromium and WebKit using the already-built Release test assembly and
+a disposable loopback notebook with fake providers. Each browser must report the
+named test as passed; neither a skipped test nor a missing result qualifies.
+This tests the connector, not a live deployment’s image capability or accuracy.
+
 - **W5 / photo and edit acceptance:** `tools/w5-release-gate.sh` uses the
   loaded candidate and an isolated fake provider to exercise photo proposals,
   chat corrections, explicit confirmation, offline inference and manual

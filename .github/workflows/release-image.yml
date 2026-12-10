@@ -131,7 +131,7 @@ jobs:
           printf 'manifest=%s\nimage_id=%s\nartifact=nomnomcam-tested-oci-%s-%s\n' \
             "$manifest" "$image_id" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
-      - name: Run HTTP, guest, mail, and W3 private browser tests against the candidate
+      - name: Qualify candidate HTTP, guest, mail, private diary, and Azure photo flows
         run: |
           umask 077
           project="nomnomcam-w6-w3-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -186,6 +186,30 @@ jobs:
           smoke 'Guest browser tests' npm --prefix apps/client run test:web
           smoke 'Mail smoke' node tools/w1-mail-smoke.mjs "$W3_URL" "$W3_MAILPIT_URL"
           smoke 'Private browser tests' npm --prefix apps/client run test:e2e
+          (
+            dist=apps/client/dist
+            mkdir -- "$dist" # Refuse to mix the candidate bundle with an earlier export.
+            trx="$W6_WORK_ROOT/$project-azure.trx"
+            trap 'rm -rf -- "$dist"; rm -f -- "$trx"' EXIT
+            docker cp "$container:/app/wwwroot/." "$dist/"
+            test -s "$dist/index.html"
+            azure_photo() {
+              local engine=$1 fixture=NomNomCam.Api.Tests.InferenceApiTests.AzureBrowserReviewsRealSignedPhotoAndConsentsToEachHostedStep
+              rm -f -- "$trx" || return 1
+              NOMNOMCAM_TEST_AZURE_BROWSER="$engine" dotnet test tests/NomNomCam.Api.Tests -c Release --no-build --no-restore \
+                --filter "FullyQualifiedName=$fixture" --results-directory "$W6_WORK_ROOT" \
+                --logger "trx;LogFileName=$project-azure.trx" || return 1
+              python3 - "$trx" "$fixture" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          results = ET.parse(sys.argv[1]).findall("./{*}Results/{*}UnitTestResult")
+          sys.exit([(r.get("testName"), r.get("outcome")) for r in results] != [(sys.argv[2], "Passed")])
+          PY
+            }
+            for engine in chromium webkit; do
+              smoke "Signed Azure photo fixture on $engine" azure_photo "$engine"
+            done
+          )
       - name: Run the W5 photo and chat release gate
         run: bash -euo pipefail tools/w5-release-gate.sh
       - name: Run W6 production qualification (HTTPS, offline inference, privacy, restart, restore and cross-browser)
