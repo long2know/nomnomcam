@@ -100,7 +100,7 @@ class ProductionComposeTests(unittest.TestCase):
             "NomNomCam__DataDirectory": "/data", "NomNomCam__BehindHttpsProxy": "true",
             "NomNomCam__Copilot__Enabled": "false", "NomNomCam__Copilot__ClientId": "",
             "NomNomCam__Azure__ApiKey": "", "NomNomCam__Azure__Endpoint": "", "NomNomCam__Azure__ApiVersion": "",
-            "NomNomCam__Azure__Deployment": "", "NomNomCam__Azure__ResourceName": "",
+            "NomNomCam__Azure__ApiMode": "", "NomNomCam__Azure__Deployment": "", "NomNomCam__Azure__ResourceName": "",
             "NomNomCam__CopilotFoodResearch__Enabled": "false", "NomNomCam__CopilotFoodResearch__FdcApiKey": "",
             "NomNomCam__Accounts__Enabled": "false", "NomNomCam__Smtp__Enabled": "false",
             "NomNomCam__Smtp__Host": "mail.gmx.com", "NomNomCam__Smtp__Port": "587",
@@ -109,10 +109,13 @@ class ProductionComposeTests(unittest.TestCase):
         })
         self.assertEqual([mount["target"] for mount in app["volumes"]], ["/data"])
 
-    def test_azure_chat_passes_only_the_five_operator_settings_in_both_compose_files(self):
+    def test_azure_operator_settings_match_example_and_both_compose_files(self):
         bindings = {"ApiKey": ("OPENAI_API_KEY", "synthetic-azure-fixture"), "Deployment": ("OPENAI_DEPLOYMENT", "gpt-6.2-sol"),
-                    "Endpoint": ("OPENAI_ENDPOINT", "https://fixture.openai.azure.com"), "ApiVersion": ("OPENAI_API_VERSION", "2025-01-01-preview"),
-                    "ResourceName": ("RESOURCE_NAME", "fixture-resource")}
+                    "Endpoint": ("OPENAI_ENDPOINT", "https://fixture-foundry.services.ai.azure.com"), "ApiVersion": ("OPENAI_API_VERSION", "2025-01-01-preview"),
+                    "ApiMode": ("OPENAI_API_MODE", "responses"), "ResourceName": ("RESOURCE_NAME", "fixture-resource")}
+        example = (ROOT / ".env.example").read_text().splitlines()
+        self.assertEqual({line for line in example if line.startswith("NOMNOMCAM_AZURE_")},
+                         {"NOMNOMCAM_AZURE_" + name + "=" for name, _ in bindings.values()})
         for compose in ("compose.yaml", "compose.production.yaml"):
             for enabled in (False, True):
                 with self.subTest(compose=compose, enabled=enabled):
