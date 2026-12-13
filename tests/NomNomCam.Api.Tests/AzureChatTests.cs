@@ -13,6 +13,7 @@ namespace NomNomCam.Api.Tests;
 internal sealed class AzureWire(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
 {
     internal const string Origin = "https://fixture.openai.azure.com", Key = "synthetic-operator-test-key", Model = "gpt-6.2-sol";
+    internal const string FoundryResource = "fixture-foundry", FoundryOrigin = "https://" + FoundryResource + ".services.ai.azure.com";
     internal int Calls { get; private set; }
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellation)
     {
@@ -35,9 +36,9 @@ internal sealed class AzureWire(Func<HttpRequestMessage, CancellationToken, Task
     }
 
     internal static AzureChatSettings Settings(string model = Model, string version = "2025-01-01-preview", string endpoint = Origin,
-        string resource = "derived", string key = Key) => new(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
+        string resource = "derived", string key = Key, string mode = "") => new(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
             ["NomNomCam:Azure:Deployment"] = model, ["NomNomCam:Azure:ApiVersion"] = version, ["NomNomCam:Azure:Endpoint"] = endpoint,
-            ["NomNomCam:Azure:ResourceName"] = resource, ["NomNomCam:Azure:ApiKey"] = key
+            ["NomNomCam:Azure:ResourceName"] = resource, ["NomNomCam:Azure:ApiKey"] = key, ["NomNomCam:Azure:ApiMode"] = mode
         }).Build());
 
     internal static InferenceSelection Select(string model = Model) => new(model, null, InferenceSelection.Azure);
@@ -49,13 +50,16 @@ public sealed class AzureChatTests
         AdditionalSchema: """{"type":"object","required":["kind"]}""");
 
     [Theory]
-    [InlineData("gpt-6.2-sol", "2025-01-01-preview", AzureWire.Origin, true, AzureWire.Origin + "/openai/v1/responses")]
-    [InlineData("GPT-5.6-fast", "v1", "", true, "https://derived.openai.azure.com/openai/v1/responses")]
-    [InlineData("gpt-60", "2025-01-01-preview", AzureWire.Origin + "/", false, AzureWire.Origin + "/openai/deployments/gpt-60/chat/completions?api-version=2025-01-01-preview")]
-    [InlineData("my_deployment", "2024-10-21", "", false, "https://derived.openai.azure.com/openai/deployments/my_deployment/chat/completions?api-version=2024-10-21")]
-    [InlineData("my-deployment", "", AzureWire.Origin, false, AzureWire.Origin + "/openai/v1/chat/completions")]
-    [InlineData("my-deployment", "v1", "https://fixture.cognitiveservices.azure.com", false, "https://fixture.cognitiveservices.azure.com/openai/v1/chat/completions")]
-    public async Task PostsOneBoundedJsonTurnWithOperatorCredentialsToTheExactTransport(string model, string version, string endpoint, bool responses, string expected)
+    [InlineData("gpt-6.2-sol", "2025-01-01-preview", AzureWire.Origin, "", true, AzureWire.Origin + "/openai/v1/responses")]
+    [InlineData("GPT-5.6-fast", "v1", "", "auto", true, "https://derived.openai.azure.com/openai/v1/responses")]
+    [InlineData("gpt-60", "2025-01-01-preview", AzureWire.Origin + "/", "auto", false, AzureWire.Origin + "/openai/deployments/gpt-60/chat/completions?api-version=2025-01-01-preview")]
+    [InlineData("my_deployment", "2024-10-21", "", "", false, "https://derived.openai.azure.com/openai/deployments/my_deployment/chat/completions?api-version=2024-10-21")]
+    [InlineData("my-deployment", "", AzureWire.Origin, "", false, AzureWire.Origin + "/openai/v1/chat/completions")]
+    [InlineData("my-deployment", "v1", "https://fixture.cognitiveservices.azure.com", "", false, "https://fixture.cognitiveservices.azure.com/openai/v1/chat/completions")]
+    [InlineData("my-deployment", "", "https://fixture.cognitiveservices.azure.com", "", false, "https://fixture.cognitiveservices.azure.com/openai/deployments/my-deployment/chat/completions?api-version=2025-01-01-preview")]
+    [InlineData("alias", "2025-01-01-preview", AzureWire.FoundryOrigin + "/", "responses", true, AzureWire.FoundryOrigin + "/openai/v1/responses")]
+    [InlineData("gpt-6", "", AzureWire.FoundryOrigin, "chat-completions", false, AzureWire.FoundryOrigin + "/openai/v1/chat/completions")]
+    public async Task PostsOneBoundedJsonTurnWithOperatorCredentialsToTheExactTransport(string model, string version, string endpoint, string mode, bool responses, string expected)
     {
         const string final = """{"kind":"mealContents","row":"","targetText":"","valueText":""}""";
         var wire = new AzureWire(async (request, ct) =>
@@ -74,6 +78,7 @@ public sealed class AzureChatTests
             Assert.Equal("json_object", format.GetProperty("type").GetString());
             Assert.InRange(body.GetProperty(responses ? "max_output_tokens" : "max_completion_tokens").GetInt32(), 240, 4096);
             if (responses) Assert.False(body.GetProperty("store").GetBoolean());
+            Assert.False(body.TryGetProperty(responses ? "messages" : "input", out _));
             foreach (var key in new[] { "tools", "temperature", "max_tokens", "previous_response_id", "conversation", "reasoning_effort" })
                 Assert.False(body.TryGetProperty(key, out _), key);
             var messages = body.GetProperty(responses ? "input" : "messages");
@@ -83,7 +88,7 @@ public sealed class AzureChatTests
             return AzureWire.Reply(final, responses);
         });
         var checks = 0;
-        await using var adapter = new AzureChatRequest(AzureWire.Settings(model, version, endpoint), new(wire), _ => { checks++; return Task.CompletedTask; });
+        await using var adapter = new AzureChatRequest(AzureWire.Settings(model, version, endpoint, mode: mode), new(wire), _ => { checks++; return Task.CompletedTask; });
         Assert.Equal(final, await adapter.Complete(AzureWire.Select(model), Prompt, default));
         Assert.Equal((2, 1), (checks, wire.Calls));
     }
@@ -96,6 +101,10 @@ public sealed class AzureChatTests
     [InlineData("ok", "https://fixture.openai.azure.com/?key=sentinel", "valid", "v1")]
     [InlineData("ok", "https://fixture.openai.azure.com/../", "valid", "v1")]
     [InlineData("ok", "https://fixture.openai.azure.com.evil.test", "valid", "v1")]
+    [InlineData("ok", "https://nested.fixture.services.ai.azure.com", "valid", "v1")]
+    [InlineData("ok", "https://-fixture.services.ai.azure.com", "valid", "v1")]
+    [InlineData("ok", "https://fixture.services.ai.azure.com.evil.test", "valid", "v1")]
+    [InlineData("ok", AzureWire.FoundryOrigin + ":443", "valid", "v1")]
     [InlineData("ok", "http://fixture.openai.azure.com", "valid", "v1")]
     [InlineData("ok", "", "two.labels", "v1")]
     [InlineData("ok", AzureWire.Origin, "", "2025-02-31-preview")]

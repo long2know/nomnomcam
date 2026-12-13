@@ -255,7 +255,7 @@ fails, leave the serving app disabled. Use the narrow
 ### Azure OpenAI for meal photos and chat
 
 Both Compose files pass these optional settings to ASP.NET under `NomNomCam:Azure`.
-There is no enable switch. Leave all five empty to disable Azure without changing
+There is no enable switch. Leave the Azure settings empty to disable Azure without changing
 Ollama, Copilot, or the diary. Supplying a key, deployment and origin makes the
 deployment available to **every signed-in account**, including future signups.
 The notebook operator pays Azure for any usage; a GitHub login or plan is not needed.
@@ -264,9 +264,19 @@ The notebook operator pays Azure for any usage; a GitHub login or plan is not ne
 |---|---|
 | `NOMNOMCAM_AZURE_OPENAI_API_KEY` | Operator’s private Azure resource API key. Never enter it in the browser or share rendered Compose output. |
 | `NOMNOMCAM_AZURE_OPENAI_DEPLOYMENT` | Exact deployment name, not necessarily the underlying model name. |
-| `NOMNOMCAM_AZURE_OPENAI_ENDPOINT` | HTTPS resource origin only, e.g. `https://<resource>.openai.azure.com` (also supports `<resource>.cognitiveservices.azure.com`). No port, credentials, path or query. |
+| `NOMNOMCAM_AZURE_OPENAI_ENDPOINT` | HTTPS resource origin only. Use one resource DNS label on `openai.azure.com`, `cognitiveservices.azure.com` or `services.ai.azure.com` (Foundry), e.g. `https://fixture-foundry.services.ai.azure.com`. A trailing `/` is fine; no port, credentials, path, query or fragment. |
 | `NOMNOMCAM_AZURE_RESOURCE_NAME` | Alternative when endpoint is empty: a single DNS label used to form `https://<resource>.openai.azure.com`. An explicit endpoint takes precedence; an invalid one is never replaced. |
-| `NOMNOMCAM_AZURE_OPENAI_API_VERSION` | `v1` or a dated Azure version, e.g. `2025-01-01-preview`. Defaults to `v1` on OpenAI origins and `2025-01-01-preview` on Cognitive Services origins. |
+| `NOMNOMCAM_AZURE_OPENAI_API_VERSION` | `v1`, `YYYY-MM-DD` or `YYYY-MM-DD-preview`. Defaults to `v1` on OpenAI and Foundry origins, `2025-01-01-preview` on Cognitive Services origins. Validated in every mode. |
+| `NOMNOMCAM_AZURE_OPENAI_API_MODE` | Optional. Empty or `auto` selects by deployment name. To override that choice for an alias, set `responses` or `chat-completions` to match the deployment’s supported API. Other values disable Azure with a configuration error. Applies to photos and text. |
+
+With `auto`, GPT-6 and GPT-5.6 family deployment names use Responses; other names
+use Chat Completions. For example, `gpt-6.2-sol` on a Foundry origin uses
+`POST /openai/v1/responses` even with `2025-01-01-preview`. Explicit `responses`
+uses that same route for any deployment, with `store: false` and no version query.
+With Chat Completions, `v1` uses `/openai/v1/chat/completions`; a dated version uses
+`/openai/deployments/{deployment}/chat/completions?api-version={version}`.
+The model field is always the exact deployment name. Errors do not trigger a retry
+with another protocol or provider.
 
 Protect the operator’s environment file and container inspection access. Recreate
 the app container with your usual Compose files after changing or rotating settings;
@@ -285,11 +295,8 @@ choose again. Photo approval does not authorize Chat. For an approved Chat turn,
 the current typed message (including any place you type) and the relevant food handles, labels or
 selected edit fields, not the photo, GPS, saved history or transcript. No tools, browsing, conversation
 store, automatic retry or fallback. Azure service processing and retention policies
-still apply. GPT-6 and GPT-5.6 family deployment names use stateless
-`POST /openai/v1/responses` (`store: false`) even with a dated version.
-Other deployments use dated deployment chat completions or `/openai/v1/chat/completions`
-with `v1`. The model field is the configured deployment. Responses pass the same
-server validators as local proposals: only a separately reviewed **Apply** updates the
+still apply. Results pass the same server validators as local proposals:
+only a separately reviewed **Apply** updates the
 draft, and **Log meal** is separate. Azure is not used for menu/recipe intake, barcodes or research.
 
 ### GitHub Copilot is a separate opt-in
