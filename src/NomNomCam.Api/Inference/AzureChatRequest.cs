@@ -126,12 +126,12 @@ internal sealed class AzureChatRequest(AzureChatSettings settings, HttpClient ht
     private static DiaryFailure Failure(HttpStatusCode status, bool photo = false) => status switch
     {
         HttpStatusCode.BadRequest or HttpStatusCode.UnsupportedMediaType or HttpStatusCode.UnprocessableEntity when photo =>
-            new(422, "azure_image_rejected", "Azure rejected the photo request. Ask the operator to check that this deployment and API version accept image input. No text retry or fallback was attempted."),
+            new(422, "azure_image_rejected", "Azure rejected the photo request. Ask the operator to check that the deployment accepts images with the configured API mode and version. No text retry or fallback was attempted."),
         HttpStatusCode.Unauthorized => new(503, "azure_authentication_failed", "Azure rejected the operator credential. Ask the notebook operator to check the API key."),
         HttpStatusCode.Forbidden => new(403, "azure_access_denied", "Azure denied access to the deployment. Ask the notebook operator to check access."),
         HttpStatusCode.TooManyRequests => new(429, "azure_rate_limited", "Azure reported a rate or quota limit. Nothing was retried."),
         HttpStatusCode.RequestTimeout or HttpStatusCode.GatewayTimeout => new(504, "azure_timeout", "Azure did not finish in time. Nothing was retried."),
-        _ => new(503, "azure_unavailable", "Azure OpenAI could not complete the request. Ask the notebook operator to check the deployment and API version.")
+        _ => new(503, "azure_unavailable", "Azure OpenAI could not complete the request. Ask the notebook operator to check the deployment, API mode and version.")
     };
 
     public ValueTask DisposeAsync() { http.Dispose(); return ValueTask.CompletedTask; }

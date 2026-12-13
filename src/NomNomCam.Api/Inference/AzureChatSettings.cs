@@ -23,7 +23,17 @@ internal sealed partial class AzureChatSettings
         var endpoint = section["Endpoint"];
         var version = section["ApiVersion"];
         var resource = section["ResourceName"];
-        if (new[] { key, model, endpoint, version, resource }.All(string.IsNullOrEmpty))
+        bool? forcedResponses;
+        switch (section["ApiMode"])
+        {
+            case null or "" or "auto": forcedResponses = null; break;
+            case "responses": forcedResponses = true; break;
+            case "chat-completions": forcedResponses = false; break;
+            default:
+                Status = Invalid("Set NOMNOMCAM_AZURE_OPENAI_API_MODE to auto, responses or chat-completions, or leave it empty.");
+                return;
+        }
+        if (forcedResponses is null && new[] { key, model, endpoint, version, resource }.All(string.IsNullOrEmpty))
         {
             Status = new("azure_not_configured", "Ask the notebook operator to set NOMNOMCAM_AZURE_OPENAI_API_KEY, NOMNOMCAM_AZURE_OPENAI_DEPLOYMENT and an Azure endpoint or resource name, then recreate the app. Meal photos require image input support.");
             return;
@@ -42,7 +52,8 @@ internal sealed partial class AzureChatSettings
             endpoint = $"https://{resource}.openai.azure.com";
         if (endpoint is not { Length: > 0 and <= 120 } || !endpoint.All(char.IsAscii) || !AzureOrigin().IsMatch(endpoint))
         {
-            Status = Invalid("Set an HTTPS Azure OpenAI resource origin without a path, credentials or query, or omit it and set a valid resource name.");
+            Status = Invalid("Set NOMNOMCAM_AZURE_OPENAI_ENDPOINT to the HTTPS origin with one resource label on openai.azure.com, cognitiveservices.azure.com or services.ai.azure.com. " +
+                "No port, path, query, fragment or credentials. Or leave it empty and set NOMNOMCAM_AZURE_RESOURCE_NAME.");
             return;
         }
         if (string.IsNullOrEmpty(version))
@@ -52,7 +63,7 @@ internal sealed partial class AzureChatSettings
             Status = Invalid("Set the Azure API version to v1, YYYY-MM-DD or YYYY-MM-DD-preview.");
             return;
         }
-        Responses = Family(model!, "gpt-6") || Family(model!, "gpt-5.6");
+        Responses = forcedResponses ?? (Family(model!, "gpt-6") || Family(model!, "gpt-5.6"));
         var route = Responses ? "/openai/v1/responses" : version == "v1" ? "/openai/v1/chat/completions" :
             $"/openai/deployments/{Uri.EscapeDataString(model!)}/chat/completions?api-version={Uri.EscapeDataString(version)}";
         target = new Uri(new Uri(endpoint), route);
@@ -87,6 +98,6 @@ internal sealed partial class AzureChatSettings
     private const string Label = "[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?";
     [GeneratedRegex(@"\A" + Label + @"\z", RegexOptions.CultureInvariant)]
     private static partial Regex ResourceName();
-    [GeneratedRegex(@"\Ahttps://" + Label + @"\.(?:openai|cognitiveservices)\.azure\.com/?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\Ahttps://" + Label + @"\.(?:openai|cognitiveservices|services\.ai)\.azure\.com/?\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex AzureOrigin();
 }

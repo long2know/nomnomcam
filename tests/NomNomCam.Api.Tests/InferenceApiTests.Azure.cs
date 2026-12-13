@@ -31,7 +31,7 @@ public sealed partial class InferenceApiTests
         const string followUp = "What foods are in this?", legacy = "Set the rice to 120 g.";
         var wire = new AzureWire(async (request, ct) =>
         {
-            Assert.Equal(AzureWire.Origin + "/openai/v1/responses", request.RequestUri!.AbsoluteUri);
+            Assert.Equal(AzureWire.FoundryOrigin + "/openai/v1/responses", request.RequestUri!.AbsoluteUri);
             Assert.Equal(AzureWire.Key, Assert.Single(request.Headers.GetValues("api-key")));
             var raw = await request.Content!.ReadAsStringAsync(ct);
             foreach (var forbidden in new[] { "PRIVATE_DRAFT_NOTE", "Keep this note.", "proposalToken", "latitude", "eatenAtUtc", Alice, AzureWire.Key })
@@ -62,30 +62,34 @@ public sealed partial class InferenceApiTests
             HostedServices(local, sdk, creds)(services);
             services.AddSingleton<ILogger<InferenceRuntime>>(logs);
             services.AddHttpClient(AzureChatRequest.ClientName).ConfigurePrimaryHttpMessageHandler(() => wire);
-        }, AzureConfig); // No Ollama configuration, GitHub client ID or GitHub grant.
+        }, [.. AzureConfig, ("NomNomCam:Azure:Endpoint", AzureWire.FoundryOrigin)]); // No Ollama configuration, GitHub client ID or GitHub grant.
         using var browser = IdentityTestSite.Browser(app);
         await SignInAsync(browser, site.Mail, Alice);
         var status = await JsonAsync(browser.SendAsync(HttpMethod.Get, "/inference/azure-chat"));
-        Assert.Equal(("ready", AzureWire.Model), (Text(status, "code"), Text(status, "deployment")));
+        Assert.Equal("ready", Text(status, "code"));
+        var deployment = Text(status, "deployment");
+        Assert.Equal(AzureWire.Model, deployment);
+        Assert.Equal(new[] { "code", "deployment", "guidance" }, status.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
         Assert.DoesNotContain(AzureWire.Key, status.GetRawText());
-        Assert.DoesNotContain(AzureWire.Origin, status.GetRawText());
+        Assert.DoesNotContain(AzureWire.FoundryResource, status.GetRawText());
         Assert.Equal(0, wire.Calls);
+        var selection = Azure(deployment);
         var draft = await CreateDraftAsync(browser, Lunch with { Items = [], Metadata = new(Description: "PRIVATE_DRAFT_NOTE") });
         var path = PathFor(draft);
-        var proposal = await JsonAsync(MealTurnRequest(browser, path, Narrative, mode: "initial", headers: Azure()));
+        var proposal = await JsonAsync(MealTurnRequest(browser, path, Narrative, mode: "initial", headers: selection));
         Assert.Equal("proposal", Text(proposal, "decision"));
         Assert.Equal("initialItems", Text(proposal.GetProperty("proposal"), "kind"));
         Assert.Equal(new[] { "burger", "steak fries", "ranch dressing" },
             proposal.GetProperty("preview").GetProperty("items").EnumerateArray().Select(i => Text(i, "name")));
         var source = Source(proposal);
         Assert.NotEmpty(source.ProposalToken);
-        var answer = await JsonAsync(MealTurnRequest(browser, path, followUp, source, headers: Azure()));
+        var answer = await JsonAsync(MealTurnRequest(browser, path, followUp, source, headers: selection));
         Assert.Contains("steak fries", Text(AssertAnswer(answer), "message"));
 
         var saved = await CreateDraftAsync(browser, Lunch);
         var savedPath = PathFor(saved);
         var input = Message(saved) with { Message = legacy };
-        var correction = await JsonAsync(browser.SendAsync(HttpMethod.Post, savedPath + "/chat", input, Azure()));
+        var correction = await JsonAsync(browser.SendAsync(HttpMethod.Post, savedPath + "/chat", input, selection));
         var op = Assert.Single(correction.GetProperty("proposal").GetProperty("operations").EnumerateArray());
         Assert.Equal(input.Context!.SelectedItemId, Text(op, "itemId"));
         Assert.Equal(120, op.GetProperty("portion").GetProperty("quantity").GetDecimal());
@@ -95,7 +99,7 @@ public sealed partial class InferenceApiTests
             Assert.Equal(new[] { "source", "model" }, hosted.EnumerateObject().Select(p => p.Name));
             Assert.Equal(("azure-openai", AzureWire.Model), (Text(hosted, "source"), Text(hosted, "model")));
         }
-        var localTotals = await JsonAsync(MealTurnRequest(browser, savedPath, "Calculate nutrition", headers: Azure()));
+        var localTotals = await JsonAsync(MealTurnRequest(browser, savedPath, "Calculate nutrition", headers: selection));
         AssertAnswer(localTotals);
         Assert.False(localTotals.TryGetProperty("hosted", out _));
         Assert.Equal(3, wire.Calls);
@@ -103,7 +107,7 @@ public sealed partial class InferenceApiTests
         {
             Assert.Contains("Azure OpenAI", row.Message);
             Assert.DoesNotContain(AzureWire.Key, row.Message);
-            Assert.DoesNotContain(AzureWire.Origin, row.Message);
+            Assert.DoesNotContain(AzureWire.FoundryResource, row.Message);
             Assert.DoesNotContain(Narrative, row.Message);
         });
         Assert.Equal(0, local.Generations + local.Qualifications);
@@ -160,10 +164,12 @@ public sealed partial class InferenceApiTests
     }
 
     [Theory]
-    [InlineData(AzureWire.Model, "2025-01-01-preview", "/openai/v1/responses", true)]
-    [InlineData("vision-alias", "2024-10-21", "/openai/deployments/vision-alias/chat/completions?api-version=2024-10-21", false)]
-    [InlineData("vision-alias", "v1", "/openai/v1/chat/completions", false)]
-    public async Task AzurePhotoAndAdvisorySendOnlySanitizedPixelsAndVerifiedDifferences(string model, string version, string endpoint, bool responses)
+    [InlineData(AzureWire.Model, "2025-01-01-preview", "", "/openai/v1/responses", true)]
+    [InlineData("vision-alias", "2024-10-21", "", "/openai/deployments/vision-alias/chat/completions?api-version=2024-10-21", false)]
+    [InlineData("vision-alias", "v1", "", "/openai/v1/chat/completions", false)]
+    [InlineData("vision-alias", "2025-01-01-preview", "responses", "/openai/v1/responses", true)]
+    [InlineData(AzureWire.Model, "2025-01-01-preview", "chat-completions", "/openai/deployments/gpt-6.2-sol/chat/completions?api-version=2025-01-01-preview", false)]
+    public async Task AzurePhotoAndAdvisorySendOnlySanitizedPixelsAndVerifiedDifferences(string model, string version, string mode, string endpoint, bool responses)
     {
         using var site = new IdentityTestSite();
         var photo = FixturePhotoWithMetadata();
@@ -219,7 +225,7 @@ public sealed partial class InferenceApiTests
             services.AddSingleton<ILogger<InferenceRuntime>>(logs);
             services.AddHttpClient(AzureChatRequest.ClientName).ConfigurePrimaryHttpMessageHandler(() => wire);
         }, [.. Config, ("NomNomCam:Azure:ResourceName", "fixture"), ("NomNomCam:Azure:ApiKey", AzureWire.Key),
-            ("NomNomCam:Azure:Deployment", model), ("NomNomCam:Azure:ApiVersion", version)]);
+            ("NomNomCam:Azure:Deployment", model), ("NomNomCam:Azure:ApiVersion", version), ("NomNomCam:Azure:ApiMode", mode)]);
         using var browser = IdentityTestSite.Browser(app);
         await SignInAsync(browser, site.Mail, Alice);
         var draft = await CreateDraftAsync(browser, Lunch with { Items = [], Metadata = new(Description: "private-fixture-description") });
@@ -367,24 +373,37 @@ public sealed partial class InferenceApiTests
     }
 
     [Theory]
-    [InlineData(false, "azure_not_configured")]
-    [InlineData(true, "azure_misconfigured")]
-    public async Task MissingAzureConfigDisablesOnlyAzureAndStatusNeverDisclosesValues(bool partial, string code)
+    [InlineData(null, "", "NOMNOMCAM_AZURE_OPENAI_API_KEY")]
+    [InlineData("Deployment", "", "deployment name")]
+    [InlineData("Endpoint", AzureWire.FoundryOrigin + "/openai/v1", "NOMNOMCAM_AZURE_OPENAI_ENDPOINT")]
+    [InlineData("ApiMode", "private-protocol", "NOMNOMCAM_AZURE_OPENAI_API_MODE")]
+    [InlineData("ApiVersion", "2025-02-31-preview", "API version")]
+    public async Task MissingOrInvalidAzureConfigDisablesOnlyAzureAndStatusNeverDisclosesValues(string? field, string value, string guidance)
     {
         using var site = new IdentityTestSite();
-        var config = partial ? new (string, string)[] { ("NomNomCam:Azure:Endpoint", "https://private-origin.test/"), ("NomNomCam:Azure:ApiKey", AzureWire.Key) } : [];
+        var setting = $"NomNomCam:Azure:{field}";
+        (string, string)[] config = field is null ? [] : [.. AzureConfig.Where(pair => pair.Item1 != setting), (setting, value)];
+        var code = field is null ? "azure_not_configured" : "azure_misconfigured";
         var local = new FakeProvider();
-        using var app = site.StartWith(Services(local), [.. Config, .. config]);
+        var wire = new AzureWire((_, _) => throw new InvalidOperationException("Unexpected Azure call"));
+        using var app = site.StartWith(services =>
+        {
+            Services(local)(services);
+            services.AddHttpClient(AzureChatRequest.ClientName).ConfigurePrimaryHttpMessageHandler(() => wire);
+        }, [.. Config, .. config]);
         using var browser = IdentityTestSite.Browser(app);
         await SignInAsync(browser, site.Mail, Alice);
         var status = await JsonAsync(browser.SendAsync(HttpMethod.Get, "/inference/azure-chat"));
         Assert.Equal(code, Text(status, "code"));
-        Assert.False(status.TryGetProperty("deployment", out _));
-        Assert.DoesNotContain("private-origin", status.GetRawText());
+        Assert.Equal(new[] { "code", "guidance" }, status.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        Assert.Contains(guidance, Text(status, "guidance"));
+        Assert.InRange(Text(status, "guidance").Length, 1, 360);
+        Assert.DoesNotContain(AzureWire.FoundryResource, status.GetRawText());
+        Assert.DoesNotContain("private-protocol", status.GetRawText());
         Assert.DoesNotContain(AzureWire.Key, status.GetRawText());
         var path = PathFor(await CreateDraftAsync(browser, Lunch));
         await ProblemAsync(MealTurnRequest(browser, path, Narrative, headers: Azure()), HttpStatusCode.ServiceUnavailable, code);
-        Assert.Equal(0, local.Qualifications);
+        Assert.Equal(0, wire.Calls + local.Qualifications + local.Generations);
         var availability = await JsonAsync(browser.SendAsync(HttpMethod.Get, "/inference/availability"));
         Assert.True(availability.GetProperty("proposeEdit").GetProperty("available").GetBoolean());
         await AssertNoMeal(browser);
