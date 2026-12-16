@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { appearanceButton, assertReadable, assertVisibleFocus } from "./browser-helpers.mjs";
 import { apiResponse, connectToLocalServices } from "./e2e-helpers.mjs";
+import { holdPhotoDecode } from "./phone-fixtures.mjs";
 
 test("kept photos need explicit consent and remain private across sessions and changes", { timeout: 125_000 }, async (t) => {
   const { base, api, open, signIn, response } = await fixture(t);
@@ -38,11 +39,25 @@ test("kept photos need explicit consent and remain private across sessions and c
   assert.equal(await keep.count(), 0);
   await assertReleased(page, localUrl);
   await choose(replacement);
+  const previousUrl = await assertImage(selected, replacement);
   assert.ok(!(await keep.isChecked()), "clearing and reselecting never carries consent");
   await keep.check();
-  await choose(original);
-  const selectedUrl = await assertImage(selected, original);
+  const release = await holdPhotoDecode(page, () => choose(original));
+  try {
+    assert.equal(await assertImage(selected, replacement), previousUrl, "the previous preview stays visible during validation");
+  } finally {
+    await release();
+  }
+  const switched = selected.and(page.locator(`img[src]:not([src="${previousUrl}"])`));
+  const selectedUrl = await assertImage(switched, original);
   assert.ok(!(await keep.isChecked()), "replacing never carries consent to different bytes");
+  await assertReleased(page, previousUrl);
+
+  await keep.check();
+  await choose({ ...replacement, buffer: replacement.buffer.subarray(0, -4) });
+  await main.getByRole("alert").getByText(/previous photo is still selected/).waitFor();
+  assert.equal(await assertImage(selected, original), selectedUrl, "an invalid replacement preserves the original attachment");
+  assert.ok(!(await keep.isChecked()), "even a failed replacement revokes consent");
   assert.equal(writes.length, writesBefore, "selecting, clearing, and checking alone never uploads");
   assert.deepEqual(await listMeals(context, api), [], "there is no persisted photo or meal before Log");
   await keep.check();
@@ -454,11 +469,12 @@ async function upload(page, request, index, fields = request.method() === "POST"
 
 async function assertImage(locator, { width, height }) {
   await locator.waitFor();
-  assert.deepEqual(await locator.evaluate(async (image) => {
+  const { url, size } = await locator.evaluate(async (image) => {
     await image.decode();
-    return [image.naturalWidth, image.naturalHeight];
-  }), [width, height], "the on-screen photo must be the expected image");
-  const url = await locator.getAttribute("src");
+    return { url: image.currentSrc, size: [image.naturalWidth, image.naturalHeight] };
+  });
+  assert.deepEqual(size, [width, height], "the on-screen photo must be the expected image");
+  assert.equal(await locator.getAttribute("src"), url, "the decoded photo must still be on screen");
   assert.match(url, /^blob:/, "media URL is a tab-local object URL, not a public image path");
   return url;
 }
