@@ -703,7 +703,56 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
     assert.equal(result.status(), 201);
     return result.json();
   };
+  // Keep Today open in another tab. A smaller real API page makes the discarded correction a continuation row.
+  const otherToday = await context.newPage();
+  otherToday.setDefaultTimeout(7_000);
+  const otherRequests = [];
+  const held = Promise.withResolvers(), release = Promise.withResolvers(), delivered = Promise.withResolvers();
+  t.after(release.resolve);
+  let holdContinuation = false;
+  otherToday.on("request", request => { if (request.url().startsWith(`${apiBase}/`)) otherRequests.push(request); });
+  await otherToday.route(`${apiBase}/drafts?*`, async route => {
+    const url = new URL(route.request().url());
+    url.searchParams.set("limit", "1");
+    const response = await route.fetch({ url: url.href });
+    if (!holdContinuation || !url.searchParams.has("cursor")) return route.fulfill({ response });
+    held.resolve();
+    await release.promise;
+    try { await route.fulfill({ response }); } finally { delivered.resolve(); }
+  });
+  const wakeToday = async () => {
+    await otherToday.bringToFront();
+    await otherToday.evaluate(() => {
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("resume"));
+    });
+  };
+  const listReads = () => otherRequests.filter(request => new URL(request.url()).pathname === `${prefix}/api/v1/drafts`);
+  const otherDrafts = otherToday.getByRole("group", { name: "Saved drafts" });
+  const initialList = otherToday.waitForResponse(r => new URL(r.url()).pathname === `${prefix}/api/v1/drafts`);
+  await otherToday.goto(`${base}/?diary=1`);
+  assert.deepEqual((await (await initialList).json()).drafts, []);
+  await otherToday.getByTestId("confirmed-totals").waitFor();
+  assert.equal(listReads().length, 1, "the first day response does not fetch drafts again");
   const correction = await createFromMeal("edit"), repeat = await createFromMeal("repeat");
+  await wakeToday();
+  await otherDrafts.getByRole("button", { name: "Resume saved drafts (1+)" }).click();
+  assert.equal(listReads().length, 2, "a burst of wake events coalesces into one draft-list refresh");
+  const moreDrafts = otherDrafts.getByRole("button", { name: "More drafts" });
+  await otherToday.route(`${apiBase}/drafts?*cursor=*`, route => route.abort("internetdisconnected"), { times: 1 });
+  await moreDrafts.click();
+  await otherDrafts.getByRole("button", { name: "Retry more drafts" }).click();
+  const otherCorrection = otherDrafts.getByRole("link", { name: "Resume correction: Lunch tray by hand" });
+  const otherRepeat = otherDrafts.getByRole("link", { name: "Resume unlogged meal: Lunch tray by hand" });
+  await otherCorrection.waitFor();
+  await otherRepeat.focus();
+  await wakeToday();
+  await moreDrafts.waitFor();
+  assert.ok(await otherRepeat.evaluate(link => document.activeElement === link), "refresh keeps a surviving link focused");
+  holdContinuation = true;
+  await moreDrafts.click();
+  await held.promise;
+  await page.bringToFront();
   await todayLink.click();
   const resume = button("Resume saved drafts (2)");
   const drafts = main.getByRole("group", { name: "Saved drafts" });
@@ -736,6 +785,16 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await newLink.waitFor();
   assert.equal(await correctionLink.count(), 0);
   assert.deepEqual(await read(diary), finalDay, "resuming or discarding a correction never changes confirmed intake");
+  await wakeToday();
+  await otherDrafts.getByRole("button", { name: /Hide saved drafts/ }).waitFor({ state: "detached" });
+  release.resolve();
+  await delivered.promise;
+  await otherToday.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await otherCorrection.waitFor({ state: "detached" });
+  await otherRepeat.waitFor();
+  assert.equal(await otherDrafts.getByRole("button", { name: "More drafts" }).count(), 0, "the old cursor is gone too");
+  assert.ok(otherRequests.every(request => request.method() === "GET"), "waking Today never saves or logs anything");
+  await otherToday.close();
 
   // Use a fresh account so error recovery doesn't hit the edit flow's per-minute quota.
   await nav.getByRole("link", { name: "Account" }).click();

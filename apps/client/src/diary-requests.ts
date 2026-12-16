@@ -51,6 +51,7 @@ export function useDiaryRead<T>(path: ApiPath | null, { refreshKey, background =
   return {
     ...(read.path === path ? read : { value: undefined, error: undefined, loading: !!path }),
     reload,
+    reloadCount: attempt,
   };
 }
 
@@ -60,7 +61,7 @@ export function useDiaryDay(date: string | undefined, timeZone: string) {
   const zone = day.value?.timeZone ?? timeZone;
   const visited = useRef(false);
 
-  // Refresh the day, never the session or a draft. Browsers often deliver several wake events together.
+  // Refresh Today and its summaries, never the session or an editor. Browsers often deliver several wake events together.
   useFocusEffect(useCallback(() => {
     if (visited.current) reload();
     visited.current = true;
