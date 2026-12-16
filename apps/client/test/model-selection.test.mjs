@@ -1147,6 +1147,9 @@ test("one second photo, optional advisory and independently consented text chat 
   assert.equal(saved.status(), 200);
   assert.deepEqual(saved.request().postDataJSON(), { expectedRevision: edit.baseRevision, document: edit.document, proposalToken: edit.proposalToken });
   assert.equal(count("/confirm"), 0, "applying the chosen chain never logs it");
+  const draft = await saved.json();
+  assert.deepEqual(draft.document, edit.preview);
+  await page.waitForURL(url => url.searchParams.get("draft") === draft.draftId);
   before = count("/models");
   const generations = posted().length;
   await page.reload();
