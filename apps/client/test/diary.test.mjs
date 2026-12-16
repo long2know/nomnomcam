@@ -402,16 +402,25 @@ test("private History searches and reuses a saved dish without logging until con
   await button("Use again").click();
   assert.equal((await (await conflict).json()).code, "meal_version_conflict");
   await main.getByRole("alert").getByText(/changed elsewhere/).waitFor();
+  assert.ok(await button("Use again").isDisabled());
+  const reloaded = api(`/meals/${older.mealId}`, "GET", 200);
   await button("Reload meal").click();
+  assert.equal((await (await reloaded).json()).version, 2);
+  const useAgain = main.getByRole("button", { name: "Use again", exact: true, disabled: false });
+  await useAgain.waitFor();
   await heading(olderTitle);
   const originallyToday = await read("/diary");
   assert.equal(originallyToday.mealCount, 0);
 
-  const opened = api(repeat, "POST", 201);
   const atReuse = requests.length;
-  const useAgain = button("Use again");
   await useAgain.focus();
+  // React applies the focus outline after the native focus event.
+  await page.waitForFunction((element) => {
+    const style = getComputedStyle(element);
+    return element === document.activeElement && style.outlineStyle !== "none" && parseFloat(style.outlineOffset) > 0;
+  }, await useAgain.elementHandle());
   await assertVisibleFocus(useAgain);
+  const opened = api(repeat, "POST", 201);
   await page.keyboard.press("Enter");
   const response = await opened;
   assert.deepEqual(response.request().postDataJSON(), { expectedVersion: 2 });
