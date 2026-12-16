@@ -140,6 +140,14 @@ export const server = createServer(async (req, res) => {
         : mode === "unresolved-photo" ? { ...supper, groups: [{ label: "Sauce dish", components: [supper.groups[0].components[2]] }] } : tray;
     } else if (input.format?.title === intakeFormat.title) {
       assert.deepEqual(input.format, intakeFormat);
+      if (mode === "restaurant-meal-chat") {
+        assert.deepEqual(JSON.parse(content), { message: "I had the Royal Burger with steak fries and ranch dressing from Red Robin in Kent WA", rows: [] });
+        return complete({ foods: [
+          "Royal Burger|-|item|430,30,20,20|850,65,50,50",
+          "steak fries|-|side|170,20,2,6|440,60,6,25",
+          "ranch dressing|-|dip|45,0,0,4|90,3,1,10",
+        ], dish: "", restaurant: "Red Robin", locality: "Kent WA" });
+      }
       assert.equal(mode, "manual-meal-chat");
       assert.deepEqual(JSON.parse(content), { message: "I had a Royal Burger, steak fries and a tablespoon of ranch at Red Robin in Kent, WA.", rows: [] });
       output = { foods: [

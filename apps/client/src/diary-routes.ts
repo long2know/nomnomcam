@@ -5,18 +5,24 @@ export type HistoryRange = Pick<NonNullable<ListDiaryMealsData["query"]>, "from"
 export const mealPhotoIntent = "meal-photo";
 export const mealPhotoSignInHref = { pathname: "/account", params: { next: mealPhotoIntent } } as const;
 
-export type MealEntryIntent = "photo" | "manual";
+export type MealEntryIntent = "photo" | "manual" | "chat" | "repeat";
 
 export function mealEntryIntent(value: unknown): MealEntryIntent | undefined {
-  return value === "photo" || value === "manual" ? value : undefined;
+  return value === "photo" || value === "manual" || value === "chat" || value === "repeat" ? value : undefined;
 }
 
-export function mealEntryHref(entry: MealEntryIntent, diary: boolean) {
-  return { pathname: "/add-meal", params: { entry, diary: diary ? "1" : undefined } } as const;
+export function mealEntryHref(entry: MealEntryIntent, diary: boolean, date?: string) {
+  return { pathname: "/add-meal", params: { entry, diary: diary ? "1" : undefined, date: diary ? date : undefined } } as const;
 }
 
-export function diaryHref(pathname: "/" | "/add-meal" | "/history", params: HistoryRange & { draft?: string } = {}) {
+export function diaryHref(pathname: "/" | "/add-meal" | "/history", params: HistoryRange & {
+  date?: string; draft?: string; entry?: MealEntryIntent; item?: string;
+} = {}) {
   return { pathname, params: { ...params, diary: "1" } } as const;
+}
+
+export function repeatDraftHref(draft: string, range: HistoryRange) {
+  return diaryHref("/add-meal", { ...range, draft, entry: "repeat" });
 }
 
 export function mealHref(mealId: string, range: HistoryRange = {}) {
@@ -28,7 +34,7 @@ export function isResourceId(value: unknown): value is string {
 }
 
 export function isDiaryDate(value: unknown): value is string {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  if (typeof value !== "string" || !/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }

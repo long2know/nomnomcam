@@ -20,7 +20,8 @@ function Fixture() {
     <DraftAssistant inference={inference} draft={draft} answers={answers} reviewing={answers.chat ? "chat" : undefined}
       range={{ from: "2030-01-01", to: "2030-01-01" }} dirty={false} locked={false} tool={tool} onToolChange={choose}
       prepareChatDraft={async () => draft} chatNeedsSave={false} launch={0} onApplied={() => { throw new Error("Unexpected Apply"); }}
-      onMenuReplace={() => false} onManual={() => choose("photo")} />
+      onPhotoChange={() => { throw new Error("Unexpected photo change"); }} onChooseVenue={() => { throw new Error("Unexpected venue selection"); }}
+      onMenuReplace={() => false} onDescribe={() => { throw new Error("Unexpected handoff"); }} onManual={() => choose("photo")} />
   </main>;
 }
 

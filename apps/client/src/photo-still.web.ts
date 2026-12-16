@@ -139,7 +139,8 @@ async function raster(blob: Blob, rotation: number, type: string, signal: AbortS
   });
 }
 
-export async function selectStill(file: File, signal: AbortSignal, location?: (point: NonNullable<ReturnType<typeof photoGps>["point"]>) => void) {
+export async function selectStill(file: File, signal: AbortSignal, location?: (point: NonNullable<ReturnType<typeof photoGps>["point"]>) => void,
+  replacing = false) {
   check(file.size > 0, "This file is empty. Choose another photo.");
   check(file.size <= maxBytes, "This photo is larger than 10 MiB. Choose a smaller copy.");
   check(!file.type.startsWith("video/") && !/\.(mov|mp4|m4v)$/i.test(file.name), videoHint);
@@ -165,7 +166,7 @@ export async function selectStill(file: File, signal: AbortSignal, location?: (p
       const end = jpegPrimary(b, inspectExif, () => { strip = true; });
       if (strip || end < b.length) blob = await raster(file.slice(0, end, "image/jpeg"), 1, "image/jpeg", signal);
     } else if (format === "png") {
-      const poster = pngPoster(b, inspectExif);
+      const poster = pngPoster(b, inspectExif, replacing);
       if (poster) blob = await raster(poster.blob, poster.rotation, "image/png", signal);
     } else if (format === "heic") {
       checkHeic(b);
@@ -175,6 +176,8 @@ export async function selectStill(file: File, signal: AbortSignal, location?: (p
       if (image?.frames) blob = await freeze(image, signal);
       else if (image?.blob) blob = await raster(image.blob, image.rotation, "image/png", signal);
     }
+    // Ordinary stills skip rasterization; valid container headers alone don't guarantee usable pixels.
+    if (replacing && blob === file) await decode(blob, signal, () => undefined);
     signal.throwIfAborted();
     if (point) location?.(point);
   } catch (error) {

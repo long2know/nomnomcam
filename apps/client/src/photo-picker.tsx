@@ -15,7 +15,8 @@ export type PhotoPickerProps = {
   purpose?: "meal" | "menu" | "recipe" | "barcode";
   children?: ReactNode;
   onClear: () => void;
-  onReplacing?: () => void;
+  // Optional cleanup runs when validation finishes or the picker aborts the read.
+  onReplacing?: () => void | (() => void);
   onChoose: (photo: PhotoAttachment | null, error?: string) => void;
 };
 

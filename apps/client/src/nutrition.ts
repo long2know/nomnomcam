@@ -1,4 +1,4 @@
-import type { DiaryItemV1, Nutrition } from "./generated/types.gen";
+import type { DiaryItemV1, DiaryMealV1, Nutrition } from "./generated/types.gen";
 
 export type DisplayNutrition = { readonly [Key in keyof Nutrition]: number | null };
 
@@ -51,4 +51,61 @@ export function formatNutrition(value: number | null, unit: "g" | "kcal") {
 
 export function formatNutritionAmount(value: number) {
   return number.format(value / 1000);
+}
+
+export function nutritionFacts(totals: DisplayNutrition, knownSubtotal?: DisplayNutrition) {
+  return nutrients.map(({ key, label, unit }) => {
+    const value = totals[key] ?? knownSubtotal?.[key] ?? null;
+    const partial = totals[key] === null && value !== null;
+    const suffix = partial ? `${unit} known` : unit;
+    return { key, label, value, suffix, amount: value === null ? "Unknown" : `${formatNutritionAmount(value)} ${suffix}` };
+  });
+}
+
+export function subtotalTitle(known: DisplayNutrition) {
+  return nutrients.some(({ key }) => known[key] !== null) ? "Known nutrition subtotal" : "Nutrition unknown";
+}
+
+export function nutritionSource(item: DiaryItemV1) {
+  if (hasAiNutrition(item)) {
+    const source = (item.nutritionEstimate?.source ?? item.estimateBasis?.source) === "chat_model"
+      ? "Chat estimate · not official nutrition" : "AI estimate";
+    return nutrients.some(({ key }) => item.origins[key].kind === "manual") ? `${source} + manual edits` : source;
+  }
+  if (item.food) return "Catalog nutrition";
+  return nutrients.some(({ key }) => item.nutrition[key] !== null) ? "Manual nutrition" : "Nutrition unknown";
+}
+
+export function mealEstimateNote(items: DiaryItemV1[]) {
+  const contributing = items.filter(item => item.included && nutrients.some(({ key }) => item.nutrition[key] !== null));
+  const nutrition = contributing.some(hasAiNutrition);
+  const portions = contributing.some(item => item.origins.portion.kind === "estimated");
+  return nutrition ? `Includes estimated nutrition${portions ? " and portions" : ""}.` : portions ? "Includes estimated portions." : undefined;
+}
+
+export function confirmedMealText({ document }: DiaryMealV1, kind: "foods" | "totals") {
+  const included = document.items.filter(item => item.included);
+  if (kind === "foods") {
+    return ["Foods & portions", ...included.map(item => {
+      const { quantity, unit } = item.portion;
+      const estimated = unit !== "unspecified" && item.origins.portion.kind === "estimated";
+      const missing = nutrients.filter(({ key }) => item.nutrition[key] === null);
+      return [
+        `${item.name}: ${formatPortion(quantity, unit)}${estimated ? " (estimated)" : ""}`,
+        nutritionSource(item),
+        missing.length && missing.length < nutrients.length && `Missing: ${missing.map(({ label }) => label).join(", ")}`,
+      ].filter(Boolean).join(" · ");
+    })].join("\n");
+  }
+  const { totals, knownSubtotal } = document;
+  const facts = nutritionFacts(totals, knownSubtotal);
+  return [
+    knownSubtotal ? `${subtotalTitle(knownSubtotal)} · Incomplete` : "Meal totals",
+    ...facts.map(({ key, label, amount }) => {
+      const estimated = included.some(item => item.nutrition[key] !== null &&
+        (item.origins[key].kind === "estimated" || item.origins.portion.kind === "estimated"));
+      return `${label}: ${amount}${estimated ? " (estimated)" : ""}`;
+    }),
+    mealEstimateNote(included),
+  ].filter(Boolean).join("\n");
 }

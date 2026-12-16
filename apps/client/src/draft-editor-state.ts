@@ -37,8 +37,10 @@ export function newDiaryItem(): ItemFields {
   };
 }
 
-export function blankDiaryDraft(timeZone: string): DraftFields {
-  return { title: "", eatenAt: diaryDateAndTime(new Date(), timeZone), occurrence: null, items: [newDiaryItem()] };
+export function blankDiaryDraft(timeZone: string, initialDate?: string): DraftFields {
+  const eatenAt = diaryDateAndTime(new Date(), timeZone);
+  if (initialDate) eatenAt.date = initialDate;
+  return { title: "", eatenAt, occurrence: null, items: [newDiaryItem()] };
 }
 
 export function hasOnlyBlankItems(fields: DraftFields) {

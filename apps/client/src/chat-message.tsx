@@ -8,45 +8,89 @@ import { DraftNutritionSummary, DraftRowNutrition, readoutText } from "./draft-n
 import type { ChatMessage, NutritionChoice, NutritionDetails } from "./draft-inference";
 import { decimalValue, Field } from "./fields";
 import type { DiaryItemV1, DraftNutritionCandidateV1 } from "./generated/types.gen";
-import { formatPortion } from "./nutrition";
+import { formatNutrition, formatPortion } from "./nutrition";
 import { radius, space } from "./tokens";
-import { Action, Body, Caption, Message } from "./ui";
+import { Action, ActionGroup, Body, Caption, Message } from "./ui";
 
 type Reference = NutritionDetails["resolutions"][number];
-type UseReference = (choice: NutritionChoice, text: string) => void;
+export type UseReference = (choice: NutritionChoice, text: string) => void;
 const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-const referenceText = ({ food, standardPortion: p, standardNutrition }: DraftNutritionCandidateV1) => {
+const servingSize = ({ food, standardPortion: p }: DraftNutritionCandidateV1) => {
   const serving = food.servings.find((s) => s.unit === p.unit);
   const grams = serving?.milligramsPerUnit && p.unit !== "g" ? ` (${formatPortion(serving.milligramsPerUnit * p.quantity / 1000, "g")})` : "";
+  return `${formatPortion(p.quantity, p.unit)}${grams}`;
+};
+const referenceText = (candidate: DraftNutritionCandidateV1) => {
+  const { food, standardNutrition } = candidate;
   return [
     food.name,
     `${food.source.publisher} · ${food.source.dataset} · ${food.foodId} v${food.version}`,
-    `Reference only: ${formatPortion(p.quantity, p.unit)}${grams}. Not an eaten amount.`,
+    `Reference only: ${servingSize(candidate)}. Not an eaten amount.`,
     nutrientLine(standardNutrition),
   ];
 };
 
-function ReferencePortion({ row, candidate, onUse, disabled }: {
-  row: DiaryItemV1; candidate: DraftNutritionCandidateV1; onUse: UseReference; disabled: boolean;
+export function ReplacementReference({ row, suggestion, onUse, disabled }: {
+  row: DiaryItemV1; suggestion: Reference; onUse: UseReference; disabled: boolean;
+}) {
+  const styles = useStyles();
+  const candidate = suggestion.candidates.find(c => c.food.foodId === suggestion.suggestedFoodId);
+  if (!row.included || row.id !== suggestion.itemId || !candidate || suggestion.status !== "needsPortion") return null;
+  const [name, source, serving, nutrition] = referenceText(candidate);
+  return <View style={styles.reference} role="group" accessibilityLabel={`Portion for ${row.name}`}>
+    <Body>{name}</Body>
+    <Caption>{source}</Caption>
+    <Caption>{suggestion.note}</Caption>
+    {!suggestion.canEstimatePortion && <Caption>{`${serving} ${nutrition}`}</Caption>}
+    <ReferencePortion row={row} candidate={candidate} reference={suggestion} onUse={onUse} disabled={disabled} />
+  </View>;
+}
+
+function ReferencePortion({ row, candidate, reference, onUse, disabled }: {
+  row: DiaryItemV1; candidate: DraftNutritionCandidateV1; reference: Reference; onUse: UseReference; disabled: boolean;
 }) {
   const styles = useStyles();
   const { food, standardPortion } = candidate;
-  const measured = food.servings.some((s) => s.unit === row.portion.unit);
-  const [quantity, setQuantity] = useState(measured ? String(row.portion.quantity) : "");
-  const [unit, setUnit] = useState(measured ? row.portion.unit : standardPortion.unit);
+  const compatible = food.servings.some((s) => s.unit === row.portion.unit);
+  const estimatedPortion = row.origins.portion.kind === "estimated";
+  const estimate = reference.canEstimatePortion && reference.suggestedFoodId === food.foodId && !compatible;
+  const [mode, setMode] = useState<"offer" | "change" | "unknown">("offer");
+  const [quantity, setQuantity] = useState(compatible && !estimatedPortion ? String(row.portion.quantity) : "");
+  const [unit, setUnit] = useState(compatible ? row.portion.unit : standardPortion.unit);
   const amount = decimalValue(quantity);
   const valid = amount !== undefined && amount >= 0.001 && amount <= 10_000 && Math.abs(1000 * amount - Math.round(1000 * amount)) < 0.000001;
+  const choice = { itemId: row.id, foodId: food.foodId, foodVersion: food.version };
+  if (estimate && mode === "unknown") return <View style={styles.section}>
+    <Message>Amount left unknown. No serving was added to this preview.</Message>
+    <Action variant="nav" disabled={disabled} onPress={() => setMode("offer")}>Review amount</Action>
+  </View>;
   return <View style={styles.section}>
-    <View style={styles.fields}>
-      <View style={styles.field}><Field label={`Amount eaten for ${row.name}`} value={quantity} onChangeText={setQuantity}
-        editable={!disabled} inputMode="decimal" placeholder="How much?"
-        error={quantity && !valid ? "Use 0.001 to 10,000, with up to three decimals." : undefined} /></View>
-      <View style={styles.field}><ChoiceField label={`Unit for ${row.name}`} options={food.servings.map((s) => ({ value: s.unit, label: s.label }))}
-        value={unit} disabled={disabled} onChange={(value) => value && setUnit(value)} /></View>
-    </View>
-    <Action variant="secondary" disabled={disabled || !valid || !food.servings.some((s) => s.unit === unit)}
-      onPress={() => valid && onUse({ itemId: row.id, foodId: food.foodId, foodVersion: food.version, portion: { quantity: amount, unit } },
-        `Use ${food.name} · ${formatPortion(amount, unit)} in the preview.`)}>Use reference in preview</Action>
+    {estimate && <>
+      <Action variant="secondary" disabled={disabled} onPress={() => onUse({ ...choice, useEstimatedPortion: true },
+        `Use an estimated ${servingSize(candidate)} of ${food.name} in the preview.`)}>
+        {`Use estimated ${servingSize(candidate)}, about ${formatNutrition(candidate.standardNutrition.kcalMilli, "kcal")}`}
+      </Action>
+      <ActionGroup>
+        <Action variant="nav" disabled={disabled} expanded={mode === "change"}
+          onPress={() => setMode(mode === "change" ? "offer" : "change")}>Change amount</Action>
+        <Action variant="nav" disabled={disabled} onPress={() => {
+          setQuantity(""); setUnit(standardPortion.unit); setMode("unknown");
+        }}>Leave unknown</Action>
+      </ActionGroup>
+    </>}
+    {(!estimate || mode === "change") && <>
+      <View style={styles.fields}>
+        <View style={styles.field}><Field label={`Amount eaten for ${row.name}`} value={quantity} onChangeText={setQuantity}
+          editable={!disabled} inputMode="decimal" placeholder="How much?"
+          hint={compatible && estimatedPortion ? `Current portion: ${formatPortion(row.portion.quantity, row.portion.unit)} (estimated).` : undefined}
+          error={quantity && !valid ? "Use 0.001 to 10,000, with up to three decimals." : undefined} /></View>
+        <View style={styles.field}><ChoiceField label={`Unit for ${row.name}`} options={food.servings.map((s) => ({ value: s.unit, label: s.label }))}
+          value={unit} disabled={disabled} onChange={(value) => value && setUnit(value)} /></View>
+      </View>
+      <Action variant="secondary" disabled={disabled || !valid || !food.servings.some((s) => s.unit === unit)}
+        onPress={() => valid && onUse({ ...choice, portion: { quantity: amount, unit } },
+          `Use ${food.name} · ${formatPortion(amount, unit)} in the preview.`)}>Use reference in preview</Action>
+    </>}
   </View>;
 }
 
@@ -124,7 +168,7 @@ export function MealChatMessage({ entry, canChoose, disabled, onUse, children }:
                 options={ref.candidates.map(({ food }) => ({ value: food.foodId, label: food.name }))}
                 onChange={(value) => { if (value) { setFeedback(""); setSelection((prior) => ({ ...prior, [row.id]: value })); } }} /> : <Body>{lines[0]}</Body>}
             {lines.slice(1).map((line, i) => <Text key={i} selectable style={styles.small}>{line}</Text>)}
-            {canChoose && <ReferencePortion key={candidate.food.foodId} row={row} candidate={candidate} disabled={disabled} onUse={onUse} />}
+            {canChoose && <ReferencePortion key={candidate.food.foodId} row={row} candidate={candidate} reference={ref} disabled={disabled} onUse={onUse} />}
           </>}
         </View>)}
         {facts.summary && snapshot.document ?

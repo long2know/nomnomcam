@@ -117,6 +117,65 @@ public sealed partial class InferenceApiTests
     }
 
     [Fact]
+    public async Task RowNutritionAndExplanationShowProjectedBoundsWithoutInventingRangesForManualOrCatalogFields()
+    {
+        using var site = new IdentityTestSite();
+        var fake = new FakeProvider
+        {
+            Photo = (_, _, _) => Task.FromResult(MixedPlate),
+            Meal = (_, turn, _) => Task.FromResult(Meaning("rowNutrition", Assert.Single(turn.Rows).Label)),
+            Interpret = (_, _) => Task.FromResult(Explanation(
+                string.Concat(Enumerable.Repeat("Chicken preparation can affect the energy estimate. ", 6)), "r1", "chicken", "rowNutrition"))
+        };
+        using var app = site.StartWith(Services(fake), Config);
+        using var browser = IdentityTestSite.Browser(app);
+        await SignInAsync(browser, site.Mail, Alice);
+        var draft = await CreateDraftAsync(browser, Lunch with { Items = [] });
+        var path = PathFor(draft);
+        var photo = await JsonAsync(Photo(browser, path, Encode(16, 16, SKEncodedImageFormat.Jpeg)));
+        const string question = "What are the macros for the chicken?";
+        var chicken = AssertAnswer(await JsonAsync(MealTurnRequest(browser, path, question, Source(photo))));
+        Assert.Equal(Text(Row(photo.GetProperty("preview"), 0), "id"), Text(chicken, "itemId"));
+        var text = Text(chicken, "message");
+        Assert.Contains("estimated 150 g", text);
+        Assert.Contains("photo model", text);
+        Assert.Contains("200 kcal (160–240 kcal)", text);
+        Assert.Contains("6 g carbohydrate (3–9 g carbohydrate)", text);
+        Assert.Contains("30 g protein (22–38 g protein)", text);
+        Assert.Contains("8 g fat (5–11 g fat)", text);
+        var potato = Text(AssertAnswer(await JsonAsync(MealTurnRequest(browser, path, "What about the potatoes?", Source(photo)))), "message");
+        Assert.Contains("127.2 kcal", potato);
+        Assert.Contains("Catalog reference: USDA", potato);
+        Assert.DoesNotContain("photo model", potato);
+        Assert.DoesNotContain("200–300", potato);
+
+        var saved = (await Apply(browser, path, photo)).GetProperty("document").Deserialize<DiaryDocument>(ProposalContracts.StrictJson)!;
+        var items = saved.Items.Select(ProposalPlanner.Editable).ToArray();
+        items[0] = items[0] with { Included = false, Portion = new(75, "g"), ManualPerUnit = new(0), EstimateBasis = null };
+        var corrected = await JsonAsync(browser.SendAsync(HttpMethod.Patch, path, new
+        {
+            expectedRevision = 2, document = ProposalPlanner.Document(saved, items)
+        }));
+        foreach (var reply in new[]
+        {
+            await JsonAsync(MealTurnRequest(browser, path, question, revision: 3)),
+            await JsonAsync(Chat(browser, path, new ChatInput(3, question)))
+        })
+        {
+            var mixed = Text(AssertAnswer(reply), "message");
+            Assert.True(mixed.Length <= 600);
+            Assert.Contains("0 kcal (manual)", mixed);
+            Assert.DoesNotContain("160–240", mixed);
+            Assert.DoesNotContain("80–120", mixed);
+            Assert.Contains("15 g protein (11–19 g protein)", mixed);
+            Assert.Contains("photo model", mixed);
+            Assert.Contains("excluded from meal totals", mixed);
+        }
+        Assert.Equal(corrected.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
+        await AssertNoMeal(browser);
+    }
+
+    [Fact]
     public async Task InitialPhotoComputesMixedPortionAndRepresentativePotatoesWithoutCountingAnUnknownSauce()
     {
         using var site = new IdentityTestSite();

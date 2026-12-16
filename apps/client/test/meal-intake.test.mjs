@@ -166,12 +166,13 @@ test("Add Meal recipe reads photo and pasted text and reviews half of one of fou
 });
 
 test("Add Meal restaurant uses published fractional serving nutrition and preserves notebook details", { timeout: 65_000 }, async (t) => {
-  const { page, main, button, field, row, watch, response, unchangedDiary } = await addMeal(t);
+  const app = await addMeal(t);
+  const { page, main, button, field, row, watch, response, unchangedDiary } = app;
   await button("Restaurant").press("Enter");
   const group = main.getByRole("group", { name: "Restaurant dish lookup" });
   const restaurantQuery = field("Restaurant or dish from restaurant", group);
   const lookup = button("Find restaurant nutrition", group);
-  await restaurantQuery.fill("Cheeseburger Protein Style from In-N-Out");
+  await restaurantQuery.fill("Cheeseburger Protein Style from In-N-Out in Kent, WA.");
   assert.deepEqual(watch(), [], "opening Restaurant and typing does not search");
   const found = response("/restaurants/lookup", "POST", 200);
   await lookup.press("Enter");
@@ -182,6 +183,7 @@ test("Add Meal restaurant uses published fractional serving nutrition and preser
   assert.equal(foods.length, 1);
   const [reference] = foods;
   assert.equal(reference.restaurant, "In-N-Out Burger");
+  await group.getByText("Published menu listing · In-N-Out Burger", { exact: true }).waitFor();
   assert.equal(reference.per100Grams, null);
   assert.equal(reference.servings.find(({ unit }) => unit === "listed_serving").milligramsPerUnit, null);
   await group.getByText("Nutrition for one listed serving · No documented weight", { exact: true }).waitFor();
@@ -189,7 +191,7 @@ test("Add Meal restaurant uses published fractional serving nutrition and preser
   assert.equal(await attribution.getAttribute("href"), reference.source.url);
   await button("Select Cheeseburger Protein Style", group).press("Enter");
   const selection = group.getByRole("group", { name: "Selected restaurant serving" });
-  const use = button("Use in draft", selection);
+  const use = button("Add as a new food", selection);
   assert.equal(await field("Listed servings eaten", selection).inputValue(), "");
   assert.equal(await use.isDisabled(), true);
   await field("Listed servings eaten", selection).fill("0.5");
@@ -206,6 +208,7 @@ test("Add Meal restaurant uses published fractional serving nutrition and preser
   assert.equal(await field("Quantity", row(1)).inputValue(), "0.5");
   assert.equal(await row(2).count(), 0);
   assert.equal(await field("Meal restaurant name").inputValue(), reference.restaurant);
+  assert.equal(await field("Meal locality").inputValue(), "Kent, WA");
   assert.equal(await field("Short meal description").inputValue(), description);
   const updatedDescription = `${description} No side.`;
   await field("Short meal description").fill(updatedDescription);
@@ -217,15 +220,31 @@ test("Add Meal restaurant uses published fractional serving nutrition and preser
   assert.equal(item.weightMg, null, "unweighted servings do not gain a gram conversion");
   assert.deepEqual(item.food, reference);
   assert.deepEqual(item.nutrition, { kcalMilli: 140_000, carbsMg: 5_500, proteinMg: 8_000, fatMg: 9_500 });
-  assert.deepEqual(saved.document.metadata, { dishName: title, restaurantName: reference.restaurant, description: updatedDescription });
+  assert.deepEqual(saved.document.metadata, { dishName: title, restaurantName: reference.restaurant, locality: "Kent, WA", description: updatedDescription });
   await unchangedDiary();
 
   await page.waitForURL((url) => url.searchParams.get("draft") === saved.draftId);
   await page.reload();
   await field("Short meal description").waitFor();
   assert.equal(await field("Short meal description").inputValue(), updatedDescription);
+  await button("Restaurant").click();
+  await field("Printed dish name and size", group).fill(reference.name);
+  await lookup.click();
+  await button(`Select ${reference.name}`, group).click();
+  await field("Listed servings eaten", selection).fill("0.5");
+  const destination = field("Add or replace", selection);
+  assert.equal(await destination.inputValue(), "", "a saved food is neither duplicated nor replaced by default");
+  assert.ok(await button("Choose Add or Replace", selection).isDisabled());
+  await destination.selectOption("add");
+  assert.ok(await use.isEnabled());
+  await destination.selectOption(item.id);
+  assert.equal(await use.count(), 0);
+  await button("Replace this food with listed serving", selection).click();
+  assert.equal(await row(2).count(), 0);
+  const resaving = response(`/drafts/${saved.draftId}`, "PATCH", 200);
   const confirming = response(`/drafts/${saved.draftId}/confirm`, "POST", 200);
   await button("Log meal").click();
+  assert.deepEqual((await (await resaving).json()).document, saved.document, "re-selecting the same serving keeps the ID and notebook details");
   const receipt = await (await confirming).json();
   await page.waitForURL(new RegExp(`/meal/${receipt.mealId}(?:\\?|$)`));
   await main.getByText(`Restaurant: ${reference.restaurant}`, { exact: true }).waitFor();
@@ -234,7 +253,144 @@ test("Add Meal restaurant uses published fractional serving nutrition and preser
   await main.getByRole("listitem").filter({ has: page.getByRole("link", { name: title, exact: true }) })
     .getByText(updatedDescription, { exact: true }).waitFor();
   assert.equal(watch().filter((entry) => entry.includes("/confirm")).length, 1);
+  await checkRestaurantHandoff(app, receipt.mealId);
+  await checkGenericRestaurantAdd(app);
 });
+
+async function checkGenericRestaurantAdd({ base, page, main, button, field, row, watch, response }) {
+  const group = main.getByRole("group", { name: "Restaurant dish lookup" });
+  const add = async (restaurant, dish) => {
+    const start = watch().length;
+    await button("Restaurant").click();
+    await field("Restaurant or dish from restaurant", group).fill(restaurant);
+    if (dish) await field("Printed dish name and size", group).fill(dish);
+    await button("Find restaurant nutrition", group).click();
+    await button("Search local references", group).click();
+    const select = button("Select Hamburger, NFS", group);
+    await select.waitFor();
+    assert.equal(await field("Reference amount eaten", group).count(), 0, "a broader alternative is never selected for you");
+    await select.click();
+    await field("Reference amount eaten", group).fill("100");
+    await button("Add as a new food", group).click();
+    await row(1).getByText(/Generic food reference .* not restaurant nutrition/).waitFor();
+    assert.deepEqual(watch().slice(start), ["POST /restaurants/lookup", "GET /foods/references?query=Royal+Burger&limit=30"]);
+  };
+  const details = async () => Promise.all(["Meal restaurant name", "Meal locality"].map(n => field(n).inputValue()));
+  await page.goto(`${base}/add-meal?diary=1`);
+  await add("Royal Burger from Red Robin in Kent WA");
+  assert.deepEqual(await details(), ["Red Robin", "Kent WA"]);
+  const saving = response("/drafts", "POST", 201);
+  await button("Save unlogged draft").click();
+  const saved = (await (await saving).json()).document;
+  assert.deepEqual(saved.metadata, { restaurantName: "Red Robin", locality: "Kent WA" });
+  assert.deepEqual(saved.items.map(i => [i.food.name, i.food.restaurant, i.portion]), [["Hamburger, NFS", undefined, { quantity: 100, unit: "g" }]]);
+
+  await page.goto(`${base}/add-meal?diary=1`);
+  await field("Meal name").fill("My own meal");
+  await button("Dish, restaurant and description").click();
+  await field("Meal locality").fill("Renton, WA");
+  await field("Short meal description").fill("My own note");
+  await add("Grill in the Park", "Royal Burger");
+  assert.deepEqual(await details(), ["Grill in the Park", "Renton, WA"]);
+  assert.equal(await field("Meal name").inputValue(), "My own meal");
+  assert.equal(await field("Short meal description").inputValue(), "My own note");
+
+  await page.goto(`${base}/add-meal?diary=1`);
+  await button("Dish, restaurant and description").click();
+  await field("Meal restaurant name").fill("A different restaurant");
+  await add("Royal Burger from Grill in the Park in Kent, WA");
+  assert.deepEqual(await details(), ["A different restaurant", ""], "do not attach a different restaurant’s area");
+  assert.equal(watch().filter(entry => entry.endsWith("/confirm")).length, 1);
+}
+
+async function checkRestaurantHandoff({ base, page, main, button, field, watch, response }, loggedId) {
+  await page.goto(`${base}/add-meal?diary=1`);
+  const group = main.getByRole("group", { name: "Restaurant dish lookup" });
+  const restaurantQuery = field("Restaurant or dish from restaurant", group);
+  const lookup = button("Find restaurant nutrition", group);
+  await button("Chat about this meal").click();
+  const message = field("Meal message");
+  await message.fill("Keep my question");
+  const start = watch().length;
+  const descriptionText = "I had the Royal Burger with steak fries and ranch dressing from Red Robin in Kent WA";
+  const missing = async () => {
+    await button("Restaurant").click();
+    await restaurantQuery.fill(descriptionText);
+    const result = response("/restaurants/lookup", "POST", 200);
+    await lookup.click();
+    assert.deepEqual(await (await result).json(), { match: "no_match", foods: [], hasMore: false });
+    assert.equal(await field("Local food name", group).inputValue(), "Royal Burger");
+    assert.equal(await field("Lookup method", group).count(), 0, "the alternative has no model or public search");
+  };
+  await missing();
+  await button("Continue in Chat").click();
+  assert.equal(await message.inputValue(), "Keep my question");
+  await message.fill("");
+  await button("Choose action or food").click();
+  await field("Action").selectOption("addItem");
+  await missing();
+  const alternatives = response("/foods/references?query=Royal+Burger&limit=30", "GET", 200);
+  await button("Search local references", group).click();
+  const [generic] = (await (await alternatives).json()).matches;
+  assert.deepEqual([generic.kind, generic.basis, generic.food.name], ["prepared", "broader", "Hamburger, NFS"]);
+  await button(`Select ${generic.food.name}`, group).click();
+  await group.getByText(/Generic food reference .* not restaurant nutrition/).waitFor();
+  assert.equal(await field("Reference amount eaten", group).inputValue(), "");
+  await button("Continue in Chat").click();
+  assert.equal(await message.inputValue(), descriptionText);
+  assert.ok(await message.evaluate(input => input === document.activeElement));
+  assert.deepEqual(watch().slice(start), ["POST /restaurants/lookup", "POST /restaurants/lookup",
+    "GET /foods/references?query=Royal+Burger&limit=30"], "handoff does not send, look up a branch, upload or create a draft");
+  await writeFile(join(process.env.W5_FIXTURE_CONTROL, "mode"), "restaurant-meal-chat");
+  const parent = response("/drafts", "POST", 201);
+  const replyTurn = page.waitForResponse(r => r.url().endsWith("/meal-chat"));
+  await button("Send").click();
+  const draft = await (await parent).json(), turn = await replyTurn;
+  assert.deepEqual(turn.request().postDataJSON(), { message: descriptionText, mode: "initial", baseRevision: 1 });
+  const preview = await turn.json(), path = `/drafts/${draft.draftId}`;
+  assert.deepEqual(preview.preview.metadata, { restaurantName: "Red Robin", locality: "Kent WA" });
+  assert.deepEqual(preview.preview.items.map(i => i.name), ["Royal Burger", "steak fries", "ranch dressing"]);
+  const beforeLocal = watch().length;
+  await button("Check a published menu").click();
+  await field("Meal food to match").selectOption(preview.preview.items[1].id);
+  assert.equal(await restaurantQuery.inputValue(), "Red Robin");
+  assert.equal(await field("Printed dish name and size", group).inputValue(), "steak fries");
+  await lookup.click();
+  assert.equal(await field("Local food name", group).inputValue(), "steak fries");
+  const fries = response("/foods/references?query=steak+fries&limit=30", "GET", 200);
+  await button("Search local references", group).click();
+  const potato = (await (await fries).json()).matches.find(hit => hit.food.foodId === "fdc-168445");
+  await button(`Select ${potato.food.name}`, group).click();
+  await field("Reference amount eaten", group).fill("75");
+  assert.equal(await button("Add as a new food", group).count(), 0, "a row-specific lookup cannot append");
+  const replace = button("Replace this food with reference", group);
+  assert.ok(await replace.isDisabled() && await button("Log meal").isDisabled());
+  await button("Continue in Chat", group).click();
+  assert.equal(await message.inputValue(), "I had steak fries from Red Robin in Kent WA");
+  await message.fill("");
+  assert.deepEqual(watch().slice(beforeLocal), ["POST /restaurants/lookup", "GET /foods/references?query=steak+fries&limit=30"]);
+  const applying = response(path, "PATCH", 200);
+  await button("Apply to draft").click();
+  const applied = await applying;
+  assert.equal(applied.request().postDataJSON().proposalToken, preview.proposalToken);
+  const tray = (await applied.json()).document;
+  assert.deepEqual(tray.items, preview.preview.items);
+  await main.getByText("Applied to the draft. Nothing has been logged.", { exact: true }).waitFor();
+  const sinceApply = watch().length;
+  assert.equal(await field("Reference amount eaten", group).inputValue(), "75");
+  await replace.click();
+  assert.deepEqual(watch().slice(sinceApply), [], "the now applicable selection edits only the local draft");
+  const saveTray = response(path, "PATCH", 200);
+  await button("Save unlogged draft").click();
+  const edited = (await (await saveTray).json()).document;
+  assert.deepEqual(edited.items.map(i => i.id), tray.items.map(i => i.id));
+  assert.deepEqual([edited.items[0], edited.items[2], edited.metadata], [tray.items[0], tray.items[2], tray.metadata]);
+  assert.deepEqual([edited.items[1].food, edited.items[1].portion], [potato.food, { quantity: 75, unit: "g" }]);
+  assert.equal(watch().slice(start).filter(entry => entry.endsWith("/meal-chat")).length, 1);
+  assert.equal(watch().filter(entry => entry.endsWith("/confirm")).length, 1);
+  const diary = await page.request.get(`${base}/api/v1/meals`);
+  assert.deepEqual((await diary.json()).meals.map(m => m.mealId), [loggedId]);
+}
 
 test("Add Meal name searches offer sourced alternatives and scale only explicitly selected label pieces", { timeout: 65_000 }, async (t) => {
   const { page, main, row, button, field, response, watch, unchangedDiary } = await addMeal(t);
@@ -347,7 +503,7 @@ test("Add Meal name searches offer sourced alternatives and scale only explicitl
   assert.equal(await field("Menu amount eaten", review).inputValue(), "");
   await field("Menu amount unit", review).selectOption("piece");
   await field("Menu amount eaten", review).fill("10");
-  await button("Use menu reference in draft", review).click();
+  await button("Add as a new food", review).click();
   assert.equal(await field("Quantity", item).inputValue(), "10");
   assert.deepEqual(watch().slice(before.length), ["GET /foods/references?query=steamed+pork+xiaolongbo&limit=30"]);
   await field("Meal name").fill("Synthetic ten-piece example");
@@ -413,6 +569,6 @@ async function addMeal(t) {
     assert.equal(requests.some((entry) => entry.includes("/confirm")), false);
     assert.deepEqual(external, [], "no external requests were made");
   };
-  return { page, main, button, field, row, watch: () => [...requests], unchangedDiary,
+  return { base, page, main, button, field, row, watch: () => [...requests], unchangedDiary,
     response: (path, method, status) => apiResponse(page, app, prefix, path, method, status) };
 }

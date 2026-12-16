@@ -23,6 +23,7 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
   const pasteHintId = useId();
   const active = useRef<AbortController | null>(null);
   const [reading, setReading] = useState(false);
+  const [replacementError, setReplacementError] = useState<string>();
   const [pasteNotice, setPasteNotice] = useState<string>();
   const [pasteFocused, setPasteFocused] = useState(false);
   const photo = purpose === "meal" ? "photo" : `${purpose} photo`;
@@ -48,6 +49,7 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
   const cancel = () => {
     active.current?.abort();
     setReading(false);
+    setReplacementError(undefined);
     setPasteNotice(undefined);
     setPasteFocused(false);
   };
@@ -59,7 +61,11 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
     active.current = controller;
     const paste = typeof read === "function";
     setReading(true);
+    setReplacementError(undefined);
     if (!paste) setPasteNotice(undefined);
+    // Revoke approvals before any asynchronous read, including clipboard access.
+    const finishReplacement = hasPhoto && stillCamera ? onReplacing?.() : undefined;
+    if (finishReplacement) signal.addEventListener("abort", finishReplacement, { once: true });
     try {
       const file = paste ? await read().catch(() => { throw new Error("Clipboard access isn’t available from this button."); }) : read;
       if (signal.aborted) return;
@@ -76,8 +82,7 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
           throw new Error("The clipboard didn’t contain a valid JPEG, PNG or WebP image.");
         source = file.slice(0, file.size, format === "jpg" ? "image/jpeg" : `image/${format}`);
       } else {
-        if (hasPhoto) (onReplacing ?? onClear)();
-        source = await selectStill(file, signal, purpose === "meal" ? (p) => { point = p; } : undefined);
+        source = await selectStill(file, signal, purpose === "meal" ? (p) => { point = p; } : undefined, hasPhoto);
       }
       if (signal.aborted) return;
       setPasteNotice(undefined);
@@ -85,9 +90,11 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
     } catch (error) {
       if (signal.aborted) return;
       const message = error instanceof Error ? error.message : invalidPhoto;
-      if (paste) setPasteNotice(message); else onChoose(null, message);
+      if (hasPhoto) setReplacementError(`${message} The previous photo is still selected.`);
+      else if (paste) setPasteNotice(message);
+      else onChoose(null, message);
     } finally {
-      if (!signal.aborted) { active.current = null; setReading(false); }
+      if (!signal.aborted) { active.current = null; setReading(false); finishReplacement?.(); }
     }
   };
   const choose = (event: ChangeEvent<HTMLInputElement>) => {
@@ -156,8 +163,9 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
           onPress={() => { cancel(); onClear(); }}>{purpose === "menu" ? "Clear menu photo" : "Clear photo"}</Action>}
         {stillCamera && children}
       </ActionGroup>
-      {stillCamera && !hasPhoto && <Caption>JPEG, PNG, WebP, GIF or supported HEIC/HEIF · 10 MiB, 24 MP. Supported Motion Photos and animations open as one still. For Live Photos choose the still, not the MOV.</Caption>}
+      {stillCamera && !hasPhoto && <PhotoTips photo={photo} />}
       {reading && <Message>Preparing the photo on this device…</Message>}
+      {hasPhoto && replacementError && <Message error>{replacementError}</Message>}
       {pasteNotice && (
         <>
           <Message>{pasteNotice}</Message>
@@ -174,6 +182,17 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
       )}
     </>
   );
+}
+
+function PhotoTips({ photo }: { photo: string }) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <Action variant="nav" expanded={open} onPress={() => setOpen(!open)}>Photo formats · 10 MiB, 24 MP</Action>
+    {open && <>
+      <Caption>JPEG, PNG, WebP, GIF or supported HEIC/HEIF. Supported Motion Photos and animations open as one still. For Live Photos choose the still, not the MOV.</Caption>
+      <Caption>{`Take ${photo} opens a picker if capture isn’t available. Paste with Ctrl+V or Command+V outside a text field.`}</Caption>
+    </>}
+  </>;
 }
 
 function barcodeFormat(file: File): Format | undefined {

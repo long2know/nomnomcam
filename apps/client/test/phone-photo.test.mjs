@@ -4,7 +4,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { connectToLocalServices } from "./e2e-helpers.mjs";
-import { motionPhoto, phoneFile } from "./phone-fixtures.mjs";
+import { holdPhotoDecode, motionPhoto, phoneFile } from "./phone-fixtures.mjs";
 import { gpsJpeg, gpsStill } from "./location-fixtures.mjs";
 
 let syntheticPhotoSession;
@@ -97,10 +97,12 @@ test("phone containers preview one local still and send only that still for matc
   t.diagnostic(`Native HEIC still decoder: ${nativeHeic ? "available and checked" : "unavailable; key-photo export guidance checked"}`);
 
   const invalid = async (file, message) => {
+    const previous = await preview.getAttribute("src");
     await upload(file);
     await page.getByText("Preparing the photo on this device…", { exact: true }).waitFor({ state: "hidden" });
     await page.getByRole("alert").getByText(message).waitFor();
-    assert.equal(await preview.count(), 0);
+    assert.equal(await preview.getAttribute("src"), previous, "rejecting a replacement preserves the valid still");
+    assert.deepEqual(await page.evaluate(() => [...window.phoneUrls]), [previous], "invalid bytes own no URL");
   };
   const oversized = Buffer.from(apng.buffer); oversized.writeUInt32BE(6001, 16); oversized.writeUInt32BE(4000, 20);
   await invalid({ ...apng, buffer: oversized }, /24 megapixels/);
@@ -125,24 +127,28 @@ test("phone containers preview one local still and send only that still for matc
   await pick(() => upload(legacy), [32, 48], key);
   await keep.check();
 
-  // Hold a real decoder's completion (not its pixels), then clear/reselect/unmount.
-  await page.evaluate(() => {
-    const decode = HTMLImageElement.prototype.decode;
-    HTMLImageElement.prototype.decode = async function () {
-      await decode.call(this);
-      if (window.phoneHold) {
-        window.phoneHold = false;
-        await new Promise((resolve) => { window.resumePhone = resolve; });
-      }
-    };
-  });
+  // A press begun on one image must not analyze its successor on release.
+  await button("Analyze photo").hover();
+  await page.mouse.down();
+  await pick(() => upload(plain), [32, 48], key);
+  await page.mouse.up();
+  assert.ok(await picker.isEnabled(), "a release on a different photo cannot start an inference request");
+  for (const action of ["cancel", "switch"]) {
+    const previous = await preview.getAttribute("src");
+    const release = await holdPhotoDecode(page, () => upload(photo));
+    if (action === "cancel") await picker.dispatchEvent("cancel");
+    else { await button("Manual entry").click(); await button("Meal photo").click(); }
+    await release();
+    await page.waitForFunction(() => window.phoneUrls.size === 1);
+    assert.equal(await preview.getAttribute("src"), previous);
+    assert.ok(await button("Analyze photo").isEnabled());
+    assert.ok(await button("Analysis workflow").isEnabled());
+  }
   for (const action of ["clear", "replace", "close"]) {
-    await page.evaluate(() => { window.resumePhone = null; window.phoneHold = true; });
-    await upload(photo);
-    await page.waitForFunction(() => !!window.resumePhone);
+    const release = await holdPhotoDecode(page, () => upload(photo));
     if (action === "replace") await pick(() => upload(plain), [32, 48], key);
     else await button(action === "clear" ? "Clear photo" : "Close photo").click();
-    await page.evaluate(() => window.resumePhone());
+    await release();
     await page.waitForFunction((n) => window.phoneUrls.size === n, action === "replace" ? 1 : 0);
     if (action === "close") await button("Meal photo").click();
     if (action !== "replace") assert.equal(await preview.count(), 0, "a late completion must not reattach the photo");
@@ -163,7 +169,17 @@ test("phone containers preview one local still and send only that still for matc
   assert.equal(reply.decision, "proposal");
   assert.ok(reply.proposalToken && reply.document.items.length);
   assert.deepEqual(await meals(), []);
-  await button("Apply to draft").click();
+  const apply = button("Apply to draft");
+  await apply.waitFor();
+  const release = await holdPhotoDecode(page, () => upload(plain));
+  assert.ok(await apply.isDisabled());
+  assert.ok(await button("Compare with another model").isDisabled());
+  // The editor dialog disables the picker, aborting the read even before decode returns.
+  await button("Discard draft").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  assert.ok(await apply.isEnabled(), "the original signed review is usable again after cancellation");
+  await release();
+  await apply.click();
   await keep.check();
   assert.deepEqual(await meals(), [], "Apply and choosing to keep do not log or persist the photo");
   const [confirmed] = await Promise.all([result("/confirm"), button("Log meal").click()]);
@@ -347,6 +363,27 @@ test("Only an explicit photo venue search uses embedded coordinates and a chosen
   const draft = await created.json(), photo = await analyzed.json(), path = `/drafts/${draft.draftId}`;
   assert.ok(photo.proposalToken && photo.preview.items.length);
   const read = async () => (await page.request.get(`${api}${path}`)).json();
+  const beforeLookups = traffic.length;
+  await button("Restaurant").click();
+  await field("Restaurant or dish from restaurant").fill("Cheeseburger Protein Style from In-N-Out");
+  await button("Find restaurant nutrition").click();
+  await button("Select Cheeseburger Protein Style").click();
+  await field("Listed servings eaten").fill("1");
+  await page.getByText(/choose Apply or Dismiss before adding or replacing/).waitFor();
+  assert.ok(await button("Add as a new food").isDisabled());
+  await button("Menu photo or text").click();
+  await field("Menu dish name").fill("Pad Thai with chicken");
+  await button("Search menu names").click();
+  await button("Select Pad Thai with chicken").click();
+  await field("Menu amount eaten").fill("140");
+  await page.getByText(/choose Apply or Dismiss before adding or replacing/).waitFor();
+  assert.ok(await button("Add as a new food").isDisabled() && await button("Log meal").isDisabled());
+  await button("Meal photo").click();
+  await button("Apply to draft").waitFor();
+  assert.deepEqual(traffic.slice(beforeLookups).map(r => r.url()), [
+    `${api}/restaurants/lookup`, `${api}/foods/references?query=Pad+Thai+with+chicken&limit=30`,
+  ], "browsing never invokes another model, changes the working preview or writes the meal");
+  assert.deepEqual(await read(), draft);
   await button("Check a published menu").click();
   await field("Meal food to match").selectOption(photo.preview.items[0].id);
   await field("Restaurant or dish from restaurant").fill("Old menu search");
@@ -478,6 +515,7 @@ test("Only an explicit photo venue search uses embedded coordinates and a chosen
   const [missing] = await Promise.all([post("/restaurants/lookup"), button("Find restaurant nutrition").click()]);
   assert.equal((await missing.json()).match, "no_match");
   await page.getByText(/No published match in this snapshot/).waitFor();
+  assert.equal(await field("Local food name").inputValue(), "Royal Burger");
   await restaurant.fill("In-N-Out"); await dish.fill("Cheeseburger Protein Style");
   const [published] = await Promise.all([post("/restaurants/lookup"), button("Find restaurant nutrition").click()]);
   const [food] = (await published.json()).foods;
@@ -493,6 +531,9 @@ test("Only an explicit photo venue search uses embedded coordinates and a chosen
   assert.deepEqual(document.items.map(i => i.id), photo.preview.items.map(i => i.id));
   const changed = document.items.find(i => i.id === original.id);
   assert.deepEqual([changed.food.foodId, changed.portion], [food.foodId, { quantity: 0.5, unit: "listed_serving" }]);
+  assert.deepEqual([changed.groupId, changed.groupRole, changed.included], [original.groupId, original.groupRole, original.included]);
+  assert.deepEqual(document.items.filter(i => i.id !== original.id), photo.preview.items.filter(i => i.id !== original.id));
+  assert.equal(traffic.filter(r => r.url().endsWith("/confirm")).length, 1);
   assert.equal(receipt.status(), 200);
   const logged = await receipt.json();
   const kept = await page.request.get(`${api}/meals/${logged.mealId}/photo`);

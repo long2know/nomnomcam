@@ -13,8 +13,9 @@ import { VenueAttribution, VenuePins } from "./venue-display";
 
 type PickedBranch = Pick<VenueHitV1, "venue" | "publicAddress"> & { signed: boolean };
 
-export function VenueChooser({ document, metadata: meta, revision, reviewing, requestedVenueId, nearbyPoint, disabled, canPreview, canReplace, onChoose, onPreview, onReplace }: {
-  document?: DiaryDocumentV1; metadata?: MealMetadataV1 | null; nearbyPoint?: () => VenuePointV1 | undefined; disabled: boolean; canPreview: boolean; canReplace: boolean;
+export function VenueChooser({ document, metadata: meta, revision, reviewing, requestedVenueId, nearbyPoint, disabled, canPreview, hasMessage, onDescribe, onChoose, onPreview, onReplace }: {
+  document?: DiaryDocumentV1; metadata?: MealMetadataV1 | null; nearbyPoint?: () => VenuePointV1 | undefined; disabled: boolean; canPreview: boolean;
+  hasMessage: boolean; onDescribe: (description: string) => void;
   revision?: number; reviewing: boolean; requestedVenueId?: string; onChoose: (venue: PublicVenueRefV1) => void;
   onPreview: (placeId: string | null) => void; onReplace: (id: string, item: ItemFields) => boolean;
 }) {
@@ -134,9 +135,9 @@ export function VenueChooser({ document, metadata: meta, revision, reviewing, re
       <Caption>Choose the existing food to replace and enter the listed servings you actually ate. Similar names are not an exact match.</Caption>
       <ChoiceField label="Meal food to match" value={rowId} placeholder="Choose an existing food" disabled={disabled}
         options={document.items.map(i => ({ value: i.id, label: `${i.name} · ${formatPortion(i.portion.quantity, i.portion.unit)}` }))} onChange={setRowId} />
-      {row && <RestaurantIntake key={row.id} disabled={disabled} restaurantName={meta?.restaurantName || selected?.label || ""}
-        matching={{ branch: chosen?.venue, dish: row.name, canUse: canReplace }}
-        onUse={([item]) => onReplace(row.id, item)} />}
+      {row && <RestaurantIntake key={`${row.id}-${row.name}`} disabled={disabled} restaurantName={meta?.restaurantName || selected?.label || ""}
+        locality={meta?.locality || selected?.locality} branch={chosen?.venue} hasMessage={hasMessage} onDescribe={onDescribe}
+        destination={{ row, reviewing, dirty: !canPreview, onReplace }} />}
     </>}
   </View>;
 }

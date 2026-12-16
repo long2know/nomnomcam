@@ -13,6 +13,41 @@ public sealed class FoodReferenceTests(ITestOutputHelper output)
 {
     private const string Mila = "label-mila-classic-pork-xlb";
 
+    [Fact]
+    public void SteakFriesFindPotatoSidesAndKeepRetailLabelsSeparateFromFriedSteak()
+    {
+        var sides = FoodReferenceSearch.Search("steak fries", 30);
+        Assert.Contains(sides.Take(6), hit => hit.Kind == "ingredient" && hit.Food.FoodId == "fdc-168445");
+        Assert.Contains(sides, hit => hit.Food.Name.Contains("steak cut fries", StringComparison.OrdinalIgnoreCase));
+        Assert.DoesNotContain(sides, hit => hit.Food.Name.Contains("fried steak", StringComparison.OrdinalIgnoreCase));
+        var label = Assert.Single(sides.Take(6), hit => hit.Brand == "RED ROBIN");
+        Assert.Equal(("packaged", "similar", "fdc-2447283"), (label.Kind, label.Match, label.Food.FoodId));
+        Assert.Null(label.Food.Restaurant);
+        Assert.Equal(84000, Assert.Single(label.Food.Servings, serving => serving.Unit == "label_serving").MilligramsPerUnit);
+        Assert.Equal(label.Food.FoodId, FoodReferenceSearch.Search("Red Robin steak fries", 1).Single().Food.FoodId);
+        Assert.DoesNotContain(FoodReferenceSearch.Search("steak-cut fries", 30),
+            hit => hit.Food.Name.Contains("fried steak", StringComparison.OrdinalIgnoreCase));
+
+        var steaks = FoodReferenceSearch.Search("country-fried steak", 30);
+        Assert.Contains(steaks, hit => hit.Brand == "TYSON" && hit.Food.Name.StartsWith("COUNTRY FRIED STEAK", StringComparison.Ordinal));
+        Assert.DoesNotContain(steaks, hit => hit.Food.Name.Contains("steak fries", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void UnlistedBurgerOffersGenericComparisonsRatherThanAnotherChain()
+    {
+        var alternatives = FoodReferenceSearch.Search("Royal Burger", 6);
+        Assert.Equal("Hamburger, NFS", alternatives[0].Food.Name);
+        Assert.All(alternatives, hit =>
+        {
+            Assert.Equal(("prepared", "similar", "broader"), (hit.Kind, hit.Match, hit.Basis));
+            Assert.StartsWith("Hamburger,", hit.Food.Name);
+            Assert.Null(hit.Food.Restaurant);
+        });
+        var specific = FoodReferenceSearch.Search("Hamburger (McDonalds)", 1).Single();
+        Assert.Equal(("Hamburger (McDonalds)", "exactName"), (specific.Food.Name, specific.Match));
+    }
+
     [Theory]
     [InlineData("steamed pork xiao long bao")]
     [InlineData("pork xiaolongbao")]

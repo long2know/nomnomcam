@@ -103,13 +103,21 @@ another entrée, guess an amount or save the change.
    subtotal. Compare the suggested
    sources and documented servings, enter the amount actually eaten, and
    choose **Use reference in preview**. A standard tablespoon shown for
-   comparison is not an assumption about what you ate.
+   comparison is not an assumption about what you ate. Ask about a single
+   food to see its source and any available estimate ranges too.
+   If you identify an unmeasured sauce (“That sauce is ranch”), the replacement
+   can offer a serving right away. For example, regular USDA ranch is about
+   **64.5 kcal for 1 tbsp (15 g)**, not verified restaurant nutrition.
+   Choose **Use estimated** to preview that assumption, **Change amount** to
+   enter your own (2 tbsp gives 129 kcal), or **Leave unknown**. A compatible
+   amount stays in place. These choices don’t call a model or log the meal.
    **Review original photo** returns to the original estimates.
 4. Describe one correction at a time in your own words, for example: “It was
    two serving spoons of rice, not a cup.” When Chat asks for a measurement
-   for a named row, you can reply “half a cup” or use the quantity and unit
-   controls. The prefilled amount comes from the current preview or saved
-   draft, not a conversion.
+   for a named row, check **Adjusting** next to the message field. You can
+   reply “half a cup”, “Actually, half a cup” or “It was half a cup”, or use
+   the quantity and unit controls. The prefilled amount comes from the current
+   preview or saved draft, not a conversion.
    If a note is ambiguous, **Choose action or food** lets you identify the row
    and change explicitly. Corrections can build on a pending photo review or
    the latest working Chat preview without saving intermediate steps. When
@@ -208,11 +216,36 @@ or transcript. An old original photo remains a read-only reference, not an
 editable source. Reference selection and conversation do not save or log.
 
 The working photo, original review, and recent chat messages live only in the
-open editor tab. Clearing, closing, or replacing the photo removes its reference
-and review. Leaving the editor, reloading the browser tab, discarding or
+open editor tab. Clearing, closing, or successfully replacing the photo removes
+its reference and review. A canceled or unreadable replacement leaves the
+previous photo and review available. Choosing a replacement cancels pending
+send approvals and turns off **Keep photo** even if the file fails validation.
+Leaving the editor, reloading the browser tab, discarding or
 logging the draft, or signing out clears the whole workspace. If the draft
 changed elsewhere, **Reload saved draft** updates it without removing the
 conversation or the read-only photo review.
+
+### Resume a saved draft
+
+**Save unlogged draft** and **Apply to draft** put the saved draft’s ID in
+the editor link without closing your work. Refreshing that link restores the
+last saved foods, portions, exclusions and meal time, not the photo, chat,
+unsaved edits or approvals. Signed-in **Today** lists drafts with food rows.
+**Resume unlogged meal** shows the meal name and saved portions first, with
+estimates and exclusions marked. Choose **Edit** beside a food to change its
+amount or exclude it. **Meal photo** and **Chat** remain optional. **Resume
+correction** opens the correction editor, not a new meal.
+
+The list refreshes with Today when you return to the tab, without reloading
+an active editor. Drafts expire seven days after the last save. Resuming a
+draft neither calls a model nor logs a meal.
+
+An unapplied review lasts up to **15 minutes**. Apply or dismiss it before
+editing the meal name, date or time. If it expires, the warning by **Log meal**
+or **Save correction** explains what stayed in the saved version. **Restore
+wording** puts the correction back in Chat *without sending it*. Check the
+wording and request a fresh review, or choose **Keep saved version**. Neither
+choice logs anything or reuses a proposal or approval.
 
 **Check local model** tells you
 whether Ollama is ready, not enabled in Compose, or unavailable. The notebook

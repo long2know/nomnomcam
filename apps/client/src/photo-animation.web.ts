@@ -22,7 +22,7 @@ function crc(b: Bytes, start: number, end: number) {
 
 // The PNG specification always provides a complete, static default image in IDAT,
 // even when that poster isn't one of the animation frames. No fdAT pixels belong to it.
-export function pngPoster(b: Bytes, inspectExif?: (exif: Bytes) => boolean) {
+export function pngPoster(b: Bytes, inspectExif?: (exif: Bytes) => boolean, replacing = false) {
   check(tag(b, 0, 8) === "\x89PNG\r\n\x1a\n" && tag(b, 12) === "IHDR" && u32(b, 8) === 13);
   const w = u32(b, 16), h = u32(b, 20);
   dimensions(w, h);
@@ -65,13 +65,15 @@ export function pngPoster(b: Bytes, inspectExif?: (exif: Bytes) => boolean) {
         parts.push(b.subarray(p, end));
       if (type === "IEND") {
         check(!n && idat && end === b.length && controls === frames && (!frames || frameData));
-        if (!frames) return strip ? { blob: new Blob(parts, { type: "image/png" }), rotation } : undefined;
-        // A tolerant image decoder must not silently repair a corrupt poster or animation chunk.
-        for (let q = 8; q < end;) {
-          const next = q + 12 + u32(b, q);
-          check(crc(b, q + 4, next - 4) === u32(b, next - 4));
-          q = next;
+        // A tolerant decoder can report success for corrupt pixels. Check before replacing a working image.
+        if (frames || replacing) {
+          for (let q = 8; q < end;) {
+            const next = q + 12 + u32(b, q);
+            check(crc(b, q + 4, next - 4) === u32(b, next - 4));
+            q = next;
+          }
         }
+        if (!frames && !strip) return;
         return { blob: new Blob(parts, { type: "image/png" }), rotation };
       }
     }

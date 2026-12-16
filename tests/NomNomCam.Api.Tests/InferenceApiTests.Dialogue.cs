@@ -61,6 +61,7 @@ public sealed partial class InferenceApiTests
         var sauceId = Text(Row(photoBasis, photoBasis.GetProperty("items").GetArrayLength() - 1), "id");
         var correction = await Send(Assertion, photo);
         AssertRanch(correction, photoBasis);
+        Assert.False(correction.TryGetProperty("portionSuggestion", out _)); // Excluded.
         AssertRanch(await Send(Paraphrase, photo), photoBasis);
         var info = await Send("Why are the ranch macros unknown?", correction);
         var answer = AssertAnswer(info);

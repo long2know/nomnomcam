@@ -151,8 +151,11 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   assert.equal(await field("Meal name").inputValue(), "");
   assert.equal(pickerOpened, 0, "entering capture never opens the file or camera chooser");
   page.off("filechooser", countPicker);
-  assert.deepEqual(watch.slice(beforeShortcuts).filter(({ path }) => /\/(?:drafts|inference)(?:\/|$)/.test(path)), [],
-    "opening either editor does not start a draft or probe the model");
+  const shortcutTraffic = watch.slice(beforeShortcuts);
+  const dailyReads = ["diary", "drafts", "meals"].map(resource => `${prefix}/api/v1/${resource}`);
+  assert.ok(shortcutTraffic.some(({ path }) => path === `${prefix}/api/v1/drafts`));
+  assert.ok(shortcutTraffic.every(({ method, path }) => method === "GET" && dailyReads.includes(path)),
+    "Today reads only the day, saved draft summaries and recent meals. Neither shortcut opens a draft or probes the model.");
   assert.equal(await cameraInput.getAttribute("capture"), "environment");
   assert.equal(await uploadInput.getAttribute("capture"), null);
   assert.match(await uploadInput.getAttribute("accept"), /image\/jpeg.*image\/png.*image\/webp/);
@@ -439,6 +442,8 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await assistant.last().getByText("Assistant", { exact: true }).waitFor();
   await assistant.getByText(/Serving spoons, scoops, and ladles vary/).waitFor();
   await main.getByText(`Portion question for ${photoDraft.document.items[0].name}`, { exact: false }).waitFor();
+  const adjusting = main.getByTestId("meal-chat-composer").getByText(`Adjusting ${photoDraft.document.items[0].name}`, { exact: true });
+  await adjusting.waitFor();
   assert.equal(await field("Measured quantity").inputValue(), "1", "current quantity is offered, not a spoon conversion");
   assert.equal(await field("Measured unit").inputValue(), "cup_cooked");
   assert.ok(await button("Review this amount").isEnabled(), "the measured fallback is still available");
@@ -446,12 +451,24 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await dayUnchanged();
   await noOverflow(main);
   await visual(main.getByTestId("draft-tools"), "05-chat-question-phone");
-  const shortReply = await requestEdit("half a cup", true);
+  for (const text of ["half a cup", "Actually, make it half a cup", "It was half a cup"]) {
+    await composer.fill(text);
+    await adjusting.waitFor();
+  }
+  for (const text of ["half a cup of vegetable curry", "half a cup or a whole cup"]) {
+    await composer.fill(text);
+    await adjusting.waitFor({ state: "hidden" });
+  }
+  const replyText = "Actually, half a cup";
+  const shortReply = await requestEdit(replyText, true);
   await assertSameOrigin(shortReply, origin);
   assert.deepEqual(shortReply.request().postDataJSON(), {
-    baseRevision: photoDraft.revision, message: "half a cup", context: { selectedItemId: photoDraft.document.items[0].id },
-  }, "a bare portion addresses only the live question, with no rewritten note, earlier messages, or photo");
+    baseRevision: photoDraft.revision, message: replyText, context: { selectedItemId: photoDraft.document.items[0].id },
+  }, "a prefixed portion addresses only the live question, with no rewritten note, earlier messages, or photo");
   const ownerProposal = await shortReply.json();
+  assert.deepEqual(ownerProposal.preview.items[0].portion, { quantity: 0.5, unit: "cup_cooked" });
+  assert.equal(ownerProposal.preview.items[0].weightMg, 79000);
+  assert.equal(ownerProposal.preview.items[0].nutrition.kcalMilli, 102700);
   assert.deepEqual(ownerProposal.preview.items.slice(1), photoDraft.document.items.slice(1), "only rice changes");
   await showChangeDetails(review);
   await review.getByTestId("proposal-before").getByText("1 cup cooked · Included").waitFor();
@@ -470,7 +487,8 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   assert.deepEqual(correctedPhotoDraft.document.items.slice(1), photoDraft.document.items.slice(1));
   assert.ok(await composer.evaluate((element) => document.activeElement === element), "chat Apply puts focus back in the composer");
   await you.getByText(ownerNote, { exact: true }).waitFor();
-  await you.getByText("half a cup", { exact: true }).waitFor();
+  await you.getByText(replyText, { exact: true }).waitFor();
+  assert.equal(await adjusting.count(), 0, "an applied revision no longer inherits the question");
   await assistant.getByText(/Serving spoons, scoops, and ladles vary/).waitFor();
   await assistant.getByText(/updated the portion for .* in the preview/).waitFor();
   assert.equal(await field("Measured quantity").count(), 0, "older questions remain visible but not actionable");
@@ -516,6 +534,7 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   const ambiguous = await ambiguousReply.json();
   assert.equal(ambiguous.question.code, "choose_item");
   await main.getByTestId("inference-question").getByText(ambiguous.question.message, { exact: true }).waitFor();
+  assert.equal(await main.getByTestId("meal-chat-composer").getByText(/^Adjusting /).count(), 0);
   await selectRice();
   assert.equal(await target.inputValue(), saved.document.items[0].id);
   const explicitResponse = await requestEdit("Set rice to half a cup", true);
@@ -677,11 +696,117 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   assert.ok(await photoReleased(page, selectedUrl), "confirming the meal releases the original photo URL");
   assert.equal(await review.count() + await preview.count() + await conversation.count(), 0);
 
+  const createFromMeal = async (kind) => {
+    const result = await context.request.post(`${apiBase}/meals/${mealId}/${kind}-draft`, {
+      headers: { Origin: origin, "X-CSRF-Token": csrfToken }, data: { expectedVersion: 1 },
+    });
+    assert.equal(result.status(), 201);
+    return result.json();
+  };
+  // Keep Today open in another tab. A smaller real API page makes the discarded correction a continuation row.
+  const otherToday = await context.newPage();
+  otherToday.setDefaultTimeout(7_000);
+  const otherRequests = [];
+  const held = Promise.withResolvers(), release = Promise.withResolvers(), delivered = Promise.withResolvers();
+  t.after(release.resolve);
+  let holdContinuation = false;
+  otherToday.on("request", request => { if (request.url().startsWith(`${apiBase}/`)) otherRequests.push(request); });
+  await otherToday.route(`${apiBase}/drafts?*`, async route => {
+    const url = new URL(route.request().url());
+    url.searchParams.set("limit", "1");
+    const response = await route.fetch({ url: url.href });
+    if (!holdContinuation || !url.searchParams.has("cursor")) return route.fulfill({ response });
+    held.resolve();
+    await release.promise;
+    try { await route.fulfill({ response }); } finally { delivered.resolve(); }
+  });
+  const wakeToday = async () => {
+    await otherToday.bringToFront();
+    await otherToday.evaluate(() => {
+      window.dispatchEvent(new Event("focus"));
+      document.dispatchEvent(new Event("resume"));
+    });
+  };
+  const listReads = () => otherRequests.filter(request => new URL(request.url()).pathname === `${prefix}/api/v1/drafts`);
+  const otherDrafts = otherToday.getByRole("group", { name: "Saved drafts" });
+  const initialList = otherToday.waitForResponse(r => new URL(r.url()).pathname === `${prefix}/api/v1/drafts`);
+  await otherToday.goto(`${base}/?diary=1`);
+  assert.deepEqual((await (await initialList).json()).drafts, []);
+  await otherToday.getByTestId("confirmed-totals").waitFor();
+  assert.equal(listReads().length, 1, "the first day response does not fetch drafts again");
+  const correction = await createFromMeal("edit"), repeat = await createFromMeal("repeat");
+  await wakeToday();
+  await otherDrafts.getByRole("button", { name: "Resume saved drafts (1+)" }).click();
+  assert.equal(listReads().length, 2, "a burst of wake events coalesces into one draft-list refresh");
+  const moreDrafts = otherDrafts.getByRole("button", { name: "More drafts" });
+  await otherToday.route(`${apiBase}/drafts?*cursor=*`, route => route.abort("internetdisconnected"), { times: 1 });
+  await moreDrafts.click();
+  await otherDrafts.getByRole("button", { name: "Retry more drafts" }).click();
+  const otherCorrection = otherDrafts.getByRole("link", { name: "Resume correction: Lunch tray by hand" });
+  const otherRepeat = otherDrafts.getByRole("link", { name: "Resume unlogged meal: Lunch tray by hand" });
+  await otherCorrection.waitFor();
+  await otherRepeat.focus();
+  await wakeToday();
+  await moreDrafts.waitFor();
+  assert.ok(await otherRepeat.evaluate(link => document.activeElement === link), "refresh keeps a surviving link focused");
+  holdContinuation = true;
+  await moreDrafts.click();
+  await held.promise;
+  await page.bringToFront();
+  await todayLink.click();
+  const resume = button("Resume saved drafts (2)");
+  const drafts = main.getByRole("group", { name: "Saved drafts" });
+  await resume.waitFor();
+  await button("Yesterday").click();
+  await heading("Yesterday").waitFor();
+  assert.equal(await drafts.count(), 0, "a pinned diary day does not offer drafts from a different day");
+  await button("Today").click();
+  await resume.waitFor();
+  assert.equal(await resume.getAttribute("aria-expanded"), "false");
+  await resume.press("Enter");
+  const correctionLink = drafts.getByRole("link", { name: "Resume correction: Lunch tray by hand" });
+  const newLink = drafts.getByRole("link", { name: "Resume unlogged meal: Lunch tray by hand" });
+  for (const [link, id] of [[correctionLink, correction.draftId], [newLink, repeat.draftId]]) {
+    const href = new URL(await link.getAttribute("href"), origin);
+    assert.equal(href.pathname, `${prefix}/add-meal`);
+    assert.deepEqual(Object.fromEntries(href.searchParams), { diary: "1", draft: id });
+  }
+  await noOverflow(main);
+  const savedLink = new URL(await correctionLink.getAttribute("href"), origin).href;
+  await correctionLink.click();
+  await heading("Edit meal").waitFor();
+  await button("Discard draft").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Discard draft" }).click();
+  await heading("Lunch tray by hand").waitFor();
+  await page.goto(savedLink);
+  await main.getByText(/This entry is unavailable.*removed or expired/).waitFor();
+  assert.equal(await field("Meal name").count(), 0, "a discarded link does not silently start a new draft");
+  await main.getByRole("link", { name: "Back to Today" }).click();
+  await newLink.waitFor();
+  assert.equal(await correctionLink.count(), 0);
+  assert.deepEqual(await read(diary), finalDay, "resuming or discarding a correction never changes confirmed intake");
+  await wakeToday();
+  await otherDrafts.getByRole("button", { name: /Hide saved drafts/ }).waitFor({ state: "detached" });
+  release.resolve();
+  await delivered.promise;
+  await otherToday.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await otherCorrection.waitFor({ state: "detached" });
+  await otherRepeat.waitFor();
+  assert.equal(await otherDrafts.getByRole("button", { name: "More drafts" }).count(), 0, "the old cursor is gone too");
+  assert.ok(otherRequests.every(request => request.method() === "GET"), "waking Today never saves or logs anything");
+  await otherToday.close();
+
   // Use a fresh account so error recovery doesn't hit the edit flow's per-minute quota.
   await nav.getByRole("link", { name: "Account" }).click();
   await button("Sign out").click();
   await heading("Sign in with email").waitFor();
+  await page.goBack();
+  await main.getByText("Sign in to open your private diary.", { exact: true }).waitFor();
+  assert.equal(await drafts.count(), 0, "Back after sign-out cannot restore private draft links");
+  await nav.getByRole("link", { name: "Account" }).click();
+  await heading("Sign in with email").waitFor();
   await context.clearCookies();
+  await page.clock.install();
   await page.reload();
   await heading("Sign in with email").waitFor();
   await signIn();
@@ -717,33 +842,66 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await button("Check local model again").click();
   assert.equal((await (await readyAgain).json()).analyzePhoto.code, "ready");
   const fakePng = { name: "mislabeled.png", mimeType: "image/png", buffer: Buffer.from("not actually a supported image") };
+  const previous = await preview.getAttribute("src");
+  const keep = field("Keep photo with logged meal");
+  await keep.check();
   await chooseUpload(fakePng);
   await main.getByRole("alert").getByText(/isn’t an intact supported photo/).waitFor();
-  assert.equal(await preview.count(), 0, "mismatched bytes never become an uploadable attachment");
-  assert.equal(await button("Analyze photo").count(), 0);
+  assert.equal(await preview.getAttribute("src"), previous, "bad bytes do not replace the last working photo");
+  assert.ok(!await keep.isChecked(), "a replacement attempt revokes old retention consent");
+  assert.ok(await button("Analyze photo").isEnabled());
   assert.equal(await field("Food name").inputValue(), "Manual apples");
   assert.deepEqual(await read(`/drafts/${manualDraft.draftId}`), manualDraft);
   assert.equal(confirms().length, 1);
   assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
 
+  await keep.check();
   await chooseUpload(tray);
+  await page.waitForFunction(url => document.querySelector('img[alt="Selected meal photo"]')?.src !== url, previous);
+  assert.ok(await photoReleased(page, previous));
+  assert.ok(!await keep.isChecked(), "a validated replacement cannot inherit old retention consent");
   const stalePhotoUrl = await preview.getAttribute("src");
   const pendingPhoto = response(`/drafts/${manualDraft.draftId}/analyze`, "POST", 200);
   await button("Analyze photo").click();
   assert.equal((await (await pendingPhoto).json()).decision, "proposal");
   await review.getByRole("button", { name: "Apply to draft" }).waitFor();
   const beforePhotoInvalidation = writes().length;
+  const activeReview = await review.innerText();
+  await chooseUpload([]);
+  await uploadInput.dispatchEvent("cancel");
+  assert.equal(await preview.getAttribute("src"), stalePhotoUrl);
+  assert.equal(await review.innerText(), activeReview);
+  const broken = { ...tray, buffer: Buffer.from(tray.buffer) };
+  broken.buffer[broken.buffer.indexOf("IDAT") + 4] = 0; // Intact PNG container, unreadable image data.
+  await chooseUpload(broken);
+  await main.getByRole("alert").getByText(/previous photo is still selected/).waitFor();
+  assert.equal(await preview.getAttribute("src"), stalePhotoUrl);
+  assert.equal(await review.innerText(), activeReview, "a corrupt replacement preserves the signed review");
+  assert.ok(await button("Apply to draft").isEnabled());
+  assert.ok(!await photoReleased(page, stalePhotoUrl));
   await chatToggle.click();
   await chatTotals.getByRole("heading", { name: "Estimated subtotal · 1 of 4 foods" }).waitFor();
+  await main.getByText(/Apply or dismiss the photo review before changing the meal name/).waitFor();
+  for (const label of ["Meal name", "Eaten date", "Eaten time"]) assert.ok(!await field(label).isEditable());
+  await button("Return to photo review").click();
+  assert.equal(await review.innerText(), activeReview);
+  const oldApply = await button("Apply to draft").elementHandle();
+  await page.clock.fastForward(15 * 60_000 + 1);
+  await main.getByRole("alert").getByText(/Photo review expired.*saved draft hasn’t changed/).waitFor();
+  assert.ok(await button("Log meal").isDisabled());
+  await oldApply.evaluate(element => element.click());
+  await button("Keep saved version").click();
+  await chatToggle.click();
   await field("Meal name").fill("Unapplied manual edit");
   await main.getByText("Save your manual edits to an unlogged draft before asking for a correction.").waitFor();
-  assert.ok(await button("Log meal").isEnabled(), "the invalidated hidden review no longer blocks logging");
+  assert.ok(await button("Log meal").isEnabled(), "only an explicit choice releases the expired review guard");
   await originalPhoto.click();
   await review.getByText("Photo review · Out of date · Read-only", { exact: true }).waitFor();
   await review.getByRole("heading", { name: "Vegetable curry", exact: true }).waitFor();
   assert.equal(await review.getByRole("button", { name: "Apply to draft" }).count(), 0);
   assert.equal(await preview.getAttribute("src"), stalePhotoUrl);
-  assert.equal(writes().length, beforePhotoInvalidation, "invalidating an unapplied photo review neither saves nor reapplies it");
+  assert.equal(writes().length, beforePhotoInvalidation, "bad replacements and expiry neither save nor replay a photo review");
+  assert.deepEqual(await read(`/drafts/${manualDraft.draftId}`), manualDraft);
 
   const continuePhoto = main.getByRole("link", { name: "Continue to meal photos" });
   await page.goto(`${base}/account?next=%2Fsample`);
@@ -841,6 +999,8 @@ test("meal chat answers from and revises an unapplied photo without writing", { 
   assert.equal(firstPhoto.preview.items[0].name, riceName);
   assert.equal(firstPhoto.preview.items[0].portion.quantity, 160);
   assert.deepEqual((await read(path)).document.items, []);
+  assert.equal(new URL(page.url()).searchParams.has("draft"), false, "analysis alone does not publish an empty parent");
+  assert.deepEqual((await read("/drafts")).drafts, []);
   await review.getByRole("heading", { name: "Rice plate" }).waitFor();
   const firstTotals = review.getByTestId("projected-totals");
   await firstTotals.getByRole("heading", { name: "Projected draft total" }).waitFor();
@@ -977,6 +1137,11 @@ test("meal chat answers from and revises an unapplied photo without writing", { 
   });
   assert.deepEqual((await saved.json()).document, last.preview);
   await totals.getByRole("heading", { name: "Current saved draft totals" }).waitFor();
+  await page.waitForURL(url => url.searchParams.get("draft") === empty.draftId);
+  assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { diary: "1", draft: empty.draftId });
+  assert.equal(await main.getByRole("img", { name: "Selected meal photo" }).getAttribute("src"), photoUrl,
+    "publishing the resume link must not remount the working editor");
+  const savedTime = await field("Eaten time").inputValue();
   assert.deepEqual(draftWrites().map(({ method }) => method), ["POST", "PATCH"], "Apply saves but does not confirm");
   assert.equal((await read(`/diary?date=${empty.document.diaryDate}`)).mealCount, 0);
 
@@ -986,10 +1151,48 @@ test("meal chat answers from and revises an unapplied photo without writing", { 
   await chatToggle.click();
   assert.equal(await original.count(), 0);
   assert.equal(await replies.getByText("Original photo review totals").count(), 0);
-  await page.goto(`${base}/add-meal?diary=1&draft=${empty.draftId}`);
+  await button("Meal photo").click();
+  await field("Meal photo file").setInputFiles({ name: "new.png", mimeType: "image/png", buffer: await syntheticTray(page) });
+  await field("Keep photo with logged meal").check();
+  await chatToggle.click();
+  await composer.fill("An unsent correction");
+  await field("Meal name").fill("Unsaved title");
+  await field("Eaten time").fill(savedTime === "14:23" ? "12:34" : "14:23");
+  const beforeReload = requests.length;
+  const reloaded = response(path, "GET", 200);
+  await page.reload();
+  assert.deepEqual((await (await reloaded).json()).document, last.preview);
+  const checkSavedFoods = async () => {
+    await main.getByTestId("draft-item-1").getByText(/100 g · Included/).waitFor();
+    const lastRow = main.getByTestId("draft-item-2");
+    await lastRow.getByText(/1 piece · Excluded/).waitFor();
+    const row = await lastRow.boundingBox();
+    assert.ok(row.y >= 0 && row.y + row.height <= page.viewportSize().height, "the saved portions are visible without scrolling");
+  };
+  await checkSavedFoods();
+  assert.equal(await field("Meal name").inputValue(), last.preview.title);
+  assert.equal(await field("Eaten date").inputValue(), last.preview.diaryDate);
+  assert.equal(await field("Eaten time").inputValue(), savedTime);
+  assert.equal(await main.getByRole("img", { name: "Selected meal photo" }).count(), 0);
+  assert.equal(await field("Keep photo with logged meal").count(), 0);
   await chatToggle.click();
   await totals.getByRole("heading", { name: "Current saved draft totals" }).waitFor();
+  assert.equal(await composer.inputValue(), "");
   assert.equal(await replies.count() + await original.count(), 0, "leaving the editor keeps only the saved draft");
+  assert.deepEqual(requests.slice(beforeReload), [
+    { method: "GET", url: `${apiBase}/auth/session` }, { method: "GET", url: `${apiBase}${path}` },
+  ], "a real reload restores only the saved draft, without another model check, analysis or write");
+  assert.equal((await read(`/diary?date=${empty.document.diaryDate}`)).mealCount, 0);
+  await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Today" }).click();
+  const resume = main.getByRole("link", { name: `Resume unlogged meal: ${last.preview.title}` });
+  await resume.waitFor();
+  await page.goBack();
+  await main.getByTestId("draft-item-1").getByText(/100 g · Included/).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("draft"), empty.draftId);
+  await page.goForward();
+  await resume.click();
+  await checkSavedFoods();
+  assert.deepEqual(draftWrites().map(({ method }) => method), ["POST", "PATCH"]);
   assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
   await assert.rejects(access(join(control, "rejected-request")), { code: "ENOENT" });
   workspaceFixtureCookies = await context.cookies(`${apiBase}/auth/session`);
@@ -1073,6 +1276,25 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   const ranch = edit.preview.items.find((i) => /ranch/i.test(i.name));
   assert.ok(ranch && ranch.nutrition.kcalMilli === null, "identifying the dressing does not invent its serving");
   await answers.last().getByText(`I’ve changed the food to ${ranch.name} in the preview.`, { exact: true }).waitFor();
+  const offer = main.getByRole("group", { name: `Portion for ${ranch.name}`, exact: true });
+  const estimate = button("Use estimated 1 tbsp (15 g), about 64.5 kcal", offer);
+  await estimate.waitFor();
+  await offer.getByText(/USDA.*fdc-173592/).waitFor();
+  await offer.getByText(/Generic regular ranch.*not verified restaurant nutrition/).waitFor();
+  assert.equal(edit.portionSuggestion.itemId, ranch.id);
+  assert.equal(edit.portionSuggestion.canEstimatePortion, true);
+  await button("Change amount", offer).click();
+  const adjusted = offer.getByLabel(`Amount eaten for ${ranch.name}`, { exact: true });
+  assert.equal(await adjusted.inputValue(), "");
+  await adjusted.fill("2");
+  assert.ok(await button("Use reference in preview", offer).isEnabled());
+  await button("Leave unknown", offer).click();
+  await offer.getByText(/Amount left unknown/).waitFor();
+  assert.equal(await adjusted.count(), 0);
+  assert.equal(received.filter(r => r.url().endsWith("/nutrition-review")).length, 0,
+    "the replacement offers its own serving; declining or editing locally needs no lookup");
+  assert.equal(mutations().length, 0);
+  await button("Review amount", offer).click();
   const userTurn = users.first(), firstAssistant = answers.first();
   await assertReadable(userTurn.getByText(correction, { exact: true }), "dark");
   for (const turn of [userTurn, firstAssistant]) {
@@ -1127,6 +1349,8 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   assert.equal(info.decision, "answer", "a hypothetical reaches semantic interpretation without excluding rice");
   assert.equal(info.proposalToken, null);
   await answers.last().getByText(info.answer.message, { exact: true }).waitFor();
+  assert.equal(await main.getByTestId("meal-chat-composer").getByText(/^Adjusting /).count(), 0,
+    "a question about rice does not leave the previous ranch edit as an implicit amount target");
   assert.ok(await copyUser.evaluate((e) => e === document.activeElement), "async responses do not steal focus");
   assert.ok(await log.evaluate((e) => e.scrollHeight > e.clientHeight && e.scrollTop < 10), "reading older turns is not interrupted");
   const comparison = "Why might ranch add more calories than soy sauce to this rice?";
@@ -1164,6 +1388,35 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   await button("My Copilot", settings).click();
   await field("Chat GitHub model").selectOption("fixture-text");
   await settings.getByRole("button", { name: /^Chat model/ }).click();
+  const beforeEstimate = received.length;
+  const [assumedReply] = await Promise.all([result("/nutrition-review"), estimate.click()]);
+  const assumed = await assumedReply.json();
+  assert.deepEqual(assumedReply.request().postDataJSON(), { baseRevision: draft.revision, sourceProposal: source(edit),
+    choices: [{ itemId: ranch.id, foodId: "fdc-173592", foodVersion: 1, useEstimatedPortion: true }] });
+  assert.equal(Object.keys(assumedReply.request().headers()).some(key => key.startsWith("x-nomnomcam-")), false);
+  assert.ok(assumed.proposalToken && assumed.proposalToken !== edit.proposalToken);
+  const assumedRanch = assumed.preview.items.find(row => row.id === ranch.id);
+  assert.deepEqual(assumedRanch.portion, { quantity: 1, unit: "tbsp" });
+  assert.deepEqual(assumedRanch.origins.portion, { kind: "estimated", pinned: false });
+  assert.equal(assumedRanch.weightMg, 15000);
+  assert.equal(assumedRanch.nutrition.kcalMilli, 64500);
+  assert.equal(assumed.preview.totals.kcalMilli, 298500);
+  assert.deepEqual(assumed.preview.items.filter(row => row.id !== ranch.id), edit.preview.items.filter(row => row.id !== ranch.id));
+  await answers.last().getByText(/ranch.*1 tbsp estimated/).waitFor();
+  await button("Adjust reference or amount", answers.last()).click();
+  const actualAmount = answers.last().getByLabel(`Amount eaten for ${assumedRanch.name}`, { exact: true });
+  assert.equal(await actualAmount.inputValue(), "", "an estimated portion is not a reported amount");
+  await answers.last().getByText("Current portion: 1 tbsp (estimated).", { exact: true }).waitFor();
+  assert.equal(await answers.last().getByLabel(`Unit for ${assumedRanch.name}`, { exact: true }).inputValue(), "tbsp");
+  const useActual = button("Use reference in preview", answers.last());
+  assert.ok(await useActual.isDisabled());
+  await actualAmount.fill("2");
+  assert.ok(await useActual.isEnabled());
+  await button("Dismiss", main.getByTestId("proposal-review")).click();
+  await estimate.waitFor();
+  assert.equal(received.length, beforeEstimate + 1, "an estimated serving uses one private review; returning to unknown sends nothing");
+  assert.equal(mutations().length, 0);
+  assert.deepEqual(await read(path), draft);
   const lookupStart = received.length, phrase = "calculate the nutrition and calories";
   await composer.fill(phrase);
   const [looked] = await Promise.all([result("/nutrition-review"), composer.press("Enter")]);
@@ -1194,6 +1447,7 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   let copied = await writes.evaluate((s) => s.texts.at(-1));
   assert.ok(copied.includes(regular.food.source.dataset) && copied.includes("64.5 kcal") && copied.includes("Known subtotal from 1 food"));
   assert.ok(!copied.includes(edit.proposalToken) && !copied.includes(draft.draftId));
+  await button("Change amount", ask).click();
   const amount = ask.getByLabel(`Amount eaten for ${ranch.name}`, { exact: true });
   assert.equal(await amount.inputValue(), "", "a spoon reference is not assumed to be the portion eaten");
   await amount.fill("2");
@@ -1204,9 +1458,13 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
     choices: [{ itemId: ranch.id, foodId: regular.food.foodId, foodVersion: regular.food.version, portion: { quantity: 2, unit: regular.standardPortion.unit } }] });
   const serving = final.preview.items.find((i) => i.id === ranch.id);
   assert.equal(serving.nutrition.kcalMilli, 129000);
+  assert.deepEqual(serving.origins.portion, { kind: "manual", pinned: true });
   assert.equal(serving.food.foodId, regular.food.foodId);
   assert.equal(final.unresolvedCount, 0);
   assert.deepEqual(final.preview.totals, { kcalMilli: 363000, carbsMg: 52530, proteinMg: 5238, fatMg: 13854 });
+  await button("Adjust reference or amount", answers.last()).click();
+  assert.equal(await answers.last().getByLabel(`Amount eaten for ${serving.name}`, { exact: true }).inputValue(), "2",
+    "a compatible reported portion remains editable");
   assert.deepEqual(received.slice(lookupStart).map((r) => [r.method(), new URL(r.url()).pathname.split("/").at(-1),
     Object.keys(r.headers()).some((h) => h.startsWith("x-nomnomcam-"))]), [["POST", "nutrition-review", false], ["POST", "nutrition-review", false]]);
   const instant = received.length;
@@ -1297,6 +1555,7 @@ test("initial photo macros distinguish estimated and catalog nutrition from an u
   });
   const context = await browser.newContext({ viewport: { width: 320, height: 760 }, colorScheme: "dark", locale: "en-US", timezoneId: "UTC" });
   const page = await context.newPage();
+  await page.clock.install();
   page.setDefaultTimeout(9_000);
   const base = `${app.origin}${prefix}`, apiBase = `${base}/api/v1`;
   const main = page.getByRole("main");
@@ -1473,10 +1732,57 @@ test("initial photo macros distinguish estimated and catalog nutrition from an u
   await partial(summary);
   assert.equal(await button("Apply to draft").count(), 0);
   await button("Back to chat").click();
-  await field("Meal message").fill("Exclude the sauce");
+  const wording = "Exclude the sauce";
+  // Exercise both omitted and explicitly excluded rows without spending more fixture generations.
+  // The restored message below requests the only real, redeemable proof.
+  for (const omitted of [true, false]) {
+    const removeSauce = items => omitted ? items.slice(0, 2) : items.map((row, i) => i === 2 ? { ...row, included: false } : row);
+    await page.route(`${apiBase}${path}/meal-chat`, route => route.fulfill({ json: {
+      schemaVersion: "edit-proposal.v1", decision: "proposal", baseRevision: renamed.revision,
+      proposal: { operations: [{ kind: omitted ? "removeItem" : "exclude", itemId: sauce.id }] },
+      document: { ...proposal.document, title: renamed.document.title, items: removeSauce(proposal.document.items) },
+      preview: { ...renamed.document, items: removeSauce(renamed.document.items), totals: renamed.document.knownSubtotal,
+        knownSubtotal: undefined, nutritionCoverage: undefined },
+      proposalToken: "browser-expiry-only",
+    } }), { times: 1 });
+    await field("Meal message").fill(wording);
+    await button("Send").click();
+    const apply = await button("Apply to draft").elementHandle();
+    assert.ok(await button("Log meal").isDisabled());
+    for (const label of ["Meal name", "Eaten date", "Eaten time"]) assert.ok(!await field(label).isEditable());
+    const beforeExpiry = requests.length;
+    if (omitted) {
+      await page.clock.setSystemTime(await page.evaluate(() => Date.now() + 15 * 60_000 + 1));
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    } else {
+      await field("Meal message").fill("A newer unsent message");
+      await page.clock.fastForward(15 * 60_000 + 1);
+    }
+    await main.getByRole("alert").getByText(/Correction expired\. Sauce is still included\./).waitFor();
+    assert.ok(await button("Log meal").isDisabled(), "an expired exclusion must not unlock the original meal");
+    assert.equal(await button("Apply to draft").count(), 0);
+    await apply.evaluate(element => element.click());
+    if (omitted) {
+      await button("Keep saved version").click();
+      assert.ok(await button("Log meal").isEnabled());
+    } else {
+      assert.ok(await button("Restore wording").isDisabled());
+      assert.equal(await field("Meal message").inputValue(), "A newer unsent message");
+      await field("Meal message").fill("");
+      await button("Restore wording").click();
+      await main.getByText(/Wording restored, not sent/).waitFor();
+      assert.equal(await field("Meal message").inputValue(), wording);
+      assert.ok(await button("Log meal").isDisabled(), "unsent wording is not an accepted correction");
+    }
+    assert.equal(requests.length, beforeExpiry, "expiry and resolution cannot submit, Apply or replay a proof");
+    assert.deepEqual(await read(path), renamed);
+    assert.equal((await read(diary)).mealCount, 0);
+  }
   const edited = response(`${path}/meal-chat`, "POST", 200);
   await button("Send").click();
-  const correction = await (await edited).json();
+  const fresh = await edited;
+  assert.deepEqual(fresh.request().postDataJSON(), { baseRevision: renamed.revision, mode: "conversation", message: wording });
+  const correction = await fresh.json();
   assert.equal(correction.decision, "proposal");
   const revised = reply.getByTestId("reply-nutrition-summary");
   await revised.getByRole("heading", { name: "Proposed total", exact: true }).waitFor();
@@ -1566,6 +1872,7 @@ test("initial photo macros distinguish estimated and catalog nutrition from an u
   assert.deepEqual(requests.slice(beforeLegacy), [], "the pre-analysis saved subtotal needs no inference or writes");
   await button("Close chat").click();
   const unmeasured = main.getByTestId("draft-item-2");
+  await button("Edit item: Unidentified side").click();
   await unmeasured.getByRole("button", { name: "Amount not measured" }).click();
   await unmeasured.getByText(/Amount unknown\. You can log it this way/).waitFor();
   const manualLog = response(`/drafts/${draftId}/confirm`, "POST", 200);

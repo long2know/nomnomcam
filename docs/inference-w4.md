@@ -204,7 +204,11 @@ to that food in the question (“2 tbsp of ranch”). If the amount isn't suppor
 it explicitly compares one documented reference serving (or 100 g). That serving is not
 assumed eaten, official restaurant data, or added to the draft or its totals.
 An ambiguous match still needs review. Partial entered values are not filled
-with a generic estimate.
+with a generic estimate. For a recorded food, both a direct `rowNutrition`
+answer and a fact appended to an explanation use the current portion’s
+projected values and available low–high bounds. The answer distinguishes
+photo or Chat estimates, manual overrides and catalog references, notes an
+estimated portion separately, and identifies excluded foods.
 
 On explicit photo analysis, placement and appearance can support a **tentative**
 identity for a distinct food: for example, a smooth spread on a burger might
@@ -259,7 +263,11 @@ pinned manual nutrition in the manual editor.
 `It was two serving spoons of rice, not a cup.` asks `need_portion` for the
 rice row. The trailing contrast does not supply a unit. Show `itemId`, the
 editable `suggestedPortion` (the row's current portion, not a conversion),
-and the supported `units`, or keep editing manually. For `setPortion` or
+and the supported `units`, or keep editing manually. While the row is current,
+the composer shows **Adjusting** and its name. A complete amount reply like
+`Actually, half a cup` or `It was half a cup` carries that row's `selectedItemId`
+and the original wording. A named food, alternatives, ambiguous clarification
+or a new revision do not inherit the old target. For `setPortion` or
 `addItem`, submit a quantity and supported unit in text or send the exact user
 choice in `context.portion`. For example, after the user chooses 0.5 cups
 cooked for the rice:
@@ -376,9 +384,21 @@ contains the source, version, per-100 g values and documented serving weights in
 `standardPortion` and `standardNutrition` illustrate one serving (or 100 g), **not** the amount eaten.
 For example, ranch proposes generic regular dressing, with fat-free and reduced-fat alternatives.
 Regular ranch is 430 kcal, 5.9 g carbohydrate, 1.32 g protein and 44.5 g fat per 100 g.
-Its listed tablespoon weighs 15 g: **2 tbsp = 129 kcal**, 1.77 g carbohydrate, 0.396 g protein
-and 13.35 g fat. An unidentified white sauce is not automatically ranch, and one unmeasured
-“portion” is not a tablespoon. Ask for the actual listed servings or measured grams.
+Its listed tablespoon weighs 15 g and supplies 64.5 kcal: **2 tbsp = 129 kcal**,
+1.77 g carbohydrate, 0.396 g protein and 13.35 g fat. An unidentified white sauce is not
+automatically ranch, and one unmeasured “portion” is not a tablespoon.
+
+A `replaceFood` preview with a strong match but no compatible amount can include
+`portionSuggestion`, the same row resolution returned by nutrition review. The
+replacement itself leaves the amount alone. When `canEstimatePortion` is true,
+the user may choose the preferred reference's documented serving by sending
+`{itemId, foodId, foodVersion, useEstimatedPortion: true}` **instead of** a
+measured `portion`, with the current signed source. The server checks the
+match and eligibility again and derives the serving from the catalog. The
+new signed preview marks the portion estimated, not pinned; nutrient values
+come from the reference. An arbitrary 100 g comparison, a compatible portion,
+a pinned field, an excluded row or an uncertain identity cannot authorize
+this choice. Declining it keeps the previous preview without a request.
 
 With no `choices`, a strong reference with a compatible amount can be proposed for each included
 unknown. To refine a review, send only the desired rows as

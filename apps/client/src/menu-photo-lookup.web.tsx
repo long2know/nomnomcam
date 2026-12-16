@@ -41,11 +41,11 @@ export function MenuPhotoLookup({ disabled, selected, onSelect, onUseName }: Men
   }, []);
   useEffect(() => release, [release]);
 
-  const reset = (next: PhotoAttachment | null, message?: string, replacing = false) => {
+  const reset = (next: PhotoAttachment | null, message?: string) => {
     release();
     attachment.current = next;
     setPhoto(next);
-    if (next || replacing) models.clearConsent(); else models.reset();
+    if (next) models.clearConsent(); else models.reset();
     setResult(undefined);
     setError(message);
     setReading(false);
@@ -82,7 +82,7 @@ export function MenuPhotoLookup({ disabled, selected, onSelect, onUseName }: Men
         {" "}The app doesn’t save the photo or extracted text. Clear or close this lookup to remove the preview and results.
       </Caption>
       <PhotoPicker purpose="menu" hasPhoto={!!photo} disabled={disabled || reading}
-        onClear={() => reset(null)} onReplacing={() => reset(null, undefined, true)}
+        onClear={() => reset(null)} onReplacing={() => models.clearConsent()}
         onChoose={(next, message) => message ? setError(message) : reset(next)} />
       <ModelSettings control={control} disabled={disabled || reading} />
       {photo && (
