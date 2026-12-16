@@ -3,6 +3,26 @@ import { readFile } from "node:fs/promises";
 export async function phoneFile(name, mimeType) {
   return { name, mimeType, buffer: await readFile(new URL(`./fixtures/phone/${name}`, import.meta.url)) };
 }
+
+// Hold one real decoder's completion, not its pixels or subsequent selections.
+export async function holdPhotoDecode(page, select) {
+  const gate = await page.evaluateHandle(() => {
+    const decode = HTMLImageElement.prototype.decode, gate = {};
+    HTMLImageElement.prototype.decode = async function () {
+      HTMLImageElement.prototype.decode = decode;
+      await decode.call(this);
+      await new Promise(resolve => { gate.release = resolve; });
+    };
+    return gate;
+  });
+  await select();
+  await page.waitForFunction(gate => !!gate.release, gate);
+  return async () => {
+    await gate.evaluate(gate => gate.release());
+    await gate.dispose();
+  };
+}
+
 export async function motionPhoto({ legacy = false, gain = false, tail, padding = 0, records = Buffer.alloc(0) } = {}) {
   const { buffer: cover } = await phoneFile("cover.jpg", "image/jpeg");
   const clip = tail ?? (await phoneFile("green.mp4", "video/mp4")).buffer;

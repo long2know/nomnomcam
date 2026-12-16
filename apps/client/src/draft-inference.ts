@@ -46,6 +46,7 @@ export type PhotoAnswer = DraftAnswer<AnalyzeDiaryDraftPhotoResponse> & PhotoMod
 type ChatBasis = ChatAnswer | PhotoAnswer;
 type ExpiredReview = { draftId: string; revision: number; message: string; wording?: string };
 type ComparisonSlot = "second" | "reviewer";
+type PhotoSelection = { photo: PhotoAttachment; replacing?: boolean };
 type PhotoReviews = {
   candidates: PhotoAnswer[]; selected: number; attempts: Partial<Record<ComparisonSlot, ComparisonAttempt>>;
   applied?: PhotoModelBasis & { draftId: string };
@@ -150,11 +151,14 @@ export function useDraftInference(currentDraft: DiaryDraftV1 | undefined) {
   const planScope = useRef(new AbortController());
   const chain = useRef<{ scope: AbortSignal; step: AnalysisSlot; grants: Grants } | null>(null);
   const [chainStatus, setChainStatus] = useState("");
-  const attachment = useRef<PhotoAttachment | null>(null);
+  const [picked, setPicked] = useState<PhotoSelection | null>(null);
+  const attachment = useRef(picked);
+  const photo = picked?.replacing ? null : picked?.photo ?? null;
+  // A queued action belongs to the selection that rendered it, never its successor.
+  const selectedPhoto = () => attachment.current === picked ? photo : null;
   const messageId = useRef(0);
   const [working, setWorking] = useState<RequestKind | null>(null);
   const [availability, setAvailability] = useState<GetInferenceAvailabilityResponse>();
-  const [photo, setPhoto] = useState<PhotoAttachment | null>(null);
   const [reviews, setReviews] = useState<PhotoReviews>(emptyReviews);
   const photoAnswer = reviews.candidates[reviews.selected];
   const [chatAnswer, setChatAnswer] = useState<ChatAnswer>();
@@ -256,13 +260,13 @@ export function useDraftInference(currentDraft: DiaryDraftV1 | undefined) {
     chain.current = null;
     active.current?.controller.abort();
     active.current = null;
-    attachment.current?.release();
+    attachment.current?.photo.release();
     attachment.current = null;
   }, []);
   const resetWorkspace = useCallback(() => {
     dispose();
     setWorking(null);
-    setPhoto(null);
+    setPicked(null);
     setReviews(emptyReviews);
     setChatAnswer(undefined);
     setChatQuestion(undefined);
@@ -295,13 +299,26 @@ export function useDraftInference(currentDraft: DiaryDraftV1 | undefined) {
     });
   }, [reviews, chatAnswer, pendingReview, recordExpiry, clearConsent, invalidatePlan]);
 
+  const selectPhoto = (next: PhotoSelection | null) => {
+    attachment.current = next;
+    setPicked(next);
+  };
+  const beginReplacement = () => {
+    invalidatePlan();
+    clearConsent();
+    if (!attachment.current) return;
+    const pending = { photo: attachment.current.photo, replacing: true };
+    selectPhoto(pending);
+    return () => {
+      if (attachment.current === pending) selectPhoto({ photo: pending.photo });
+    };
+  };
   const replacePhoto = (next: PhotoAttachment | null) => {
     invalidatePlan();
     setChainStatus("");
     if (active.current?.tool === "photo" || active.current?.kind === "chat" || active.current?.kind === "nutrition" || active.current?.kind === "venue") stop();
-    attachment.current?.release();
-    attachment.current = next;
-    setPhoto(next);
+    attachment.current?.photo.release();
+    selectPhoto(next && { photo: next });
     setReviews(emptyReviews);
     if (next) models.clearConsent(); else models.clearPhoto();
     if (chatAnswer?.fromPhoto) setChatAnswer(undefined);
@@ -334,6 +351,7 @@ export function useDraftInference(currentDraft: DiaryDraftV1 | undefined) {
     setNeedsReload(false);
   };
   const dismiss = (tool: InferenceTool, draft: DiaryDraftV1) => {
+    if (tool === "photo" && !selectedPhoto()) return;
     invalidatePlan();
     clearConsent();
     const undo = contextParent.current;
@@ -469,7 +487,7 @@ export function useDraftInference(currentDraft: DiaryDraftV1 | undefined) {
     await readAvailability(signal);
   });
   const requestPhoto = async (basis: PreparePhotoDraft | DiaryDraftV1, first: PhotoAnswer | undefined, selection: InferenceSelection, scope?: AbortSignal) => {
-    const selected = attachment.current;
+    const selected = selectedPhoto();
     if (!selected || needsReload || first && (typeof basis === "function" || !currentPhoto(first, basis) || chatAnswer || sameModel(first.selection, selection))) return;
     let completed: { draft: DiaryDraftV1; answer: PhotoAnswer } | undefined;
     const ok = await run(first ? "second" : "photo", "photo", async (signal, at) => {
@@ -522,7 +540,7 @@ export function useDraftInference(currentDraft: DiaryDraftV1 | undefined) {
   };
   const choosePhoto = (i: number, draft: DiaryDraftV1) => {
     const candidate = reviews.candidates[i];
-    if (active.current || needsReload || hasUnsent || chatAnswer || chatQuestion || !candidate ||
+    if (!selectedPhoto() || active.current || needsReload || hasUnsent || chatAnswer || chatQuestion || !candidate ||
         candidate.state !== "pending" || !activeProposal(candidate, draft)) return false;
     setReviews((r) => ({ ...r, selected: i }));
     invalidatePlan();
@@ -531,7 +549,7 @@ export function useDraftInference(currentDraft: DiaryDraftV1 | undefined) {
     return true;
   };
   const requestReview = (draft: DiaryDraftV1, a: PhotoAnswer, b: PhotoAnswer, selection: InferenceSelection, scope?: AbortSignal) => {
-    const selected = attachment.current;
+    const selected = selectedPhoto();
     if (!selected || reviews.advisory || needsReload || !currentPhoto(a, draft) || !currentPhoto(b, draft) ||
         !isProposal(a.reply) || !isProposal(b.reply)) return;
     const sources = [a.reply, b.reply] as const;
@@ -590,7 +608,7 @@ export function useDraftInference(currentDraft: DiaryDraftV1 | undefined) {
   };
   const runAnalysis = async (plan: AnalysisPlan, allowHosted: ReadonlySet<AnalysisSlot>) => {
     if (active.current || chain.current || plan.owner.aborted || plan.owner !== privateSignal || Date.now() >= plan.expires ||
-        plan.scope.aborted || plan.scope !== planScope.current.signal || plan.photo !== attachment.current ||
+        plan.scope.aborted || plan.scope !== planScope.current.signal || plan.photo !== selectedPhoto() ||
         plan.draft?.draftId !== currentDraft?.draftId || plan.draft?.revision !== currentDraft?.revision ||
         reviews.candidates[0] !== plan.first || reviews.candidates[1] !== plan.second || needsReload || chatAnswer || chatQuestion ||
         !hasStepApprovals(plan.steps, allowHosted)) return;
@@ -802,6 +820,7 @@ export function useDraftInference(currentDraft: DiaryDraftV1 | undefined) {
     }
   }, localModel, basisGrants(workingBasis));
   const apply = (tool: InferenceTool, draft: DiaryDraftV1, accept: (draft: DiaryDraftV1) => void) => {
+    if (tool === "photo" && !selectedPhoto()) return;
     const answers = answersForDraft({ photoAnswer, chatAnswer }, draft);
     const answer = answers[tool];
     const proof = answer && proofFor(answer);
@@ -840,7 +859,8 @@ export function useDraftInference(currentDraft: DiaryDraftV1 | undefined) {
     working, availability, photo, photoAnswer, chatAnswer, chatQuestion, conversation, thread, notice, needsReload, reviews, models, hasUnsent, composerText, setComposerText, choosePhoto,
     pendingReview: !!pendingReview, expiredReview, restoreWording, keepSaved,
     analysisPlan, runAnalysis, invalidatePlan, chainStatus, chainRunning: !!chain.current,
-    replacePhoto, clearChatQuestion, resetWorkspace, dismiss, cancel, refreshDraft, invalidateDraft, check, analyze, reviewComparison, answerMeal, chat, apply, newChat, lookup, nutritionReview, previewVenue, chooseIntakePortions,
+    replacingPhoto: picked?.replacing ? picked.photo : null, beginReplacement, replacePhoto,
+    clearChatQuestion, resetWorkspace, dismiss, cancel, refreshDraft, invalidateDraft, check, analyze, reviewComparison, answerMeal, chat, apply, newChat, lookup, nutritionReview, previewVenue, chooseIntakePortions,
   };
 }
 

@@ -4,7 +4,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { connectToLocalServices } from "./e2e-helpers.mjs";
-import { motionPhoto, phoneFile } from "./phone-fixtures.mjs";
+import { holdPhotoDecode, motionPhoto, phoneFile } from "./phone-fixtures.mjs";
 import { gpsJpeg, gpsStill } from "./location-fixtures.mjs";
 
 let syntheticPhotoSession;
@@ -127,24 +127,28 @@ test("phone containers preview one local still and send only that still for matc
   await pick(() => upload(legacy), [32, 48], key);
   await keep.check();
 
-  // Hold a real decoder's completion (not its pixels), then clear/reselect/unmount.
-  await page.evaluate(() => {
-    const decode = HTMLImageElement.prototype.decode;
-    HTMLImageElement.prototype.decode = async function () {
-      await decode.call(this);
-      if (window.phoneHold) {
-        window.phoneHold = false;
-        await new Promise((resolve) => { window.resumePhone = resolve; });
-      }
-    };
-  });
+  // A press begun on one image must not analyze its successor on release.
+  await button("Analyze photo").hover();
+  await page.mouse.down();
+  await pick(() => upload(plain), [32, 48], key);
+  await page.mouse.up();
+  assert.ok(await picker.isEnabled(), "a release on a different photo cannot start an inference request");
+  for (const action of ["cancel", "switch"]) {
+    const previous = await preview.getAttribute("src");
+    const release = await holdPhotoDecode(page, () => upload(photo));
+    if (action === "cancel") await picker.dispatchEvent("cancel");
+    else { await button("Manual entry").click(); await button("Meal photo").click(); }
+    await release();
+    await page.waitForFunction(() => window.phoneUrls.size === 1);
+    assert.equal(await preview.getAttribute("src"), previous);
+    assert.ok(await button("Analyze photo").isEnabled());
+    assert.ok(await button("Analysis workflow").isEnabled());
+  }
   for (const action of ["clear", "replace", "close"]) {
-    await page.evaluate(() => { window.resumePhone = null; window.phoneHold = true; });
-    await upload(photo);
-    await page.waitForFunction(() => !!window.resumePhone);
+    const release = await holdPhotoDecode(page, () => upload(photo));
     if (action === "replace") await pick(() => upload(plain), [32, 48], key);
     else await button(action === "clear" ? "Clear photo" : "Close photo").click();
-    await page.evaluate(() => window.resumePhone());
+    await release();
     await page.waitForFunction((n) => window.phoneUrls.size === n, action === "replace" ? 1 : 0);
     if (action === "close") await button("Meal photo").click();
     if (action !== "replace") assert.equal(await preview.count(), 0, "a late completion must not reattach the photo");
@@ -165,7 +169,17 @@ test("phone containers preview one local still and send only that still for matc
   assert.equal(reply.decision, "proposal");
   assert.ok(reply.proposalToken && reply.document.items.length);
   assert.deepEqual(await meals(), []);
-  await button("Apply to draft").click();
+  const apply = button("Apply to draft");
+  await apply.waitFor();
+  const release = await holdPhotoDecode(page, () => upload(plain));
+  assert.ok(await apply.isDisabled());
+  assert.ok(await button("Compare with another model").isDisabled());
+  // The editor dialog disables the picker, aborting the read even before decode returns.
+  await button("Discard draft").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  assert.ok(await apply.isEnabled(), "the original signed review is usable again after cancellation");
+  await release();
+  await apply.click();
   await keep.check();
   assert.deepEqual(await meals(), [], "Apply and choosing to keep do not log or persist the photo");
   const [confirmed] = await Promise.all([result("/confirm"), button("Log meal").click()]);

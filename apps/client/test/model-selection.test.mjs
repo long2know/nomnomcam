@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import { assertReadable, assertVisibleFocus } from "./browser-helpers.mjs";
 import { connectToLocalServices } from "./e2e-helpers.mjs";
 import { syntheticCard } from "./intake-fixtures.mjs";
-import { motionPhoto } from "./phone-fixtures.mjs";
+import { holdPhotoDecode, motionPhoto, phoneFile } from "./phone-fixtures.mjs";
 
 const provider = "x-nomnomcam-inference-provider", model = "x-nomnomcam-inference-model", effort = "x-nomnomcam-reasoning-effort";
 const sourceHeader = "x-nomnomcam-copilot-source";
@@ -837,10 +837,13 @@ test("one reviewed workflow runs A then B then one signed advisory and hands onl
 });
 
 test("declining or replacing a workflow photo sends nothing and a local-only run never checks GitHub", { timeout: 45_000 }, async (t) => {
-  const { page, main, button, field, records, posted, pick, image, result } = await editor(t);
+  const { page, main, button, field, records, posted, pick, result } = await editor(t);
   const entered = records.length;
+  const uploads = await observeUploads(page);
   await page.setViewportSize({ width: 1100, height: 900 });
   await pick();
+  const preview = main.getByRole("img", { name: "Selected meal photo" });
+  const previous = await preview.getAttribute("src");
   await button("Chat about this meal").click();
   await field("Meal message").fill("Unsent note for this meal");
   await button("View selected photo").click();
@@ -851,8 +854,25 @@ test("declining or replacing a workflow photo sends nothing and a local-only run
   await button("Cancel", dialog).press("Enter");
   await review.press("Enter");
   // A file picker already open when the dialog appeared can still dispatch a change.
-  await page.locator('input[aria-label="Meal photo file"]').setInputFiles({ ...image, name: "another-synthetic-photo.png" });
+  const oldRun = await button("Run 1 step", dialog).elementHandle();
+  const replacement = await phoneFile("cover.jpg", "image/jpeg");
+  const release = await holdPhotoDecode(page, () => page.locator('input[aria-label="Meal photo file"]').setInputFiles(replacement));
   await dialog.waitFor({ state: "hidden" });
+  assert.equal(await preview.getAttribute("src"), previous, "retain the previous preview during validation");
+  assert.ok(await open.isDisabled(), "the previous photo cannot acquire a new plan during replacement");
+  assert.ok(await button("Analyze photo").isDisabled());
+  assert.ok(await button("Find similar saved meals").isDisabled());
+  assert.ok(await button("Clear photo").isEnabled());
+  await oldRun.evaluate(e => e.click());
+  await release();
+  await page.waitForFunction(old => {
+    const img = document.querySelector('img[alt="Selected meal photo"]');
+    return img?.complete && img.naturalWidth && img.src !== old;
+  }, previous);
+  const selected = await preview.evaluate(async img => [...new Uint8Array(await (await fetch(img.src)).arrayBuffer())]);
+  assert.deepEqual(Buffer.from(selected), replacement.buffer);
+  await oldRun.evaluate(e => e.click());
+  await oldRun.dispose();
   assert.deepEqual(posted(), []);
   assert.equal(records.some((r) => r.method === "POST" && r.path === "/drafts"), false);
   await open.press("Enter");
@@ -862,6 +882,10 @@ test("declining or replacing a workflow photo sends nothing and a local-only run
   await a;
   await main.getByText(/Workflow complete/).waitFor();
   assert.equal(posted().length, 1);
+  assert.equal(records.filter(r => r.method === "POST" && r.path === "/drafts").length, 1);
+  assert.deepEqual(await uploads.evaluate(images => Promise.all(images.map(async image => [...new Uint8Array(await image.arrayBuffer())]))),
+    [selected], "only the freshly reviewed replacement is uploaded, once");
+  await uploads.dispose();
   assert.equal(posted()[0].expectedLocal, "qwen3-vl:2b-instruct");
   assert.equal(records.slice(entered).some((r) => r.path.startsWith("/account/copilot") || r.provider), false);
   await button("Back to chat").click();

@@ -63,6 +63,9 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
     setReading(true);
     setReplacementError(undefined);
     if (!paste) setPasteNotice(undefined);
+    // Revoke approvals before any asynchronous read, including clipboard access.
+    const finishReplacement = hasPhoto && stillCamera ? onReplacing?.() : undefined;
+    if (finishReplacement) signal.addEventListener("abort", finishReplacement, { once: true });
     try {
       const file = paste ? await read().catch(() => { throw new Error("Clipboard access isn’t available from this button."); }) : read;
       if (signal.aborted) return;
@@ -79,8 +82,6 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
           throw new Error("The clipboard didn’t contain a valid JPEG, PNG or WebP image.");
         source = file.slice(0, file.size, format === "jpg" ? "image/jpeg" : `image/${format}`);
       } else {
-        // Revoke pending approvals now, but keep the last usable attachment until validation succeeds.
-        if (hasPhoto) onReplacing?.();
         source = await selectStill(file, signal, purpose === "meal" ? (p) => { point = p; } : undefined, hasPhoto);
       }
       if (signal.aborted) return;
@@ -93,7 +94,7 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
       else if (paste) setPasteNotice(message);
       else onChoose(null, message);
     } finally {
-      if (!signal.aborted) { active.current = null; setReading(false); }
+      if (!signal.aborted) { active.current = null; setReading(false); finishReplacement?.(); }
     }
   };
   const choose = (event: ChangeEvent<HTMLInputElement>) => {
