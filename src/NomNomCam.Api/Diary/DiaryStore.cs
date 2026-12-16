@@ -9,6 +9,8 @@ namespace NomNomCam.Api.Diary;
 internal sealed record CorrectionTarget(string MealId, int ExpectedVersion);
 internal sealed record Draft(string DraftId, int Revision, DateTimeOffset ExpiresAtUtc, CorrectionTarget? Correction,
     DiaryDocument Document);
+internal sealed record DraftSummary(string DraftId, string Title, string DiaryDate, DateTimeOffset ExpiresAtUtc, bool IsCorrection);
+internal sealed record DraftPage(IReadOnlyList<DraftSummary> Drafts, string? NextCursor);
 internal sealed record ConfirmationResult(string MealId, int Version);
 internal sealed record Meal(string MealId, int Version, DateTimeOffset ConfirmedAtUtc, DiaryDocument Document, bool HasPhoto);
 internal sealed record MealSummary(string MealId, int Version, string Title, DateTimeOffset EatenAtUtc,
@@ -55,6 +57,33 @@ internal sealed class DiaryStore(DiaryDbContext db, TimeProvider clock)
             draft.OwnerId == owner && draft.Id == draftId && draft.ExpiresAtUtcTicks > now, ct)
             ?? throw DiaryFailure.NotFound();
         return DraftView(row, ReadSnapshot<DiaryDocument>(row.DocumentJson));
+    }
+
+    public async Task<DraftPage> ListDraftsAsync(string owner, DraftPosition? after, int limit, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow().UtcTicks;
+        var query = db.Drafts.AsNoTracking().Where(draft =>
+            draft.OwnerId == owner && draft.ExpiresAtUtcTicks > now &&
+            DiaryDbContext.JsonText(draft.DocumentJson, "$.items[0].id") != null &&
+            (draft.CorrectionMealId == null || db.Meals.Any(meal => meal.OwnerId == draft.OwnerId &&
+                meal.Id == draft.CorrectionMealId && meal.Version == draft.CorrectionMealVersion)));
+        if (after is not null)
+        {
+            query = query.Where(draft => draft.ExpiresAtUtcTicks < after.ExpiresAtUtcTicks ||
+                draft.ExpiresAtUtcTicks == after.ExpiresAtUtcTicks && string.Compare(draft.Id, after.DraftId) < 0);
+        }
+
+        // Each save sets expiry to seven days later, so this is also last-save order.
+        var drafts = await query.OrderByDescending(draft => draft.ExpiresAtUtcTicks).ThenByDescending(draft => draft.Id)
+            .Take(limit + 1).Select(draft => new DraftSummary(draft.Id,
+                DiaryDbContext.JsonText(draft.DocumentJson, "$.title")!,
+                DiaryDbContext.JsonText(draft.DocumentJson, "$.diaryDate")!,
+                FromTicks(draft.ExpiresAtUtcTicks), draft.CorrectionMealId != null)).ToListAsync(ct);
+        if (drafts.Count <= limit)
+            return new DraftPage(drafts, null);
+
+        drafts.RemoveAt(limit);
+        return new DraftPage(drafts, DraftPosition.Encode(drafts[^1], owner));
     }
 
     public Task<Draft> UpdateDraftAsync(string owner, string draftId, int expectedRevision, DiaryDocumentInput input,

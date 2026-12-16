@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import { assertReadable, assertVisibleFocus } from "./browser-helpers.mjs";
 import { connectToLocalServices } from "./e2e-helpers.mjs";
 import { syntheticCard } from "./intake-fixtures.mjs";
-import { motionPhoto } from "./phone-fixtures.mjs";
+import { holdPhotoDecode, motionPhoto, phoneFile } from "./phone-fixtures.mjs";
 
 const provider = "x-nomnomcam-inference-provider", model = "x-nomnomcam-inference-model", effort = "x-nomnomcam-reasoning-effort";
 const sourceHeader = "x-nomnomcam-copilot-source";
@@ -453,6 +453,9 @@ test("Manual launches the shared meal chat and reviews a complete description be
   const applying = result(path); await button("Apply to draft").click();
   const apply = await applying, applied = await apply.json();
   assert.deepEqual(apply.request().postDataJSON(), { expectedRevision: 1, ...proof(revised) });
+  await page.waitForURL(url => url.searchParams.get("draft") === applied.draftId);
+  assert.equal(new URL(page.url()).searchParams.get("entry"), "manual", "the resume link retains the original entry intent");
+  await main.getByRole("log").getByText("Applied to the draft. Nothing has been logged.").waitFor();
   assert.deepEqual([applied.document.metadata.restaurantName, applied.document.metadata.locality], ["Red Robin", "Renton"]);
   await branchFields("Red Robin", "Renton");
   assert.ok(await field("Meal restaurant name").isEditable());
@@ -834,10 +837,13 @@ test("one reviewed workflow runs A then B then one signed advisory and hands onl
 });
 
 test("declining or replacing a workflow photo sends nothing and a local-only run never checks GitHub", { timeout: 45_000 }, async (t) => {
-  const { page, main, button, field, records, posted, pick, image, result } = await editor(t);
+  const { page, main, button, field, records, posted, pick, result } = await editor(t);
   const entered = records.length;
+  const uploads = await observeUploads(page);
   await page.setViewportSize({ width: 1100, height: 900 });
   await pick();
+  const preview = main.getByRole("img", { name: "Selected meal photo" });
+  const previous = await preview.getAttribute("src");
   await button("Chat about this meal").click();
   await field("Meal message").fill("Unsent note for this meal");
   await button("View selected photo").click();
@@ -848,8 +854,25 @@ test("declining or replacing a workflow photo sends nothing and a local-only run
   await button("Cancel", dialog).press("Enter");
   await review.press("Enter");
   // A file picker already open when the dialog appeared can still dispatch a change.
-  await page.locator('input[aria-label="Meal photo file"]').setInputFiles({ ...image, name: "another-synthetic-photo.png" });
+  const oldRun = await button("Run 1 step", dialog).elementHandle();
+  const replacement = await phoneFile("cover.jpg", "image/jpeg");
+  const release = await holdPhotoDecode(page, () => page.locator('input[aria-label="Meal photo file"]').setInputFiles(replacement));
   await dialog.waitFor({ state: "hidden" });
+  assert.equal(await preview.getAttribute("src"), previous, "retain the previous preview during validation");
+  assert.ok(await open.isDisabled(), "the previous photo cannot acquire a new plan during replacement");
+  assert.ok(await button("Analyze photo").isDisabled());
+  assert.ok(await button("Find similar saved meals").isDisabled());
+  assert.ok(await button("Clear photo").isEnabled());
+  await oldRun.evaluate(e => e.click());
+  await release();
+  await page.waitForFunction(old => {
+    const img = document.querySelector('img[alt="Selected meal photo"]');
+    return img?.complete && img.naturalWidth && img.src !== old;
+  }, previous);
+  const selected = await preview.evaluate(async img => [...new Uint8Array(await (await fetch(img.src)).arrayBuffer())]);
+  assert.deepEqual(Buffer.from(selected), replacement.buffer);
+  await oldRun.evaluate(e => e.click());
+  await oldRun.dispose();
   assert.deepEqual(posted(), []);
   assert.equal(records.some((r) => r.method === "POST" && r.path === "/drafts"), false);
   await open.press("Enter");
@@ -859,6 +882,10 @@ test("declining or replacing a workflow photo sends nothing and a local-only run
   await a;
   await main.getByText(/Workflow complete/).waitFor();
   assert.equal(posted().length, 1);
+  assert.equal(records.filter(r => r.method === "POST" && r.path === "/drafts").length, 1);
+  assert.deepEqual(await uploads.evaluate(images => Promise.all(images.map(async image => [...new Uint8Array(await image.arrayBuffer())]))),
+    [selected], "only the freshly reviewed replacement is uploaded, once");
+  await uploads.dispose();
   assert.equal(posted()[0].expectedLocal, "qwen3-vl:2b-instruct");
   assert.equal(records.slice(entered).some((r) => r.path.startsWith("/account/copilot") || r.provider), false);
   await button("Back to chat").click();
@@ -1120,9 +1147,25 @@ test("one second photo, optional advisory and independently consented text chat 
   assert.equal(saved.status(), 200);
   assert.deepEqual(saved.request().postDataJSON(), { expectedRevision: edit.baseRevision, document: edit.document, proposalToken: edit.proposalToken });
   assert.equal(count("/confirm"), 0, "applying the chosen chain never logs it");
+  const draft = await saved.json();
+  assert.deepEqual(draft.document, edit.preview);
+  await page.waitForURL(url => url.searchParams.get("draft") === draft.draftId);
   before = count("/models");
+  const generations = posted().length;
   await page.reload();
+  const rice = main.getByTestId("draft-item-1");
+  await rice.getByRole("heading", { name: edit.preview.items[0].name, exact: true }).waitFor();
+  await rice.getByText(/120 g · Included/).waitFor();
+  await main.getByTestId("draft-item-2").getByText(/1 piece · Excluded/).waitFor();
+  const preview = main.getByRole("img", { name: "Selected meal photo" });
+  assert.equal(await preview.count(), 0);
+  assert.equal(await field("Keep photo with logged meal").count(), 0);
+  assert.equal(await review.count(), 0);
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  await button("Meal photo").click();
   await group("Photo").getByRole("button", { name: "Photo model · Local · Ollama" }).waitFor();
+  assert.equal(await preview.count(), 0);
+  assert.equal(posted().length, generations, "resuming and opening Photo never replay a model request");
   assert.equal(count("/models"), before);
   assert.equal(await main.getByTestId("proposal-review").count(), 0);
   const stored = await page.evaluate(() => ({ local: Object.keys(localStorage), tab: Object.entries(sessionStorage) }));

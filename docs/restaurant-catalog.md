@@ -2,7 +2,9 @@
 
 **Add Meal → Restaurant** searches a snapshot of published U.S. menu listings.
 Enter the restaurant and printed dish name/size, or a single phrase such as
-`Cheeseburger Protein Style from In-N-Out`. Known chain aliases are accepted.
+`Cheeseburger Protein Style from In-N-Out in Kent, WA`. In a phrase, a
+trailing city and U.S. state code (with or without the comma) is separate
+from the chain. It does not select a branch. Known chain aliases are accepted.
 An exact normalized restaurant and item title takes precedence. Partial dish
 matches only suggest listings from the same chain, with their original variant
 names; confirm a listing and its serving yourself. If an item or size is
@@ -12,10 +14,32 @@ generic historical reference, not an exact match to a restaurant meal.
 The [offline public venue directory](public-venues.md) identifies possible
 restaurant locations, not branch-specific nutrition or servings.
 
+If no published listing matches, **Continue in Chat** opens an editable,
+unsent description, keeping the whole phrase including sides and area. If
+you already have a message, it stays as written. Nothing is sent until you
+choose **Send** and approve any hosted request. Alternatively, edit **Local
+food name** and **Search local references** for just one food. That search
+uses only the installed catalog, not a model, public search or photo location.
+For an unlisted burger, the broader comparisons start with a generic USDA
+hamburger rather than a different chain’s item. Adding a comparison keeps the
+stated restaurant and area as editable meal details, not as the food’s source.
+It won’t overwrite existing details or select a branch.
+For example, the Kent and Renton branches of Red Robin are in the venue
+directory, not the restaurant nutrition snapshot. A USDA potato comparison
+for steak fries is a generic estimate, and an 84 g Red Robin label serving
+is a packaged product, not a restaurant serving. Neither establishes the
+nutrition of a restaurant order.
+
 Enter the number of listed servings actually eaten (for example `0.5`) and review the scaled nutrition.
 The listing does not document a weight, so there is no grams conversion.
-Choosing a listing adds nothing until you explicitly **Use in draft** after
-entering a quantity; saving a draft still does not log the meal. Editable dish
+Choosing a listing adds nothing. In **Restaurant** or **Menu photo or text**,
+enter the amount and choose **Add as a new food** only for a separate item.
+If your draft has saved foods, use **Add or replace** to choose a single row
+instead. **Check a published menu** in Photo or Chat already targets that row,
+including for local alternatives. Apply or dismiss any working preview first,
+and save manual edits before replacing a food. Replacing changes just that
+food and portion, not its inclusion, other foods or the meal details. Saving
+a draft still does not log the meal. Editable dish
 name, restaurant and short description are optional notebook details. They do
 not override the label. Edit them in Meal details; the description appears in
 History and on the confirmed meal. Lookup runs locally on the NomNomCam server
@@ -61,10 +85,10 @@ for explicitly reused meals when adding a newer snapshot.
 ## Integrating the client intake
 
 Mount `RestaurantIntake` from `apps/client/src/restaurant-intake.tsx` within an
-authenticated diary editor. Its `onUse(items, title?, metadata?)` callback
-returns a `lookup` item with the selected `FoodV1` and explicitly entered
-`listed_serving` quantity. Append it to the editable draft, replacing only a
-blank placeholder. The optional title is a suggestion; the metadata belongs
-in `DraftFields.metadata`. `RestaurantMetadataFields` can edit it later.
-Neither component saves or confirms a draft. The existing document conversion
-serializes the food ID, version and portion, not client-side nutrition.
+authenticated diary editor. It shares `ReferenceDestination` with `MenuIntake`.
+Pass the current rows and `onAdd(items, title?, metadata?)` for standalone
+lookup, or a single `row` for a replacement-only lookup. `onReplace(id, item)`
+uses that ID to change the catalog choice and amount, retaining the original
+row and group. `onDescribe` stages text only. Neither lookup saves or confirms
+a draft. Document conversion serializes the food ID, version and portion,
+not client-side nutrition.

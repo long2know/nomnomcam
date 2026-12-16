@@ -1,4 +1,5 @@
-import type { DiaryDocumentV1 } from "./generated/types.gen";
+import type { answersForDraft, NutritionAnswer } from "./draft-inference";
+import type { DiaryDocumentV1, DiaryDraftV1 } from "./generated/types.gen";
 
 const editWords = /\b(?:add|adjust|apply|change|correct|decrease|delete|drop|exclude|increase|include|instead|leave out|log|make|omit|reduce|remove|replace|save|set|should be|swap|take out|update)\b/;
 const hypothetical = /\b(?:if|why|whether|without|not|never|instead|didn['’]t|don['’]t|isn['’]t|wouldn['’]t)\b/;
@@ -24,6 +25,48 @@ export function isMealBreakdownRequest(message: string) {
 }
 
 type SnapshotSource = "chat" | "photo" | "saved" | "original-photo" | "empty";
+
+// Match the whole reply, not a quantity inside a question, alternative or named food.
+// EditScoping interprets the measurement and asks again for a spoon, scoop or ladle.
+const amountPrefix = /^(?:actually,?[ \t]+)?(?:(?:make (?:it|that)|it was|i (?:only )?(?:ate|had))[ \t]+)?/i;
+const measure = /^(?:\d{1,5}(?:\.\d{1,3})?|\d{1,3}\/\d{1,3}|half|one|two|three)(?:[ \t]+an?[ \t]+|[ \t]*)(?:g|grams?|cups?|cup_cooked|tablespoons?|tbsp(?:_cooked)?|teaspoons?|tsp|pieces?|portions?)\.?$/i;
+const unmeasured = /^(?:\d+|half|one|two|three)[ \t]+(?:serving[ \t]+)?(?:spoons?|scoops?|ladles?)\.?$/i;
+
+export function isPortionReply(message: string) {
+  const amount = message.trim().replace(amountPrefix, "");
+  return measure.test(amount) || unmeasured.test(amount);
+}
+
+export function nutritionChanges(answer: NutritionAnswer) {
+  const before = new Map(answer.before.items.map((row) => [row.id, row]));
+  return answer.reply.preview.items.filter((row) => {
+    const old = before.get(row.id);
+    return old?.food?.foodId !== row.food?.foodId || old?.food?.version !== row.food?.version ||
+      old?.portion.unit !== row.portion.unit || old?.portion.quantity !== row.portion.quantity;
+  });
+}
+
+export function portionReplyTarget(draft: DiaryDraftV1 | undefined, { question, chat, photo }: ReturnType<typeof answersForDraft>) {
+  const basis = chat ?? photo;
+  if (!draft || basis && (basis.draftId !== draft.draftId || basis.reply.baseRevision !== draft.revision)) return;
+  let id: string | null | undefined;
+  // Even an untargeted clarification supersedes the last edit; don't fall back to that food.
+  if (question) {
+    if (question.code === "need_portion") id = question.itemId;
+  } else if (chat?.kind === "edit") {
+    const operations = chat.reply.proposal?.operations;
+    const edit = operations?.length === 1 ? operations[0] : undefined;
+    if (edit?.kind === "setPortion" || edit?.kind === "replaceFood") id = edit.itemId;
+  } else if (chat?.kind === "intake" && chat.reply.proposal?.kind === "mealContext") {
+    const review = chat.reply.proposal.portionReview;
+    if (review?.status === "changed") id = review.itemId;
+  } else if (chat?.kind === "nutrition") {
+    const changed = nutritionChanges(chat);
+    if (changed.length === 1) id = changed[0].id;
+  }
+  const rows = (basis?.reply.preview ?? draft.document).items.filter(row => row.id === id);
+  return id && rows.length === 1 ? rows[0] : undefined;
+}
 
 export function changedPortions(before: DiaryDocumentV1, after: DiaryDocumentV1) {
   const prior = new Map(before.items.map(item => [item.id, item]));

@@ -20,21 +20,42 @@ draft is not a logged meal. Confirming retries the same draft revision with the
 same idempotency key; corrections and deletions never overwrite a stale version.
 Leave unknown nutrients blank. For a manual food without a measured portion
 or per-unit values, choose **Amount not measured**. You can log it without a
-reference or model. Today, History and meal details label partial subtotals.
-Today’s shortcuts open the photo panel or put the manual form first without
-starting a draft or asking for a photo. **Manual entry → Describe meal in chat**
-opens the same model/payer chooser and conversation without a photo or hand-entered
-rows. Send prepares an unlogged parent, Apply saves a signed preview, and
+reference or model.
+
+**Today** follows the account time zone, refreshing at midnight and when the
+notebook regains focus. **Yesterday**, **Choose date** and History’s **View this
+day** pin a calendar date (`?diary=1&date=YYYY-MM-DD`). The server’s totals count
+the entire day, even when more meals are available in History. **Photo**,
+**Describe** (`entry=chat`) and **Manual** start on the selected date; opening
+a saved draft instead keeps its own time and entry zone. Opening a shortcut
+doesn’t save anything or send an image or message. Describe and **Manual entry
+→ Describe meal in chat** open the same Chat model/payer chooser without a
+photo or hand-entered rows. Send prepares an unlogged parent, Apply saves a signed preview, and
 Log meal remains separate. See [optional photo location and menus](../../docs/photo-edit-w5.md#optional-places-and-menus).
-History groups entries by their stored
-diary date and shows the time in the recorded entry zone. Repeated local times
-require a choice.
+History groups entries by their stored diary date. The day shows the diary
+time zone once; meals entered in a different zone show it beside their time.
+Repeated local times require a choice.
 
 In private History, search confirmed meals by dish, included ingredient, or
 restaurant and combine that search with the date range. Search text stays in
 memory while browsing, not in the page URL or browser storage. A saved meal can
-link to similar confirmed dishes. **Use again** opens a new, editable draft for
-today without a photo or model request; check the portions before logging.
+link to similar confirmed dishes. **Use again** on a confirmed meal, recent
+meal or photo match opens an unlogged draft for today without a photo, venue
+link or model request. Review the portions and included foods, then choose
+**Edit** on just the rows that need changes. Reloading the repeat link
+restores the last saved rows, not unsaved edits.
+
+Read each nutrient separately: **0 g** is a recorded zero, **0 g known** is a
+subtotal with missing contributions, and **Unknown** means none is recorded.
+Use **Fill missing nutrition** on an item to open a correction; **Save correction**
+replaces that meal’s contribution. You can also leave gaps as they are.
+
+On a confirmed meal, **Copy foods & portions** and **Copy totals** check the
+current version before copying. Paste manually into a tracker such as
+MyFitnessPal; there’s no tracker integration or automatic sharing. Only included
+foods or their nutrition are copied, with unknowns and estimates marked. The
+copy omits diary IDs, notes, location details, photos and chat history. If the
+clipboard isn’t available, select the displayed text and copy it yourself.
 
 Signed-in users can optionally [review a photo or an edit suggestion](../../docs/photo-edit-w5.md)
 in the same editor. Local Ollama is the default. Signed-in editors can explicitly
@@ -75,6 +96,7 @@ npm run typecheck
 npm run test:unit
 npm run export:web
 CHROMIUM_PATH=/path/to/chromium npm run test:web
+CHROMIUM_PATH=/path/to/chromium node --test --test-name-pattern="everyday diary" test/diary.test.mjs
 ```
 
 The browser check serves the actual export on loopback at its base path. It
@@ -86,6 +108,12 @@ diary data. Set `W3_SCREENSHOTS=1` to write local evidence under
 installed Playwright WebKit instead of Chromium. If Chromium isn't installed, run
 `PLAYWRIGHT_BROWSERS_PATH="$PWD/.browser-cache" npm exec -- playwright-core install chromium --only-shell`
 and then `npm run test:web`.
+
+The everyday diary check runs the export with intercepted, synthetic responses.
+It exercises day rollover and backdating, recent repeats, corrections and
+clipboard handling without a login, database or model. It checks that **Resume
+unlogged meal** and reload show saved portions before capture tools at 320px
+and 390px, while explicit `entry=manual` links open the full editor.
 
 To test an already-running image, set `W0_URL` to its full mounted URL, such as
 `http://127.0.0.1:8080/nomnomcam`, and run `npm run test:web`. This mode needs

@@ -51,6 +51,26 @@ public sealed class RestaurantLookupApiTests
         Assert.Equal(Revision, Text(source, "revision"));
         Assert.Contains(Revision, Text(source, "snapshotUrl"));
 
+        foreach (var phrase in new[] { $"{Burger} from In-N-Out in Kent, WA.", $"I had the {Burger} from In N Out in Kent WA",
+            $"{Burger} from In-N-Out Burger in Salt Lake City,UT" })
+        {
+            var located = await Search(browser, new { query = phrase });
+            Assert.True(JsonElement.DeepEquals(exact, located), phrase);
+        }
+        foreach (var phrase in new[]
+        {
+            "I had the Royal Burger with steak fries and ranch dressing from Red Robin in Kent WA",
+            $"{Burger} from In-N-Out in a bowl", $"{Burger} from In-N-Out in the Box in Kent, WA",
+            $"{Burger} from In-N-Out in Kent ZZ"
+        })
+        {
+            var result = await Search(browser, new { query = phrase });
+            Assert.Equal("no_match", Text(result, "match"));
+            Assert.Empty(result.GetProperty("foods").EnumerateArray());
+        }
+        await ProblemAsync(browser.SendAsync(HttpMethod.Post, Lookup, new { query = $"{Burger} from one from another in Kent WA" }),
+            HttpStatusCode.BadRequest, "invalid_request");
+
         var ambiguous = await Search(browser, new { restaurant = " in‑n‑out BURGER ", dish = "cheeseburger" });
         Assert.Equal("candidates", Text(ambiguous, "match"));
         var candidates = ambiguous.GetProperty("foods").EnumerateArray().ToArray();

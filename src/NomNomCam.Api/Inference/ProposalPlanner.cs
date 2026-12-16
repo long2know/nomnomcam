@@ -13,6 +13,12 @@ internal sealed record DraftProposal<T>(string SchemaVersion, int BaseRevision, 
     where T : class
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DraftNutritionResolutionV1? PortionSuggestion =>
+        Proposal is EditProposalV1 { Operations: [{ Kind: "replaceFood", ItemId: { } id }] } &&
+        Preview?.Items.SingleOrDefault(row => row.Id == id) is { } item
+            ? DraftNutritionReview.ReplacementSuggestion(item) : null;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public PhotoNutritionIssue[]? NutritionEstimateIssues
     {
         get

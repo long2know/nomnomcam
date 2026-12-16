@@ -65,7 +65,7 @@ export function Field({ label, hint, error, inputRef, autoComplete = "off", auto
           placeholderTextColor={color.neutralForeground2}
           onContentSizeChange={autoGrow && Platform.OS !== "web" ? (e) => setHeight(Math.max(44, Math.min(140, e.nativeEvent.contentSize.height + 4))) : undefined}
           style={[styles.input, Platform.OS === "web" && !input.multiline && styles.shortField, input.multiline && !autoGrow && styles.multiline, autoGrow && Platform.OS !== "web" && { height },
-            shownError && styles.invalid, focused && styles.focus]}
+            input.editable === false && styles.disabled, focused && styles.focus, shownError && styles.invalid]}
         />
       )}
     </FieldLayout>
@@ -121,7 +121,8 @@ const useStyles = createThemedStyles((color) => StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: space.m,
     paddingVertical: space.s,
-    borderWidth: 2,
+    borderWidth: 1,
+    borderBottomWidth: 2,
     borderColor: color.fieldStroke,
     borderRadius: radius.medium,
     backgroundColor: color.neutralBackground1,
@@ -131,8 +132,9 @@ const useStyles = createThemedStyles((color) => StyleSheet.create({
   },
   multiline: { minHeight: 82, textAlignVertical: "top" },
   shortField: { maxWidth: 640 },
+  disabled: { color: color.neutralForeground2, backgroundColor: color.neutralBackground2, borderColor: color.subtleStroke },
   invalid: { borderColor: color.dangerForeground },
-  focus: Platform.OS === "web" ? { ...webFocus(color), borderColor: color.focusStroke } : { borderColor: color.focusStroke },
+  focus: { borderColor: color.brandForeground, ...(Platform.OS === "web" && webFocus(color)) },
   portion: { flexDirection: "row", alignItems: "flex-start", gap: space.s },
   quantityField: { flex: 1, minWidth: 72 },
   stepButtons: { flexDirection: "row", gap: space.s, paddingTop: space.xl },

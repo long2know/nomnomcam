@@ -1,5 +1,11 @@
-import { useEffect, useRef, useState } from "react";
-import type { GetDiaryDayData, ListDiaryMealsData } from "./generated/types.gen";
+import { useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { millisecondsToNextDiaryDay } from "./date-time";
+import { diaryHref, repeatDraftHref, type HistoryRange } from "./diary-routes";
+import type {
+  DiaryMealSummaryV1, DiaryMealVersionV1, GetDiaryDayData, GetDiaryDayResponse, ListDiaryMealsData, OpenMealEditDraftResponse,
+  OpenMealRepeatDraftResponse,
+} from "./generated/types.gen";
 import { useSession } from "./session";
 import { type ApiPath, ApiError } from "./web-api";
 
@@ -22,10 +28,11 @@ export function historyPath(query: ListDiaryMealsData["query"] = {}) {
 
 type Read<T> = { path: ApiPath | null; value?: T; loading: boolean; error?: unknown };
 
-export function useDiaryRead<T>(path: ApiPath | null) {
+export function useDiaryRead<T>(path: ApiPath | null, { refreshKey, background = false }: { refreshKey?: unknown; background?: boolean } = {}) {
   const { privateRequest } = useSession();
   const [read, setRead] = useState<Read<T>>({ path: null, loading: false });
   const [attempt, setAttempt] = useState(0);
+  const reload = useCallback(() => setAttempt(next => next + 1), []);
 
   useEffect(() => {
     if (!path) {
@@ -33,18 +40,86 @@ export function useDiaryRead<T>(path: ApiPath | null) {
       return;
     }
     const controller = new AbortController();
-    setRead({ path, loading: true });
+    setRead(previous => ({ path, loading: true, value: background && previous.path === path ? previous.value : undefined }));
     privateRequest<T>(path, { signal: controller.signal }).then(
       (value) => { if (!controller.signal.aborted) setRead({ path, value, loading: false }); },
       (error: unknown) => { if (!controller.signal.aborted) setRead({ path, error, loading: false }); },
     );
     return () => controller.abort();
-  }, [path, privateRequest, attempt]);
+  }, [path, privateRequest, attempt, refreshKey, background]);
 
   return {
     ...(read.path === path ? read : { value: undefined, error: undefined, loading: !!path }),
-    reload: () => setAttempt((next) => next + 1),
+    reload,
+    reloadCount: attempt,
   };
+}
+
+export function useDiaryDay(date: string | undefined, timeZone: string) {
+  const day = useDiaryRead<GetDiaryDayResponse>(dayPath({ date }), { background: true });
+  const { reload } = day;
+  const zone = day.value?.timeZone ?? timeZone;
+  const visited = useRef(false);
+
+  // Refresh Today and its summaries, never the session or an editor. Browsers often deliver several wake events together.
+  useFocusEffect(useCallback(() => {
+    if (visited.current) reload();
+    visited.current = true;
+    if (typeof document === "undefined") return;
+    let pending: ReturnType<typeof setTimeout>;
+    const wake = () => {
+      clearTimeout(pending);
+      if (document.visibilityState !== "hidden") pending = setTimeout(reload, 50);
+    };
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) wake(); };
+    window.addEventListener("focus", wake);
+    window.addEventListener("pageshow", restore);
+    document.addEventListener("visibilitychange", wake);
+    document.addEventListener("resume", wake);
+    return () => {
+      clearTimeout(pending);
+      window.removeEventListener("focus", wake);
+      window.removeEventListener("pageshow", restore);
+      document.removeEventListener("visibilitychange", wake);
+      document.removeEventListener("resume", wake);
+    };
+  }, [reload]));
+
+  useFocusEffect(useCallback(() => {
+    if (date) return;
+    let midnight: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      midnight = setTimeout(rollover, millisecondsToNextDiaryDay(new Date(), zone));
+    };
+    const rollover = () => {
+      if (typeof document === "undefined" || document.visibilityState !== "hidden") reload();
+      schedule();
+    };
+    schedule();
+    return () => clearTimeout(midnight);
+  }, [date, zone, reload]));
+
+  return day;
+}
+
+export function useOpenMealDraft(range: HistoryRange = {}) {
+  const { privateRequest } = useSession();
+  const router = useRouter();
+  const active = useRef<AbortController | null>(null);
+  useFocusEffect(useCallback(() => () => active.current?.abort(), []));
+  return async ({ mealId, version }: Pick<DiaryMealSummaryV1, "mealId" | "version">, action: "repeat" | "edit", item?: number) => {
+    const body: DiaryMealVersionV1 = { expectedVersion: version };
+    const controller = new AbortController();
+    active.current = controller;
+    const draft = await privateRequest<OpenMealRepeatDraftResponse | OpenMealEditDraftResponse>(
+      `/api/v1/meals/${mealId}/${action}-draft`, { method: "POST", body, signal: controller.signal });
+    router.push(action === "repeat" ? repeatDraftHref(draft.draftId, range)
+      : diaryHref("/add-meal", { ...range, draft: draft.draftId, item: item?.toString() }));
+  };
+}
+
+export function staleMeal(error: unknown) {
+  return error instanceof ApiError && (error.code === "meal_version_conflict" || error.status === 404);
 }
 
 export function useDiaryAction() {

@@ -1,7 +1,52 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { changedPortions, isMealBreakdownRequest, isNutritionLookupRequest, mealSnapshot } from "../src/draft-chat.ts";
-import { knownCoverage } from "../src/nutrition.ts";
+import { changedPortions, isMealBreakdownRequest, isNutritionLookupRequest, isPortionReply, mealSnapshot, portionReplyTarget } from "../src/draft-chat.ts";
+import { confirmedMealText, knownCoverage } from "../src/nutrition.ts";
+
+test("only a complete, single amount reply can inherit a food; serving spoons still need clarification", () => {
+  for (const text of [
+    "half a cup", "Actually, half a cup.", "It was half a cup", "Actually, make it half a cup",
+    "ACTUALLY make that 0.50 cup_cooked.", "I only had 1/2 cup", "I ate 120g", "Actually, it was 2 tbsp.",
+    "I only ate half a tablespoon", "I had one teaspoon", "two serving spoons", "It was three ladles.",
+  ]) assert.ok(isPortionReply(text), text);
+  for (const text of [
+    "Actually, half a cup of curry", "It was half a cup of the rice", "I ate 1 cup and 2 tbsp", "1 cup or 2 cups",
+    "Was it half a cup?", "half a cup?", "Maybe half a cup", "Not half a cup", "another 30 g", "by 10 g", "1",
+    "2 serving spoons, not a cup", "It was two serving spoons of rice, not a cup.", "1 tbsp\nLog meal", "Actually, half a cup more",
+  ]) assert.equal(isPortionReply(text), false, text);
+});
+
+test("a live clarification takes priority over a prior edit, never an ambiguous or stale target", () => {
+  const rice = { id: "rice", name: "Rice" }, curry = { id: "curry", name: "Curry" };
+  const draft = { draftId: "tray", revision: 7, document: { items: [curry] } };
+  const preview = { items: [rice, curry] };
+  const reply = { baseRevision: 7, preview, proposal: { operations: [{ kind: "replaceFood", itemId: curry.id }] } };
+  const chat = { draftId: "tray", kind: "edit", reply };
+  const question = { code: "need_portion", itemId: rice.id };
+  assert.equal(portionReplyTarget(draft, { chat }), curry);
+  assert.equal(portionReplyTarget(draft, { chat, question }), rice);
+  for (const ambiguous of [{ ...question, itemId: null }, { ...question, itemId: "gone" }, { code: "choose_item" }, { code: "choose_intent", itemId: rice.id }])
+    assert.equal(portionReplyTarget(draft, { chat, question: ambiguous }), undefined);
+  for (const stale of [undefined, { ...draft, draftId: "other" }, { ...draft, revision: 8 }])
+    assert.equal(portionReplyTarget(stale, { chat, question }), undefined);
+  assert.equal(portionReplyTarget(draft, { question }), undefined, "the saved revision has no rice row");
+  assert.equal(portionReplyTarget(draft, { chat: { ...chat, reply: { ...reply, preview: { items: [rice, rice] } } }, question }), undefined);
+  const compound = { ...chat, kind: "intake", reply: { ...reply, proposal: { kind: "mealContext",
+    portionReview: { status: "changed", itemId: rice.id } } } };
+  assert.equal(portionReplyTarget(draft, { chat: compound }), rice);
+});
+
+test("only a single changed nutrition row can become an amount target", () => {
+  const rice = { id: "rice", portion: { quantity: 1, unit: "cup_cooked" } };
+  const dip = { id: "dip", portion: { quantity: 1, unit: "portion" } };
+  const draft = { draftId: "tray", revision: 1, document: { items: [rice, dip] } };
+  const ranch = { ...dip, portion: { quantity: 1, unit: "tbsp" }, food: { foodId: "dressing", version: 1 } };
+  const target = items => portionReplyTarget(draft, { chat: { draftId: "tray", kind: "nutrition", before: draft.document,
+    reply: { baseRevision: 1, preview: { items } } } });
+  assert.equal(target([ranch, rice]), ranch);
+  assert.equal(target([dip, rice]), undefined);
+  assert.equal(target([ranch, { ...rice, portion: { quantity: 0.5, unit: "cup_cooked" } }]), undefined);
+});
 
 test("a compound review compares portions by signed row ID, not text, order or recalculated nutrition", () => {
   const fries = { id: "first-side", portion: { quantity: 100, unit: "g" } };
@@ -43,6 +88,25 @@ test("known coverage preserves a measured zero, partial fields and excluded food
   rows.push({ included: true, nutrition: { ...missing, kcalMilli: 45000, fatMg: 0 } },
     { included: true, nutrition: { ...missing, kcalMilli: 12000, proteinMg: 1500 } });
   assert.deepEqual(knownCoverage(rows), { foods: 2, amounts: { kcalMilli: 57000, proteinMg: 1500, fatMg: 0, carbsMg: null } });
+});
+
+test("confirmed paste distinguishes estimates, unknown amounts and a partial zero calorie subtotal", () => {
+  const missing = { kcalMilli: null, carbsMg: null, proteinMg: null, fatMg: null };
+  const known = { kcalMilli: 0, carbsMg: 0, proteinMg: 0, fatMg: 0 };
+  const manual = { kind: "manual" }, estimated = { kind: "estimated" }, unknown = { kind: "unknown" };
+  const drink = { name: "Tea", included: true, portion: { quantity: 1, unit: "cup" }, nutrition: known,
+    nutritionEstimate: { source: "chat_model" }, origins: { portion: manual, kcalMilli: estimated, carbsMg: manual, proteinMg: estimated, fatMg: estimated } };
+  const sauce = { name: "Sauce", included: true, portion: { quantity: 1, unit: "unspecified" }, nutrition: missing,
+    origins: { portion: unknown, kcalMilli: unknown, carbsMg: unknown, proteinMg: unknown, fatMg: unknown } };
+  const meal = { document: { items: [drink, sauce], totals: missing, knownSubtotal: known } };
+  const foods = confirmedMealText(meal, "foods");
+  assert.match(foods, /Tea: 1 cup · Chat estimate · not official nutrition \+ manual edits/);
+  assert.match(foods, /Sauce: amount unknown · Nutrition unknown/);
+  const totals = confirmedMealText(meal, "totals");
+  assert.match(totals, /Calories: 0 kcal known \(estimated\)\nCarbs: 0 g known\n/);
+  const excludedEstimate = { document: { items: [{ ...drink, included: false }, sauce], totals: missing, knownSubtotal: missing } };
+  assert.doesNotMatch(confirmedMealText(excludedEstimate, "totals"), /estimated|0 (g|kcal)/);
+  assert.doesNotMatch(confirmedMealText(excludedEstimate, "foods"), /Tea|Chat estimate/);
 });
 
 test("meal facts prefer current working previews and never call an empty saved draft nutrition", () => {

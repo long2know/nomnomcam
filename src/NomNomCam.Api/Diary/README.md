@@ -12,6 +12,7 @@ with `npm --prefix apps/client run typegen`.
 | `GET /foods/references` | Same query/limit; offline search by name, brand, or dish alias | `200 { matches: [{ food, kind, match, basis, brand? }] }`, explicit choice only |
 | `POST /inference/food-aliases` | `{ query }` (max 120 chars), explicit local or authorized hosted model | `200 { terms: string[] }`, up to three search terms; never nutrient facts |
 | `POST /restaurants/lookup` | `{ restaurant, dish }` or `{ query }` with `dish from restaurant`; no query string | `200 { match, foods: Food[], hasMore }`, read-only |
+| `GET /drafts` | Optional `cursor`, `limit` (1–50, default 20) | `200 { drafts: DraftSummary[], nextCursor }` |
 | `POST /drafts` | `DocumentInput` | `201 Draft`, mounted draft URL in `Location` |
 | `GET /drafts/{draftId}` | — | `200 Draft` |
 | `PATCH /drafts/{draftId}` | `{ expectedRevision, document: DocumentInput, proposalToken? }` | `200 Draft`, incremented revision |
@@ -30,12 +31,21 @@ with `npm --prefix apps/client run typegen`.
 
 `Draft = { draftId, revision, expiresAtUtc, correction, document }` where
 `correction` is `null` or `{ mealId, expectedVersion }`.
+`DraftSummary = { draftId, title, diaryDate, expiresAtUtc, isCorrection }`.
 `Meal = { mealId, version, confirmedAtUtc, document, hasPhoto }`.
 `MealSummary = { mealId, version, title, eatenAtUtc, entryTimeZone, diaryDate, totals, knownSubtotal?, hasPhoto }`.
 `hasPhoto` is a boolean existence flag, not an image URL or image data.
 IDs are opaque strings. Versions and revisions start at 1.
 
 ### Draft editor
+
+`GET /drafts` lists this account's saved drafts with at least one food row,
+including excluded rows. It skips expired, discarded and confirmed drafts and
+corrections whose confirmed meal was changed or deleted. Most recently saved
+comes first (descending expiry, then draft ID). Pass `nextCursor` unchanged to
+continue the same account's list; null means the end. This list is separate
+from the confirmed diary and never counts toward totals. A signed review's
+15-minute lifetime does not change the seven-day draft lifetime.
 
 `DocumentInput = { title, eatenAtUtc, diaryDate, items, assumptions?, questions?, metadata? }`.
 `eatenAtUtc` is ISO 8601 with `Z` or `+00:00` and up to seven fractional digits.

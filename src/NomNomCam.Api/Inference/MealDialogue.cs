@@ -171,7 +171,7 @@ internal sealed partial class MealDialogue
         {
             "rowIdentity" => Inform($"The row is labeled “{Label(row!)}”. That label alone cannot verify what was served. If you recognize it, tell me its name.", row),
             "rowInclusion" => Inform($"{Label(row!)} is currently {(row!.Included ? "included in" : "excluded from")} this meal’s totals. Count only what you ate; if you skipped it, leave it out.", row),
-            "rowPortion" => Inform($"The current portion for {Label(row!)} is {PortionText(row!.Portion)}. If that is not what you ate, give the measured quantity and unit.", row),
+            "rowPortion" => Inform($"The current portion for {Label(row!)} is {RecordedPortion(row!)}. If that is not what you ate, give the measured quantity and unit.", row),
             "rowNutrition" => RowNutrition(row!),
             "askPortion" when row is not null => Clarify(Amount(row)),
             "askFood" when row is not null => Clarify(new("model_needs_clarification", $"What food should the row “{Label(row)}” refer to?", row.Id)),
@@ -187,7 +187,8 @@ internal sealed partial class MealDialogue
             "inclusion" => "Did you eat any of this food?",
             _ => "Do you have the food label or a comparable nutrition reference?"
         };
-        return plan with { Answer = answer with { Message = $"{answer.Message} {next}" } };
+        var message = $"{answer.Message} {next}";
+        return message.Length > 600 ? plan : plan with { Answer = answer with { Message = message } };
     }
 
     // When the user supplies a simple subject and predicate, neither may be silently reversed or shortened.
@@ -304,13 +305,10 @@ internal sealed partial class MealDialogue
 
     private ProposalPlan<EditProposalV1> RowNutrition(DiaryItem item)
     {
-        var values = Nutrients(item.Nutrition);
+        if (item.Nutrition.HasKnownValue())
+            return Inform(RecordedNutrition(item), item);
         var excluded = item.Included ? "" : " This row is excluded from meal totals.";
         var hypothesis = ProposalPlanner.SuggestedIdentity(item);
-        if (hypothesis is not null && item.EstimateBasis is not null && item.ManualPerUnit?.HasKnownValue() != true)
-            return Inform($"For {PortionText(item.Portion)} of “{Label(item)}”, the rough estimate is {string.Join(", ", values)}. The suggested identity is not verified.{excluded} Was it a different food or amount?", item);
-        if (values.Length > 0)
-            return Inform($"For {PortionText(item.Portion)} of {Label(item)}, the draft records {string.Join(", ", values)}.{(values.Length < 4 ? " Other values are unknown; check the nutrition reference." : "")}{excluded}", item);
         if (item.Food is not null || DraftNutritionReview.References(item)?.Preferred is not { } food)
             return Inform($"{Label(item)} has no nutrition reference or entered nutrient values for its current portion.{excluded} Choose a matching food in nutrition review and confirm the amount you ate.", item);
 
@@ -325,6 +323,24 @@ internal sealed partial class MealDialogue
         var counted = item.Included ? " This estimate is not in your meal totals." : excluded;
         var lead = hypothesis is null ? "Generic estimate" : "If the suggested identity is right, a generic estimate";
         return Inform($"{lead} for “{food.Name}” ({food.Source.Publisher}). {amount}: about {string.Join(", ", Nutrients(NutritionFields.From(nutrition)))}. Not verified restaurant nutrition.{counted} What amount did you have?", item);
+    }
+
+    private static string RecordedNutrition(DiaryItem item, bool appended = false)
+    {
+        var range = item.NutritionEstimate;
+        var values = Nutrients(item.Nutrition, item.Origins, range);
+        var portion = RecordedPortion(item);
+        var lead = appended ? $"Recorded for {Label(item, 40)} ({portion}):" :
+            $"For {portion} of {Label(item)}, the draft records";
+        var source = range is not null ? range.Source == PhotoEstimateBasis.ChatModel
+            ? "Rough estimate from the Chat model, not official nutrition."
+            : "Rough estimate from the photo model (AI)."
+            : item.Food is { } food ? $"Catalog reference: {food.Source.Publisher}." : "Manual nutrition.";
+        var missing = values.Length < 4 ? " Other values are unknown; check the nutrition reference." : "";
+        var excluded = item.Included ? "" : " This row is excluded from meal totals.";
+        var tentative = ProposalPlanner.SuggestedIdentity(item) is null ? "" :
+            " The suggested identity is not verified. Was it a different food or amount?";
+        return $"{lead} {string.Join(", ", values)}. {source}{missing}{excluded}{tentative}";
     }
 
     private (Portion? Portion, string Description) ComparisonPortion(DiaryItem item)
@@ -369,11 +385,15 @@ internal sealed partial class MealDialogue
         {
             null => null,
             "mealNutrition" => MealNutrition().Answer!.Message,
-            "rowPortion" when row is not null => $"Recorded portion of {Label(row, 40)}: {PortionText(row.Portion)}.",
-            "rowNutrition" when row is not null => $"Recorded for {Label(row, 40)}: {string.Join(", ", Nutrients(row.Nutrition))}.{(!row.Included ? " Excluded from meal totals." : "")}",
+            "rowPortion" when row is not null => $"Recorded portion of {Label(row, 40)}: {RecordedPortion(row)}.",
+            "rowNutrition" when row is not null => RecordedNutrition(row, appended: true),
             _ => throw Invalid()
         };
-        if (reference is not null) text = $"{text} {reference}";
+        if (reference is not null)
+        {
+            // Prefer the verified facts to truncating an estimate range or a qualification.
+            text = fact == "rowNutrition" && text.Length + 1 + reference.Length > 600 ? reference : $"{text} {reference}";
+        }
         Require(text.Length <= 600);
         return Inform(text, row);
     }
@@ -392,13 +412,25 @@ internal sealed partial class MealDialogue
         return Inform(labels.Length == 0 ? empty : $"{heading}: {string.Join(", ", labels.Take(5))}{(labels.Length > 5 ? ", …" : "")}.");
     }
 
-    private static string[] Nutrients(NutritionFields fields) => new (long? Value, string Unit)[]
-        { (fields.KcalMilli, "kcal"), (fields.CarbsMg, "g carbohydrate"), (fields.ProteinMg, "g protein"), (fields.FatMg, "g fat") }
-        .Where(pair => pair.Value.HasValue).Select(pair =>
-            $"{Number(pair.Value!.Value / 1000m)} {pair.Unit}").ToArray();
+    private static string[] Nutrients(NutritionFields fields, ItemOrigins? origins = null, NutritionRange? range = null) =>
+        new (long? Value, string Unit, FieldOrigin? Origin, long? Low, long? High)[]
+        {
+            (fields.KcalMilli, "kcal", origins?.KcalMilli, range?.Low.KcalMilli, range?.High.KcalMilli),
+            (fields.CarbsMg, "g carbohydrate", origins?.CarbsMg, range?.Low.CarbsMg, range?.High.CarbsMg),
+            (fields.ProteinMg, "g protein", origins?.ProteinMg, range?.Low.ProteinMg, range?.High.ProteinMg),
+            (fields.FatMg, "g fat", origins?.FatMg, range?.Low.FatMg, range?.High.FatMg)
+        }.Where(pair => pair.Value.HasValue).Select(pair =>
+        {
+            var value = $"{Number(pair.Value!.Value / 1000m)} {pair.Unit}";
+            if (range is not null && pair.Origin?.Kind == "manual") return $"{value} (manual)";
+            return pair.Origin == FieldOrigin.Estimated && pair.Low is long low && pair.High is long high && low != high
+                ? $"{value} ({Number(low / 1000m)}–{Number(high / 1000m)} {pair.Unit})" : value;
+        }).ToArray();
 
     private static string Number(decimal value) => value.ToString("0.###", CultureInfo.InvariantCulture);
     private static string PortionText(Portion portion) => $"{Number(portion.Quantity)} {portion.Unit}";
+    private static string RecordedPortion(DiaryItem item) => item.Portion.Unit == "unspecified" ? "an unknown amount" :
+        item.Origins.Portion == FieldOrigin.Estimated ? $"an estimated {PortionText(item.Portion)}" : PortionText(item.Portion);
     private static ProposalPlan<EditProposalV1> Inform(string message, DiaryItem? item = null) =>
         ProposalPlan<EditProposalV1>.Inform(message, item?.Id);
     private static ProposalPlan<EditProposalV1> Clarify(InferenceQuestion question) => ProposalPlan<EditProposalV1>.Clarify(question);

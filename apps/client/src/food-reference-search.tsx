@@ -21,12 +21,12 @@ type Expansion = { terms: string[]; source: InferenceSelection; hits: AliasHit[]
 type Stage = "catalog" | "model" | "alternate";
 const closeMatch = (hit: FoodReferenceMatchV1) => hit.basis !== "broader" && hit.basis !== "default";
 
-export function useFoodReferenceSearch(allowBlank: boolean) {
+export function useFoodReferenceSearch(allowBlank: boolean, localFood?: string) {
   const { privateRequest } = useSession();
   const active = useRef<AbortController | null>(null);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(localFood ?? "");
   const [submitted, setSubmitted] = useState<string>();
-  const [method, setMethod] = useState<Method>("auto");
+  const [method, setMethod] = useState<Method>(localFood === undefined ? "auto" : "catalog");
   const [publicQuery, setPublicQuery] = useState("");
   const [assistedBy, setAssistedBy] = useState<InferenceSelection>();
   const [lastModel, setLastModel] = useState<InferenceSelection>();
@@ -193,12 +193,16 @@ export function FoodReferenceOptions({ lookup, selected, disabled, onSelect, men
 }
 
 export function ReferenceSource({ food }: { food: FoodV1 }) {
+  const label = food.servings.find(({ unit }) => unit === "label_serving");
   return <>
+    <Caption>{food.restaurant ? `Published menu listing · ${food.restaurant} · Listed serving, no documented weight` :
+      label ? `Packaged label · ${label.label} · Not a restaurant serving` :
+        "Generic food reference · An estimate for your meal, not restaurant nutrition"}</Caption>
     <Caption><Link href={food.source.url} target="_blank" rel="noopener noreferrer">{food.source.publisher}</Link>
       {" · "}{food.source.dataset} · {food.foodId} · Version {food.version}
       {food.source.retrievedOn ? ` · Retrieved ${food.source.retrievedOn}` : ""}</Caption>
     {food.nutritionServingWeightMg && food.nutritionPerServing ? <NutritionSummary
-      title={`Label nutrition · ${food.servings.find(({ unit }) => unit === "label_serving")?.label}`}
+      title={`Label nutrition · ${label?.label}`}
       nutrition={food.nutritionPerServing} flat /> : null}
   </>;
 }
