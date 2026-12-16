@@ -51,11 +51,12 @@ function ReferencePortion({ row, candidate, reference, onUse, disabled }: {
 }) {
   const styles = useStyles();
   const { food, standardPortion } = candidate;
-  const measured = food.servings.some((s) => s.unit === row.portion.unit);
-  const estimate = reference.canEstimatePortion && reference.suggestedFoodId === food.foodId && !measured;
+  const compatible = food.servings.some((s) => s.unit === row.portion.unit);
+  const estimatedPortion = row.origins.portion.kind === "estimated";
+  const estimate = reference.canEstimatePortion && reference.suggestedFoodId === food.foodId && !compatible;
   const [mode, setMode] = useState<"offer" | "change" | "unknown">("offer");
-  const [quantity, setQuantity] = useState(measured ? String(row.portion.quantity) : "");
-  const [unit, setUnit] = useState(measured ? row.portion.unit : standardPortion.unit);
+  const [quantity, setQuantity] = useState(compatible && !estimatedPortion ? String(row.portion.quantity) : "");
+  const [unit, setUnit] = useState(compatible ? row.portion.unit : standardPortion.unit);
   const amount = decimalValue(quantity);
   const valid = amount !== undefined && amount >= 0.001 && amount <= 10_000 && Math.abs(1000 * amount - Math.round(1000 * amount)) < 0.000001;
   const choice = { itemId: row.id, foodId: food.foodId, foodVersion: food.version };
@@ -81,6 +82,7 @@ function ReferencePortion({ row, candidate, reference, onUse, disabled }: {
       <View style={styles.fields}>
         <View style={styles.field}><Field label={`Amount eaten for ${row.name}`} value={quantity} onChangeText={setQuantity}
           editable={!disabled} inputMode="decimal" placeholder="How much?"
+          hint={compatible && estimatedPortion ? `Current portion: ${formatPortion(row.portion.quantity, row.portion.unit)} (estimated).` : undefined}
           error={quantity && !valid ? "Use 0.001 to 10,000, with up to three decimals." : undefined} /></View>
         <View style={styles.field}><ChoiceField label={`Unit for ${row.name}`} options={food.servings.map((s) => ({ value: s.unit, label: s.label }))}
           value={unit} disabled={disabled} onChange={(value) => value && setUnit(value)} /></View>

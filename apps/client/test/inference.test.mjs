@@ -1397,6 +1397,15 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   assert.equal(assumed.preview.totals.kcalMilli, 298500);
   assert.deepEqual(assumed.preview.items.filter(row => row.id !== ranch.id), edit.preview.items.filter(row => row.id !== ranch.id));
   await answers.last().getByText(/ranch.*1 tbsp estimated/).waitFor();
+  await button("Adjust reference or amount", answers.last()).click();
+  const actualAmount = answers.last().getByLabel(`Amount eaten for ${assumedRanch.name}`, { exact: true });
+  assert.equal(await actualAmount.inputValue(), "", "an estimated portion is not a reported amount");
+  await answers.last().getByText("Current portion: 1 tbsp (estimated).", { exact: true }).waitFor();
+  assert.equal(await answers.last().getByLabel(`Unit for ${assumedRanch.name}`, { exact: true }).inputValue(), "tbsp");
+  const useActual = button("Use reference in preview", answers.last());
+  assert.ok(await useActual.isDisabled());
+  await actualAmount.fill("2");
+  assert.ok(await useActual.isEnabled());
   await button("Dismiss", main.getByTestId("proposal-review")).click();
   await estimate.waitFor();
   assert.equal(received.length, beforeEstimate + 1, "an estimated serving uses one private review; returning to unknown sends nothing");
@@ -1447,6 +1456,9 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   assert.equal(serving.food.foodId, regular.food.foodId);
   assert.equal(final.unresolvedCount, 0);
   assert.deepEqual(final.preview.totals, { kcalMilli: 363000, carbsMg: 52530, proteinMg: 5238, fatMg: 13854 });
+  await button("Adjust reference or amount", answers.last()).click();
+  assert.equal(await answers.last().getByLabel(`Amount eaten for ${serving.name}`, { exact: true }).inputValue(), "2",
+    "a compatible reported portion remains editable");
   assert.deepEqual(received.slice(lookupStart).map((r) => [r.method(), new URL(r.url()).pathname.split("/").at(-1),
     Object.keys(r.headers()).some((h) => h.startsWith("x-nomnomcam-"))]), [["POST", "nutrition-review", false], ["POST", "nutrition-review", false]]);
   const instant = received.length;
