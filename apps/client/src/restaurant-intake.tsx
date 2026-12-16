@@ -13,6 +13,17 @@ import { Action, Body, Caption, Card, Heading, Message } from "./ui";
 import { ApiError } from "./web-api";
 
 const route = "/api/v1/restaurants/lookup" satisfies LookupRestaurantDishData["url"];
+const stateCodes = new Set(("AL AK AZ AR CA CO CT DC DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO " +
+  "MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY").split(" "));
+
+function statedPlace(text: string) {
+  // Match the lookup's final city/state suffix only. An “in” inside a restaurant name is not a separator.
+  const match = text.match(/^(.+)\s+in\s+(\p{L}[\p{L}\p{M}.'’ -]*(?:,\s*|\s+)([a-z]{2}))\.?$/iu);
+  return match && stateCodes.has(match[3].toUpperCase())
+    ? { restaurantName: match[1].trim(), locality: match[2] } : { restaurantName: text };
+}
+
+const placeKey = (value: string) => value.trim().toLowerCase().replace(/[,\s]+/g, " ");
 
 export type RestaurantIntakeProps = {
   disabled: boolean;
@@ -42,7 +53,10 @@ export function RestaurantIntake({ disabled, destination, branch, restaurantName
   const phrase = !dishText && /\S\s+from\s+\S/i.test(chainText);
   const canSearch = Boolean(phrase || (chainText && dishText && chainText.length <= 120));
   const [foodText, place] = phrase ? chainText.split(/\s+from\s+/i) : [dishText, chainText];
-  const area = place.toLowerCase() === restaurantName.trim().toLowerCase() ? locality : undefined;
+  const stated = statedPlace(place);
+  const sameRestaurant = !restaurantName.trim() || placeKey(stated.restaurantName) === placeKey(restaurantName);
+  const sameArea = !locality?.trim() || !stated.locality || placeKey(stated.locality) === placeKey(locality);
+  const area = !stated.locality && sameRestaurant ? locality : undefined;
   const description = (phrase ? chainText : `I had ${foodText} from ${place}`) + (area ? ` in ${area}` : "");
   // Keep the whole statement for Chat; never send the chain, area or tray as a single food search.
   const localFood = phrase ? foodText.replace(/^(?:I|we)\s+(?:had|ate|ordered)\s+(?:(?:the|an?)\s+)?/i, "")
@@ -92,8 +106,7 @@ export function RestaurantIntake({ disabled, destination, branch, restaurantName
   const choose = (food: FoodV1) => {
     setSelected(food);
     setQuantity("");
-    const statedArea = phrase && place.match(/^.+\s+in\s+(.+?(?:,\s*|\s+)[a-z]{2})\.?$/i);
-    setMetadata({ dishName: food.name, restaurantName: food.restaurant, locality: statedArea ? statedArea[1] : area });
+    setMetadata({ dishName: food.name, restaurantName: food.restaurant, locality: stated.locality ?? area });
   };
 
   return (
@@ -114,7 +127,8 @@ export function RestaurantIntake({ disabled, destination, branch, restaurantName
           <Caption>{hasMessage ? "Your unsent Chat message will stay as written." :
             "Review this description in Chat before sending. Chat estimates are not published menu values."}</Caption>
           <Action variant="secondary" disabled={disabled} onPress={() => onDescribe(description)}>Continue in Chat</Action>
-          <MenuIntake disabled={disabled} destination={destination} localFood={localFood} />
+          <MenuIntake disabled={disabled} destination={destination} localFood={localFood}
+            localPlace={sameRestaurant && sameArea ? { restaurantName: stated.restaurantName, locality: stated.locality ?? area } : undefined} />
         </>
       )}
       {result?.match === "candidates" && (

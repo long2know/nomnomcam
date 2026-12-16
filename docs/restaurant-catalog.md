@@ -20,6 +20,10 @@ you already have a message, it stays as written. Nothing is sent until you
 choose **Send** and approve any hosted request. Alternatively, edit **Local
 food name** and **Search local references** for just one food. That search
 uses only the installed catalog, not a model, public search or photo location.
+For an unlisted burger, the broader comparisons start with a generic USDA
+hamburger rather than a different chain’s item. Adding a comparison keeps the
+stated restaurant and area as editable meal details, not as the food’s source.
+It won’t overwrite existing details or select a branch.
 For example, the Kent and Renton branches of Red Robin are in the venue
 directory, not the restaurant nutrition snapshot. A USDA potato comparison
 for steak fries is a generic estimate, and an 84 g Red Robin label serving

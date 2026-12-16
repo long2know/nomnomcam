@@ -31,11 +31,21 @@ public sealed class FoodReferenceTests(ITestOutputHelper output)
         var steaks = FoodReferenceSearch.Search("country-fried steak", 30);
         Assert.Contains(steaks, hit => hit.Brand == "TYSON" && hit.Food.Name.StartsWith("COUNTRY FRIED STEAK", StringComparison.Ordinal));
         Assert.DoesNotContain(steaks, hit => hit.Food.Name.Contains("steak fries", StringComparison.OrdinalIgnoreCase));
+    }
 
-        var alternative = FoodReferenceSearch.Search("Royal Burger", 1).Single();
-        Assert.Equal(("prepared", "similar", "broader"), (alternative.Kind, alternative.Match, alternative.Basis));
-        Assert.Contains("Hamburger", alternative.Food.Name);
-        Assert.Null(alternative.Food.Restaurant);
+    [Fact]
+    public void UnlistedBurgerOffersGenericComparisonsRatherThanAnotherChain()
+    {
+        var alternatives = FoodReferenceSearch.Search("Royal Burger", 6);
+        Assert.Equal("Hamburger, NFS", alternatives[0].Food.Name);
+        Assert.All(alternatives, hit =>
+        {
+            Assert.Equal(("prepared", "similar", "broader"), (hit.Kind, hit.Match, hit.Basis));
+            Assert.StartsWith("Hamburger,", hit.Food.Name);
+            Assert.Null(hit.Food.Restaurant);
+        });
+        var specific = FoodReferenceSearch.Search("Hamburger (McDonalds)", 1).Single();
+        Assert.Equal(("Hamburger (McDonalds)", "exactName"), (specific.Food.Name, specific.Match));
     }
 
     [Theory]
