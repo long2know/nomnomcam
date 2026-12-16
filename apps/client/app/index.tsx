@@ -27,7 +27,7 @@ export default function Today() {
 
 function PrivateToday({ timeZone, date }: { timeZone: string; date?: string }) {
   const { setTimeZone } = useDiaryScope();
-  const { value: day, loading, error, reload } = useDiaryDay(date, timeZone);
+  const { value: day, loading, error, reload, reloadCount } = useDiaryDay(date, timeZone);
   const zone = day?.timeZone ?? timeZone;
   useEffect(() => { if (day) setTimeZone(day.timeZone); }, [day, setTimeZone]);
   const today = !date && day ? day.diaryDate : diaryDateAndTime(new Date(), zone).date;
@@ -45,7 +45,7 @@ function PrivateToday({ timeZone, date }: { timeZone: string; date?: string }) {
             {day && <NutritionSummary confirmed title="Confirmed totals" nutrition={day.totals} knownSubtotal={day.knownSubtotal}
               mealCount={day.mealCount} testID="confirmed-totals" />}
             <TodayEntry diary date={date} />
-            {!date && <ResumeDrafts />}
+            {!date && <ResumeDrafts refreshKey={reloadCount} />}
           </>
         )}
         detail={day ? <DayMeals day={day} live={!date} /> : <DiaryReadNotice loading={loading} error={error} retry={reload} />}
