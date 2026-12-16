@@ -7,7 +7,7 @@ import { localDateAndTime } from "../src/date-time";
 import { MealRow } from "../src/diary";
 import { DiaryEditor } from "../src/diary-editor";
 import { useDiaryRead } from "../src/diary-requests";
-import { historyRange, isResourceId, mealEntryIntent, mealPhotoSignInHref, type HistoryRange, type MealEntryIntent } from "../src/diary-routes";
+import { historyRange, isDiaryDate, isResourceId, mealEntryIntent, mealPhotoSignInHref, type HistoryRange, type MealEntryIntent } from "../src/diary-routes";
 import { Field, PortionControl } from "../src/fields";
 import type { GetDiaryDraftResponse } from "../src/generated/types.gen";
 import { EatenAtEditor, ManualItemEditor, type ManualItemFields } from "../src/meal-editor";
@@ -39,24 +39,28 @@ function blankDraft(): PreviewDraft {
 }
 
 export default function AddMeal() {
-  const params = useLocalSearchParams<{ diary?: string; draft?: string; entry?: string; from?: string; to?: string }>();
+  const params = useLocalSearchParams<HistoryRange & { diary?: string; draft?: string; entry?: string; date?: string; item?: string }>();
   const { session } = useSession();
   const entry = mealEntryIntent(params.entry);
   if (params.diary === "1" && (params.draft !== undefined || session.kind !== "guest")) {
     return (
       <PrivateDiary title="Add Meal">
-        {(timeZone) => <PrivateEditor timeZone={timeZone} draftId={params.draft} entry={entry} range={historyRange(params)} />}
+        {(timeZone) => <PrivateEditor timeZone={timeZone} draftId={params.draft} entry={entry} range={historyRange(params)}
+          date={isDiaryDate(params.date) ? params.date : undefined} item={params.item} />}
       </PrivateDiary>
     );
   }
   return <GuestAddMeal entry={entry} />;
 }
 
-function PrivateEditor({ timeZone, draftId, entry, range }: { timeZone: string; draftId?: string; entry?: MealEntryIntent; range: HistoryRange }) {
+function PrivateEditor({ timeZone, draftId, entry, range, date, item }: {
+  timeZone: string; draftId?: string; entry?: MealEntryIntent; range: HistoryRange; date?: string; item?: string;
+}) {
   const read = useDiaryRead<GetDiaryDraftResponse>(isResourceId(draftId) ? `/api/v1/drafts/${draftId}` : null);
-  if (!draftId) return <DiaryEditor key="new" timeZone={timeZone} range={range} manualFirst={entry === "manual"} />;
+  if (!draftId) return <DiaryEditor key="new" timeZone={timeZone} range={range} initialDate={date} initialEntry={entry} />;
   if (!isResourceId(draftId)) return <Page title="Draft"><Message error>This draft link isn’t valid.</Message></Page>;
-  if (read.value) return <DiaryEditor key={draftId} timeZone={timeZone} range={range} startingDraft={read.value} manualFirst={entry === "manual"} />;
+  if (read.value) return <DiaryEditor key={draftId} timeZone={timeZone} range={range} startingDraft={read.value}
+    initialEntry={entry === "manual" ? entry : undefined} initialItem={item} />;
   return <Page title="Draft"><DiaryReadNotice loading={read.loading} error={read.error} retry={read.reload} /></Page>;
 }
 

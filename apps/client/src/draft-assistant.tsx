@@ -333,7 +333,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
     // A staged restaurant description did not go through the text field. Send the visible text, without a prior edit target.
     if (unsent.current === message) return;
     unsent.current = message;
-    setSelectedId(undefined); setIntent(undefined); setSubmittedBasis(undefined); setSaveOffer(undefined);
+    setSelection(undefined); setIntent(undefined); setSubmittedBasis(undefined); setSaveOffer(undefined);
   }, [message]);
   useEffect(() => {
     setSelection(undefined); setIntent(undefined); setAdvanced(false); setSubmittedBasis(undefined); setSaveOffer(undefined);

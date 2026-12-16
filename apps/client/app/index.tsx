@@ -1,45 +1,99 @@
-import { Redirect, useLocalSearchParams } from "expo-router";
+import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
+import { useEffect, useState } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { createThemedStyles } from "../src/appearance";
-import { diaryDateAndTime, formatDiaryDate } from "../src/date-time";
+import { diaryDateAndTime, formatDiaryDate, formatStoredDiaryDate, previousDiaryDate } from "../src/date-time";
+import { DateTimeField } from "../src/date-time-field";
 import { DiaryNotice, MealRow, NutritionSummary } from "../src/diary";
-import { dayPath, useDiaryRead } from "../src/diary-requests";
-import { diaryHref, mealEntryHref } from "../src/diary-routes";
-import type { GetDiaryDayResponse } from "../src/generated/types.gen";
+import { historyPath, useDiaryDay, useDiaryRead } from "../src/diary-requests";
+import { diaryHref, isDiaryDate, mealEntryHref } from "../src/diary-routes";
+import type { GetDiaryDayResponse, ListDiaryMealsResponse } from "../src/generated/types.gen";
 import { fixture, getSampleTray } from "../src/meal-sample";
-import { DiaryDayLabel, DiaryReadNotice, MealSummaries, PrivateDiary } from "../src/private-diary";
+import { DiaryDayLabel, DiaryReadNotice, MealSummaries, PrivateDiary, useDiaryScope } from "../src/private-diary";
 import { radius, space } from "../src/tokens";
 import { Action, ActionGroup, Caption, Heading, Kicker, LedgerSection, NotebookGrid, Page, PlateStamp, accountHref } from "../src/ui";
 
 export default function Today() {
-  const { view, diary } = useLocalSearchParams<{ view?: string; diary?: string }>();
+  const { view, diary, date } = useLocalSearchParams<{ view?: string; diary?: string; date?: string }>();
   if (view === "account") return <Redirect href={accountHref} />;
-  if (diary === "1") return <PrivateDiary title="Today">{(timeZone) => <PrivateToday timeZone={timeZone} />}</PrivateDiary>;
+  if (diary === "1") return (
+    <PrivateDiary title="Today">
+      {(timeZone) => <PrivateToday timeZone={timeZone} date={isDiaryDate(date) ? date : undefined} />}
+    </PrivateDiary>
+  );
   return <GuestToday />;
 }
 
-function PrivateToday({ timeZone }: { timeZone: string }) {
-  const date = diaryDateAndTime(new Date(), timeZone).date;
-  const day = useDiaryRead<GetDiaryDayResponse>(dayPath());
+function PrivateToday({ timeZone, date }: { timeZone: string; date?: string }) {
+  const { setTimeZone } = useDiaryScope();
+  const { value: day, loading, error, reload } = useDiaryDay(date, timeZone);
+  const zone = day?.timeZone ?? timeZone;
+  useEffect(() => { if (day) setTimeZone(day.timeZone); }, [day, setTimeZone]);
+  const today = !date && day ? day.diaryDate : diaryDateAndTime(new Date(), zone).date;
+  const yesterday = previousDiaryDate(today);
   return (
-    <Page title="Today" eyebrow="Kitchen notebook"
-      meta={<DiaryDayLabel date={day.value?.diaryDate ?? date} timeZone={day.value?.timeZone ?? timeZone} />}>
-      <TodayEntry diary />
-      {day.value ? (
-        <NotebookGrid
-          summary={<NutritionSummary title="Confirmed totals" nutrition={day.value.totals} knownSubtotal={day.value.knownSubtotal} testID="confirmed-totals" />}
-          detail={day.value.mealCount === 0 ? (
-            <DiaryNotice kind="empty" detail="No meals have been logged for this day." />
-          ) : (
-            <MealSummaries meals={day.value.meals}>
-              {day.value.nextCursor && (
-                <Action variant="secondary" href={diaryHref("/history", { from: day.value.diaryDate, to: day.value.diaryDate })}>See full day in history</Action>
-              )}
-            </MealSummaries>
-          )}
-        />
-      ) : <DiaryReadNotice loading={day.loading} error={day.error} retry={day.reload} />}
+    <Page title={!date ? "Today" : date === yesterday ? "Yesterday" : "Selected day"} meta={(
+      <>
+        <DiaryDayLabel date={date ?? today} timeZone={zone} />
+        <DayPicker date={date} today={today} yesterday={yesterday} />
+      </>
+    )}>
+      <NotebookGrid
+        summary={(
+          <>
+            {day && <NutritionSummary confirmed title="Confirmed totals" nutrition={day.totals} knownSubtotal={day.knownSubtotal}
+              mealCount={day.mealCount} testID="confirmed-totals" />}
+            <TodayEntry diary date={date} />
+          </>
+        )}
+        detail={day ? <DayMeals day={day} live={!date} /> : <DiaryReadNotice loading={loading} error={error} retry={reload} />}
+      />
     </Page>
+  );
+}
+
+function DayPicker({ date, today, yesterday }: { date?: string; today: string; yesterday: string }) {
+  const styles = useStyles();
+  const router = useRouter();
+  const [choice, setChoice] = useState<string>();
+  const select = (next?: string) => {
+    setChoice(undefined);
+    router.replace(diaryHref("/", { date: next }));
+  };
+  return (
+    <View role="group" accessibilityLabel="Diary day" style={styles.picker}>
+      <ActionGroup>
+        <Action variant="nav" selected={date === yesterday} onPress={() => select(yesterday)}>Yesterday</Action>
+        <Action variant="nav" selected={!date} onPress={() => select()}>Today</Action>
+        <Action variant="nav" expanded={choice !== undefined}
+          onPress={() => setChoice(choice === undefined ? date ?? today : undefined)}>Choose date</Action>
+      </ActionGroup>
+      {choice !== undefined && <View style={styles.pickDate}>
+        <View style={styles.dateField}><DateTimeField label="Diary date" kind="date" value={choice} onChange={setChoice} /></View>
+        <View><Action disabled={!isDiaryDate(choice)} onPress={() => select(choice)}>View day</Action></View>
+      </View>}
+    </View>
+  );
+}
+
+function DayMeals({ day, live }: { day: GetDiaryDayResponse; live: boolean }) {
+  const range = { from: day.diaryDate, to: day.diaryDate };
+  // Use the day’s own rows first. Only fill remaining shortcuts from earlier dates.
+  const shortcuts = live ? 3 : 0;
+  const remaining = shortcuts - day.mealCount;
+  const earlier = useDiaryRead<ListDiaryMealsResponse>(
+    remaining > 0 ? historyPath({ to: previousDiaryDate(day.diaryDate), limit: remaining }) : null,
+    { refreshKey: day, background: true });
+  return (
+    <>
+      {day.mealCount === 0 ? <DiaryNotice kind="empty" detail="No meals have been logged for this day." /> : (
+        <MealSummaries meals={day.meals} repeatCount={shortcuts}>
+          {day.nextCursor && <Action variant="secondary" href={diaryHref("/history", range)}>See full day in history</Action>}
+        </MealSummaries>
+      )}
+      {!!earlier.value?.meals.length && <MealSummaries meals={earlier.value.meals} earlier repeatCount={remaining} />}
+      {!!earlier.error && <Action variant="nav" onPress={earlier.reload}>Try recent meals again</Action>}
+    </>
   );
 }
 
@@ -63,26 +117,35 @@ function GuestToday() {
   );
 }
 
-function TodayEntry({ diary = false }: { diary?: boolean }) {
+function TodayEntry({ diary = false, date }: { diary?: boolean; date?: string }) {
   const styles = useStyles();
   const roomy = useWindowDimensions().width >= 630;
+  if (diary) return (
+    <View role="group" accessibilityLabel={date ? `Add a meal on ${formatStoredDiaryDate(date)}` : "Start a meal"} style={styles.picker}>
+      {date && <Kicker>Add to this day</Kicker>}
+      <ActionGroup>
+        <Action label="Add from photo" href={mealEntryHref("photo", true, date)}>Photo</Action>
+        <Action href={mealEntryHref("chat", true, date)} variant="secondary">Describe</Action>
+        <Action label="Add manually" href={mealEntryHref("manual", true, date)} variant="secondary">Manual</Action>
+      </ActionGroup>
+    </View>
+  );
   return (
     <View style={[styles.entry, roomy && styles.entryWide]}>
       <View style={styles.entryCopy}>
-        {!diary && <Kicker>Guest preview</Kicker>}
+        <Kicker>Guest preview</Kicker>
         <Heading level={2}>Start a meal</Heading>
-        <Caption>{diary ? "Start with a photo or write it down yourself. You’ll decide when to log it."
-          : "Practice entering a meal offline. Sign in to use meal photos or keep a diary."}</Caption>
+        <Caption>Practice entering a meal offline. Sign in to use meal photos or keep a diary.</Caption>
         <ActionGroup>
-          <Action href={mealEntryHref("photo", diary)}>Add from photo</Action>
-          <Action href={mealEntryHref("manual", diary)} variant="secondary">Add manually</Action>
+          <Action href={mealEntryHref("photo", false)}>Add from photo</Action>
+          <Action href={mealEntryHref("manual", false)} variant="secondary">Add manually</Action>
         </ActionGroup>
-        {!diary && <View style={styles.guestActions}>
+        <View style={styles.guestActions}>
           <ActionGroup>
             <Action href={accountHref} variant="nav">Sign in</Action>
             <Action href="/sample" variant="nav">Try guest sample</Action>
           </ActionGroup>
-        </View>}
+        </View>
       </View>
       {roomy && <PlateStamp large />}
     </View>
@@ -90,6 +153,9 @@ function TodayEntry({ diary = false }: { diary?: boolean }) {
 }
 
 const useStyles = createThemedStyles((color) => StyleSheet.create({
+  picker: { gap: space.s },
+  pickDate: { flexDirection: "row", alignItems: "flex-end", gap: space.s, flexWrap: "wrap" },
+  dateField: { flexGrow: 1, flexBasis: 155, maxWidth: 230, minWidth: 0 },
   entry: {
     gap: space.l,
     padding: space.m,
