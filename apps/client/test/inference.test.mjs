@@ -1162,8 +1162,14 @@ test("meal chat answers from and revises an unapplied photo without writing", { 
   const reloaded = response(path, "GET", 200);
   await page.reload();
   assert.deepEqual((await (await reloaded).json()).document, last.preview);
-  await main.getByTestId("draft-item-1").getByText(/100 g · Included/).waitFor();
-  await main.getByTestId("draft-item-2").getByText(/1 piece · Excluded/).waitFor();
+  const checkSavedFoods = async () => {
+    await main.getByTestId("draft-item-1").getByText(/100 g · Included/).waitFor();
+    const lastRow = main.getByTestId("draft-item-2");
+    await lastRow.getByText(/1 piece · Excluded/).waitFor();
+    const row = await lastRow.boundingBox();
+    assert.ok(row.y >= 0 && row.y + row.height <= page.viewportSize().height, "the saved portions are visible without scrolling");
+  };
+  await checkSavedFoods();
   assert.equal(await field("Meal name").inputValue(), last.preview.title);
   assert.equal(await field("Eaten date").inputValue(), last.preview.diaryDate);
   assert.equal(await field("Eaten time").inputValue(), savedTime);
@@ -1185,7 +1191,7 @@ test("meal chat answers from and revises an unapplied photo without writing", { 
   assert.equal(new URL(page.url()).searchParams.get("draft"), empty.draftId);
   await page.goForward();
   await resume.click();
-  await main.getByTestId("draft-item-2").getByText(/1 piece · Excluded/).waitFor();
+  await checkSavedFoods();
   assert.deepEqual(draftWrites().map(({ method }) => method), ["POST", "PATCH"]);
   assert.deepEqual(await page.evaluate(() => [localStorage.length, sessionStorage.length]), [0, 0]);
   await assert.rejects(access(join(control, "rejected-request")), { code: "ENOENT" });
@@ -1866,6 +1872,7 @@ test("initial photo macros distinguish estimated and catalog nutrition from an u
   assert.deepEqual(requests.slice(beforeLegacy), [], "the pre-analysis saved subtotal needs no inference or writes");
   await button("Close chat").click();
   const unmeasured = main.getByTestId("draft-item-2");
+  await button("Edit item: Unidentified side").click();
   await unmeasured.getByRole("button", { name: "Amount not measured" }).click();
   await unmeasured.getByText(/Amount unknown\. You can log it this way/).waitFor();
   const manualLog = response(`/drafts/${draftId}/confirm`, "POST", 200);

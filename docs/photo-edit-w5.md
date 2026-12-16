@@ -230,11 +230,15 @@ conversation or the read-only photo review.
 **Save unlogged draft** and **Apply to draft** put the saved draft’s ID in
 the editor link without closing your work. Refreshing that link restores the
 last saved foods, portions, exclusions and meal time, not the photo, chat,
-unsaved edits or approvals. Signed-in **Today** also links to drafts with
-food rows, distinguishing new meals from corrections. The list refreshes with
-Today when you return to the tab, without reloading an active editor. Drafts
-expire seven days after the last save. Resuming a draft neither calls a model
-nor logs a meal.
+unsaved edits or approvals. Signed-in **Today** lists drafts with food rows.
+**Resume unlogged meal** shows the meal name and saved portions first, with
+estimates and exclusions marked. Choose **Edit** beside a food to change its
+amount or exclude it. **Meal photo** and **Chat** remain optional. **Resume
+correction** opens the correction editor, not a new meal.
+
+The list refreshes with Today when you return to the tab, without reloading
+an active editor. Drafts expire seven days after the last save. Resuming a
+draft neither calls a model nor logs a meal.
 
 An unapplied review lasts up to **15 minutes**. Apply or dismiss it before
 editing the meal name, date or time. If it expires, the warning by **Log meal**

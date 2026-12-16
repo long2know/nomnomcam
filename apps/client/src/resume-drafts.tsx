@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { formatStoredDiaryDate } from "./date-time";
 import { diaryError, queryPath, useDiaryRead } from "./diary-requests";
 import { diaryHref } from "./diary-routes";
 import type { ListDiaryDraftsData, ListDiaryDraftsResponse } from "./generated/types.gen";
@@ -9,6 +8,8 @@ import { space } from "./tokens";
 import { Action, Caption, Message } from "./ui";
 
 const draftsPath = (cursor?: string) => queryPath("/api/v1/drafts", { limit: 5, cursor } satisfies ListDiaryDraftsData["query"]);
+const diaryDay = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
+const expiryDay = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 export function ResumeDrafts({ refreshKey }: { refreshKey: number }) {
   usePrivateDraftPage();
@@ -61,7 +62,7 @@ function DraftLinks({ first, refreshing }: { first: ListDiaryDraftsResponse; ref
             <Action variant="entry" href={diaryHref("/add-meal", { draft: draft.draftId })}>
               {`${draft.isCorrection ? "Resume correction" : "Resume unlogged meal"}: ${draft.title}`}
             </Action>
-            <Caption>{`${formatStoredDiaryDate(draft.diaryDate)} · Expires ${new Date(draft.expiresAtUtc).toLocaleDateString()}`}</Caption>
+            <Caption>{`${diaryDay.format(new Date(draft.diaryDate))} · Expires ${expiryDay.format(new Date(draft.expiresAtUtc))}`}</Caption>
           </View>
         ))}
       </View>

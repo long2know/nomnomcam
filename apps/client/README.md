@@ -111,7 +111,9 @@ and then `npm run test:web`.
 
 The everyday diary check runs the export with intercepted, synthetic responses.
 It exercises day rollover and backdating, recent repeats, corrections and
-clipboard handling without a login, database or model.
+clipboard handling without a login, database or model. It checks that **Resume
+unlogged meal** and reload show saved portions before capture tools at 320px
+and 390px, while explicit `entry=manual` links open the full editor.
 
 To test an already-running image, set `W0_URL` to its full mounted URL, such as
 `http://127.0.0.1:8080/nomnomcam`, and run `npm run test:web`. This mode needs

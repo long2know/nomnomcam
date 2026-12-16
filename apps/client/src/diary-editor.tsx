@@ -58,12 +58,16 @@ const tools = [
 ] as const;
 type IntakeMode = (typeof starts | typeof tools)[number]["value"];
 
-export function DiaryEditor({ startingDraft, timeZone, range, initialDate, initialEntry, initialItem, onSaved, repeat = false }: {
+export function DiaryEditor({ startingDraft, timeZone, range, initialDate, initialEntry, initialItem, onSaved }: {
   startingDraft?: DiaryDraftV1; timeZone: string; range: HistoryRange; initialDate?: string; initialEntry?: MealEntryIntent; initialItem?: string;
-  onSaved?: (id: string) => void; repeat?: boolean;
+  onSaved?: (id: string) => void;
 }) {
   const router = useRouter();
   const narrow = useWindowDimensions().width < 820;
+  // Only a fetched draft starts compact. Saving in place also adds a draft ID to the URL.
+  const compact = !!startingDraft && !startingDraft.correction &&
+    (initialEntry === "repeat" || initialEntry !== "manual" && startingDraft.document.items.length > 0);
+  const resumed = compact && initialEntry !== "repeat";
   const { privateRequest } = useSession();
   const { pending, failure, run } = useDiaryAction();
   const mealName = useRef<ComponentRef<typeof TextInput>>(null);
@@ -82,8 +86,8 @@ export function DiaryEditor({ startingDraft, timeZone, range, initialDate, initi
   const [keptAttachment, setKeptAttachment] = useState<string>();
   const [dialog, setDialog] = useState<"discard" | "reload" | null>(null);
   const [assistantVersion, resetAssistant] = useState(0);
-  const [mode, setMode] = useState<IntakeMode>(initialEntry === "chat" ? "chat" :
-    initialEntry === "manual" || startingDraft?.correction || !supportsPhoto ? "manual" : "photo");
+  const [mode, setMode] = useState<IntakeMode>(!startingDraft && initialEntry === "chat" ? "chat" :
+    compact || initialEntry === "manual" || startingDraft?.correction || !supportsPhoto ? "manual" : "photo");
   const [chatLaunch, setChatLaunch] = useState(0);
   const [intakeNotice, setIntakeNotice] = useState<{ error: boolean; message: string }>();
   const [metadataOpen, setMetadataOpen] = useState(Boolean(startingDraft?.document.metadata));
@@ -317,10 +321,8 @@ export function DiaryEditor({ startingDraft, timeZone, range, initialDate, initi
     <Action disabled={locked || fields.items.length >= 100}
       onPress={() => change({ ...fields, items: [...fields.items, newDiaryItem()] })}>Add item</Action>
   </ActionGroup>;
-  return (
-    <Page title={correction ? "Edit meal" : "Add Meal"} eyebrow={status}
-      description={intent && !photoRejected ? "Waiting for acknowledgement from the diary." :
-        correction ? "The confirmed meal won’t change until you save the correction." : "Only Log meal adds this draft to your diary."}>
+  function renderIntake() {
+    return (
       <View style={styles.lookup}>
         <View role="group" accessibilityLabel="Add items to this draft" style={!narrow && styles.wideModes}>
           <View style={!narrow && styles.wideStarts}>
@@ -339,7 +341,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, initialDate, initi
             ))}
           </View>
         </View>
-        {narrow && !repeat && manualActions}
+        {narrow && !compact && manualActions}
         {intakeNotice && <Message error={intakeNotice.error}>{intakeNotice.message}</Message>}
         {mode !== "photo" && mode !== "chat" && mode !== "manual" && (
           <LedgerSection key={`intake-${assistantVersion}`}>
@@ -365,7 +367,14 @@ export function DiaryEditor({ startingDraft, timeZone, range, initialDate, initi
             returningToLauncher.current = true; setIntakeNotice(undefined); setMode("manual");
           }} />
       </View>
-      <NotebookGrid detailFirst={repeat && narrow} summary={(
+    );
+  }
+  return (
+    <Page title={correction ? "Edit meal" : resumed ? "Resume meal" : "Add Meal"} eyebrow={status}
+      description={intent && !photoRejected ? "Waiting for acknowledgement from the diary." :
+        correction ? "The confirmed meal won’t change until you save the correction." : "Only Log meal adds this draft to your diary."}>
+      {!resumed && renderIntake()}
+      <NotebookGrid detailFirst={compact && narrow} summary={(
         <>
           <LedgerSection>
             <Heading level={2}>Meal details</Heading>
@@ -411,24 +420,25 @@ export function DiaryEditor({ startingDraft, timeZone, range, initialDate, initi
       )} detail={(
         <>
           <View ref={manualIntro} tabIndex={-1} style={styles.editorIntro}>
-            <Heading level={2}>{repeat ? fields.title.trim() || "Meal items" : "Edit by hand"}</Heading>
-            <Caption>{repeat ? "Check portions and what’s included." : "These are the items in your draft. Add nutrition or exclude anything that shouldn’t count."}</Caption>
-            {!repeat && mode === "manual" && <>
+            <Heading level={2}>{compact ? fields.title.trim() || "Meal items" : "Edit by hand"}</Heading>
+            <Caption>{compact ? "Check portions and what’s included." : "These are the items in your draft. Add nutrition or exclude anything that shouldn’t count."}</Caption>
+            {!compact && mode === "manual" && <>
               <Caption>Or describe the whole meal in your own words. No photo or calories needed to start. Choose your text model in Chat.</Caption>
               {!narrow && manualActions}
             </>}
           </View>
           {fields.items.map((item, index) => (
-            <ItemEditor key={item.key} item={item} index={index} disabled={locked} focus={target !== undefined && item.id === target} repeat={repeat}
+            <ItemEditor key={item.key} item={item} index={index} disabled={locked} focus={target !== undefined && item.id === target} compact={compact}
               saved={draft?.document.items.find(({ id }) => id === item.id)}
               onChange={(next) => change({ ...fields, items: fields.items.map((value) => value.key === item.key ? next : value) })}
               onRemove={fields.items.length > 1 ? () => change({ ...fields, items: fields.items.filter((value) => value.key !== item.key) }) : undefined} />
           ))}
-          {repeat && manualActions}
+          {compact && manualActions}
           {mode !== "manual" && <Action variant="secondary" disabled={locked || fields.items.length >= 100}
             onPress={() => change({ ...fields, items: [...fields.items, newDiaryItem()] })}>Add item</Action>}
         </>
       )} />
+      {resumed && renderIntake()}
       <LedgerSection>
         <Heading level={2}>{status}</Heading>
         {draft && draft.document.items.length > 0 && !dirty && !intent && !unavailable && <Message>Draft saved. No meal has been logged by this draft.</Message>}
@@ -485,13 +495,13 @@ function SavedDraftSummary({ document }: { document: DiaryDocumentV1 }) {
   return <DraftNutritionSummary title="Saved draft totals" document={document} testID="draft-totals" />;
 }
 
-function ItemEditor({ item, index, disabled, saved, focus, repeat, onChange, onRemove }: {
-  item: ItemFields; index: number; disabled: boolean; saved?: DiaryItemV1; focus: boolean; repeat: boolean;
+function ItemEditor({ item, index, disabled, saved, focus, compact, onChange, onRemove }: {
+  item: ItemFields; index: number; disabled: boolean; saved?: DiaryItemV1; focus: boolean; compact: boolean;
   onChange: (item: ItemFields) => void; onRemove?: () => void;
 }) {
   const estimate = saved && Object.values(saved.origins).some(({ kind }) => kind === "estimated");
-  const repeated = repeat && saved;
-  const [expanded, setExpanded] = useState(focus || !estimate && !repeated);
+  const summary = compact && saved;
+  const [expanded, setExpanded] = useState(focus || !estimate && !summary);
   const heading = useRef<ComponentRef<typeof View>>(null);
   useEffect(() => { if (focus) focusInView(heading.current, "start"); }, [focus]);
   const [editedAt, setEditedAt] = useState<DiaryItemV1>();
@@ -505,7 +515,7 @@ function ItemEditor({ item, index, disabled, saved, focus, repeat, onChange, onR
   const edited = !!saved && (editedAt === saved || item.included !== saved.included || item.mode === "lookup" &&
     (item.catalog.food?.foodId !== saved.food?.foodId || item.catalog.food?.version !== saved.food?.version ||
       item.catalog.quantity !== String(saved.portion.quantity) || item.catalog.unit !== saved.portion.unit));
-  if (estimate && !repeated && !expanded) {
+  if (estimate && !summary && !expanded) {
     const displayName = edited ? item.mode === "manual" ? item.manual.name.trim() : item.catalog.food?.name : saved.name;
     const quantity = decimalValue(active.quantity);
     const displayPortion = edited ? quantity && active.unit ? formatPortion(quantity, active.unit) : "Portion not set"
@@ -537,13 +547,13 @@ function ItemEditor({ item, index, disabled, saved, focus, repeat, onChange, onR
         {item.included ? "Exclude item" : "Include item"}
       </Action>
       {onRemove && <Action variant="secondary" onPress={onRemove} disabled={disabled}>Remove item</Action>}
-      {estimate && !repeated && <Action variant="secondary" disabled={disabled} onPress={() => setExpanded(false)}>Close item</Action>}
+      {estimate && !summary && <Action variant="secondary" disabled={disabled} onPress={() => setExpanded(false)}>Close item</Action>}
     </ActionGroup>
   );
   const editor = (
     <>
-      {repeated && <>{quantity}{unit}{actions}</>}
-      {repeated && estimate && !edited && <DraftRowNutrition row={repeated} />}
+      {summary && <>{quantity}{unit}{actions}</>}
+      {summary && estimate && !edited && <DraftRowNutrition row={summary} />}
       {estimate && <Caption>{saved.name} · {hasAiNutrition(saved)
         ? "Saved AI estimate. Enter your own nutrition only to replace it." : "From a suggestion"}</Caption>}
       <ActionGroup>
@@ -555,33 +565,34 @@ function ItemEditor({ item, index, disabled, saved, focus, repeat, onChange, onR
           <Caption>{active.unit === "unspecified" ? "Leave nutrition blank unless you know it for the food as eaten."
             : "Enter nutrition for one unit. Use 1 portion to enter the full portion’s nutrition."}</Caption>
           <ManualItemEditor value={item.manual} disabled={disabled} onChange={(manual) => update({ ...item, manual: { ...item.manual, ...manual } })} />
-          {!repeated && unit}
+          {!summary && unit}
           {active.unit !== "unspecified" && ![item.manual.calories, item.manual.carbs, item.manual.protein, item.manual.fat].some((v) => v.trim()) &&
             <Action variant="secondary" disabled={disabled}
               onPress={() => update({ ...item, manual: { ...item.manual, unit: "unspecified", quantity: "1" } })}>Amount not measured</Action>}
         </>
       ) : <FoodPicker item={item.catalog} disabled={disabled} onChange={(catalog) => update({ ...item, catalog })} />}
-      {!repeated && <>{quantity}{actions}</>}
+      {!summary && <>{quantity}{actions}</>}
       {!item.included && <Caption>This item doesn’t count toward the meal totals.</Caption>}
     </>
   );
   return (
     <LedgerSection testID={`draft-item-${index + 1}`}>
-      {repeated ? (
-        <RepeatItemHeader item={item} saved={repeated} expanded={expanded} disabled={disabled}
+      {summary ? (
+        <SavedItemHeader item={item} saved={summary} expanded={expanded} disabled={disabled}
           onToggle={() => setExpanded(!expanded)} edited={edited} />
       ) : (
         <View ref={heading} tabIndex={-1} style={styles.itemHeading}><Heading level={3}>{`Item ${index + 1}`}</Heading></View>
       )}
-      {(!repeated || expanded) && editor}
+      {(!summary || expanded) && editor}
     </LedgerSection>
   );
 }
 
-function RepeatItemHeader({ item, saved, expanded, disabled, edited, onToggle }: {
+function SavedItemHeader({ item, saved, expanded, disabled, edited, onToggle }: {
   item: ItemFields; saved: DiaryItemV1; expanded: boolean; disabled: boolean; edited: boolean; onToggle: () => void;
 }) {
-  const name = item.mode === "manual" ? item.manual.name.trim() || "Unnamed food" : item.catalog.food?.name || "Choose a food";
+  const name = !edited ? saved.name :
+    item.mode === "manual" ? item.manual.name.trim() || "Unnamed food" : item.catalog.food?.name || "Choose a food";
   const portion = item.mode === "manual" ? item.manual : item.catalog;
   const quantity = portionQuantity(portion.quantity);
   const unit = portion.unit.trim();
@@ -589,8 +600,8 @@ function RepeatItemHeader({ item, saved, expanded, disabled, edited, onToggle }:
     quantity === saved.portion.quantity && unit === saved.portion.unit;
   const amount = quantity && unit ? formatPortion(quantity, unit) : "Check portion";
   return (
-    <View style={styles.repeatRow}>
-      <View style={styles.repeatFood}>
+    <View style={styles.savedRow}>
+      <View style={styles.savedFood}>
         <Heading level={3}>{name}</Heading>
         <Caption>{`${estimated ? "Estimated " : ""}${amount} · ${item.included ? "Included" : "Excluded"}`}</Caption>
         {!expanded && !edited && hasAiNutrition(saved) && <Caption>{nutritionSource(saved)}</Caption>}
@@ -641,8 +652,8 @@ const styles = StyleSheet.create({
   lookup: { gap: space.m },
   editorIntro: { gap: space.xs },
   itemHeading: { minWidth: 0, ...(Platform.OS === "web" && { scrollMarginTop: space.xl }) },
-  repeatRow: { flexDirection: "row", gap: space.m, alignItems: "center" },
-  repeatFood: { flex: 1, minWidth: 0, gap: space.xs },
+  savedRow: { flexDirection: "row", gap: space.m, alignItems: "center" },
+  savedFood: { flex: 1, minWidth: 0, gap: space.xs },
   wideModes: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.xl },
   wideStarts: { width: 384 },
   tools: { flexDirection: "row", justifyContent: "space-between", gap: space.xs },
