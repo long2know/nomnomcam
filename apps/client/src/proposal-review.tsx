@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState, type ComponentRef } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { createThemedStyles } from "./appearance";
+import { ReplacementReference, type UseReference } from "./chat-message";
 import { MealRow } from "./diary";
-import { changedPortions } from "./draft-chat";
-import { isProposal, nutritionChanges, type ChatAnswer, type EditAnswer, type PhotoAnswer } from "./draft-inference";
+import { changedPortions, nutritionChanges } from "./draft-chat";
+import { isProposal, type ChatAnswer, type EditAnswer, type PhotoAnswer } from "./draft-inference";
 import { DraftNutritionSummary, DraftRowNutrition } from "./draft-nutrition";
 import type { DiaryItemV1, PhotoComponentV1 } from "./generated/types.gen";
 import { formatNutrition, formatPortion } from "./nutrition";
@@ -132,7 +133,9 @@ function ReviewNotes({ title, notes }: { title: string; notes: string[] }) {
   );
 }
 
-export function ChatProposal({ answer, actions, expanded }: { answer: ChatAnswer; actions: ReviewActions; expanded: boolean }) {
+export function ChatProposal({ answer, actions, expanded, onReference }: {
+  answer: ChatAnswer; actions: ReviewActions; expanded: boolean; onReference?: UseReference;
+}) {
   const styles = useStyles();
   const titleId = useId();
   const [details, setDetails] = useState(expanded);
@@ -141,6 +144,9 @@ export function ChatProposal({ answer, actions, expanded }: { answer: ChatAnswer
   const portionEdits = answer.kind === "intake" && answer.reply.proposal?.kind === "mealContext" ? changedPortions(answer.before, preview) : [];
   const choices = answer.kind === "intake" ? answer.choices : undefined;
   const usingSuggested = choices?.suggested.preview === preview;
+  const edit = answer.kind === "edit" ? answer.reply.proposal?.operations[0] : undefined;
+  const suggestion = answer.kind === "edit" ? answer.reply.portionSuggestion : undefined;
+  const replacement = edit?.kind === "replaceFood" && suggestion ? preview.items.find(row => row.id === edit.itemId) : undefined;
   return <View style={styles.chatReview} role="region" aria-labelledby={titleId} testID="proposal-review">
     <View style={styles.reviewHead}>
       <Heading level={3} id={titleId}>{answer.kind === "edit" ? "Review one change" : answer.kind === "intake" ?
@@ -149,6 +155,8 @@ export function ChatProposal({ answer, actions, expanded }: { answer: ChatAnswer
       <Action variant="nav" label="Change details" selected={details} onPress={() => setDetails(!details)}>Details</Action>
     </View>
     {answer.selection && <Caption>{replyLabel(answer.selection, answer.reply)}</Caption>}
+    {replacement && suggestion && onReference && <ReplacementReference row={replacement} suggestion={suggestion}
+      disabled={actions.disabled} onUse={onReference} />}
     {choices && actions.onPortions && <View style={styles.group} role="group" accessibilityLabel="Choose portion assumptions">
       <Heading level={3}>Portion assumptions</Heading>
       <Caption>These suggested amounts and nutrition are rough Chat estimates, not measured portions or official menu nutrition.</Caption>
@@ -175,7 +183,7 @@ export function ChatProposal({ answer, actions, expanded }: { answer: ChatAnswer
       <Compare label="After" item={item} testID="proposal-after" fallback="" />
     </View>)}
     {details && answer.kind === "nutrition" && nutritionChanges(answer).map((row) =>
-      <Body key={row.id}>{row.name} · {portion(row)}{row.food ? ` · ${row.food.source.publisher}` : ""}</Body>)}
+      <Body key={row.id}>{row.name} · {portion(row)}{row.origins.portion.kind === "estimated" ? " estimated" : ""}{row.food ? ` · ${row.food.source.publisher}` : ""}</Body>)}
     {details && (answer.kind === "intake" || answer.kind === "venue") && preview.items.map(row =>
       <Body key={row.id}>{row.name} · {portion(row)}{row.included ? "" : " · excluded"}</Body>)}
     {details && <Caption>Apply saves this preview to the draft. It doesn’t log a meal.</Caption>}

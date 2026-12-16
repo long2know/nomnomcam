@@ -56,6 +56,23 @@ public sealed partial class InferenceApiTests
         Assert.Equal(new(1_035_000, 92_500, 40_000, 60_000), Totals(assumed));
         Assert.Equal(640_000, assumed.GetProperty("nutritionCoverage").GetProperty("low").GetProperty("kcalMilli").GetInt64());
         Assert.Equal(1_430_000, assumed.GetProperty("nutritionCoverage").GetProperty("high").GetProperty("kcalMilli").GetInt64());
+        var calculated = Review(await JsonAsync(alice.SendAsync(HttpMethod.Post, path + "/nutrition-review",
+            new DraftNutritionReviewInputV1(1, unknown))));
+        Assert.True(calculated.Resolutions[2].CanEstimatePortion);
+        var condiment = Review(await JsonAsync(alice.SendAsync(HttpMethod.Post, path + "/nutrition-review",
+            new DraftNutritionReviewInputV1(1, unknown, [new(calculated.Resolutions[2].ItemId, "fdc-173592", 1, UseEstimatedPortion: true)]))));
+        Assert.Equal(FieldOrigin.Estimated, condiment.Preview.Items[2].Origins.Portion);
+        Assert.Equal(64500, condiment.Preview.Items[2].Nutrition.KcalMilli);
+        Assert.Null(condiment.Preview.Totals.KcalMilli);
+        Assert.Equal(64500, condiment.KnownSubtotal!.KcalMilli);
+        Assert.All(condiment.Preview.Items.Take(2), item => Assert.Equal("unspecified", item.Portion.Unit));
+        var chat = new MealDialogue(assumed.Deserialize<DiaryDocument>(ProposalContracts.StrictJson)!,
+            new(1, "What is the nutrition for ranch?"));
+        var fact = chat.Read(new ProposalContracts(), Meaning("rowNutrition", "ranch")).Answer!.Message;
+        Assert.Contains("110 kcal (40–180 kcal)", fact);
+        Assert.Contains("Chat model", fact);
+        Assert.Contains("not official nutrition", fact);
+        Assert.DoesNotContain("USDA", fact);
         var menu = await JsonAsync(alice.SendAsync(HttpMethod.Post, "/restaurants/lookup", new { restaurant = "Red Robin", dish = "burger" }));
         Assert.Equal("no_match", Text(menu, "match"));
         Assert.Equal(1, fake.Generations);

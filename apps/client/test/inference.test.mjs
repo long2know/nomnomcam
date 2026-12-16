@@ -439,6 +439,8 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await assistant.last().getByText("Assistant", { exact: true }).waitFor();
   await assistant.getByText(/Serving spoons, scoops, and ladles vary/).waitFor();
   await main.getByText(`Portion question for ${photoDraft.document.items[0].name}`, { exact: false }).waitFor();
+  const adjusting = main.getByTestId("meal-chat-composer").getByText(`Adjusting ${photoDraft.document.items[0].name}`, { exact: true });
+  await adjusting.waitFor();
   assert.equal(await field("Measured quantity").inputValue(), "1", "current quantity is offered, not a spoon conversion");
   assert.equal(await field("Measured unit").inputValue(), "cup_cooked");
   assert.ok(await button("Review this amount").isEnabled(), "the measured fallback is still available");
@@ -446,12 +448,24 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   await dayUnchanged();
   await noOverflow(main);
   await visual(main.getByTestId("draft-tools"), "05-chat-question-phone");
-  const shortReply = await requestEdit("half a cup", true);
+  for (const text of ["half a cup", "Actually, make it half a cup", "It was half a cup"]) {
+    await composer.fill(text);
+    await adjusting.waitFor();
+  }
+  for (const text of ["half a cup of vegetable curry", "half a cup or a whole cup"]) {
+    await composer.fill(text);
+    await adjusting.waitFor({ state: "hidden" });
+  }
+  const replyText = "Actually, half a cup";
+  const shortReply = await requestEdit(replyText, true);
   await assertSameOrigin(shortReply, origin);
   assert.deepEqual(shortReply.request().postDataJSON(), {
-    baseRevision: photoDraft.revision, message: "half a cup", context: { selectedItemId: photoDraft.document.items[0].id },
-  }, "a bare portion addresses only the live question, with no rewritten note, earlier messages, or photo");
+    baseRevision: photoDraft.revision, message: replyText, context: { selectedItemId: photoDraft.document.items[0].id },
+  }, "a prefixed portion addresses only the live question, with no rewritten note, earlier messages, or photo");
   const ownerProposal = await shortReply.json();
+  assert.deepEqual(ownerProposal.preview.items[0].portion, { quantity: 0.5, unit: "cup_cooked" });
+  assert.equal(ownerProposal.preview.items[0].weightMg, 79000);
+  assert.equal(ownerProposal.preview.items[0].nutrition.kcalMilli, 102700);
   assert.deepEqual(ownerProposal.preview.items.slice(1), photoDraft.document.items.slice(1), "only rice changes");
   await showChangeDetails(review);
   await review.getByTestId("proposal-before").getByText("1 cup cooked · Included").waitFor();
@@ -470,7 +484,8 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   assert.deepEqual(correctedPhotoDraft.document.items.slice(1), photoDraft.document.items.slice(1));
   assert.ok(await composer.evaluate((element) => document.activeElement === element), "chat Apply puts focus back in the composer");
   await you.getByText(ownerNote, { exact: true }).waitFor();
-  await you.getByText("half a cup", { exact: true }).waitFor();
+  await you.getByText(replyText, { exact: true }).waitFor();
+  assert.equal(await adjusting.count(), 0, "an applied revision no longer inherits the question");
   await assistant.getByText(/Serving spoons, scoops, and ladles vary/).waitFor();
   await assistant.getByText(/updated the portion for .* in the preview/).waitFor();
   assert.equal(await field("Measured quantity").count(), 0, "older questions remain visible but not actionable");
@@ -516,6 +531,7 @@ test("photo and one-row edit review stay unlogged until one explicit confirmatio
   const ambiguous = await ambiguousReply.json();
   assert.equal(ambiguous.question.code, "choose_item");
   await main.getByTestId("inference-question").getByText(ambiguous.question.message, { exact: true }).waitFor();
+  assert.equal(await main.getByTestId("meal-chat-composer").getByText(/^Adjusting /).count(), 0);
   await selectRice();
   assert.equal(await target.inputValue(), saved.document.items[0].id);
   const explicitResponse = await requestEdit("Set rice to half a cup", true);
@@ -1073,6 +1089,25 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   const ranch = edit.preview.items.find((i) => /ranch/i.test(i.name));
   assert.ok(ranch && ranch.nutrition.kcalMilli === null, "identifying the dressing does not invent its serving");
   await answers.last().getByText(`I’ve changed the food to ${ranch.name} in the preview.`, { exact: true }).waitFor();
+  const offer = main.getByRole("group", { name: `Portion for ${ranch.name}`, exact: true });
+  const estimate = button("Use estimated 1 tbsp (15 g), about 64.5 kcal", offer);
+  await estimate.waitFor();
+  await offer.getByText(/USDA.*fdc-173592/).waitFor();
+  await offer.getByText(/Generic regular ranch.*not verified restaurant nutrition/).waitFor();
+  assert.equal(edit.portionSuggestion.itemId, ranch.id);
+  assert.equal(edit.portionSuggestion.canEstimatePortion, true);
+  await button("Change amount", offer).click();
+  const adjusted = offer.getByLabel(`Amount eaten for ${ranch.name}`, { exact: true });
+  assert.equal(await adjusted.inputValue(), "");
+  await adjusted.fill("2");
+  assert.ok(await button("Use reference in preview", offer).isEnabled());
+  await button("Leave unknown", offer).click();
+  await offer.getByText(/Amount left unknown/).waitFor();
+  assert.equal(await adjusted.count(), 0);
+  assert.equal(received.filter(r => r.url().endsWith("/nutrition-review")).length, 0,
+    "the replacement offers its own serving; declining or editing locally needs no lookup");
+  assert.equal(mutations().length, 0);
+  await button("Review amount", offer).click();
   const userTurn = users.first(), firstAssistant = answers.first();
   await assertReadable(userTurn.getByText(correction, { exact: true }), "dark");
   for (const turn of [userTurn, firstAssistant]) {
@@ -1127,6 +1162,8 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   assert.equal(info.decision, "answer", "a hypothetical reaches semantic interpretation without excluding rice");
   assert.equal(info.proposalToken, null);
   await answers.last().getByText(info.answer.message, { exact: true }).waitFor();
+  assert.equal(await main.getByTestId("meal-chat-composer").getByText(/^Adjusting /).count(), 0,
+    "a question about rice does not leave the previous ranch edit as an implicit amount target");
   assert.ok(await copyUser.evaluate((e) => e === document.activeElement), "async responses do not steal focus");
   assert.ok(await log.evaluate((e) => e.scrollHeight > e.clientHeight && e.scrollTop < 10), "reading older turns is not interrupted");
   const comparison = "Why might ranch add more calories than soy sauce to this rice?";
@@ -1164,6 +1201,26 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   await button("My Copilot", settings).click();
   await field("Chat GitHub model").selectOption("fixture-text");
   await settings.getByRole("button", { name: /^Chat model/ }).click();
+  const beforeEstimate = received.length;
+  const [assumedReply] = await Promise.all([result("/nutrition-review"), estimate.click()]);
+  const assumed = await assumedReply.json();
+  assert.deepEqual(assumedReply.request().postDataJSON(), { baseRevision: draft.revision, sourceProposal: source(edit),
+    choices: [{ itemId: ranch.id, foodId: "fdc-173592", foodVersion: 1, useEstimatedPortion: true }] });
+  assert.equal(Object.keys(assumedReply.request().headers()).some(key => key.startsWith("x-nomnomcam-")), false);
+  assert.ok(assumed.proposalToken && assumed.proposalToken !== edit.proposalToken);
+  const assumedRanch = assumed.preview.items.find(row => row.id === ranch.id);
+  assert.deepEqual(assumedRanch.portion, { quantity: 1, unit: "tbsp" });
+  assert.deepEqual(assumedRanch.origins.portion, { kind: "estimated", pinned: false });
+  assert.equal(assumedRanch.weightMg, 15000);
+  assert.equal(assumedRanch.nutrition.kcalMilli, 64500);
+  assert.equal(assumed.preview.totals.kcalMilli, 298500);
+  assert.deepEqual(assumed.preview.items.filter(row => row.id !== ranch.id), edit.preview.items.filter(row => row.id !== ranch.id));
+  await answers.last().getByText(/ranch.*1 tbsp estimated/).waitFor();
+  await button("Dismiss", main.getByTestId("proposal-review")).click();
+  await estimate.waitFor();
+  assert.equal(received.length, beforeEstimate + 1, "an estimated serving uses one private review; returning to unknown sends nothing");
+  assert.equal(mutations().length, 0);
+  assert.deepEqual(await read(path), draft);
   const lookupStart = received.length, phrase = "calculate the nutrition and calories";
   await composer.fill(phrase);
   const [looked] = await Promise.all([result("/nutrition-review"), composer.press("Enter")]);
@@ -1194,6 +1251,7 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
   let copied = await writes.evaluate((s) => s.texts.at(-1));
   assert.ok(copied.includes(regular.food.source.dataset) && copied.includes("64.5 kcal") && copied.includes("Known subtotal from 1 food"));
   assert.ok(!copied.includes(edit.proposalToken) && !copied.includes(draft.draftId));
+  await button("Change amount", ask).click();
   const amount = ask.getByLabel(`Amount eaten for ${ranch.name}`, { exact: true });
   assert.equal(await amount.inputValue(), "", "a spoon reference is not assumed to be the portion eaten");
   await amount.fill("2");
@@ -1204,6 +1262,7 @@ test("meal conversation copies turns and reviews sourced ranch calories without 
     choices: [{ itemId: ranch.id, foodId: regular.food.foodId, foodVersion: regular.food.version, portion: { quantity: 2, unit: regular.standardPortion.unit } }] });
   const serving = final.preview.items.find((i) => i.id === ranch.id);
   assert.equal(serving.nutrition.kcalMilli, 129000);
+  assert.deepEqual(serving.origins.portion, { kind: "manual", pinned: true });
   assert.equal(serving.food.foodId, regular.food.foodId);
   assert.equal(final.unresolvedCount, 0);
   assert.deepEqual(final.preview.totals, { kcalMilli: 363000, carbsMg: 52530, proteinMg: 5238, fatMg: 13854 });

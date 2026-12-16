@@ -167,6 +167,10 @@ export type DraftNutritionChoiceV1 = {
     foodId: string;
     foodVersion: number;
     portion?: DiaryPortionV1;
+    /**
+     * Only when offered for this row and preferred reference. True requests the server's documented serving as an estimate, instead of a measured portion. Returns a review, never a write.
+     */
+    useEstimatedPortion?: boolean;
 };
 
 export type DraftNutritionReviewV1 = {
@@ -196,6 +200,10 @@ export type DraftNutritionResolutionV1 = {
      * Preferred generic reference, not a consumed quantity.
      */
     suggestedFoodId: string | null;
+    /**
+     * True only if the suggested reference's standard serving may be explicitly requested as an estimated portion for this row.
+     */
+    canEstimatePortion?: boolean;
     candidates: Array<DraftNutritionCandidateV1>;
 };
 
@@ -391,6 +399,10 @@ export type EditDraftProposalV1 = {
     baseRevision: number;
     decision: 'proposal' | 'clarification' | 'answer';
     proposal: EditProposalV1 | null;
+    /**
+     * A recognized replacement without a compatible amount. Not counted. To choose a reference, send a nutrition-review choice on this signed source.
+     */
+    portionSuggestion?: DraftNutritionResolutionV1;
     preview: DiaryDocumentV1 | null;
     document: DiaryDocumentInputV1 | null;
     proposalToken: string | null;
@@ -399,7 +411,7 @@ export type EditDraftProposalV1 = {
 };
 
 /**
- * Present only on decision=answer. Read-only explanation or server-grounded facts. A row without recorded nutrients can show a generic catalog estimate for its listed amount or an explicitly assumed reference serving, separate from the meal totals. No edit, proof or logging action.
+ * Present only on decision=answer. Read-only explanation or server-grounded facts. Row nutrition includes available projected estimate bounds and nutrient sources. A row without recorded nutrients can show a generic catalog estimate for its listed amount or an explicitly assumed reference serving, separate from the meal totals. No edit, proof or logging action.
  */
 export type MealAnswerV1 = {
     message: string;

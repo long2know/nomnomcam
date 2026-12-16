@@ -142,6 +142,8 @@ public sealed partial class InferenceApiTests
         }
         var partial = await Ask(4);
         Assert.Contains("draft records 0 g carbohydrate", partial);
+        Assert.Contains("Manual nutrition", partial);
+        Assert.DoesNotContain("estimate", partial, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Other values are unknown", partial);
         Assert.DoesNotContain("kcal", partial);
         Assert.Equal(draft.GetRawText(), (await JsonAsync(browser.SendAsync(HttpMethod.Get, path))).GetRawText());
