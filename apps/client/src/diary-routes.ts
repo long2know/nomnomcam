@@ -5,10 +5,10 @@ export type HistoryRange = Pick<NonNullable<ListDiaryMealsData["query"]>, "from"
 export const mealPhotoIntent = "meal-photo";
 export const mealPhotoSignInHref = { pathname: "/account", params: { next: mealPhotoIntent } } as const;
 
-export type MealEntryIntent = "photo" | "manual" | "chat";
+export type MealEntryIntent = "photo" | "manual" | "chat" | "repeat";
 
 export function mealEntryIntent(value: unknown): MealEntryIntent | undefined {
-  return value === "photo" || value === "manual" || value === "chat" ? value : undefined;
+  return value === "photo" || value === "manual" || value === "chat" || value === "repeat" ? value : undefined;
 }
 
 export function mealEntryHref(entry: MealEntryIntent, diary: boolean, date?: string) {
@@ -19,6 +19,10 @@ export function diaryHref(pathname: "/" | "/add-meal" | "/history", params: Hist
   date?: string; draft?: string; entry?: MealEntryIntent; item?: string;
 } = {}) {
   return { pathname, params: { ...params, diary: "1" } } as const;
+}
+
+export function repeatDraftHref(draft: string, range: HistoryRange) {
+  return diaryHref("/add-meal", { ...range, draft, entry: "repeat" });
 }
 
 export function mealHref(mealId: string, range: HistoryRange = {}) {

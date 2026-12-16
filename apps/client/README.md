@@ -32,16 +32,18 @@ doesn’t save anything or send an image or message. Describe and **Manual entry
 → Describe meal in chat** open the same Chat model/payer chooser without a
 photo or hand-entered rows. Send prepares an unlogged parent, Apply saves a signed preview, and
 Log meal remains separate. See [optional photo location and menus](../../docs/photo-edit-w5.md#optional-places-and-menus).
-History groups entries by their stored
-diary date and shows the time in the recorded entry zone. Repeated local times
-require a choice.
+History groups entries by their stored diary date. The day shows the diary
+time zone once; meals entered in a different zone show it beside their time.
+Repeated local times require a choice.
 
 In private History, search confirmed meals by dish, included ingredient, or
 restaurant and combine that search with the date range. Search text stays in
 memory while browsing, not in the page URL or browser storage. A saved meal can
-link to similar confirmed dishes. **Use again** on a confirmed meal or a recent
-meal on Today opens a new, editable draft for today without a photo, venue
-link or model request. Check the portions before logging.
+link to similar confirmed dishes. **Use again** on a confirmed meal, recent
+meal or photo match opens an unlogged draft for today without a photo, venue
+link or model request. Review the portions and included foods, then choose
+**Edit** on just the rows that need changes. Reloading the repeat link
+restores the last saved rows, not unsaved edits.
 
 Read each nutrient separately: **0 g** is a recorded zero, **0 g known** is a
 subtotal with missing contributions, and **Unknown** means none is recorded.

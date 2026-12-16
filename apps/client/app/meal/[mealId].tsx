@@ -1,6 +1,6 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from "react";
-import { Platform, View, type TextInput } from "react-native";
+import { Platform, View, useWindowDimensions, type TextInput } from "react-native";
 import { ConfirmationDialog } from "../../src/confirmation-dialog";
 import { formatStoredDiaryDate } from "../../src/date-time";
 import { MealRow, NutritionSummary } from "../../src/diary";
@@ -39,6 +39,7 @@ function MealContent({ mealId, range }: { mealId: string; range: HistoryRange })
 
 function ConfirmedMeal({ meal, range, reload }: { meal: GetDiaryMealResponse; range: HistoryRange; reload: () => void }) {
   const router = useRouter();
+  const wide = useWindowDimensions().width >= 820;
   const { privateRequest } = useSession();
   const { pending, failure, run } = useDiaryAction();
   const openDraft = useOpenMealDraft(range);
@@ -56,12 +57,44 @@ function ConfirmedMeal({ meal, range, reload }: { meal: GetDiaryMealResponse; ra
       router.replace(history);
     });
   };
+  const actions = (
+    <>
+      <LedgerSection>
+        <ActionGroup>
+          <Action onPress={() => edit()} disabled={disabled}>Edit meal</Action>
+          <Action variant="secondary" onPress={() => void run(() => openDraft(meal, "repeat"))} disabled={disabled}>Use again</Action>
+        </ActionGroup>
+        <Caption>Use again starts an unlogged draft for today without the photo or venue.</Caption>
+        {pending && <Message>Waiting for the server…</Message>}
+        {failure ? <Message error>{diaryError(failure)}</Message> : null}
+        {needsReload && <Action onPress={reload} variant="secondary">Reload meal</Action>}
+      </LedgerSection>
+      <LedgerSection>
+        <Heading level={2}>Manual tracker entry</Heading>
+        <Caption>Paste into MyFitnessPal or another tracker. Nothing syncs automatically.</Caption>
+        <ActionGroup>
+          <Action variant="secondary" onPress={() => copy.write("foods")} disabled={disabled}>Copy foods &amp; portions</Action>
+          <Action variant="secondary" onPress={() => copy.write("totals")} disabled={disabled}>Copy totals</Action>
+        </ActionGroup>
+        {copy.pending && <Message>Checking the confirmed meal…</Message>}
+        {copy.failure ? <Message error>{diaryError(copy.failure)}</Message> : null}
+        {!needsReload && copy.result && <CopyStatus result={copy.result} />}
+      </LedgerSection>
+      <ActionGroup>
+        <Action href={diaryHref("/", { date: document.diaryDate })} variant="nav">View this day</Action>
+        <Action href={history} variant="nav">Back to history</Action>
+      </ActionGroup>
+    </>
+  );
   return (
     <Page title={document.title} eyebrow="Confirmed meal"
       description={`${formatStoredDiaryDate(document.diaryDate)} · ${formatEntryTime(document.eatenAtUtc, document.entryTimeZone)} · ${document.entryTimeZone}`}>
       <NotebookGrid
-        summary={<NutritionSummary confirmed title="Meal totals" nutrition={document.totals} knownSubtotal={document.knownSubtotal}
-          estimateNote={mealEstimateNote(document.items)} testID="meal-totals" />}
+        summary={<>
+          <NutritionSummary confirmed title="Meal totals" nutrition={document.totals} knownSubtotal={document.knownSubtotal}
+            estimateNote={mealEstimateNote(document.items)} testID="meal-totals" />
+          {wide && actions}
+        </>}
         detail={(
           <LedgerSection>
             <Heading level={2}>Items</Heading>
@@ -81,37 +114,7 @@ function ConfirmedMeal({ meal, range, reload }: { meal: GetDiaryMealResponse; ra
           </LedgerSection>
         )}
       />
-      <NotebookGrid
-        summary={(
-          <LedgerSection>
-            <ActionGroup>
-              <Action onPress={() => edit()} disabled={disabled}>Edit meal</Action>
-              <Action variant="secondary" onPress={() => void run(() => openDraft(meal, "repeat"))} disabled={disabled}>Use again</Action>
-            </ActionGroup>
-            <Caption>Use again starts an unlogged draft for today without the photo or venue.</Caption>
-            {pending && <Message>Waiting for the server…</Message>}
-            {failure ? <Message error>{diaryError(failure)}</Message> : null}
-            {needsReload && <Action onPress={reload} variant="secondary">Reload meal</Action>}
-          </LedgerSection>
-        )}
-        detail={(
-          <LedgerSection>
-            <Heading level={2}>Manual tracker entry</Heading>
-            <Caption>Copy and paste into MyFitnessPal or another tracker. Nothing syncs automatically.</Caption>
-            <ActionGroup>
-              <Action variant="secondary" onPress={() => copy.write("foods")} disabled={disabled}>Copy foods &amp; portions</Action>
-              <Action variant="secondary" onPress={() => copy.write("totals")} disabled={disabled}>Copy totals</Action>
-            </ActionGroup>
-            {copy.pending && <Message>Checking the confirmed meal…</Message>}
-            {copy.failure ? <Message error>{diaryError(copy.failure)}</Message> : null}
-            {!needsReload && copy.result && <CopyStatus result={copy.result} />}
-          </LedgerSection>
-        )}
-      />
-      <ActionGroup>
-        <Action href={diaryHref("/", { date: document.diaryDate })} variant="nav">View this day</Action>
-        <Action href={history} variant="nav">Back to history</Action>
-      </ActionGroup>
+      {!wide && actions}
       {document.metadata && (
         <LedgerSection>
           <Heading level={2}>Meal details</Heading>

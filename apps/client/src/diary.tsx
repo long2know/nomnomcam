@@ -2,9 +2,14 @@ import type { Href } from "expo-router";
 import type { ReactNode } from "react";
 import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { createThemedStyles } from "./appearance";
-import { formatNutritionAmount, nutritionFacts, subtotalTitle, type DisplayNutrition } from "./nutrition";
+import { formatNutritionAmount, nutrients, nutritionFacts, subtotalTitle, type DisplayNutrition } from "./nutrition";
 import { radius, space } from "./tokens";
 import { Action, Body, Caption, Card, Heading, LedgerSection } from "./ui";
+
+function incompleteLabel(totals: DisplayNutrition, known: DisplayNutrition) {
+  const missing = nutrients.filter(({ key }) => totals[key] === null);
+  return missing.length === nutrients.length ? subtotalTitle(known) : `Incomplete: ${missing.map(({ label }) => label).join(", ")}`;
+}
 
 export function NutritionSummary({ title, nutrition, knownSubtotal, announce, testID, flat, confirmed, mealCount, estimateNote }: {
   title: string; nutrition: DisplayNutrition; knownSubtotal?: DisplayNutrition; announce?: boolean; testID?: string; flat?: boolean;
@@ -18,7 +23,7 @@ export function NutritionSummary({ title, nutrition, knownSubtotal, announce, te
   return (
     <Surface testID={testID}>
       <View style={layout.heading}>
-        <Heading level={2}>{knownSubtotal ? subtotalTitle(knownSubtotal) : title}</Heading>
+        <Heading level={2}>{knownSubtotal ? incompleteLabel(nutrition, knownSubtotal) : title}</Heading>
         {mealCount !== undefined && <Caption>{`${mealCount} ${mealCount === 1 ? "meal" : "meals"}`}</Caption>}
       </View>
       <View style={[styles.summary, confirmed && layout.summary]} role={announce ? "status" : undefined} aria-live={announce ? "polite" : undefined}>
@@ -70,7 +75,7 @@ export function MealRow({ title, detail, description, nutrition, knownSubtotal, 
       ) : <>{name}{detail && <Caption>{detail}</Caption>}</>}
       {description && <Body>{description}</Body>}
       {excluded && <Caption>Excluded from totals</Caption>}
-      {knownSubtotal && <Caption>{subtotalTitle(knownSubtotal)} · Incomplete</Caption>}
+      {knownSubtotal && nutrition && <Caption>{incompleteLabel(nutrition, knownSubtotal)}</Caption>}
       {facts && !excluded && (confirmed ? (
         <View style={layout.rowMacros}>
           {macros.map(({ key, label, amount }) => (

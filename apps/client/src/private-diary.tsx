@@ -61,6 +61,7 @@ export function MealSummaries({ meals, range, groupByDate = false, showMealPhoto
   meals: readonly DiaryMealSummaryV1[]; range?: HistoryRange; groupByDate?: boolean; showMealPhotos?: boolean; children?: ReactNode;
   earlier?: boolean; repeatCount?: number;
 }) {
+  const { timeZone } = useDiaryScope();
   const groups = new Map<string, DiaryMealSummaryV1[]>();
   for (const meal of meals) {
     const key = groupByDate ? meal.diaryDate : "";
@@ -76,13 +77,16 @@ export function MealSummaries({ meals, range, groupByDate = false, showMealPhoto
             <Heading level={2} id={date ? `ledger-${date}` : earlier ? "recent-meals" : "confirmed-meals"}>
               {date ? formatStoredDiaryDate(date) : earlier ? "Recent meals" : "Confirmed meals"}
             </Heading>
-            {date && <Action variant="nav" href={diaryHref("/", { date })}>View this day</Action>}
+            {date && <View style={styles.dayActions}>
+              {timeZone && entries.some(meal => meal.entryTimeZone === timeZone) && <Caption>{timeZone}</Caption>}
+              <Action variant="nav" href={diaryHref("/", { date })}>View this day</Action>
+            </View>}
           </View>
           {earlier && <Caption>Use again starts an unlogged draft for today.</Caption>}
           <View role="list" aria-labelledby={date ? `ledger-${date}` : earlier ? "recent-meals" : "confirmed-meals"}>
             {entries.map((meal, index) => (
               <MealRow key={meal.mealId} title={meal.title}
-                detail={earlier ? formatStoredDiaryDate(meal.diaryDate) : `${formatEntryTime(meal.eatenAtUtc, meal.entryTimeZone)} · ${meal.entryTimeZone}`}
+                detail={mealWhen(meal, earlier, timeZone)}
                 description={earlier ? undefined : meal.description} nutrition={meal.totals} knownSubtotal={meal.knownSubtotal}
                 href={mealHref(meal.mealId, range)}
                 action={index < repeatCount ? <RepeatMeal key={meal.version} meal={meal} /> :
@@ -94,6 +98,11 @@ export function MealSummaries({ meals, range, groupByDate = false, showMealPhoto
       {children}
     </View>
   );
+}
+
+function mealWhen(meal: DiaryMealSummaryV1, earlier: boolean, timeZone?: string) {
+  const when = earlier ? formatStoredDiaryDate(meal.diaryDate) : formatEntryTime(meal.eatenAtUtc, meal.entryTimeZone);
+  return meal.entryTimeZone === timeZone ? when : `${when} · ${meal.entryTimeZone}`;
 }
 
 function RepeatMeal({ meal }: { meal: DiaryMealSummaryV1 }) {
@@ -127,5 +136,6 @@ export function DiaryDayLabel({ date, timeZone }: { date: string; timeZone: stri
 const styles = StyleSheet.create({
   ledger: { gap: space.l },
   header: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", justifyContent: "space-between", columnGap: space.s },
+  dayActions: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: space.m },
   dayLabel: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: space.m },
 });

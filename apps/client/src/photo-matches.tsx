@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { View } from "react-native";
 import { formatStoredDiaryDate } from "./date-time";
 import { diaryError } from "./diary-requests";
-import { diaryHref, isDiaryDate, isResourceId, mealHref, type HistoryRange } from "./diary-routes";
+import { isDiaryDate, isResourceId, mealHref, repeatDraftHref, type HistoryRange } from "./diary-routes";
 import type { DiaryMealVersionV1, DiaryPhotoMatchV1, FindDiaryPhotoMatchesResponse, GetDiaryMealResponse, OpenMealRepeatDraftResponse } from "./generated/types.gen";
 import { MealPhotoThumbnail } from "./meal-photo";
 import { rejectedPhotoUpload } from "./meal-photo-requests";
@@ -80,7 +80,7 @@ export function PhotoMatches({ photo, range, disabled }: { photo: PhotoAttachmen
     const meal = await privateRequest<GetDiaryMealResponse>(`/api/v1/meals/${id}`, { signal });
     const body: DiaryMealVersionV1 = { expectedVersion: meal.version };
     const draft = await privateRequest<OpenMealRepeatDraftResponse>(`/api/v1/meals/${id}/repeat-draft`, { method: "POST", body, signal });
-    router.push(diaryHref("/add-meal", { ...range, draft: draft.draftId }));
+    router.push(repeatDraftHref(draft.draftId, range));
   });
   const busy = disabled || !!activity;
 

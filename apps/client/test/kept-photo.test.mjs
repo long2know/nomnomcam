@@ -334,6 +334,9 @@ test("private photo matching is explicit, falls back safely, and reuses the curr
   await page.waitForURL((url) => url.searchParams.get("draft") === draftId);
   await heading("Add Meal").waitFor();
   assert.equal(await field("Meal name").inputValue(), "Updated synthetic plate");
+  await button("Edit item: Synthetic item").click();
+  assert.equal(await field("Food name").inputValue(), "Synthetic item");
+  assert.equal(await field("Quantity").inputValue(), "1");
   assert.equal(await selected.count(), 0, "the repeat does not copy the query photo or the kept source photo");
   assert.deepEqual((await listMeals(context, api)).map(({ mealId }) => mealId), [mealId], "the repeat is still an unlogged draft");
   assert.ok(!writes.some(({ path }) => /\/(?:inference|analyze|chat)(?:\/|$)/.test(path)), "matching never calls Ollama");

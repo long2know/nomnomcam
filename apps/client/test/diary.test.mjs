@@ -138,7 +138,7 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
   const { mealId, version } = await response.json();
   assert.equal(version, 1);
   await heading("Notebook bowl");
-  await main.getByTestId("meal-totals").getByRole("heading", { name: "Known nutrition subtotal" }).waitFor();
+  await main.getByTestId("meal-totals").getByRole("heading", { name: "Incomplete: Protein", exact: true }).waitFor();
   await main.getByText("Protein: Unknown", { exact: true }).waitFor();
   await main.getByTestId("meal-totals").getByText("285.4").waitFor();
   if (app.protocol === "https:") {
@@ -148,7 +148,7 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
     await main.getByTestId("meal-totals").getByText("285.4").waitFor();
   }
   await nav.getByRole("link", { name: "Today" }).click();
-  await main.getByTestId("confirmed-totals").getByRole("heading", { name: "Known nutrition subtotal" }).waitFor();
+  await main.getByTestId("confirmed-totals").getByRole("heading", { name: "Incomplete: Protein", exact: true }).waitFor();
   await main.getByTestId("confirmed-totals").getByText("285.4").waitFor();
   await assertBuildStamp(page);
   assert.equal(await main.getByRole("link", { name: "Notebook bowl", exact: true }).count(), 1);
@@ -161,7 +161,7 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
   await field("To date").fill(day);
   await button("Apply dates").click();
   await page.waitForURL((url) => url.searchParams.get("from") === day && url.searchParams.get("to") === day);
-  await main.getByText("Known nutrition subtotal · Incomplete", { exact: true }).waitFor();
+  await main.getByText("Incomplete: Protein", { exact: true }).waitFor();
   await main.getByRole("link", { name: "Notebook bowl", exact: true }).click();
   await heading("Notebook bowl");
   const openCorrection = async () => {
@@ -424,10 +424,14 @@ test("private History searches and reuses a saved dish without logging until con
   await heading("Add Meal");
   assert.equal(await field("Eaten date").inputValue(), originallyToday.diaryDate);
   await main.getByText("Draft saved. No meal has been logged by this draft.", { exact: true }).waitFor();
+  await button("Edit item: Garlic").click();
+  assert.equal(await field("Quantity").inputValue(), "1");
   await field("Quantity").fill("0.5");
   const saved = api(`/drafts/${draft.draftId}`, "PATCH", 200);
   await button("Save unlogged draft").click();
   const adjusted = await (await saved).json();
+  assert.equal(adjusted.document.items[0].id, draft.document.items[0].id);
+  assert.deepEqual(adjusted.document.items[0].portion, { quantity: 0.5, unit: "portion" });
   assert.equal(adjusted.document.totals.kcalMilli, 60_000);
   assert.equal((await read("/diary")).mealCount, 0);
   assert.deepEqual(await read(`/meals/${older.mealId}`), source);
@@ -467,9 +471,11 @@ test("everyday diary uses full server days, repeats without logging and copies o
     origins: Object.fromEntries(["name", "portion", "included", "group", ...Object.keys(nutrition)].map(key =>
       [key, { kind: nutrition[key] === null ? "unknown" : "manual", pinned: true }])),
   });
+  const unmeasured = item("Mint leaves", { kcalMilli: null, carbsMg: null, proteinMg: null, fatMg: null }, false);
+  unmeasured.portion.unit = "unspecified";
   const confirmed = { title, diaryDate: initial, eatenAtUtc, entryTimeZone: timeZone, totals, knownSubtotal,
     metadata: { locality: "Private place", description: "Private description" }, assumptions: ["Private note"], questions: ["Private reply"],
-    items: [item("Egg", knownSubtotal), item("Tea", { ...totals, kcalMilli: 0 }), item("Excluded sauce", knownSubtotal, false)] };
+    items: [item("Egg", knownSubtotal), item("Tea", { ...totals, kcalMilli: 0 }), item("Excluded sauce", knownSubtotal, false), unmeasured] };
   const empty = { mealCount: 0, totals: { kcalMilli: 0, carbsMg: 0, proteinMg: 0, fatMg: 0 }, meals: [], nextCursor: null };
   const full = { mealCount: 21, meals: [summary], nextCursor: "next-page", totals: { ...totals, kcalMilli: 520500 },
     knownSubtotal: { ...knownSubtotal, kcalMilli: 520500 } };
@@ -518,7 +524,8 @@ test("everyday diary uses full server days, repeats without logging and copies o
       const repeat = endpoint === `/meals/${mealId}/repeat-draft`;
       if (repeat || endpoint === `/meals/${mealId}/edit-draft`) {
         draft = { draftId: randomUUID(), revision: 1, correction: repeat ? null : { mealId, expectedVersion: version },
-          document: repeat ? { ...confirmed, metadata: undefined, diaryDate: today, entryTimeZone: timeZone, eatenAtUtc: "2026-03-09T07:01:00Z" } : confirmed };
+          document: repeat ? { ...confirmed, items: confirmed.items.map(row => ({ ...row, id: randomUUID() })),
+            metadata: undefined, diaryDate: today, entryTimeZone: timeZone, eatenAtUtc: "2026-03-09T07:01:00Z" } : confirmed };
         return route.fulfill({ status: 201, json: draft });
       }
     }
@@ -532,6 +539,7 @@ test("everyday diary uses full server days, repeats without logging and copies o
   const nav = name => page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name, exact: true });
   const day = main.getByTestId("confirmed-totals");
   const checkFacts = async panel => {
+    await panel.getByRole("heading", { name: "Incomplete: Protein, Fat", exact: true }).waitFor();
     await panel.getByTestId("summary-carbsMg").getByText("0 g", { exact: true }).waitFor();
     await panel.getByTestId("summary-proteinMg").getByText("0 g known", { exact: true }).waitFor();
     await panel.getByTestId("summary-fatMg").getByText("Unknown", { exact: true }).waitFor();
@@ -542,6 +550,7 @@ test("everyday diary uses full server days, repeats without logging and copies o
   await checkFacts(day);
   await link("See full day in history").waitFor();
   await link(title).waitFor();
+  assert.equal(await main.getByText(timeZone).count(), 1, "the day names its zone once, not on each meal");
   assert.equal(history.length, 0, "a populated day already has recent meals and does not need History");
   await visual(page, browser.browserType().name(), "day-partial");
   today = tomorrow;
@@ -567,9 +576,39 @@ test("everyday diary uses full server days, repeats without logging and copies o
   await field("Meal name").waitFor();
   assert.equal(await field("Eaten date").inputValue(), tomorrow);
   assert.deepEqual(writes, [[`/meals/${mealId}/repeat-draft`, "POST", { expectedVersion: 1 }]]);
+  const egg = main.getByTestId("draft-item-1"), tea = main.getByTestId("draft-item-2");
+  const sauce = main.getByTestId("draft-item-3"), mint = main.getByTestId("draft-item-4");
+  await egg.getByText("1 portion · Included", { exact: true }).waitFor();
+  await sauce.getByText("1 portion · Excluded", { exact: true }).waitFor();
+  await mint.getByText("amount unknown · Excluded", { exact: true }).waitFor();
+  assert.equal(await field("Food name").count(), 0, "the repeated list starts compact");
+  const editEgg = button("Edit item: Egg");
+  assert.equal(await editEgg.getAttribute("aria-expanded"), "false");
+  const last = await button("Edit item: Mint leaves").boundingBox();
+  assert.ok(last.height >= 44 && last.y + last.height <= page.viewportSize().height && last.y + last.height <= (await button("Add item").boundingBox()).y,
+    "the whole four-item scan fits on the phone before Add item");
+  await visual(page, browser.browserType().name(), "repeat-portions");
+  await editEgg.press("Enter");
+  await page.keyboard.press("Tab");
+  await egg.getByLabel("Quantity", { exact: true }).and(page.locator(":focus")).waitFor();
+  assert.equal(await egg.getByLabel("Carbs (g)").inputValue(), "0");
+  assert.equal(await egg.getByLabel("Fat (g)").inputValue(), "");
+  await egg.getByLabel("Quantity", { exact: true }).fill("0.5");
+  await button("Close item: Egg").click();
+  await egg.getByText("0.5 portion · Included", { exact: true }).waitFor();
+  await button("Edit item: Excluded sauce").click();
+  await sauce.getByRole("button", { name: "Include item" }).click();
+  await button("Close item: Excluded sauce").click();
+  await sauce.getByText("1 portion · Included", { exact: true }).waitFor();
+  await tea.getByText("1 portion · Included", { exact: true }).waitFor();
+  await page.reload();
+  await egg.getByText("1 portion · Included", { exact: true }).waitFor();
+  await sauce.getByText("1 portion · Excluded", { exact: true }).waitFor();
+  assert.equal(writes.length, 1, "expanding and adjusting a repeat never auto-saves or logs it");
   await page.goto(`${root}/add-meal?diary=1&draft=${draft.draftId}&date=${initial}&entry=chat`);
   assert.equal(await field("Eaten date").inputValue(), tomorrow, "a saved draft takes precedence over the link date");
   assert.equal(await field("Meal message").count(), 0);
+  assert.equal(await egg.getByLabel("Food name").inputValue(), "Egg", "ordinary saved drafts stay editable without repeat intent");
 
   await nav("Today").click();
   await button("Yesterday").click();
@@ -608,6 +647,8 @@ test("everyday diary uses full server days, repeats without logging and copies o
   await page.setViewportSize({ width: 320, height: 760 });
   const historyDay = main.getByRole("list", { name: "Sunday, March 8, 2026", exact: true });
   await historyDay.getByText("Protein: 0 g known", { exact: true }).waitFor();
+  await historyDay.getByText("Incomplete: Protein, Fat", { exact: true }).waitFor();
+  await historyDay.getByText(/8:30\s*AM · America\/Los_Angeles/).waitFor();
   const noOverflow = async () => assert.ok(await main.evaluate(element =>
     element.scrollWidth <= element.clientWidth && document.documentElement.scrollWidth <= window.innerWidth));
   await noOverflow();
@@ -615,12 +656,29 @@ test("everyday diary uses full server days, repeats without logging and copies o
   await link("View this day").click();
   await day.getByText("520.5 kcal").waitFor();
   assert.equal(days.at(-1), initial);
+  await main.getByRole("list", { name: "Confirmed meals" }).getByText(/8:30\s*AM · America\/Los_Angeles/).waitFor();
   await noOverflow();
   await link(title).click();
   await checkFacts(main.getByTestId("meal-totals"));
   await main.getByText("Protein: Unknown", { exact: true }).waitFor();
   await noOverflow();
+  const firstFood = await main.getByRole("heading", { name: "Egg", exact: true }).boundingBox();
+  assert.ok(firstFood.y + firstFood.height <= page.viewportSize().height && firstFood.y < (await button("Edit meal").boundingBox()).y,
+    "on phones, food comes before the secondary controls");
   await visual(page, browser.browserType().name(), "confirmed-partial");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.reload();
+  await checkFacts(main.getByTestId("meal-totals"));
+  const totalsBox = await main.getByTestId("meal-totals").boundingBox();
+  const edit = await button("Edit meal").boundingBox(), copy = await button("Copy totals").boundingBox();
+  assert.ok(edit.y >= totalsBox.y + totalsBox.height && edit.y < totalsBox.y + totalsBox.height + edit.height * 2,
+    "desktop editing follows the totals without waiting for the end of the item column");
+  assert.ok(copy.x + copy.width <= totalsBox.x + totalsBox.width && copy.y > edit.y && copy.y + copy.height <= page.viewportSize().height,
+    "desktop tracker controls stay within the visible totals column");
+  await visual(page, browser.browserType().name(), "confirmed-desktop");
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.reload();
+  await checkFacts(main.getByTestId("meal-totals"));
   assert.deepEqual(await page.evaluate(() => window.copies), []);
   await button("Copy foods & portions").click();
   await main.getByRole("status").getByText("Foods & portions copied.").waitFor();
@@ -629,7 +687,7 @@ test("everyday diary uses full server days, repeats without logging and copies o
   const [foods, nutrition] = await page.evaluate(() => window.copies);
   assert.match(foods, /Egg: 1 portion/);
   assert.match(foods, /Tea: 1 portion/);
-  assert.doesNotMatch(foods + nutrition, /Private|Excluded|[a-f\d]{8}-[a-f\d-]{27}/);
+  assert.doesNotMatch(foods + nutrition, /Private|Excluded|Mint leaves|[a-f\d]{8}-[a-f\d-]{27}/);
   assert.match(nutrition, /Incomplete\nCalories: 70 kcal\nCarbs: 0 g\nProtein: 0 g known\nFat: Unknown/);
   await page.evaluate(() => { window.denyCopy = true; });
   await button("Copy totals").click();
@@ -644,7 +702,10 @@ test("everyday diary uses full server days, repeats without logging and copies o
   assert.ok(await button("Copy foods & portions").isDisabled());
   await button("Reload meal").click();
   await button("Fill missing nutrition: Tea").click();
-  await main.getByTestId("draft-item-2").locator(":focus").waitFor();
+  const focused = tea.locator(":focus");
+  await focused.waitFor();
+  assert.equal(await tea.getByLabel("Food name").inputValue(), "Tea");
+  assert.ok((await focused.boundingBox()).y >= 8, "the correction target has room for its focus ring");
   assert.deepEqual(writes.slice(1), [[`/meals/${mealId}/edit-draft`, "POST", { expectedVersion: 2 }]]);
   assert.deepEqual(errors, []);
 });

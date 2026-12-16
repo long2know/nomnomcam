@@ -1,7 +1,7 @@
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { millisecondsToNextDiaryDay } from "./date-time";
-import { diaryHref, type HistoryRange } from "./diary-routes";
+import { diaryHref, repeatDraftHref, type HistoryRange } from "./diary-routes";
 import type {
   DiaryMealSummaryV1, DiaryMealVersionV1, GetDiaryDayData, GetDiaryDayResponse, ListDiaryMealsData, OpenMealEditDraftResponse,
   OpenMealRepeatDraftResponse,
@@ -112,8 +112,8 @@ export function useOpenMealDraft(range: HistoryRange = {}) {
     active.current = controller;
     const draft = await privateRequest<OpenMealRepeatDraftResponse | OpenMealEditDraftResponse>(
       `/api/v1/meals/${mealId}/${action}-draft`, { method: "POST", body, signal: controller.signal });
-    router.push(diaryHref("/add-meal", { ...range, draft: draft.draftId,
-      entry: action === "repeat" ? "manual" : undefined, item: item?.toString() }));
+    router.push(action === "repeat" ? repeatDraftHref(draft.draftId, range)
+      : diaryHref("/add-meal", { ...range, draft: draft.draftId, item: item?.toString() }));
   };
 }
 

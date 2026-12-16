@@ -71,8 +71,11 @@ function PrivateEditor({ timeZone, draftId, entry, range, date, item }: {
       router.setParams({ draft: id });
     }} />;
   if (!isResourceId(draftId)) return <Page title="Draft"><Message error>This draft link isn’t valid.</Message></Page>;
-  if (read.value) return <DiaryEditor key={draftId} timeZone={timeZone} range={range} startingDraft={read.value}
-    initialEntry={entry === "manual" ? entry : undefined} initialItem={item} />;
+  if (read.value) {
+    const repeat = entry === "repeat" && !read.value.correction;
+    return <DiaryEditor key={draftId} timeZone={timeZone} range={range} startingDraft={read.value} repeat={repeat}
+      initialEntry={repeat || entry === "manual" ? "manual" : undefined} initialItem={item} />;
+  }
   return <Page title="Draft">
     <DiaryReadNotice loading={read.loading} error={read.error} retry={read.reload} />
     {!read.loading && <Action href={diaryHref("/")} variant="secondary">Back to Today</Action>}
