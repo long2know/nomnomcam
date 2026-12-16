@@ -54,8 +54,9 @@ export function UseReference({ destination, disabled, food, quantity, unit, titl
   </>;
 }
 
-export function MenuIntake({ disabled, destination, research, localFood }: {
+export function MenuIntake({ disabled, destination, research, localFood, localPlace }: {
   disabled: boolean; destination: ReferenceDestination; research?: ReactNode; localFood?: string;
+  localPlace?: Pick<MealMetadataV1, "restaurantName" | "locality">;
 }) {
   const queryInput = useRef<ComponentRef<typeof TextInput>>(null);
   const local = localFood !== undefined;
@@ -105,7 +106,9 @@ export function MenuIntake({ disabled, destination, research, localFood }: {
             editable={!disabled} hint="Enter the amount you ate. We do not set it from the menu."
             error={quantity && portionQuantity(quantity) === undefined ? "Enter a positive amount up to 10,000 with up to three decimal places." : undefined} />
           <UseReference key={food.foodId} destination={destination} disabled={disabled} food={food} quantity={quantity}
-            unit={unit} title={local ? lookup.submitted : undefined} />
+            unit={unit} title={local ? lookup.submitted : undefined} metadata={localPlace}>
+            {localPlace && <Caption>Meal details only: {localPlace.restaurantName}{localPlace.locality ? ` · ${localPlace.locality}` : ""}. Not the nutrition source.</Caption>}
+          </UseReference>
         </View>
       )}
     </View>

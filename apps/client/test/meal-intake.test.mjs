@@ -254,7 +254,54 @@ test("Add Meal restaurant uses published fractional serving nutrition and preser
     .getByText(updatedDescription, { exact: true }).waitFor();
   assert.equal(watch().filter((entry) => entry.includes("/confirm")).length, 1);
   await checkRestaurantHandoff(app, receipt.mealId);
+  await checkGenericRestaurantAdd(app);
 });
+
+async function checkGenericRestaurantAdd({ base, page, main, button, field, row, watch, response }) {
+  const group = main.getByRole("group", { name: "Restaurant dish lookup" });
+  const add = async (restaurant, dish) => {
+    const start = watch().length;
+    await button("Restaurant").click();
+    await field("Restaurant or dish from restaurant", group).fill(restaurant);
+    if (dish) await field("Printed dish name and size", group).fill(dish);
+    await button("Find restaurant nutrition", group).click();
+    await button("Search local references", group).click();
+    const select = button("Select Hamburger, NFS", group);
+    await select.waitFor();
+    assert.equal(await field("Reference amount eaten", group).count(), 0, "a broader alternative is never selected for you");
+    await select.click();
+    await field("Reference amount eaten", group).fill("100");
+    await button("Add as a new food", group).click();
+    await row(1).getByText(/Generic food reference .* not restaurant nutrition/).waitFor();
+    assert.deepEqual(watch().slice(start), ["POST /restaurants/lookup", "GET /foods/references?query=Royal+Burger&limit=30"]);
+  };
+  const details = async () => Promise.all(["Meal restaurant name", "Meal locality"].map(n => field(n).inputValue()));
+  await page.goto(`${base}/add-meal?diary=1`);
+  await add("Royal Burger from Red Robin in Kent WA");
+  assert.deepEqual(await details(), ["Red Robin", "Kent WA"]);
+  const saving = response("/drafts", "POST", 201);
+  await button("Save unlogged draft").click();
+  const saved = (await (await saving).json()).document;
+  assert.deepEqual(saved.metadata, { restaurantName: "Red Robin", locality: "Kent WA" });
+  assert.deepEqual(saved.items.map(i => [i.food.name, i.food.restaurant, i.portion]), [["Hamburger, NFS", undefined, { quantity: 100, unit: "g" }]]);
+
+  await page.goto(`${base}/add-meal?diary=1`);
+  await field("Meal name").fill("My own meal");
+  await button("Dish, restaurant and description").click();
+  await field("Meal locality").fill("Renton, WA");
+  await field("Short meal description").fill("My own note");
+  await add("Grill in the Park", "Royal Burger");
+  assert.deepEqual(await details(), ["Grill in the Park", "Renton, WA"]);
+  assert.equal(await field("Meal name").inputValue(), "My own meal");
+  assert.equal(await field("Short meal description").inputValue(), "My own note");
+
+  await page.goto(`${base}/add-meal?diary=1`);
+  await button("Dish, restaurant and description").click();
+  await field("Meal restaurant name").fill("A different restaurant");
+  await add("Royal Burger from Grill in the Park in Kent, WA");
+  assert.deepEqual(await details(), ["A different restaurant", ""], "do not attach a different restaurant’s area");
+  assert.equal(watch().filter(entry => entry.endsWith("/confirm")).length, 1);
+}
 
 async function checkRestaurantHandoff({ base, page, main, button, field, watch, response }, loggedId) {
   await page.goto(`${base}/add-meal?diary=1`);
@@ -285,7 +332,7 @@ async function checkRestaurantHandoff({ base, page, main, button, field, watch, 
   const alternatives = response("/foods/references?query=Royal+Burger&limit=30", "GET", 200);
   await button("Search local references", group).click();
   const [generic] = (await (await alternatives).json()).matches;
-  assert.deepEqual([generic.kind, generic.basis], ["prepared", "broader"]);
+  assert.deepEqual([generic.kind, generic.basis, generic.food.name], ["prepared", "broader", "Hamburger, NFS"]);
   await button(`Select ${generic.food.name}`, group).click();
   await group.getByText(/Generic food reference .* not restaurant nutrition/).waitFor();
   assert.equal(await field("Reference amount eaten", group).inputValue(), "");

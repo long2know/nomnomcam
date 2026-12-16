@@ -36,11 +36,13 @@ public static class FoodReferenceSearch
                     exact ? "name" : related ? "broader" : plan.Alias is not null ? "dishAlias" : "terms", brand), rank);
         }
 
-        void Prepared(string terms, int start, bool broader = false)
+        void Prepared(string terms, int start, bool broader = false, bool genericHead = false)
         {
             var i = 0;
             foreach (var food in FoodCatalog.Search(terms, 30))
             {
+                // The generic FNDDS entries use “food, description”; named chains qualify the head itself.
+                if (genericHead && !food.Name.StartsWith(terms + ",", StringComparison.OrdinalIgnoreCase)) continue;
                 var words = FoodWords.Terms(food.Name);
                 if (ordered && !broader && !HasPhrase(words, dish)) continue;
                 var missing = broader ? 0 : plan.Terms.Count(term => !words.Contains(term));
@@ -85,7 +87,7 @@ public static class FoodReferenceSearch
         foreach (var offset in offsets) Product(BrandedFoodCatalog.At(offset), "packaged");
 
         if (ranked.Count == 0 && plan.Terms is [_, "burger"])
-            Prepared("hamburger", 130, broader: true);
+            Prepared("hamburger", 130, broader: true, genericHead: true);
 
         // Some GTINs repeat the same brand/name across package sizes. Do not crowd out distinct choices.
         return ranked.Values.OrderBy(hit => hit.Rank).ThenBy(hit => hit.Result.Kind == "prepared" ? 0 : 1)
