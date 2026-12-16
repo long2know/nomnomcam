@@ -44,6 +44,7 @@ type Props = {
   onChooseVenue: (venue: PublicVenueRefV1) => void;
   launch: number;
   onApplied: (draft: DiaryDraftV1) => void;
+  onPhotoChange: () => void;
   onMenuReplace: (id: string, item: ItemFields) => boolean;
   onManual: () => void;
 };
@@ -60,7 +61,7 @@ const progress = {
 };
 
 export function DraftAssistant({ inference, draft, range, answers, reviewing, dirty, locked, blocked, tool, onToolChange, preparePhotoDraft,
-  launch, prepareChatDraft, chatNeedsSave, venueMetadata, requestedVenueId, onChooseVenue, onApplied, onMenuReplace, onManual }: Props) {
+  launch, prepareChatDraft, chatNeedsSave, venueMetadata, requestedVenueId, onChooseVenue, onApplied, onPhotoChange, onMenuReplace, onManual }: Props) {
   const styles = useStyles();
   const color = usePalette();
   const wide = useWindowDimensions().width >= 820;
@@ -103,9 +104,16 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
     }
   }, [tool, launch, locked, reviewing, inference.working, inference.notice]);
 
-  const setAttachment = (next: PhotoAttachment | null, error?: string, replacing = false) => {
+  const beginReplacement = () => {
+    onPhotoChange();
+    setWorkflowOpen(false);
+    inference.invalidatePlan();
+    inference.models.clearConsent();
+  };
+  const setAttachment = (next: PhotoAttachment | null, error?: string) => {
     if (photo || !next) setWorkflowOpen(false);
-    inference.replacePhoto(next, replacing);
+    onPhotoChange();
+    inference.replacePhoto(next);
     setPhotoError(error);
   };
   const switchingDisabled = locked || !!inference.working;
@@ -181,7 +189,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
             <View style={[styles.photoLayout, wide && !!photo && styles.photoLayoutWide]}>
               <View style={[styles.stack, wide && !!photo && styles.left]}>
                 <PhotoPicker hasPhoto={!!photo} disabled={switchingDisabled || photoInChat}
-                  onClear={() => setAttachment(null)} onReplacing={() => setAttachment(null, undefined, true)} onChoose={setAttachment}>
+                  onClear={() => setAttachment(null)} onReplacing={beginReplacement} onChoose={setAttachment}>
                   <Action variant="nav" disabled={locked || photoInChat} onPress={closePhoto}>Close photo</Action>
                 </PhotoPicker>
                 <View style={styles.copy}>

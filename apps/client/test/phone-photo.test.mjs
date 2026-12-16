@@ -97,10 +97,12 @@ test("phone containers preview one local still and send only that still for matc
   t.diagnostic(`Native HEIC still decoder: ${nativeHeic ? "available and checked" : "unavailable; key-photo export guidance checked"}`);
 
   const invalid = async (file, message) => {
+    const previous = await preview.getAttribute("src");
     await upload(file);
     await page.getByText("Preparing the photo on this device…", { exact: true }).waitFor({ state: "hidden" });
     await page.getByRole("alert").getByText(message).waitFor();
-    assert.equal(await preview.count(), 0);
+    assert.equal(await preview.getAttribute("src"), previous, "rejecting a replacement preserves the valid still");
+    assert.deepEqual(await page.evaluate(() => [...window.phoneUrls]), [previous], "invalid bytes own no URL");
   };
   const oversized = Buffer.from(apng.buffer); oversized.writeUInt32BE(6001, 16); oversized.writeUInt32BE(4000, 20);
   await invalid({ ...apng, buffer: oversized }, /24 megapixels/);

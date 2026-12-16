@@ -8,6 +8,7 @@ import { diaryHref, mealEntryHref } from "../src/diary-routes";
 import type { GetDiaryDayResponse } from "../src/generated/types.gen";
 import { fixture, getSampleTray } from "../src/meal-sample";
 import { DiaryDayLabel, DiaryReadNotice, MealSummaries, PrivateDiary } from "../src/private-diary";
+import { ResumeDrafts } from "../src/resume-drafts";
 import { radius, space } from "../src/tokens";
 import { Action, ActionGroup, Caption, Heading, Kicker, LedgerSection, NotebookGrid, Page, PlateStamp, accountHref } from "../src/ui";
 
@@ -25,6 +26,7 @@ function PrivateToday({ timeZone }: { timeZone: string }) {
     <Page title="Today" eyebrow="Kitchen notebook"
       meta={<DiaryDayLabel date={day.value?.diaryDate ?? date} timeZone={day.value?.timeZone ?? timeZone} />}>
       <TodayEntry diary />
+      <ResumeDrafts />
       {day.value ? (
         <NotebookGrid
           summary={<NutritionSummary title="Confirmed totals" nutrition={day.value.totals} knownSubtotal={day.value.knownSubtotal} testID="confirmed-totals" />}

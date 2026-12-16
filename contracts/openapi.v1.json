@@ -461,6 +461,33 @@
       }
     },
     "/api/v1/drafts": {
+      "get": {
+        "operationId": "listDiaryDrafts",
+        "summary": "Resume owned, nonempty unconfirmed drafts, most recently saved first",
+        "description": "Excludes expired, discarded and consumed drafts and corrections to superseded or deleted meals. Ordered by expiry then draft ID, descending.",
+        "security": [{ "nomNomCamSession": [] }],
+        "parameters": [
+          {
+            "in": "query", "name": "cursor",
+            "description": "Opaque continuation returned by this account’s prior draft page.",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 192 }
+          },
+          { "$ref": "#/components/parameters/DiaryPageLimit" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Page of saved draft summaries, without food rows, notes or photos",
+            "headers": {
+              "X-Request-ID": { "$ref": "#/components/headers/RequestId" },
+              "Cache-Control": { "$ref": "#/components/headers/PrivateNoStore" }
+            },
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/DiaryDraftPageV1" } } }
+          },
+          "400": { "$ref": "#/components/responses/ApiProblem" },
+          "401": { "$ref": "#/components/responses/ApiProblem" },
+          "default": { "$ref": "#/components/responses/ApiProblem" }
+        }
+      },
       "post": {
         "operationId": "createDiaryDraft",
         "summary": "Save a new unconfirmed draft in the account's entry time zone",
@@ -3014,6 +3041,27 @@
           "expiresAtUtc": { "type": "string", "format": "date-time", "description": "Seven days after the last save." },
           "correction": { "oneOf": [{ "$ref": "#/components/schemas/DiaryCorrectionTargetV1" }, { "type": "null" }] },
           "document": { "$ref": "#/components/schemas/DiaryDocumentV1" }
+        }
+      },
+      "DiaryDraftSummaryV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["draftId", "title", "diaryDate", "expiresAtUtc", "isCorrection"],
+        "properties": {
+          "draftId": { "type": "string", "format": "uuid" },
+          "title": { "type": "string" },
+          "diaryDate": { "type": "string", "format": "date" },
+          "expiresAtUtc": { "type": "string", "format": "date-time", "description": "Seven days after the last save." },
+          "isCorrection": { "type": "boolean", "description": "True for a pending correction to an existing confirmed meal." }
+        }
+      },
+      "DiaryDraftPageV1": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["drafts", "nextCursor"],
+        "properties": {
+          "drafts": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/DiaryDraftSummaryV1" } },
+          "nextCursor": { "type": ["string", "null"], "description": "Null at the end of the list." }
         }
       },
       "DiaryDraftUpdateV1": {

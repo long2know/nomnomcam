@@ -1,5 +1,5 @@
-import { useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useLayoutEffect, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { createThemedStyles } from "../src/appearance";
 import { ConfirmationDialog } from "../src/confirmation-dialog";
@@ -7,7 +7,7 @@ import { localDateAndTime } from "../src/date-time";
 import { MealRow } from "../src/diary";
 import { DiaryEditor } from "../src/diary-editor";
 import { useDiaryRead } from "../src/diary-requests";
-import { historyRange, isResourceId, mealEntryIntent, mealPhotoSignInHref, type HistoryRange, type MealEntryIntent } from "../src/diary-routes";
+import { diaryHref, historyRange, isResourceId, mealEntryIntent, mealPhotoSignInHref, type HistoryRange, type MealEntryIntent } from "../src/diary-routes";
 import { Field, PortionControl } from "../src/fields";
 import type { GetDiaryDraftResponse } from "../src/generated/types.gen";
 import { EatenAtEditor, ManualItemEditor, type ManualItemFields } from "../src/meal-editor";
@@ -53,11 +53,26 @@ export default function AddMeal() {
 }
 
 function PrivateEditor({ timeZone, draftId, entry, range }: { timeZone: string; draftId?: string; entry?: MealEntryIntent; range: HistoryRange }) {
-  const read = useDiaryRead<GetDiaryDraftResponse>(isResourceId(draftId) ? `/api/v1/drafts/${draftId}` : null);
-  if (!draftId) return <DiaryEditor key="new" timeZone={timeZone} range={range} manualFirst={entry === "manual"} />;
+  const router = useRouter();
+  // Only the editor that just saved this draft can adopt the new URL without a read or remount.
+  const [local, setLocal] = useState<{ id?: string; key: number }>({ key: 0 });
+  const inPlace = draftId === local.id;
+  const read = useDiaryRead<GetDiaryDraftResponse>(!inPlace && isResourceId(draftId) ? `/api/v1/drafts/${draftId}` : null);
+  useLayoutEffect(() => {
+    setLocal(previous => previous.id && draftId !== previous.id ? { key: previous.key + 1 } : previous);
+  }, [draftId]);
+  if (draftId === undefined || inPlace) return <DiaryEditor key={local.key} timeZone={timeZone} range={range} manualFirst={entry === "manual"}
+    onSaved={id => {
+      if (draftId !== undefined || !isResourceId(id)) return;
+      setLocal({ ...local, id });
+      router.setParams({ draft: id });
+    }} />;
   if (!isResourceId(draftId)) return <Page title="Draft"><Message error>This draft link isn’t valid.</Message></Page>;
   if (read.value) return <DiaryEditor key={draftId} timeZone={timeZone} range={range} startingDraft={read.value} manualFirst={entry === "manual"} />;
-  return <Page title="Draft"><DiaryReadNotice loading={read.loading} error={read.error} retry={read.reload} /></Page>;
+  return <Page title="Draft">
+    <DiaryReadNotice loading={read.loading} error={read.error} retry={read.reload} />
+    {!read.loading && <Action href={diaryHref("/")} variant="secondary">Back to Today</Action>}
+  </Page>;
 }
 
 function GuestAddMeal({ entry }: { entry?: MealEntryIntent }) {

@@ -208,11 +208,30 @@ or transcript. An old original photo remains a read-only reference, not an
 editable source. Reference selection and conversation do not save or log.
 
 The working photo, original review, and recent chat messages live only in the
-open editor tab. Clearing, closing, or replacing the photo removes its reference
-and review. Leaving the editor, reloading the browser tab, discarding or
+open editor tab. Clearing, closing, or successfully replacing the photo removes
+its reference and review. A canceled or unreadable replacement leaves the
+previous photo and review available. Choosing a replacement cancels pending
+send approvals and turns off **Keep photo** even if the file fails validation.
+Leaving the editor, reloading the browser tab, discarding or
 logging the draft, or signing out clears the whole workspace. If the draft
 changed elsewhere, **Reload saved draft** updates it without removing the
 conversation or the read-only photo review.
+
+### Resume a saved draft
+
+**Save unlogged draft** and **Apply to draft** put the saved draft’s ID in
+the editor link without closing your work. Refreshing that link restores the
+last saved foods, portions, exclusions and meal time, not the photo, chat,
+unsaved edits or approvals. Signed-in **Today** also links to drafts with
+food rows, distinguishing new meals from corrections. They expire seven days
+after the last save. Resuming a draft neither calls a model nor logs a meal.
+
+An unapplied review lasts up to **15 minutes**. Apply or dismiss it before
+editing the meal name, date or time. If it expires, the warning by **Log meal**
+or **Save correction** explains what stayed in the saved version. **Restore
+wording** puts the correction back in Chat *without sending it*. Check the
+wording and request a fresh review, or choose **Keep saved version**. Neither
+choice logs anything or reuses a proposal or approval.
 
 **Check local model** tells you
 whether Ollama is ready, not enabled in Compose, or unavailable. The notebook

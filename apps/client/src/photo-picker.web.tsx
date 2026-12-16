@@ -23,6 +23,7 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
   const pasteHintId = useId();
   const active = useRef<AbortController | null>(null);
   const [reading, setReading] = useState(false);
+  const [replacementError, setReplacementError] = useState<string>();
   const [pasteNotice, setPasteNotice] = useState<string>();
   const [pasteFocused, setPasteFocused] = useState(false);
   const photo = purpose === "meal" ? "photo" : `${purpose} photo`;
@@ -48,6 +49,7 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
   const cancel = () => {
     active.current?.abort();
     setReading(false);
+    setReplacementError(undefined);
     setPasteNotice(undefined);
     setPasteFocused(false);
   };
@@ -59,6 +61,7 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
     active.current = controller;
     const paste = typeof read === "function";
     setReading(true);
+    setReplacementError(undefined);
     if (!paste) setPasteNotice(undefined);
     try {
       const file = paste ? await read().catch(() => { throw new Error("Clipboard access isn’t available from this button."); }) : read;
@@ -76,8 +79,9 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
           throw new Error("The clipboard didn’t contain a valid JPEG, PNG or WebP image.");
         source = file.slice(0, file.size, format === "jpg" ? "image/jpeg" : `image/${format}`);
       } else {
-        if (hasPhoto) (onReplacing ?? onClear)();
-        source = await selectStill(file, signal, purpose === "meal" ? (p) => { point = p; } : undefined);
+        // Revoke pending approvals now, but keep the last usable attachment until validation succeeds.
+        if (hasPhoto) onReplacing?.();
+        source = await selectStill(file, signal, purpose === "meal" ? (p) => { point = p; } : undefined, hasPhoto);
       }
       if (signal.aborted) return;
       setPasteNotice(undefined);
@@ -85,7 +89,9 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
     } catch (error) {
       if (signal.aborted) return;
       const message = error instanceof Error ? error.message : invalidPhoto;
-      if (paste) setPasteNotice(message); else onChoose(null, message);
+      if (hasPhoto) setReplacementError(`${message} The previous photo is still selected.`);
+      else if (paste) setPasteNotice(message);
+      else onChoose(null, message);
     } finally {
       if (!signal.aborted) { active.current = null; setReading(false); }
     }
@@ -158,6 +164,7 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
       </ActionGroup>
       {stillCamera && !hasPhoto && <Caption>JPEG, PNG, WebP, GIF or supported HEIC/HEIF · 10 MiB, 24 MP. Supported Motion Photos and animations open as one still. For Live Photos choose the still, not the MOV.</Caption>}
       {reading && <Message>Preparing the photo on this device…</Message>}
+      {hasPhoto && replacementError && <Message error>{replacementError}</Message>}
       {pasteNotice && (
         <>
           <Message>{pasteNotice}</Message>
