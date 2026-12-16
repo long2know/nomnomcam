@@ -347,6 +347,27 @@ test("Only an explicit photo venue search uses embedded coordinates and a chosen
   const draft = await created.json(), photo = await analyzed.json(), path = `/drafts/${draft.draftId}`;
   assert.ok(photo.proposalToken && photo.preview.items.length);
   const read = async () => (await page.request.get(`${api}${path}`)).json();
+  const beforeLookups = traffic.length;
+  await button("Restaurant").click();
+  await field("Restaurant or dish from restaurant").fill("Cheeseburger Protein Style from In-N-Out");
+  await button("Find restaurant nutrition").click();
+  await button("Select Cheeseburger Protein Style").click();
+  await field("Listed servings eaten").fill("1");
+  await page.getByText(/choose Apply or Dismiss before adding or replacing/).waitFor();
+  assert.ok(await button("Add as a new food").isDisabled());
+  await button("Menu photo or text").click();
+  await field("Menu dish name").fill("Pad Thai with chicken");
+  await button("Search menu names").click();
+  await button("Select Pad Thai with chicken").click();
+  await field("Menu amount eaten").fill("140");
+  await page.getByText(/choose Apply or Dismiss before adding or replacing/).waitFor();
+  assert.ok(await button("Add as a new food").isDisabled() && await button("Log meal").isDisabled());
+  await button("Meal photo").click();
+  await button("Apply to draft").waitFor();
+  assert.deepEqual(traffic.slice(beforeLookups).map(r => r.url()), [
+    `${api}/restaurants/lookup`, `${api}/foods/references?query=Pad+Thai+with+chicken&limit=30`,
+  ], "browsing never invokes another model, changes the working preview or writes the meal");
+  assert.deepEqual(await read(), draft);
   await button("Check a published menu").click();
   await field("Meal food to match").selectOption(photo.preview.items[0].id);
   await field("Restaurant or dish from restaurant").fill("Old menu search");
@@ -478,6 +499,7 @@ test("Only an explicit photo venue search uses embedded coordinates and a chosen
   const [missing] = await Promise.all([post("/restaurants/lookup"), button("Find restaurant nutrition").click()]);
   assert.equal((await missing.json()).match, "no_match");
   await page.getByText(/No published match in this snapshot/).waitFor();
+  assert.equal(await field("Local food name").inputValue(), "Royal Burger");
   await restaurant.fill("In-N-Out"); await dish.fill("Cheeseburger Protein Style");
   const [published] = await Promise.all([post("/restaurants/lookup"), button("Find restaurant nutrition").click()]);
   const [food] = (await published.json()).foods;
@@ -493,6 +515,9 @@ test("Only an explicit photo venue search uses embedded coordinates and a chosen
   assert.deepEqual(document.items.map(i => i.id), photo.preview.items.map(i => i.id));
   const changed = document.items.find(i => i.id === original.id);
   assert.deepEqual([changed.food.foodId, changed.portion], [food.foodId, { quantity: 0.5, unit: "listed_serving" }]);
+  assert.deepEqual([changed.groupId, changed.groupRole, changed.included], [original.groupId, original.groupRole, original.included]);
+  assert.deepEqual(document.items.filter(i => i.id !== original.id), photo.preview.items.filter(i => i.id !== original.id));
+  assert.equal(traffic.filter(r => r.url().endsWith("/confirm")).length, 1);
   assert.equal(receipt.status(), 200);
   const logged = await receipt.json();
   const kept = await page.request.get(`${api}/meals/${logged.mealId}/photo`);

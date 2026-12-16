@@ -30,6 +30,17 @@ internal static partial class FoodWords
     internal static string Literal(string value) => string.Join(' ', Tokens(value));
     internal static string[] Terms(string value) => Tokens(value).Select(Stem).ToArray();
 
+    // Stemming is useful for finding candidates, but “fries” and “fried” play different roles.
+    // Require the side or the preparation in the food name itself, not across a brand and title.
+    internal static Regex? RequiredPhrase(string literal) =>
+        SteakFries().IsMatch(literal) ? SteakFries() : FriedSteak().IsMatch(literal) ? FriedSteak() : null;
+
+    [GeneratedRegex(@"\b(?:steak (?:cut )?(?:french )?(?:fries|fry|fried potatoes)|fries steak cut potatoes)\b")]
+    private static partial Regex SteakFries();
+
+    [GeneratedRegex(@"\bfried steak\b")]
+    private static partial Regex FriedSteak();
+
     internal static Query Parse(string text)
     {
         var literal = Literal(text);

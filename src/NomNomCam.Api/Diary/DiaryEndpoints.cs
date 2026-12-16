@@ -74,19 +74,26 @@ public static class DiaryEndpoints
         return Task.FromResult(Results.Ok(new { gtin, match = BrandedFoodCatalog.FindByGtin(gtin) }));
     });
 
+    private const string StateCode = "AL|AK|AZ|AR|CA|CO|CT|DC|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|" +
+        "MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY";
+
     private static Task<IResult> LookupRestaurant(HttpContext http) => Handle(http, async (_, ct) =>
     {
         OnlyQuery(http);
         var input = await ReadBody<RestaurantLookupInput>(http, ct, maxBodyBytes: 4096);
         var restaurant = input.Restaurant;
         var dish = input.Dish;
+        const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
         if (input.Query is { Length: > 0 and <= 246 } query && restaurant is null && dish is null &&
             !query.Any(char.IsControl) &&
-            Regex.Split(query.Trim(), @"\s+from\s+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
-                is [var dishPart, var restaurantPart])
+            Regex.Split(query.Trim(), @"\s+from\s+", options) is [var dishPart, var restaurantPart])
         {
-            restaurant = restaurantPart;
-            dish = dishPart;
+            // Only a trailing city and state qualify. “In-N-Out” and embedded “in” belong to the chain.
+            var located = Regex.Match(restaurantPart,
+                @"\A(.+)\s+in\s+(\p{L}[\p{L}\p{M}.'’ -]*(?:,\s*|\s+)(?:" + StateCode + @"))\.?\z", options);
+            if (located.Groups[2].Length > 120) throw InvalidRestaurantLookup();
+            restaurant = located.Success ? located.Groups[1].Value.TrimEnd() : restaurantPart;
+            dish = Regex.Replace(dishPart, @"\A(?:I|we)\s+(?:had|ate|ordered)\s+(?:(?:the|an?)\s+)?", "", options);
         }
         else if (input.Query is not null)
         {

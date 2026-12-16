@@ -153,6 +153,10 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   };
   const useIntake = (items: ItemFields[], title?: string, metadata?: MealMetadataV1) => {
     if (intakeDisabled || staleDraft || staleMeal || !items.length) return false;
+    if (reviewing) {
+      setIntakeNotice({ error: true, message: `Return to the ${reviewing} preview and choose Apply or Dismiss before adding a food.` });
+      return false;
+    }
     const existing = fields.items;
     const placeholder = existing.findIndex(isUntouchedItem);
     if (existing.length + items.length - (placeholder >= 0 ? 1 : 0) > 100) {
@@ -174,6 +178,21 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
     setMode("manual");
     setIntakeNotice({ error: false, message: `Added ${items.length === 1 ? "one item" : `${items.length} items`} to the draft. Nothing has been saved or logged.` });
     return true;
+  };
+  const replaceIntake = (id: string, item: ItemFields) => {
+    if (dirty || intakeDisabled || staleDraft || staleMeal || reviewing || !draft?.document.items.some(row => row.id === id)) return false;
+    change({ ...fields, items: fields.items.map(row => row.id !== id ? row : { ...row, mode: item.mode, catalog: item.catalog }) });
+    setMode("manual");
+    setIntakeNotice({ error: false, message: "Replaced one food and its portion with your menu selection. Nothing has been saved or logged." });
+    return true;
+  };
+  const destination = { rows: draft?.document.items ?? [], reviewing: !!reviewing, dirty, onReplace: replaceIntake, onAdd: useIntake };
+  const describe = (description: string) => {
+    if (intakeDisabled || staleDraft || staleMeal) return;
+    inference.models.clearConsent("chat");
+    inference.setComposerText(current => current || description);
+    chooseMode("chat");
+    setChatLaunch(n => n + 1);
   };
   const preparePhotoDraft = draft ? !dirty : hasOnlyBlankItems(fields);
   const startEmpty = async (signal: AbortSignal, fallbackTitle: string) => {
@@ -305,12 +324,13 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
         {intakeNotice && <Message error={intakeNotice.error}>{intakeNotice.message}</Message>}
         {mode !== "photo" && mode !== "chat" && mode !== "manual" && (
           <LedgerSection key={`intake-${assistantVersion}`}>
-            {mode === "menu" && <MenuIntake disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake}
+            {mode === "menu" && <MenuIntake disabled={intakeDisabled || staleDraft || staleMeal} destination={destination}
               research={<PublicFoodResearch disabled={intakeDisabled || staleDraft || staleMeal} />} />}
             {mode === "barcode" && <BarcodeIntake inline disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
             {mode === "recipe" && <RecipeIntake inline disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
             {mode === "restaurant" && <RestaurantIntake restaurantName={displayedMetadata?.restaurantName ?? ""}
-              disabled={intakeDisabled || staleDraft || staleMeal} onUse={useIntake} />}
+              locality={displayedMetadata?.locality ?? undefined} hasMessage={!!inference.composerText} onDescribe={describe}
+              disabled={intakeDisabled || staleDraft || staleMeal} destination={destination} />}
           </LedgerSection>
         )}
         <DraftAssistant key={assistantVersion} inference={inference} draft={draft} range={range} answers={answers} reviewing={reviewing}
@@ -319,13 +339,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
           launch={chatLaunch} chatNeedsSave={chatNeedsSave} venueMetadata={displayedMetadata} requestedVenueId={requestingVenue?.placeId}
           onChooseVenue={chooseVenue} prepareChatDraft={prepareChatDraft}
           preparePhotoDraft={preparePhotoDraft ? startPhoto : undefined} onApplied={accept}
-          onMenuReplace={(id, item) => {
-            if (dirty || intakeDisabled || staleDraft || staleMeal || reviewing || !fields.items.some(row => row.id === id)) return false;
-            change({ ...fields, items: fields.items.map(row => row.id !== id ? row : { ...row, mode: item.mode, catalog: item.catalog }) });
-            setMode("manual");
-            setIntakeNotice({ error: false, message: "Replaced one food and its portion with your menu selection. Nothing has been saved or logged." });
-            return true;
-          }}
+          onMenuReplace={replaceIntake} onDescribe={describe}
           tool={mode === "photo" || mode === "chat" ? mode : null} onToolChange={setMode}
           onManual={() => {
             if (mode !== "chat") { chooseMode("manual"); return; }

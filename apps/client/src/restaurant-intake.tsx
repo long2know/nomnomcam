@@ -2,13 +2,14 @@ import { Link } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { diaryError } from "./diary-requests";
-import { newDiaryItem, portionQuantity, type ItemFields } from "./draft-editor-state";
+import { portionQuantity } from "./draft-editor-state";
 import { Field } from "./fields";
 import type { FoodV1, LookupRestaurantDishData, LookupRestaurantDishResponse, MealMetadataV1, PublicVenueRefV1 } from "./generated/types.gen";
+import { MenuIntake, UseReference, type ReferenceDestination } from "./menu-intake";
 import { formatNutrition, nutrients } from "./nutrition";
 import { useSession } from "./session";
 import { space } from "./tokens";
-import { Action, ActionGroup, Body, Caption, Card, Heading, Message } from "./ui";
+import { Action, Body, Caption, Card, Heading, Message } from "./ui";
 import { ApiError } from "./web-api";
 
 const route = "/api/v1/restaurants/lookup" satisfies LookupRestaurantDishData["url"];
@@ -16,28 +17,37 @@ const route = "/api/v1/restaurants/lookup" satisfies LookupRestaurantDishData["u
 export type RestaurantIntakeProps = {
   disabled: boolean;
   restaurantName?: string;
-  matching?: { branch?: PublicVenueRefV1; dish: string; canUse: boolean };
-  onUse: (items: ItemFields[], title?: string, metadata?: MealMetadataV1) => boolean | void;
+  locality?: string;
+  branch?: PublicVenueRefV1;
+  destination: ReferenceDestination;
+  hasMessage: boolean;
+  onDescribe: (description: string) => void;
 };
 
-export function RestaurantIntake({ disabled, onUse, matching, restaurantName = "" }: RestaurantIntakeProps) {
+export function RestaurantIntake({ disabled, destination, branch, restaurantName = "", locality, hasMessage, onDescribe }: RestaurantIntakeProps) {
   const { privateRequest } = useSession();
   const active = useRef<AbortController | null>(null);
   const [restaurant, setRestaurant] = useState(restaurantName);
-  const [dish, setDish] = useState(matching?.dish ?? "");
+  const [dish, setDish] = useState("row" in destination ? destination.row.name : "");
   const [result, setResult] = useState<LookupRestaurantDishResponse>();
   const [error, setError] = useState<string>();
   const [searching, setSearching] = useState(false);
   const [selected, setSelected] = useState<FoodV1>();
   const [quantity, setQuantity] = useState("");
   const [metadata, setMetadata] = useState<MealMetadataV1>({});
-  const [added, setAdded] = useState(false);
   const portion = portionQuantity(quantity);
   const serving = selected?.servings.find(({ unit }) => unit === "listed_serving");
   const nutrition = selected?.nutritionPerServing;
   const [chainText, dishText] = [restaurant.trim(), dish.trim()];
   const phrase = !dishText && /\S\s+from\s+\S/i.test(chainText);
   const canSearch = Boolean(phrase || (chainText && dishText && chainText.length <= 120));
+  const [foodText, place] = phrase ? chainText.split(/\s+from\s+/i) : [dishText, chainText];
+  const area = place.toLowerCase() === restaurantName.trim().toLowerCase() ? locality : undefined;
+  const description = (phrase ? chainText : `I had ${foodText} from ${place}`) + (area ? ` in ${area}` : "");
+  // Keep the whole statement for Chat; never send the chain, area or tray as a single food search.
+  const localFood = phrase ? foodText.replace(/^(?:I|we)\s+(?:had|ate|ordered)\s+(?:(?:the|an?)\s+)?/i, "")
+    .split(/,\s+|\s+with\s+/i)[0] : foodText;
+  const dishName = metadata.dishName?.trim();
 
   useEffect(() => () => {
     const request = active.current;
@@ -54,12 +64,11 @@ export function RestaurantIntake({ disabled, onUse, matching, restaurantName = "
     setSelected(undefined);
     setQuantity("");
     setMetadata({});
-    setAdded(false);
   }, []);
   useEffect(() => {
     clear();
     setRestaurant(restaurantName);
-  }, [clear, restaurantName, matching?.branch]);
+  }, [clear, restaurantName, branch]);
   const lookup = async () => {
     if (!canSearch || disabled || active.current) return;
     clear();
@@ -83,22 +92,14 @@ export function RestaurantIntake({ disabled, onUse, matching, restaurantName = "
   const choose = (food: FoodV1) => {
     setSelected(food);
     setQuantity("");
-    setAdded(false);
-    setMetadata({ dishName: food.name, restaurantName: food.restaurant });
-  };
-  const useInDraft = () => {
-    if (disabled || matching && !matching.canUse || added || !selected || !serving || portion === undefined) return;
-    const item: ItemFields = {
-      ...newDiaryItem(), mode: "lookup", catalog: { food: selected, quantity, unit: serving.unit },
-    };
-    const dishName = metadata.dishName?.trim();
-    if (onUse([item], dishName && dishName.length <= 120 ? dishName : selected.name, metadata) !== false) setAdded(true);
+    const statedArea = phrase && place.match(/^.+\s+in\s+(.+?(?:,\s*|\s+)[a-z]{2})\.?$/i);
+    setMetadata({ dishName: food.name, restaurantName: food.restaurant, locality: statedArea ? statedArea[1] : area });
   };
 
   return (
     <View style={styles.group} role="group" accessibilityLabel="Restaurant dish lookup">
       <Caption>Look up published U.S. menu references. Nothing is added until you choose a matching listing and enter how much you ate.</Caption>
-      <Field label="Restaurant or dish from restaurant" hint="Example: Cheeseburger Protein Style from In-N-Out"
+      <Field label="Restaurant or dish from restaurant" hint="Example: Cheeseburger Protein Style from In-N-Out in Kent, WA"
         value={restaurant} maxLength={246} editable={!disabled} onChangeText={(text) => { clear(); setRestaurant(text); }} />
       <Field label="Printed dish name and size" hint="Leave blank if you typed the whole phrase above."
         value={dish} maxLength={120} editable={!disabled} onChangeText={(text) => { clear(); setDish(text); }} />
@@ -108,7 +109,13 @@ export function RestaurantIntake({ disabled, onUse, matching, restaurantName = "
       {searching && <Message>Searching the offline restaurant catalog…</Message>}
       {error && <Message error>{error}</Message>}
       {result?.match === "no_match" && (
-        <Message>No published match in this snapshot. Try the restaurant’s full name and exact dish or size. If it’s not listed or the recipe changed, enter current nutrition from the restaurant manually.</Message>
+        <>
+          <Message>No published match in this snapshot. A branch doesn’t establish nutrition. Try the exact name and size or enter the restaurant’s current nutrition by hand.</Message>
+          <Caption>{hasMessage ? "Your unsent Chat message will stay as written." :
+            "Review this description in Chat before sending. Chat estimates are not published menu values."}</Caption>
+          <Action variant="secondary" disabled={disabled} onPress={() => onDescribe(description)}>Continue in Chat</Action>
+          <MenuIntake disabled={disabled} destination={destination} localFood={localFood} />
+        </>
       )}
       {result?.match === "candidates" && (
         <Message>Check the menu title and size against what you ate. These are similar listings, not exact matches.
@@ -118,7 +125,7 @@ export function RestaurantIntake({ disabled, onUse, matching, restaurantName = "
       {result?.foods.map((food) => (
         <Card key={`${food.foodId}-${food.version}`}>
           <Heading level={3}>{food.name}</Heading>
-          <Body>{food.restaurant}</Body>
+          <Body>Published menu listing · {food.restaurant}</Body>
           <Caption>Nutrition for one listed serving · No documented weight</Caption>
           {food.nutritionPerServing && (
             <Body>{nutrients.map(({ key, label, unit }) =>
@@ -140,20 +147,16 @@ export function RestaurantIntake({ disabled, onUse, matching, restaurantName = "
         <View style={styles.group} role="group" accessibilityLabel="Selected restaurant serving">
           <Heading level={3}>{`Portion for ${selected.name}`}</Heading>
           <Field label="Listed servings eaten" hint="Use a decimal, such as 0.5 for half a listed serving."
-            value={quantity} inputMode="decimal" editable={!disabled && !added} onChangeText={setQuantity}
+            value={quantity} inputMode="decimal" editable={!disabled} onChangeText={setQuantity}
             error={quantity && portion === undefined ? "Enter 0.001 to 10,000, with up to three decimal places." : undefined} />
           {portion !== undefined && nutrition && (
             <Body>{`For the amount eaten: ${nutrients.map(({ key, label, unit }) =>
               `${label}: ${formatNutrition(Math.round(nutrition[key] * Math.round(portion * 1000) / 1000), unit)}`).join(" · ")}`}</Body>
           )}
-          {!matching && <RestaurantMetadataFields value={metadata} onChange={setMetadata} disabled={disabled || added} />}
-          {matching && <Caption>{matching.canUse ? `Replaces only ${matching.dish} and its portion in the editable draft. Nothing is saved or logged.` :
-            "Apply the working preview or save your edits first. The listing will not be added as a duplicate."}</Caption>}
-          <ActionGroup>
-            <Action disabled={disabled || added || portion === undefined || !!matching && !matching.canUse}
-              onPress={useInDraft}>{matching ? "Replace this food with listed serving" : "Use in draft"}</Action>
-            {added && <Message>Added to the editable draft, not logged.</Message>}
-          </ActionGroup>
+          <UseReference key={selected.foodId} destination={destination} disabled={disabled} food={selected} quantity={quantity}
+            unit={serving.unit} title={dishName && dishName.length <= 120 ? dishName : selected.name} metadata={metadata}>
+            <RestaurantMetadataFields value={metadata} onChange={setMetadata} disabled={disabled} />
+          </UseReference>
         </View>
       )}
     </View>

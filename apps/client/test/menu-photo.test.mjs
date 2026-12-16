@@ -114,7 +114,7 @@ test("Add Meal menu photo and ranked typed search review an unlogged reference",
   await choose.press("Enter");
   assert.equal(await choose.getAttribute("aria-pressed"), "true");
   assert.equal(await quantity.inputValue(), "", "a chosen reference starts without an inferred amount");
-  const use = button("Use menu reference in draft");
+  const use = button("Add as a new food");
   assert.equal(await use.isDisabled(), true);
   await main.getByText("Catalog nutrition per 100 g", { exact: true }).waitFor();
   await quantity.fill("125");
@@ -176,7 +176,7 @@ test("Add Meal menu photo and ranked typed search review an unlogged reference",
   assert.equal(draftItem.foodId, reference.foodId);
   assert.equal(draftItem.foodVersion, reference.version);
   assert.deepEqual(draftItem.portion, { quantity: 125, unit: "g" });
-  const { draftId } = await save.json();
+  const { draftId, document: saved } = await save.json();
   await main.getByText("Draft saved. No meal has been logged by this draft.", { exact: true }).waitFor();
   const history = await context.request.get(`${base}/api/v1/meals`);
   assert.equal(history.status(), 200);
@@ -189,6 +189,42 @@ test("Add Meal menu photo and ranked typed search review an unlogged reference",
   assert.deepEqual(await page.evaluate(async () => [
     localStorage.length, sessionStorage.length, (await indexedDB.databases()).length, (await caches.keys()).length,
   ]), [0, 0, 0, 0], "no menu photo or extracted text remains in browser storage");
+
+  await button("Exclude item", added).click();
+  await menu.click();
+  await query.fill("steak fries");
+  const fries = response("/foods/references?query=steak+fries&limit=30", "GET", 200);
+  await button("Search menu names", typed).click();
+  const choices = (await (await fries).json()).matches;
+  assert.ok(!choices.some(hit => /fried steak/i.test(hit.food.name)));
+  const retail = choices.find(hit => hit.brand === "RED ROBIN");
+  assert.equal(retail.kind, "packaged");
+  await button(`Select ${retail.brand} · ${retail.food.name}`, typed).click();
+  await main.getByText("Packaged label · Label serving (84 g) · Not a restaurant serving", { exact: true }).waitFor();
+  assert.equal(await quantity.inputValue(), "");
+  await field("Menu amount unit").selectOption("label_serving");
+  await quantity.fill("1");
+  const target = field("Add or replace");
+  assert.equal(await target.inputValue(), "");
+  assert.equal(await use.count(), 0);
+  await target.selectOption(saved.items[1].id);
+  const replace = button("Replace this food with reference");
+  assert.ok(await replace.isDisabled());
+  await main.getByText(/Save your edits as an unlogged draft before replacing/).waitFor();
+  const exclude = response(`/drafts/${draftId}`, "PATCH", 200);
+  await button("Save unlogged draft").click();
+  const excluded = (await (await exclude).json()).document;
+  await main.getByText(/It stays excluded/).waitFor();
+  await replace.click();
+  assert.equal(posts().length, 4, "the menu replacement has not been saved or logged");
+  const savingReplacement = response(`/drafts/${draftId}`, "PATCH", 200);
+  await button("Save unlogged draft").click();
+  const changed = (await (await savingReplacement).json()).document;
+  assert.deepEqual(changed.items.map(i => i.id), saved.items.map(i => i.id));
+  assert.deepEqual(changed.items[0], saved.items[0]);
+  assert.deepEqual([changed.items[1].food, changed.items[1].included, changed.items[1].weightMg], [retail.food, false, 84_000]);
+  assert.deepEqual(changed.totals, excluded.totals, "the excluded package never counts");
+  assert.deepEqual(posts().map(({ path }) => path), [menuPath, menuPath, "/drafts", `/drafts/${draftId}`, `/drafts/${draftId}`]);
 });
 
 async function image(page, title, description) {

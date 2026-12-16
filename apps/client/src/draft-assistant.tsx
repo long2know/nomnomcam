@@ -45,6 +45,7 @@ type Props = {
   launch: number;
   onApplied: (draft: DiaryDraftV1) => void;
   onMenuReplace: (id: string, item: ItemFields) => boolean;
+  onDescribe: (description: string) => void;
   onManual: () => void;
 };
 
@@ -60,7 +61,7 @@ const progress = {
 };
 
 export function DraftAssistant({ inference, draft, range, answers, reviewing, dirty, locked, blocked, tool, onToolChange, preparePhotoDraft,
-  launch, prepareChatDraft, chatNeedsSave, venueMetadata, requestedVenueId, onChooseVenue, onApplied, onMenuReplace, onManual }: Props) {
+  launch, prepareChatDraft, chatNeedsSave, venueMetadata, requestedVenueId, onChooseVenue, onApplied, onMenuReplace, onDescribe, onManual }: Props) {
   const styles = useStyles();
   const color = usePalette();
   const wide = useWindowDimensions().width >= 820;
@@ -243,7 +244,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
           <VenueChooser key={JSON.stringify([photo?.previewUrl, draft?.draftId])}
             document={workingDocument} metadata={venueMetadata} revision={draft?.revision} nearbyPoint={photo?.nearbyPoint}
             reviewing={!!basis} requestedVenueId={requestedVenueId} disabled={disabled} onChoose={onChooseVenue} canPreview={!!draft && !dirty}
-            canReplace={!!draft && !dirty && !basis} onReplace={onMenuReplace} onPreview={id => {
+            hasMessage={!!inference.composerText} onDescribe={onDescribe} onReplace={onMenuReplace} onPreview={id => {
               if (!draft || dirty || disabled) return;
               onToolChange("chat");
               void inference.previewVenue(draft, id, basis);
@@ -331,6 +332,12 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
   const { question } = answers;
   const basis = answers.chat ?? answers.photo;
   const [submittedBasis, setSubmittedBasis] = useState<{ basis: typeof basis }>();
+  useLayoutEffect(() => {
+    // A staged restaurant description did not go through the text field. Send the visible text, without a prior edit target.
+    if (unsent.current === message) return;
+    unsent.current = message;
+    setSelectedId(undefined); setIntent(undefined); setSubmittedBasis(undefined); setSaveOffer(undefined);
+  }, [message]);
   useEffect(() => {
     setSelectedId(undefined); setIntent(undefined); setAdvanced(false); setSubmittedBasis(undefined); setSaveOffer(undefined);
   }, [draft?.draftId, draft?.revision, dirty, blocked]);
