@@ -10,6 +10,7 @@ import { diaryHref, isDiaryDate, mealEntryHref } from "../src/diary-routes";
 import type { GetDiaryDayResponse, ListDiaryMealsResponse } from "../src/generated/types.gen";
 import { fixture, getSampleTray } from "../src/meal-sample";
 import { DiaryDayLabel, DiaryReadNotice, MealSummaries, PrivateDiary, useDiaryScope } from "../src/private-diary";
+import { ResumeDrafts } from "../src/resume-drafts";
 import { radius, space } from "../src/tokens";
 import { Action, ActionGroup, Caption, Heading, Kicker, LedgerSection, NotebookGrid, Page, PlateStamp, accountHref } from "../src/ui";
 
@@ -44,6 +45,7 @@ function PrivateToday({ timeZone, date }: { timeZone: string; date?: string }) {
             {day && <NutritionSummary confirmed title="Confirmed totals" nutrition={day.totals} knownSubtotal={day.knownSubtotal}
               mealCount={day.mealCount} testID="confirmed-totals" />}
             <TodayEntry diary date={date} />
+            {!date && <ResumeDrafts />}
           </>
         )}
         detail={day ? <DayMeals day={day} live={!date} /> : <DiaryReadNotice loading={loading} error={error} retry={reload} />}

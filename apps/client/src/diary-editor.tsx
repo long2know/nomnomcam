@@ -24,6 +24,7 @@ import { PublicFoodResearch } from "./public-food-research";
 import { formatPortion, hasAiNutrition, portionUnitLabel } from "./nutrition";
 import { KeepPhotoChoice, supportsPhoto } from "./photo-picker";
 import { isNewPhotoDraft } from "./photo-review-problem";
+import { usePrivateDraftPage } from "./private-draft-page";
 import { RecipeIntake } from "./recipe-intake";
 import { RestaurantIntake, RestaurantMetadataFields } from "./restaurant-intake";
 import { useSession } from "./session";
@@ -57,8 +58,9 @@ const tools = [
 ] as const;
 type IntakeMode = (typeof starts | typeof tools)[number]["value"];
 
-export function DiaryEditor({ startingDraft, timeZone, range, initialDate, initialEntry, initialItem }: {
+export function DiaryEditor({ startingDraft, timeZone, range, initialDate, initialEntry, initialItem, onSaved }: {
   startingDraft?: DiaryDraftV1; timeZone: string; range: HistoryRange; initialDate?: string; initialEntry?: MealEntryIntent; initialItem?: string;
+  onSaved?: (id: string) => void;
 }) {
   const router = useRouter();
   const narrow = useWindowDimensions().width < 820;
@@ -99,22 +101,17 @@ export function DiaryEditor({ startingDraft, timeZone, range, initialDate, initi
     setKeptAttachment(undefined);
     setIntakeNotice(undefined);
   }, [resetWorkspace]);
-  useEffect(() => {
-    const stopWrites = () => {
-      writeScope.current.abort();
-      writeScope.current = new AbortController();
-    };
-    const leavePage = () => { stopWrites(); clearWorkspace(); };
-    if (typeof document !== "undefined") window.addEventListener("pagehide", leavePage);
-    return () => {
-      if (typeof document !== "undefined") window.removeEventListener("pagehide", leavePage);
-      stopWrites();
-    };
-  }, [clearWorkspace]);
+  const stopWrites = useCallback(() => {
+    writeScope.current.abort();
+    writeScope.current = new AbortController();
+  }, []);
+  useEffect(() => stopWrites, [stopWrites]);
+  usePrivateDraftPage(useCallback(() => { stopWrites(); clearWorkspace(); }, [stopWrites, clearWorkspace]));
   const zone = draft?.document.entryTimeZone ?? timeZone;
   const correction = draft?.correction;
   const staleDraft = inference.needsReload || failure instanceof ApiError && failure.code === "draft_revision_conflict";
   const staleMeal = failure instanceof ApiError && failure.code === "meal_version_conflict";
+  const unavailable = failure instanceof ApiError && failure.status === 404;
   const locked = pending || !!intent || inference.working === "apply";
   const answers = answersForDraft(inference, !dirty && !staleDraft && !staleMeal ? draft : undefined);
   const basis = answers.chat ?? answers.photo;
@@ -122,6 +119,9 @@ export function DiaryEditor({ startingDraft, timeZone, range, initialDate, initi
   const requestingVenue = inference.working === "venue" ? requestedVenue : undefined;
   const displayedMetadata = requestingVenue ? { ...metadata, restaurantName: requestingVenue.label, locality: requestingVenue.locality } : metadata;
   const reviewing = answers.chat ? "chat" : answers.photo ? "photo" : undefined;
+  const { pendingReview, expiredReview } = inference;
+  const guardReview = pendingReview || !!expiredReview;
+  const detailsLocked = locked || pendingReview;
   const suggesting = !!inference.working && inference.working !== "availability";
   const intakeDisabled = locked || dialog !== null || !!inference.working;
   const clock = resolveDiaryTime(fields.eatenAt, zone);
@@ -206,18 +206,20 @@ export function DiaryEditor({ startingDraft, timeZone, range, initialDate, initi
     const body = diaryDocumentInput({ ...fields, title: fields.title.trim() || fallbackTitle, items: [] }, zone, false);
     const saved = await privateRequest<CreateDiaryDraftResponse>("/api/v1/drafts", { method: "POST", body, signal, validateResponse: isNewPhotoDraft });
     signal.throwIfAborted();
-    accept(saved);
+    accept(saved, false);
     return saved;
   };
   const startPhoto = (signal: AbortSignal) => startEmpty(signal, "Meal from photo");
-  const accept = (updated: DiaryDraftV1) => {
+  const accept = (updated: DiaryDraftV1, publishLink = true) => {
     const nextFields = editDiaryDraft(updated.document);
     setDraft(updated);
     setFields(nextFields);
     setDirty(false);
+    if (publishLink) onSaved?.(updated.draftId);
   };
   const save = async (confirming: boolean, signal: AbortSignal, input = fields) => {
     if (draft && !dirty) return draft;
+    if (guardReview) throw new DraftInputError("Resolve the review before saving changes.");
     const body = diaryDocumentInput(input, zone, confirming);
     let updated: DiaryDraftV1;
     if (draft) {
@@ -263,7 +265,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, initialDate, initi
       if (confirming) await confirm(intent.target, intent.outcome === "uncertain");
       return;
     }
-    if (inference.working === "apply" || confirming && (reviewing || suggesting)) return;
+    if (unavailable || staleDraft || staleMeal || guardReview || inference.working === "apply" || confirming && suggesting) return;
     const chosen = keepPhoto ? selectedPhoto : null;
     inference.invalidateDraft();
     const signal = writeScope.current.signal;
@@ -275,9 +277,6 @@ export function DiaryEditor({ startingDraft, timeZone, range, initialDate, initi
         draftId: saved.draftId, revision: saved.revision, key: crypto.randomUUID(),
         multipart: chosen?.upload(saved.revision).multipart,
       });
-    } else if (!draft && !inference.photo) {
-      // Changing routes remounts the editor; don't do that for an active photo workspace or an existing draft.
-      router.replace(diaryHref("/add-meal", { ...range, draft: saved.draftId }));
     }
   });
   const logWithoutPhoto = () => {
@@ -291,13 +290,19 @@ export function DiaryEditor({ startingDraft, timeZone, range, initialDate, initi
   const confirmDialog = () => {
     setDialog(null);
     if (dialog === "reload") inference.invalidateDraft();
-    else clearWorkspace();
+    else if (draft) {
+      inference.cancel();
+      inference.invalidatePlan();
+      inference.models.clearConsent();
+    } else clearWorkspace();
     void run(async () => {
+      const signal = writeScope.current.signal;
       if (dialog === "reload" && draft) {
-        accept(await privateRequest<GetDiaryDraftResponse>(`/api/v1/drafts/${draft.draftId}`));
+        accept(await privateRequest<GetDiaryDraftResponse>(`/api/v1/drafts/${draft.draftId}`, { signal }));
         inference.refreshDraft();
       } else if (draft) {
-        await privateRequest<void>(queryPath(`/api/v1/drafts/${draft.draftId}`, { expectedRevision: draft.revision }), { method: "DELETE" });
+        await privateRequest<void>(queryPath(`/api/v1/drafts/${draft.draftId}`, { expectedRevision: draft.revision }), { method: "DELETE", signal });
+        clearWorkspace();
         router.replace(correction ? mealHref(correction.mealId, range) : diaryHref("/history", range));
       } else {
         setFields(blankDiaryDraft(zone, initialDate));
@@ -350,10 +355,10 @@ export function DiaryEditor({ startingDraft, timeZone, range, initialDate, initi
         )}
         <DraftAssistant key={assistantVersion} inference={inference} draft={draft} range={range} answers={answers} reviewing={reviewing}
           dirty={dirty} locked={locked || dialog !== null}
-          blocked={staleDraft ? "draft" : staleMeal ? "meal" : undefined}
+          blocked={staleDraft || unavailable ? "draft" : staleMeal ? "meal" : undefined}
           launch={chatLaunch} chatNeedsSave={chatNeedsSave} venueMetadata={displayedMetadata} requestedVenueId={requestingVenue?.placeId}
           onChooseVenue={chooseVenue} prepareChatDraft={prepareChatDraft}
-          preparePhotoDraft={preparePhotoDraft ? startPhoto : undefined} onApplied={accept}
+          preparePhotoDraft={preparePhotoDraft ? startPhoto : undefined} onApplied={accept} onPhotoChange={() => setKeptAttachment(undefined)}
           onMenuReplace={replaceIntake} onDescribe={describe}
           tool={mode === "photo" || mode === "chat" ? mode : null} onToolChange={setMode}
           onManual={() => {
@@ -365,8 +370,11 @@ export function DiaryEditor({ startingDraft, timeZone, range, initialDate, initi
         <>
           <LedgerSection>
             <Heading level={2}>Meal details</Heading>
-            <Field label="Meal name" inputRef={mealName} value={fields.title} onChangeText={(title) => change({ ...fields, title })} maxLength={120} editable={!locked} />
-            <EatenAtEditor value={fields.eatenAt} onChange={(eatenAt) => change({ ...fields, eatenAt, occurrence: null })} disabled={locked} />
+            {reviewing && <Message>{`Apply or dismiss the ${reviewing} review before changing the meal name, date or time. Editing them would discard the preview.`}</Message>}
+            {reviewing && mode !== reviewing && <Action variant="nav" disabled={intakeDisabled}
+              onPress={() => chooseMode(reviewing)}>{`Return to ${reviewing} review`}</Action>}
+            <Field label="Meal name" inputRef={mealName} value={fields.title} onChangeText={(title) => change({ ...fields, title })} maxLength={120} editable={!detailsLocked} />
+            <EatenAtEditor value={fields.eatenAt} onChange={(eatenAt) => change({ ...fields, eatenAt, occurrence: null })} disabled={detailsLocked} />
             <Caption>Entry time zone: {zone}</Caption>
             {fields.metadata?.venue && <><Body>{reviewing ? "Saved public venue" : "Public venue"}: {fields.metadata.venue.label} · {fields.metadata.venue.locality}</Body><VenueAttribution /></>}
             {mode !== "restaurant" && (
@@ -376,7 +384,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, initialDate, initi
                 </Action>
                 {metadataOpen && <>
                   {reviewing && <Caption>Showing the working preview’s meal details, not saved changes. Apply to use them with the proposed foods, or dismiss the review.</Caption>}
-                  <RestaurantMetadataFields value={displayedMetadata ?? {}} disabled={locked || !!reviewing}
+                  <RestaurantMetadataFields value={displayedMetadata ?? {}} disabled={detailsLocked}
                     onChange={(metadata) => change({ ...fields, metadata })} />
                 </>}
               </>
@@ -387,7 +395,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, initialDate, initi
                 <Body>This time occurs twice. Choose when you ate.</Body>
                 <ActionGroup>
                   {(["first", "last"] as const).map((occurrence) => (
-                    <Action key={occurrence} variant="secondary" selected={fields.occurrence === occurrence} disabled={locked}
+                    <Action key={occurrence} variant="secondary" selected={fields.occurrence === occurrence} disabled={detailsLocked}
                       onPress={() => change({ ...fields, occurrence })}>
                       {`${occurrence === "first" ? "First" : "Second"} occurrence (${utcOffset(clock[occurrence], zone)})`}
                     </Action>
@@ -423,7 +431,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, initialDate, initi
       )} />
       <LedgerSection>
         <Heading level={2}>{status}</Heading>
-        {draft && !dirty && !intent && <Message>Draft saved. No meal has been logged by this draft.</Message>}
+        {draft && draft.document.items.length > 0 && !dirty && !intent && !unavailable && <Message>Draft saved. No meal has been logged by this draft.</Message>}
         {selectedPhoto && <KeepPhotoChoice checked={keepPhoto} disabled={locked}
           onChange={(checked) => setKeptAttachment(checked ? selectedPhoto.previewUrl : undefined)} />}
         {intent?.outcome === "uncertain" && <Message>{intent.target.multipart
@@ -433,18 +441,31 @@ export function DiaryEditor({ startingDraft, timeZone, range, initialDate, initi
         {reviewing && !suggesting && <Caption>{`Apply or dismiss the ${reviewing} review before logging.`}</Caption>}
         {intent?.outcome === "photoRejected" ? <Message error>{`${intent.reason} The meal wasn’t logged.`}</Message> :
           failure ? <Message error>{failure instanceof DraftInputError ? failure.message : diaryError(failure)}</Message> : null}
-        {inference.needsReload && <Message error>Reload this draft before saving or applying another change.</Message>}
-        {staleDraft && <Action variant="secondary" onPress={() => setDialog("reload")} disabled={locked}>Reload saved draft</Action>}
+        {unavailable && <Action variant="secondary" href={diaryHref("/")}>Back to Today</Action>}
+        {inference.needsReload && !unavailable && <Message error>Reload this draft before saving or applying another change.</Message>}
+        {staleDraft && !unavailable && <Action variant="secondary" onPress={() => setDialog("reload")} disabled={locked}>Reload saved draft</Action>}
         {staleMeal && correction && <Action variant="secondary" href={mealHref(correction.mealId, range)}>View current meal</Action>}
+        {expiredReview && !pendingReview && !unavailable && !staleDraft && !staleMeal && <>
+          <Message error>{expiredReview.message} Request a fresh review or keep the saved version before logging.</Message>
+          {expiredReview.wording && inference.hasUnsent && <Caption>Clear your unsent message in Chat to restore the earlier wording.</Caption>}
+          <ActionGroup>
+            {expiredReview.wording && <Action variant="secondary" disabled={intakeDisabled || inference.hasUnsent} onPress={() => {
+              inference.restoreWording();
+              setMode("chat");
+              setChatLaunch(n => n + 1);
+            }}>Restore wording</Action>}
+            <Action variant="secondary" disabled={intakeDisabled} onPress={inference.keepSaved}>Keep saved version</Action>
+          </ActionGroup>
+        </>}
         <ActionGroup>
-          <Action onPress={() => submit(true)} disabled={pending || !intent && (!!reviewing || suggesting || staleDraft || staleMeal)}>
+          <Action onPress={() => submit(true)} disabled={pending || !intent && (guardReview || suggesting || staleDraft || staleMeal || unavailable)}>
             {intent && !pending ? "Retry confirmation" : correction ? "Save correction" : "Log meal"}
           </Action>
           {intent?.outcome === "sending" && <Action variant="secondary" onPress={() => confirmRequest.current?.abort()}>Stop waiting</Action>}
           {photoRejected && <Action variant="secondary" onPress={logWithoutPhoto}>Log without photo</Action>}
           <Action variant="secondary" onPress={() => submit(false)}
-            disabled={locked || staleDraft || staleMeal || (!draft && inference.working === "chat") || (!!draft && !dirty)}>Save unlogged draft</Action>
-          <Action variant="secondary" onPress={() => setDialog("discard")} disabled={locked || staleDraft}>Discard draft</Action>
+            disabled={locked || guardReview || unavailable || staleDraft || staleMeal || (!draft && inference.working === "chat") || (!!draft && !dirty)}>Save unlogged draft</Action>
+          <Action variant="secondary" onPress={() => setDialog("discard")} disabled={locked || staleDraft || unavailable}>Discard draft</Action>
         </ActionGroup>
       </LedgerSection>
       <ConfirmationDialog open={dialog !== null}

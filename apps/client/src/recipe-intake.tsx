@@ -208,7 +208,8 @@ function RecipeReader({ disabled, onUse }: Pick<Props, "disabled" | "onUse">) {
       </ActionGroup>
       {mode === "photo" && (
         <>
-          <PhotoPicker purpose="recipe" hasPhoto={!!photo} disabled={locked} onChoose={choose} onClear={() => choose(null)} />
+          <PhotoPicker purpose="recipe" hasPhoto={!!photo} disabled={locked} onChoose={choose} onClear={() => choose(null)}
+            onReplacing={() => models.clearConsent()} />
           {photo && <PhotoPreview purpose="recipe" photo={photo} compact={false} onError={() => choose(null, "This recipe photo could not be previewed.")} />}
         </>
       )}

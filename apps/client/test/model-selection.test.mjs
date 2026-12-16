@@ -453,6 +453,9 @@ test("Manual launches the shared meal chat and reviews a complete description be
   const applying = result(path); await button("Apply to draft").click();
   const apply = await applying, applied = await apply.json();
   assert.deepEqual(apply.request().postDataJSON(), { expectedRevision: 1, ...proof(revised) });
+  await page.waitForURL(url => url.searchParams.get("draft") === applied.draftId);
+  assert.equal(new URL(page.url()).searchParams.get("entry"), "manual", "the resume link retains the original entry intent");
+  await main.getByRole("log").getByText("Applied to the draft. Nothing has been logged.").waitFor();
   assert.deepEqual([applied.document.metadata.restaurantName, applied.document.metadata.locality], ["Red Robin", "Renton"]);
   await branchFields("Red Robin", "Renton");
   assert.ok(await field("Meal restaurant name").isEditable());

@@ -31,6 +31,7 @@ public static class DiaryEndpoints
         diary.MapGet("/foods/references", (Delegate)((HttpContext http) => Search(http, references: true)));
         diary.MapGet("/foods/barcode", (Delegate)Barcode);
         diary.MapPost("/restaurants/lookup", (Delegate)LookupRestaurant);
+        diary.MapGet("/drafts", ListDrafts);
         diary.MapPost("/drafts", CreateDraft);
         diary.MapGet("/drafts/{draftId}", GetDraft);
         diary.MapPatch("/drafts/{draftId}", UpdateDraft);
@@ -110,6 +111,13 @@ public static class DiaryEndpoints
 
     private static DiaryFailure InvalidRestaurantLookup() => new(400, "invalid_request",
         "Enter a restaurant and dish (up to 120 characters each), or write “dish from restaurant”.");
+
+    private static Task<IResult> ListDrafts(HttpContext http, DiaryStore store) => Handle(http, async (owner, ct) =>
+    {
+        OnlyQuery(http, "cursor", "limit");
+        var cursor = DraftPosition.Decode(Query(http, "cursor"), owner);
+        return Results.Ok(await store.ListDraftsAsync(owner, cursor, Limit(http, 50), ct));
+    });
 
     private static Task<IResult> CreateDraft(HttpContext http, DiaryStore store) => Handle(http, async (owner, ct) =>
     {

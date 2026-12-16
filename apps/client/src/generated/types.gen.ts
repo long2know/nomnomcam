@@ -1098,6 +1098,28 @@ export type DiaryDraftV1 = {
     document: DiaryDocumentV1;
 };
 
+export type DiaryDraftSummaryV1 = {
+    draftId: string;
+    title: string;
+    diaryDate: string;
+    /**
+     * Seven days after the last save.
+     */
+    expiresAtUtc: string;
+    /**
+     * True for a pending correction to an existing confirmed meal.
+     */
+    isCorrection: boolean;
+};
+
+export type DiaryDraftPageV1 = {
+    drafts: Array<DiaryDraftSummaryV1>;
+    /**
+     * Null at the end of the list.
+     */
+    nextCursor: string | null;
+};
+
 export type DiaryDraftUpdateV1 = {
     expectedRevision: number;
     document: DiaryDocumentInputV1;
@@ -2011,6 +2033,45 @@ export type SearchPublicVenuesResponses = {
 };
 
 export type SearchPublicVenuesResponse = SearchPublicVenuesResponses[keyof SearchPublicVenuesResponses];
+
+export type ListDiaryDraftsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Opaque continuation returned by this account’s prior draft page.
+         */
+        cursor?: string;
+        limit?: number;
+    };
+    url: '/api/v1/drafts';
+};
+
+export type ListDiaryDraftsErrors = {
+    /**
+     * Typed request failure
+     */
+    400: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    401: ApiProblemV1;
+    /**
+     * Typed request failure
+     */
+    default: ApiProblemV1;
+};
+
+export type ListDiaryDraftsError = ListDiaryDraftsErrors[keyof ListDiaryDraftsErrors];
+
+export type ListDiaryDraftsResponses = {
+    /**
+     * Page of saved draft summaries, without food rows, notes or photos
+     */
+    200: DiaryDraftPageV1;
+};
+
+export type ListDiaryDraftsResponse = ListDiaryDraftsResponses[keyof ListDiaryDraftsResponses];
 
 export type CreateDiaryDraftData = {
     body: DiaryDocumentInputV1;

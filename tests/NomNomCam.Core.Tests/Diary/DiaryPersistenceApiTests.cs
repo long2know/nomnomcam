@@ -96,7 +96,7 @@ public sealed class DiaryPersistenceApiTests
             Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
         }
 
-        foreach (var path in new[] { "foods", "diary", "meals" })
+        foreach (var path in new[] { "foods", "diary", "drafts", "meals" })
         {
             using var anonymous = await host.SendAsync(HttpMethod.Get, path, owner: null);
             Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
@@ -181,6 +181,66 @@ public sealed class DiaryPersistenceApiTests
     }
 
     [Fact]
+    public async Task ResumableDraftsPageByLastSaveThenIdAndSkipEmptyDiscardedAndOtherAccounts()
+    {
+        await using var host = await StartAsync();
+        var saved = Id(await host.CreateAsync(), "draftId");
+        host.Clock.Advance(TimeSpan.FromMinutes(1));
+        var tied = new[]
+        {
+            Id(await host.CreateAsync(), "draftId"),
+            Id(await host.CreateAsync(Lunch with { Items = [Lunch.Items[0] with { Included = false }] }), "draftId")
+        }.OrderDescending(StringComparer.Ordinal).ToArray();
+        host.Clock.Advance(TimeSpan.FromMinutes(1));
+        await JsonAsync(host.SendAsync(HttpMethod.Patch, $"drafts/{saved}",
+            new { expectedRevision = 1, document = Lunch with { Title = "Revised lunch" } }));
+        await host.CreateAsync(Lunch with { Items = [] });
+        await host.CreateAsync(owner: Bob);
+        var discarded = Id(await host.CreateAsync(), "draftId");
+        using var deleted = await host.SendAsync(HttpMethod.Delete, $"drafts/{discarded}?expectedRevision=1");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+
+        var first = await JsonAsync(host.SendAsync(HttpMethod.Get, "drafts?limit=2"));
+        var rows = first.GetProperty("drafts").EnumerateArray().ToArray();
+        Assert.Equal(new[] { saved, tied[0] }, rows.Select(row => Id(row, "draftId")));
+        Assert.Equal("Revised lunch", Id(rows[0], "title"));
+        var cursor = Id(first, "nextCursor");
+        var second = await JsonAsync(host.SendAsync(HttpMethod.Get, $"drafts?cursor={cursor}"));
+        Assert.Equal(tied[1], Id(Assert.Single(second.GetProperty("drafts").EnumerateArray()), "draftId"));
+        Assert.Null(second.GetProperty("nextCursor").GetString());
+        Assert.Equal(0L, (await host.DayAsync()).GetProperty("mealCount").GetInt64());
+
+        foreach (var query in new[] { "limit=0", "limit=51", "limit=2&limit=2", "cursor=a&cursor=b", $"owner={Bob}" })
+            await ProblemAsync(host.SendAsync(HttpMethod.Get, $"drafts?{query}"), 400, "invalid_request");
+        foreach (var value in new[] { "", "not-a-cursor", cursor + "!", new string('a', 193) })
+            await ProblemAsync(host.SendAsync(HttpMethod.Get, $"drafts?cursor={value}"), 400, "invalid_cursor");
+        await ProblemAsync(host.SendAsync(HttpMethod.Get, $"drafts?cursor={cursor}", owner: Bob), 400, "invalid_cursor");
+    }
+
+    [Fact]
+    public async Task ResumableCorrectionsRequireTheCurrentVersionOfALiveMeal()
+    {
+        await using var host = await StartAsync();
+        var draft = Id(await host.CreateAsync(), "draftId");
+        var mealId = Id(await host.ConfirmAsync(draft, 1, "first"), "mealId");
+        async Task<string> Open(int version) => Id(await JsonAsync(host.SendAsync(HttpMethod.Post,
+            $"meals/{mealId}/edit-draft", new { expectedVersion = version }), HttpStatusCode.Created), "draftId");
+        var current = await Open(1);
+        var stale = await Open(1);
+        var drafts = (await JsonAsync(host.SendAsync(HttpMethod.Get, "drafts"))).GetProperty("drafts");
+        Assert.Equal(2, drafts.GetArrayLength());
+        Assert.All(drafts.EnumerateArray(), row => Assert.True(row.GetProperty("isCorrection").GetBoolean()));
+        await host.ConfirmAsync(current, 1, "updated");
+        await ProblemAsync(host.SendAsync(HttpMethod.Post, $"drafts/{stale}/confirm",
+            new { expectedRevision = 1 }, "outdated"), 409, "meal_version_conflict");
+        Assert.Empty((await JsonAsync(host.SendAsync(HttpMethod.Get, "drafts"))).GetProperty("drafts").EnumerateArray());
+        await Open(2);
+        using var removed = await host.SendAsync(HttpMethod.Delete, $"meals/{mealId}?expectedVersion=2");
+        Assert.Equal(HttpStatusCode.NoContent, removed.StatusCode);
+        Assert.Empty((await JsonAsync(host.SendAsync(HttpMethod.Get, "drafts"))).GetProperty("drafts").EnumerateArray());
+    }
+
+    [Fact]
     public async Task SevenDaysAtTheExactCutoffExpiresOnlyUntouchedDraftsAndPrunesTheirRows()
     {
         await using var host = await StartAsync();
@@ -196,6 +256,9 @@ public sealed class DiaryPersistenceApiTests
             new { expectedRevision = 1, document = Lunch }, owner: Bob));
         Assert.Equal(createdAt.AddDays(13), renewed.GetProperty("expiresAtUtc").GetDateTimeOffset());
         host.Clock.Advance(TimeSpan.FromDays(1));
+        Assert.Empty((await JsonAsync(host.SendAsync(HttpMethod.Get, "drafts"))).GetProperty("drafts").EnumerateArray());
+        Assert.Equal(keptId, Id(Assert.Single((await JsonAsync(host.SendAsync(HttpMethod.Get, "drafts", owner: Bob)))
+            .GetProperty("drafts").EnumerateArray()), "draftId"));
         await ProblemAsync(host.SendAsync(HttpMethod.Get, $"drafts/{oldId}"), 404, "not_found");
         await ProblemAsync(host.SendAsync(HttpMethod.Post, $"drafts/{oldId}/confirm", new { expectedRevision = 1 }, "old"),
             404, "not_found");

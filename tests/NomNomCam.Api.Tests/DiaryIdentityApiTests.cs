@@ -33,7 +33,7 @@ public sealed partial class DiaryIdentityApiTests
         using var bob = IdentityTestSite.Browser(app);
         using var guest = IdentityTestSite.Browser(app);
         Assert.False((await guest.BootstrapAsync()).GetProperty("authenticated").GetBoolean());
-        foreach (var path in new[] { "/foods?query=rice", "/diary", "/meals?query=beans" })
+        foreach (var path in new[] { "/foods?query=rice", "/diary", "/drafts", "/meals?query=beans" })
         {
             await ProblemAsync(guest.SendAsync(HttpMethod.Get, path), HttpStatusCode.Unauthorized, "authentication_required");
         }
@@ -51,6 +51,16 @@ public sealed partial class DiaryIdentityApiTests
             request => request.Headers.Remove("X-CSRF-Token")), HttpStatusCode.Forbidden, "invalid_csrf");
         var draft = await CreateDraftAsync(alice, localLunch);
         var draftId = Text(draft, "draftId");
+        var listed = await JsonAsync(alice.SendAsync(HttpMethod.Get, "/drafts"));
+        var summary = Assert.Single(listed.GetProperty("drafts").EnumerateArray());
+        Assert.Equal(new[] { "diaryDate", "draftId", "expiresAtUtc", "isCorrection", "title" },
+            summary.EnumerateObject().Select(property => property.Name).Order());
+        Assert.Equal(draftId, Text(summary, "draftId"));
+        Assert.Equal("2026-12-04", Text(summary, "diaryDate"));
+        Assert.Equal(localLunch.Title, Text(summary, "title"));
+        Assert.Equal(Text(draft, "expiresAtUtc"), Text(summary, "expiresAtUtc"));
+        Assert.False(summary.GetProperty("isCorrection").GetBoolean());
+        Assert.Empty((await JsonAsync(bob.SendAsync(HttpMethod.Get, "/drafts"))).GetProperty("drafts").EnumerateArray());
         var patch = new { expectedRevision = 1, document = localLunch with { Title = "Unauthorized edit" } };
         await ProblemAsync(alice.SendAsync(HttpMethod.Patch, $"/drafts/{draftId}", patch, request =>
         {
@@ -67,6 +77,7 @@ public sealed partial class DiaryIdentityApiTests
         Assert.Equal("2026-12-04", Text(empty, "diaryDate"));
         Assert.Equal(0L, empty.GetProperty("mealCount").GetInt64());
         var receipt = await ConfirmAsync(alice, draftId, "session-test");
+        Assert.Empty((await JsonAsync(alice.SendAsync(HttpMethod.Get, "/drafts"))).GetProperty("drafts").EnumerateArray());
         var mealId = Text(receipt, "mealId");
         await ProblemAsync(RequestConfirm(bob, draftId, "session-test"), HttpStatusCode.NotFound, "not_found");
         await ProblemAsync(bob.SendAsync(HttpMethod.Get, $"/meals/{mealId}"), HttpStatusCode.NotFound, "not_found");
@@ -168,6 +179,7 @@ public sealed partial class DiaryIdentityApiTests
         }
         Assert.Equal(0L, await ScalarAsync(database, "SELECT count(*) FROM pragma_foreign_key_check"));
         await ProblemAsync(alice.SendAsync(HttpMethod.Get, "/diary"), HttpStatusCode.Unauthorized, "authentication_required");
+        await ProblemAsync(alice.SendAsync(HttpMethod.Get, "/drafts"), HttpStatusCode.Unauthorized, "authentication_required");
         await ProblemAsync(alice.SendAsync(HttpMethod.Get, $"/meals/{aliceMeal}/photo"), HttpStatusCode.Unauthorized,
             "authentication_required");
         await ProblemAsync(alice.SendAsync(HttpMethod.Get, "/meals?query=beans"), HttpStatusCode.Unauthorized, "authentication_required");
@@ -347,6 +359,14 @@ public sealed partial class DiaryIdentityApiTests
             .SelectMany(endpoint => endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods
                 .Select(method => $"{method.ToLowerInvariant()} {endpoint.RoutePattern.RawText!.TrimEnd('/')}"));
         Assert.Equal(actual.Order(StringComparer.Ordinal), documented.Order(StringComparer.Ordinal));
+
+        var drafts = paths.GetProperty("/api/v1/drafts").GetProperty("get");
+        Assert.Equal("listDiaryDrafts", Text(drafts, "operationId"));
+        Assert.True(Assert.Single(drafts.GetProperty("security").EnumerateArray()).TryGetProperty("nomNomCamSession", out _));
+        var page = drafts.GetProperty("responses").GetProperty("200");
+        Assert.Equal("#/components/headers/PrivateNoStore", Text(page.GetProperty("headers").GetProperty("Cache-Control"), "$ref"));
+        Assert.Equal("#/components/schemas/DiaryDraftPageV1",
+            Text(page.GetProperty("content").GetProperty("application/json").GetProperty("schema"), "$ref"));
 
         var confirm = paths.GetProperty("/api/v1/drafts/{draftId}/confirm").GetProperty("post");
         Assert.True(Assert.Single(confirm.GetProperty("security").EnumerateArray()).TryGetProperty("nomNomCamSession", out _));

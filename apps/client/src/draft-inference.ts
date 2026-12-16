@@ -12,6 +12,7 @@ import { isPhotoReview, photoFailure, photoReviewHint, type PhotoStage } from ".
 import { comparisonRetryAt, consentLifetime, copilotGuidance, localModel, matchesProvenance, replyLabel, retryMatches, sameModel, validLocalTag, type ComparisonAttempt, type HostedSelection, type InferenceSelection, type PhotoModelBasis } from "./inference-selection";
 import { useModelSettings } from "./model-settings";
 import { formatNutrition, formatPortion, nutrients } from "./nutrition";
+import { watchDraftDeadline } from "./private-draft-page";
 import { useSession } from "./session";
 import { ApiError } from "./web-api";
 
@@ -22,6 +23,7 @@ export type DraftAnswer<T extends Reply = Reply> = { draftId: string; reply: T; 
 type ChatContext = {
   draftId: string;
   validUntil: number;
+  wording?: string;
   before: DiaryDocumentV1;
   basis: InferenceTool | "saved";
   fromPhoto: boolean;
@@ -42,6 +44,7 @@ export type PhotoAnswer = DraftAnswer<AnalyzeDiaryDraftPhotoResponse> & PhotoMod
   state: "pending" | "applied" | "dismissed" | "superseded" | "stale";
 };
 type ChatBasis = ChatAnswer | PhotoAnswer;
+type ExpiredReview = { draftId: string; revision: number; message: string; wording?: string };
 type ComparisonSlot = "second" | "reviewer";
 type PhotoReviews = {
   candidates: PhotoAnswer[]; selected: number; attempts: Partial<Record<ComparisonSlot, ComparisonAttempt>>;
@@ -72,6 +75,27 @@ function answerForDraft<T extends { draftId: string; reply: { baseRevision: numb
 
 function activeProposal<T extends ChatBasis>(answer: T | undefined, draft: DiaryDraftV1 | undefined) {
   return answer?.validUntil && answer.validUntil > Date.now() ? answerForDraft(answer, draft) : undefined;
+}
+
+function expiredReviewFor(answer: ChatBasis, draft: DiaryDraftV1): ExpiredReview {
+  // Compare against the saved meal, not a possibly multi-turn intermediate preview.
+  const preview = new Map(answer.reply.preview?.items.map(row => [row.id, row]));
+  const stillIncluded: string[] = [], stillExcluded: string[] = [], portions: string[] = [];
+  for (const row of draft.document.items) {
+    const proposed = preview.get(row.id);
+    if (row.included && !proposed?.included) stillIncluded.push(row.name);
+    else if (!row.included && proposed?.included) stillExcluded.push(row.name);
+    else if (proposed && (proposed.portion.quantity !== row.portion.quantity || proposed.portion.unit !== row.portion.unit))
+      portions.push(`${row.name}: ${formatPortion(row.portion.quantity, row.portion.unit)}`);
+  }
+  const message = ["state" in answer ? "Photo review expired." : "Correction expired."];
+  if ("state" in answer) message.push("The photo estimates weren’t added.");
+  if (stillIncluded.length) message.push(`${stillIncluded.join(", ")} ${stillIncluded.length === 1 ? "is" : "are"} still included.`);
+  if (stillExcluded.length) message.push(`${stillExcluded.join(", ")} ${stillExcluded.length === 1 ? "is" : "are"} still excluded.`);
+  if (portions.length) message.push(`Saved portions: ${portions.join("; ")}.`);
+  message.push(draft.document.items.length ? "The saved draft hasn’t changed." : "No foods were saved.");
+  return { draftId: draft.draftId, revision: draft.revision, message: message.join(" "),
+    wording: "kind" in answer ? answer.wording : undefined };
 }
 
 function proofFor(source: ChatBasis) {
@@ -143,6 +167,11 @@ export function useDraftInference(currentDraft: DiaryDraftV1 | undefined) {
   const [thread, setThread] = useState(0);
   const [notice, setNotice] = useState<Notice>();
   const [needsReload, setNeedsReload] = useState(false);
+  const [expired, setExpired] = useState<ExpiredReview>();
+  const expiredReview = expired && expired.draftId === currentDraft?.draftId && expired.revision === currentDraft.revision ? expired : undefined;
+  // Keep the guard even if the browser has suspended the timeout and the proof is already unusable.
+  const pendingReview = answerForDraft(chatAnswer, currentDraft) ??
+    (photoAnswer?.state === "pending" && isProposal(photoAnswer.reply) ? answerForDraft(photoAnswer, currentDraft) : undefined);
   const [composerText, setComposerText] = useState("");
   const hasUnsent = !!composerText.trim();
   const workingPhoto = answerForDraft(photoAnswer, currentDraft) && (currentPhoto(photoAnswer, currentDraft) ||
@@ -193,6 +222,31 @@ export function useDraftInference(currentDraft: DiaryDraftV1 | undefined) {
   const resetModels = models.reset;
   const clearConsent = models.clearConsent;
   useLayoutEffect(() => clearConsent(), [currentDraft?.draftId, currentDraft?.revision, clearConsent]);
+  const recordExpiry = useCallback((answer: ChatBasis) => {
+    if (!currentDraft || !answerForDraft(answer, currentDraft)) return;
+    invalidatePlan();
+    clearConsent();
+    contextParent.current = undefined;
+    pendingPortions.current = undefined;
+    setChatQuestion(undefined);
+    setLookup(undefined);
+    setExpired(expiredReviewFor(answer, currentDraft));
+    setNotice({ tool: "all", text: "Review expired. Check the saved draft and your options before logging." });
+  }, [currentDraft, invalidatePlan, clearConsent]);
+  const restoreWording = () => {
+    if (!expiredReview?.wording || hasUnsent || active.current || pendingReview) return;
+    clearConsent();
+    setComposerText(expiredReview.wording);
+    setThread(n => n + 1);
+    setExpired({ ...expiredReview, wording: undefined });
+    setNotice({ tool: "chat", text: "Wording restored, not sent. Check the food and wording before requesting a new review." });
+  };
+  const keepSaved = () => {
+    if (active.current || pendingReview) return;
+    clearConsent();
+    setExpired(undefined);
+    setNotice(undefined);
+  };
 
   const dispose = useCallback(() => {
     contextParent.current = undefined;
@@ -215,6 +269,7 @@ export function useDraftInference(currentDraft: DiaryDraftV1 | undefined) {
     setLookup(undefined);
     setConversation([]);
     setComposerText("");
+    setExpired(undefined);
     setChainStatus("");
     setNotice(undefined);
     resetModels();
@@ -225,29 +280,22 @@ export function useDraftInference(currentDraft: DiaryDraftV1 | undefined) {
     return () => privateSignal.removeEventListener("abort", resetWorkspace);
   }, [privateSignal, resetWorkspace]);
   useEffect(() => {
-    const deadlines = reviews.candidates.flatMap((c) => c.state === "pending" && c.validUntil ? [c.validUntil] : []);
-    if (!deadlines.length) return;
-    const timer = setTimeout(() => {
-      invalidatePlan();
-      setReviews((r) => ({ ...r, advisory: undefined, candidates: r.candidates.map((c) => c.state === "pending" && c.validUntil && c.validUntil <= Date.now()
-        ? { ...c, state: "stale" } : c) }));
-      clearConsent();
-      if (!chatAnswer) setChatQuestion(undefined);
-    }, Math.max(0, Math.min(...deadlines) - Date.now()));
-    return () => clearTimeout(timer);
-  }, [reviews, chatAnswer, clearConsent, invalidatePlan]);
-  useEffect(() => {
     if (contextParent.current?.child !== chatAnswer) contextParent.current = undefined;
-    if (!chatAnswer) return;
-    const timer = setTimeout(() => {
-      setChatAnswer((current) => current === chatAnswer ? undefined : current);
-      setChatQuestion(undefined);
-      clearConsent("chat");
-    }, Math.max(0, chatAnswer.validUntil - Date.now()));
-    return () => clearTimeout(timer);
-  }, [chatAnswer, clearConsent]);
+    const deadlines = reviews.candidates.flatMap((c) => c.state === "pending" && c.validUntil ? [c.validUntil] : []);
+    if (chatAnswer) deadlines.push(chatAnswer.validUntil);
+    if (!deadlines.length) return;
+    return watchDraftDeadline(Math.min(...deadlines), () => {
+      const now = Date.now();
+      if (pendingReview?.validUntil && pendingReview.validUntil <= now) recordExpiry(pendingReview);
+      else { invalidatePlan(); clearConsent(); }
+      setReviews((r) => ({ ...r, advisory: undefined, candidates: r.candidates.map((c) => c.state === "pending" && c.validUntil && c.validUntil <= now
+        ? { ...c, state: "stale" } : c) }));
+      if (!chatAnswer) setChatQuestion(undefined);
+      else if (chatAnswer.validUntil <= now) setChatAnswer(current => current === chatAnswer ? undefined : current);
+    });
+  }, [reviews, chatAnswer, pendingReview, recordExpiry, clearConsent, invalidatePlan]);
 
-  const replacePhoto = (next: PhotoAttachment | null, replacing = false) => {
+  const replacePhoto = (next: PhotoAttachment | null) => {
     invalidatePlan();
     setChainStatus("");
     if (active.current?.tool === "photo" || active.current?.kind === "chat" || active.current?.kind === "nutrition" || active.current?.kind === "venue") stop();
@@ -255,7 +303,7 @@ export function useDraftInference(currentDraft: DiaryDraftV1 | undefined) {
     attachment.current = next;
     setPhoto(next);
     setReviews(emptyReviews);
-    if (next || replacing) models.clearConsent(); else models.clearPhoto();
+    if (next) models.clearConsent(); else models.clearPhoto();
     if (chatAnswer?.fromPhoto) setChatAnswer(undefined);
     setChatQuestion(undefined);
     setLookup(undefined);
@@ -281,6 +329,7 @@ export function useDraftInference(currentDraft: DiaryDraftV1 | undefined) {
     invalidatePlan();
     stop();
     invalidateAnswers();
+    setExpired(undefined);
     setNotice(undefined);
     setNeedsReload(false);
   };
@@ -380,6 +429,7 @@ export function useDraftInference(currentDraft: DiaryDraftV1 | undefined) {
         error.code === "draft_revision_conflict" || kind !== "availability" && kind !== "reviewer" && error.status === 404 &&
           (!stage || stage === "analyze-photo" && error.code === "not_found") ||
         kind === "apply" && (error.status === 0 || error.status >= 500));
+      if (pendingReview && error instanceof ApiError && error.code === "invalid_proposal_token") recordExpiry(pendingReview);
       if (needsFreshDraft) {
         invalidateAnswers();
         setNeedsReload(true);
@@ -597,6 +647,7 @@ export function useDraftInference(currentDraft: DiaryDraftV1 | undefined) {
   };
   const contextFor = (draft: DiaryDraftV1, validUntil: number, source?: ChatBasis): ChatContext => ({
     draftId: draft.draftId, validUntil, before: source?.reply.preview ?? draft.document,
+    wording: source && "kind" in source ? source.wording : undefined,
     basis: source ? "state" in source ? "photo" : "chat" : "saved",
     fromPhoto: !!source && ("state" in source || source.fromPhoto), grants: basisGrants(source),
   });
@@ -667,7 +718,7 @@ export function useDraftInference(currentDraft: DiaryDraftV1 | undefined) {
       if (source && !activeProposal(source, draft)) throw new ApiError(422, "invalid_proposal_token");
       if (isProposal(reply)) {
         const context = contextFor(draft, validUntil, source);
-        const shared = { ...context, selection, grants: withGrant(selection, context.grants) };
+        const shared = { ...context, selection, grants: withGrant(selection, context.grants), wording: display };
         const intake = reply.schemaVersion === "meal-intake.v1";
         const text = intake ? intakeDescription(reply, context.before) : editDescription(reply, context.before);
         const question = chatQuestionFor(reply) ?? undefined;
@@ -766,6 +817,8 @@ export function useDraftInference(currentDraft: DiaryDraftV1 | undefined) {
         signal.throwIfAborted();
         if (updated.draftId !== draft.draftId || updated.revision !== draft.revision + 1) throw new ApiError(502, "invalid_response");
         accept(updated);
+        setExpired(undefined);
+        setNotice(undefined);
         const origin = tool === "photo" ? answers.photo : chatAnswer?.fromPhoto ? workingPhoto : undefined;
         settlePhoto(tool === "photo" ? "applied" : "stale", origin && { draftId: updated.draftId, selection: origin.selection, accountId: origin.accountId, owner: origin.owner });
         setChatAnswer(undefined);
@@ -785,6 +838,7 @@ export function useDraftInference(currentDraft: DiaryDraftV1 | undefined) {
 
   return {
     working, availability, photo, photoAnswer, chatAnswer, chatQuestion, conversation, thread, notice, needsReload, reviews, models, hasUnsent, composerText, setComposerText, choosePhoto,
+    pendingReview: !!pendingReview, expiredReview, restoreWording, keepSaved,
     analysisPlan, runAnalysis, invalidatePlan, chainStatus, chainRunning: !!chain.current,
     replacePhoto, clearChatQuestion, resetWorkspace, dismiss, cancel, refreshDraft, invalidateDraft, check, analyze, reviewComparison, answerMeal, chat, apply, newChat, lookup, nutritionReview, previewVenue, chooseIntakePortions,
   };
