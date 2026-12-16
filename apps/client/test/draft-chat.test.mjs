@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { changedPortions, isMealBreakdownRequest, isNutritionLookupRequest, mealSnapshot } from "../src/draft-chat.ts";
-import { knownCoverage } from "../src/nutrition.ts";
+import { confirmedMealText, knownCoverage } from "../src/nutrition.ts";
 
 test("a compound review compares portions by signed row ID, not text, order or recalculated nutrition", () => {
   const fries = { id: "first-side", portion: { quantity: 100, unit: "g" } };
@@ -43,6 +43,25 @@ test("known coverage preserves a measured zero, partial fields and excluded food
   rows.push({ included: true, nutrition: { ...missing, kcalMilli: 45000, fatMg: 0 } },
     { included: true, nutrition: { ...missing, kcalMilli: 12000, proteinMg: 1500 } });
   assert.deepEqual(knownCoverage(rows), { foods: 2, amounts: { kcalMilli: 57000, proteinMg: 1500, fatMg: 0, carbsMg: null } });
+});
+
+test("confirmed paste distinguishes estimates, unknown amounts and a partial zero calorie subtotal", () => {
+  const missing = { kcalMilli: null, carbsMg: null, proteinMg: null, fatMg: null };
+  const known = { kcalMilli: 0, carbsMg: 0, proteinMg: 0, fatMg: 0 };
+  const manual = { kind: "manual" }, estimated = { kind: "estimated" }, unknown = { kind: "unknown" };
+  const drink = { name: "Tea", included: true, portion: { quantity: 1, unit: "cup" }, nutrition: known,
+    nutritionEstimate: { source: "chat_model" }, origins: { portion: manual, kcalMilli: estimated, carbsMg: manual, proteinMg: estimated, fatMg: estimated } };
+  const sauce = { name: "Sauce", included: true, portion: { quantity: 1, unit: "unspecified" }, nutrition: missing,
+    origins: { portion: unknown, kcalMilli: unknown, carbsMg: unknown, proteinMg: unknown, fatMg: unknown } };
+  const meal = { document: { items: [drink, sauce], totals: missing, knownSubtotal: known } };
+  const foods = confirmedMealText(meal, "foods");
+  assert.match(foods, /Tea: 1 cup · Chat estimate · not official nutrition \+ manual edits/);
+  assert.match(foods, /Sauce: amount unknown · Nutrition unknown/);
+  const totals = confirmedMealText(meal, "totals");
+  assert.match(totals, /Calories: 0 kcal known \(estimated\)\nCarbs: 0 g known\n/);
+  const excludedEstimate = { document: { items: [{ ...drink, included: false }, sauce], totals: missing, knownSubtotal: missing } };
+  assert.doesNotMatch(confirmedMealText(excludedEstimate, "totals"), /estimated|0 (g|kcal)/);
+  assert.doesNotMatch(confirmedMealText(excludedEstimate, "foods"), /Tea|Chat estimate/);
 });
 
 test("meal facts prefer current working previews and never call an empty saved draft nutrition", () => {

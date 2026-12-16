@@ -16,6 +16,26 @@ export function formatStoredDiaryDate(date: string) {
   return formatDiaryDate(new Date(`${date}T00:00:00Z`), "UTC");
 }
 
+export function previousDiaryDate(date: string) {
+  const day = new Date(`${date}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() - 1);
+  return day.toISOString().slice(0, 10);
+}
+
+export function millisecondsToNextDiaryDay(now: Date, timeZone: string) {
+  const format = calendar(timeZone);
+  const today = wallTime(now, format).date;
+  // Find the actual calendar boundary, even when the zone skips or repeats midnight.
+  let start = now.getTime();
+  let end = start + 48 * 60 * 60 * 1000;
+  while (end - start > 1) {
+    const middle = start + Math.floor((end - start) / 2);
+    if (wallTime(new Date(middle), format).date === today) start = middle;
+    else end = middle;
+  }
+  return end - now.getTime();
+}
+
 export function diaryDateAndTime(instant: Date, timeZone: string): EatenAtFields {
   const { date, time } = wallTime(instant, calendar(timeZone));
   return { date, time };

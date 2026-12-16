@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdir } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { appearanceButton, assertAppearance, assertBuildStamp, assertReadable, assertVisibleFocus } from "./browser-helpers.mjs";
-import { apiResponse, connectToLocalServices, runLive } from "./e2e-helpers.mjs";
+import { appearanceButton, assertAppearance, assertBuildStamp, assertReadable, assertVisibleFocus, launchTestBrowser } from "./browser-helpers.mjs";
+import { apiResponse, connectToLocalServices, localServiceUrl, runLive } from "./e2e-helpers.mjs";
 
 test("the private browser diary drafts, logs, corrects and deletes against the real API", {
   skip: !runLive && "set W3_URL and W3_MAILPIT_URL for the local live services",
@@ -155,6 +156,7 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
 
   await nav.getByRole("link", { name: "History" }).click();
   await heading("History");
+  await button("Date range").click();
   await field("From date").fill(day);
   await field("To date").fill(day);
   await button("Apply dates").click();
@@ -205,6 +207,9 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
   await heading("Notebook bowl");
   await main.getByTestId("meal-totals").getByRole("heading", { name: "Meal totals" }).waitFor();
   await main.getByTestId("meal-totals").getByText("182.7").waitFor();
+  const correctedDay = await (await context.request.get(`${app.origin}${prefix}/api/v1/diary?date=${day}`)).json();
+  assert.equal(correctedDay.mealCount, 1);
+  assert.equal(correctedDay.totals.kcalMilli, 182_700, "correction replaces, not adds to, the original day contribution");
   const stale = apiResponse(secondTab, app, prefix, `/drafts/${competingDraft.draftId}/confirm`, "POST", 409);
   await secondTab.getByRole("button", { name: "Save correction", exact: true }).click();
   assert.equal((await (await stale).json()).code, "meal_version_conflict");
@@ -436,6 +441,212 @@ test("private History searches and reuses a saved dish without logging until con
   assert.equal(today.totals.kcalMilli, 60_000);
   assert.equal((await read(`/diary?date=${oldDay}`)).totals.kcalMilli, 120_000);
   assert.deepEqual(requests.slice(atReuse).filter((path) => /\/(?:inference\/|analyze$|chat$|photo$)/.test(path)), []);
+});
+
+const exportBase = new URL("../dist/build-base.json", import.meta.url);
+
+test("everyday diary uses full server days, repeats without logging and copies only the current confirmed meal", {
+  skip: !runLive && !existsSync(exportBase) && "export the web client first",
+  timeout: 90_000,
+}, async t => {
+  const app = runLive ? localServiceUrl("W3_URL", ["http:", "https:"]) :
+    new URL(JSON.parse(await readFile(exportBase, "utf8")).baseUrl, "https://diary.fixture.invalid");
+  const prefix = app.pathname.replace(/\/$/, ""), root = app.origin + prefix;
+  const browser = await launchTestBrowser(t, process.env.CHROMIUM_PATH);
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: "en-US", timezoneId: "UTC", serviceWorkers: "block" });
+  page.setDefaultTimeout(8_000);
+  await page.clock.install({ time: new Date("2026-03-09T06:58:00Z") });
+  const initial = "2026-03-08", tomorrow = "2026-03-09";
+  let today = initial, timeZone = "America/Los_Angeles", version = 1;
+  const mealId = randomUUID(), title = "Breakfast bowl", eatenAtUtc = "2026-03-08T15:30:00Z";
+  const totals = { kcalMilli: 70000, carbsMg: 0, proteinMg: null, fatMg: null };
+  const knownSubtotal = { ...totals, proteinMg: 0 };
+  const summary = { mealId, version, title, diaryDate: initial, entryTimeZone: timeZone, eatenAtUtc, totals, knownSubtotal };
+  const item = (name, nutrition, included = true) => ({
+    id: randomUUID(), name, nutrition, included, portion: { quantity: 1, unit: "portion" }, food: null, manualPerUnit: nutrition,
+    origins: Object.fromEntries(["name", "portion", "included", "group", ...Object.keys(nutrition)].map(key =>
+      [key, { kind: nutrition[key] === null ? "unknown" : "manual", pinned: true }])),
+  });
+  const confirmed = { title, diaryDate: initial, eatenAtUtc, entryTimeZone: timeZone, totals, knownSubtotal,
+    metadata: { locality: "Private place", description: "Private description" }, assumptions: ["Private note"], questions: ["Private reply"],
+    items: [item("Egg", knownSubtotal), item("Tea", { ...totals, kcalMilli: 0 }), item("Excluded sauce", knownSubtotal, false)] };
+  const empty = { mealCount: 0, totals: { kcalMilli: 0, carbsMg: 0, proteinMg: 0, fatMg: 0 }, meals: [], nextCursor: null };
+  const full = { mealCount: 21, meals: [summary], nextCursor: "next-page", totals: { ...totals, kcalMilli: 520500 },
+    knownSubtotal: { ...knownSubtotal, kcalMilli: 520500 } };
+  const errors = [], writes = [], days = [], history = [];
+  let draft, changedInOtherTab = false;
+  page.on("pageerror", error => errors.push(error.message));
+  await page.addInitScript(() => {
+    window.copies = [];
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async text => {
+      if (window.denyCopy) throw new Error("Clipboard not permitted");
+      window.copies.push(text);
+    } } });
+  });
+  await page.route("**/*", async route => {
+    const request = route.request(), url = new URL(request.url()), path = url.pathname.slice(prefix.length);
+    if (url.origin !== app.origin || !url.pathname.startsWith(prefix)) {
+      errors.push("unexpected external request");
+      return route.abort();
+    }
+    if (!path.startsWith("/api/")) {
+      if (runLive) return route.continue();
+      const file = path.startsWith("/_expo/") || path === "/favicon.ico" ? path.slice(1) : "index.html";
+      return route.fulfill({ path: fileURLToPath(new URL(`../dist/${file}`, import.meta.url)) });
+    }
+    const endpoint = path.slice("/api/v1".length);
+    if (request.method() === "GET") {
+      if (endpoint === "/auth/session") return route.fulfill({ json: { authenticated: true, available: true, timeZone, csrfToken: "fixture" } });
+      if (endpoint === "/diary") {
+        const date = url.searchParams.get("date");
+        days.push(date);
+        const diaryDate = date ?? today;
+        const corrected = { ...empty, mealCount: 1, totals: { ...empty.totals, kcalMilli: 91000 },
+          meals: [{ ...summary, mealId: randomUUID(), diaryDate, title: "Other tab", totals: { ...empty.totals, kcalMilli: 91000 }, knownSubtotal: undefined }] };
+        return route.fulfill({ json: { diaryDate, timeZone, ...(diaryDate === initial ? full : changedInOtherTab && diaryDate === tomorrow ? corrected : empty) } });
+      }
+      if (endpoint === "/meals") {
+        history.push(url.searchParams);
+        return route.fulfill({ json: { meals: [summary], nextCursor: null } });
+      }
+      if (endpoint === `/meals/${mealId}`) return route.fulfill({ json: { mealId, version, document: confirmed } });
+      if (endpoint === `/meals/${mealId}/similar`) return route.fulfill({ json: { meals: [] } });
+      if (draft && endpoint === `/drafts/${draft.draftId}`) return route.fulfill({ json: draft });
+      if (endpoint === "/drafts") return route.fulfill({ json: { drafts: [] } });
+    } else {
+      writes.push([endpoint, request.method(), request.postDataJSON()]);
+      const repeat = endpoint === `/meals/${mealId}/repeat-draft`;
+      if (repeat || endpoint === `/meals/${mealId}/edit-draft`) {
+        draft = { draftId: randomUUID(), revision: 1, correction: repeat ? null : { mealId, expectedVersion: version },
+          document: repeat ? { ...confirmed, metadata: undefined, diaryDate: today, entryTimeZone: timeZone, eatenAtUtc: "2026-03-09T07:01:00Z" } : confirmed };
+        return route.fulfill({ status: 201, json: draft });
+      }
+    }
+    errors.push(`${request.method()} ${endpoint}`);
+    return route.abort();
+  });
+  const main = page.getByRole("main");
+  const button = name => main.getByRole("button", { name, exact: true });
+  const link = name => main.getByRole("link", { name, exact: true });
+  const field = name => main.getByLabel(name, { exact: true });
+  const nav = name => page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name, exact: true });
+  const day = main.getByTestId("confirmed-totals");
+  const checkFacts = async panel => {
+    await panel.getByTestId("summary-carbsMg").getByText("0 g", { exact: true }).waitFor();
+    await panel.getByTestId("summary-proteinMg").getByText("0 g known", { exact: true }).waitFor();
+    await panel.getByTestId("summary-fatMg").getByText("Unknown", { exact: true }).waitFor();
+  };
+  await page.goto(`${root}/?diary=1`);
+  await day.getByText("21 meals").waitFor();
+  await day.getByText("520.5 kcal").waitFor();
+  await checkFacts(day);
+  await link("See full day in history").waitFor();
+  await link(title).waitFor();
+  assert.equal(history.length, 0, "a populated day already has recent meals and does not need History");
+  await visual(page, browser.browserType().name(), "day-partial");
+  today = tomorrow;
+  await page.clock.fastForward(180_000);
+  await day.getByText("0 meals").waitFor();
+  await main.getByText("Monday, March 9, 2026", { exact: true }).waitFor();
+  changedInOtherTab = true;
+  timeZone = "Pacific/Kiritimati";
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await day.getByText("91 kcal").waitFor();
+  await main.getByText(timeZone, { exact: true }).waitFor();
+  await link("Add manually").click();
+  await main.getByText(`Entry time zone: ${timeZone}`, { exact: true }).waitFor();
+  assert.equal(await field("Eaten date").inputValue(), tomorrow, "a new draft uses the changed diary zone without resetting the session");
+  await page.goBack();
+  const recent = main.getByRole("list", { name: "Recent meals" });
+  await recent.getByText("Protein: 0 g known", { exact: true }).waitFor();
+  assert.equal(history.at(-1).get("to"), initial);
+  const limit = Number(history.at(-1).get("limit"));
+  assert.ok(limit > 0 && limit <= 3, "only request a few prior meals");
+  assert.deepEqual(writes, []);
+  await button(`Use again: ${title}`).press("Enter");
+  await field("Meal name").waitFor();
+  assert.equal(await field("Eaten date").inputValue(), tomorrow);
+  assert.deepEqual(writes, [[`/meals/${mealId}/repeat-draft`, "POST", { expectedVersion: 1 }]]);
+  await page.goto(`${root}/add-meal?diary=1&draft=${draft.draftId}&date=${initial}&entry=chat`);
+  assert.equal(await field("Eaten date").inputValue(), tomorrow, "a saved draft takes precedence over the link date");
+  assert.equal(await field("Meal message").count(), 0);
+
+  await nav("Today").click();
+  await button("Yesterday").click();
+  await day.getByText("21 meals").waitFor();
+  assert.equal(days.at(-1), initial);
+  today = "2026-03-10";
+  await page.clock.fastForward(3 * 60 * 60_000);
+  const resumed = apiResponse(page, app, prefix, `/diary?date=${initial}`, "GET", 200);
+  await page.evaluate(() => document.dispatchEvent(new Event("resume")));
+  await resumed;
+  assert.equal(new URL(page.url()).searchParams.get("date"), initial);
+  for (const [name, entry] of [["Add manually", "manual"], ["Add from photo", "photo"], ["Describe", "chat"]]) {
+    await link(name).click();
+    assert.equal(await field("Eaten date").inputValue(), initial);
+    assert.equal(new URL(page.url()).searchParams.get("entry"), entry);
+    if (entry === "chat") await field("Meal message").and(page.locator(":focus")).waitFor();
+    if (entry === "photo") await field("Meal photo file").waitFor({ state: "attached" });
+    if (entry === "manual") {
+      await field("Meal name").fill("Unsaved dinner");
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await page.clock.fastForward(1000);
+      assert.equal(await field("Meal name").inputValue(), "Unsaved dinner");
+    }
+    await page.goBack();
+    await day.getByText("21 meals").waitFor();
+  }
+  await button("Choose date").click();
+  await field("Diary date").fill("2026-02-11");
+  await button("View day").click();
+  await day.getByText("0 meals").waitFor();
+  assert.equal(days.at(-1), "2026-02-11");
+  await button("Today").click();
+  await main.getByText("Tuesday, March 10, 2026", { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.has("date"), false);
+  await nav("History").click();
+  await page.setViewportSize({ width: 320, height: 760 });
+  const historyDay = main.getByRole("list", { name: "Sunday, March 8, 2026", exact: true });
+  await historyDay.getByText("Protein: 0 g known", { exact: true }).waitFor();
+  const noOverflow = async () => assert.ok(await main.evaluate(element =>
+    element.scrollWidth <= element.clientWidth && document.documentElement.scrollWidth <= window.innerWidth));
+  await noOverflow();
+  await visual(page, browser.browserType().name(), "history-partial");
+  await link("View this day").click();
+  await day.getByText("520.5 kcal").waitFor();
+  assert.equal(days.at(-1), initial);
+  await noOverflow();
+  await link(title).click();
+  await checkFacts(main.getByTestId("meal-totals"));
+  await main.getByText("Protein: Unknown", { exact: true }).waitFor();
+  await noOverflow();
+  await visual(page, browser.browserType().name(), "confirmed-partial");
+  assert.deepEqual(await page.evaluate(() => window.copies), []);
+  await button("Copy foods & portions").click();
+  await main.getByRole("status").getByText("Foods & portions copied.").waitFor();
+  await button("Copy totals").click();
+  await main.getByRole("status").getByText("Totals copied.").waitFor();
+  const [foods, nutrition] = await page.evaluate(() => window.copies);
+  assert.match(foods, /Egg: 1 portion/);
+  assert.match(foods, /Tea: 1 portion/);
+  assert.doesNotMatch(foods + nutrition, /Private|Excluded|[a-f\d]{8}-[a-f\d-]{27}/);
+  assert.match(nutrition, /Incomplete\nCalories: 70 kcal\nCarbs: 0 g\nProtein: 0 g known\nFat: Unknown/);
+  await page.evaluate(() => { window.denyCopy = true; });
+  await button("Copy totals").click();
+  await main.getByRole("alert").getByText(/Couldn’t copy/).waitFor();
+  const fallback = field("Totals to copy");
+  await fallback.press("Control+a");
+  assert.equal(await fallback.evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd)), nutrition);
+  version++;
+  await button("Copy totals").click();
+  await main.getByRole("alert").getByText(/changed elsewhere/).waitFor();
+  assert.equal(await fallback.count(), 0, "no stale text is offered after a version change");
+  assert.ok(await button("Copy foods & portions").isDisabled());
+  await button("Reload meal").click();
+  await button("Fill missing nutrition: Tea").click();
+  await main.getByTestId("draft-item-2").locator(":focus").waitFor();
+  assert.deepEqual(writes.slice(1), [[`/meals/${mealId}/edit-draft`, "POST", { expectedVersion: 2 }]]);
+  assert.deepEqual(errors, []);
 });
 
 async function visual(page, engine, name) {

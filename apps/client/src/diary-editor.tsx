@@ -6,7 +6,7 @@ import { ConfirmationDialog } from "./confirmation-dialog";
 import { resolveDiaryTime } from "./date-time";
 import { MealRow, NutritionSummary } from "./diary";
 import { diaryError, queryPath, useDiaryAction } from "./diary-requests";
-import { diaryHref, mealHref, type HistoryRange } from "./diary-routes";
+import { diaryHref, mealHref, type HistoryRange, type MealEntryIntent } from "./diary-routes";
 import { DraftAssistant } from "./draft-assistant";
 import { blankDiaryDraft, diaryDocumentInput, DraftInputError, editDiaryDraft, hasOnlyBlankItems, isUntouchedItem, newDiaryItem, type DraftFields, type ItemFields } from "./draft-editor-state";
 import { answersForDraft, useDraftInference } from "./draft-inference";
@@ -55,8 +55,8 @@ const modes = [
 ] as const;
 type IntakeMode = (typeof modes)[number]["value"];
 
-export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = false }: {
-  startingDraft?: DiaryDraftV1; timeZone: string; range: HistoryRange; manualFirst?: boolean;
+export function DiaryEditor({ startingDraft, timeZone, range, initialDate, initialEntry, initialItem }: {
+  startingDraft?: DiaryDraftV1; timeZone: string; range: HistoryRange; initialDate?: string; initialEntry?: MealEntryIntent; initialItem?: string;
 }) {
   const router = useRouter();
   const narrow = useWindowDimensions().width < 820;
@@ -70,14 +70,18 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   const confirmRequest = useRef<AbortController | null>(null);
   const [draft, setDraft] = useState(startingDraft);
   const inference = useDraftInference(draft);
-  const [fields, setFields] = useState(() => startingDraft ? editDiaryDraft(startingDraft.document) : blankDiaryDraft(timeZone));
+  const [fields, setFields] = useState(() => startingDraft ? editDiaryDraft(startingDraft.document) : blankDiaryDraft(timeZone, initialDate));
+  const [target] = useState(() => startingDraft?.correction && initialItem
+    ? startingDraft.document.items[Number(initialItem) - 1]?.id : undefined);
   const [dirty, setDirty] = useState(false);
   const [intent, setIntent] = useState<ConfirmIntent>();
   const [keptAttachment, setKeptAttachment] = useState<string>();
   const [dialog, setDialog] = useState<"discard" | "reload" | null>(null);
   const [assistantVersion, resetAssistant] = useState(0);
-  const [mode, setMode] = useState<IntakeMode>(manualFirst || startingDraft?.correction || !supportsPhoto ? "manual" : "photo");
+  const [mode, setMode] = useState<IntakeMode>(initialEntry === "chat" ? "chat" :
+    initialEntry === "manual" || startingDraft?.correction || !supportsPhoto ? "manual" : "photo");
   const [chatLaunch, setChatLaunch] = useState(0);
+  useEffect(() => { if (initialEntry === "chat") setChatLaunch(1); }, [initialEntry]);
   const [intakeNotice, setIntakeNotice] = useState<{ error: boolean; message: string }>();
   const [metadataOpen, setMetadataOpen] = useState(Boolean(startingDraft?.document.metadata));
   const [requestedVenue, setRequestedVenue] = useState<PublicVenueRefV1>();
@@ -275,7 +279,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
         await privateRequest<void>(queryPath(`/api/v1/drafts/${draft.draftId}`, { expectedRevision: draft.revision }), { method: "DELETE" });
         router.replace(correction ? mealHref(correction.mealId, range) : diaryHref("/history", range));
       } else {
-        setFields(blankDiaryDraft(zone));
+        setFields(blankDiaryDraft(zone, initialDate));
         setDirty(false);
         setMetadataOpen(false);
         inference.refreshDraft();
@@ -383,7 +387,7 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
             </>}
           </View>
           {fields.items.map((item, index) => (
-            <ItemEditor key={item.key} item={item} index={index} disabled={locked}
+            <ItemEditor key={item.key} item={item} index={index} disabled={locked} focus={target !== undefined && item.id === target}
               saved={draft?.document.items.find(({ id }) => id === item.id)}
               onChange={(next) => change({ ...fields, items: fields.items.map((value) => value.key === item.key ? next : value) })}
               onRemove={fields.items.length > 1 ? () => change({ ...fields, items: fields.items.filter((value) => value.key !== item.key) }) : undefined} />
@@ -435,12 +439,14 @@ function SavedDraftSummary({ document }: { document: DiaryDocumentV1 }) {
   return <DraftNutritionSummary title="Saved draft totals" document={document} testID="draft-totals" />;
 }
 
-function ItemEditor({ item, index, disabled, saved, onChange, onRemove }: {
-  item: ItemFields; index: number; disabled: boolean; saved?: DiaryItemV1;
+function ItemEditor({ item, index, disabled, saved, focus, onChange, onRemove }: {
+  item: ItemFields; index: number; disabled: boolean; saved?: DiaryItemV1; focus: boolean;
   onChange: (item: ItemFields) => void; onRemove?: () => void;
 }) {
   const estimate = saved && Object.values(saved.origins).some(({ kind }) => kind === "estimated");
-  const [expanded, setExpanded] = useState(!estimate);
+  const [expanded, setExpanded] = useState(focus || !estimate);
+  const heading = useRef<ComponentRef<typeof View>>(null);
+  useEffect(() => { if (focus) focusInView(heading.current, "start"); }, [focus]);
   const [editedAt, setEditedAt] = useState<DiaryItemV1>();
   const active = item.mode === "manual" ? item.manual : item.catalog;
   const update = (next: ItemFields) => { setEditedAt(saved); onChange(next); };
@@ -473,7 +479,7 @@ function ItemEditor({ item, index, disabled, saved, onChange, onRemove }: {
   }
   return (
     <LedgerSection testID={`draft-item-${index + 1}`}>
-      <Heading level={3}>{`Item ${index + 1}`}</Heading>
+      <View ref={heading} tabIndex={-1}><Heading level={3}>{`Item ${index + 1}`}</Heading></View>
       {estimate && <Caption>{saved.name} · {hasAiNutrition(saved)
         ? "Saved AI estimate. Enter your own nutrition only to replace it." : "From a suggestion"}</Caption>}
       <ActionGroup>
