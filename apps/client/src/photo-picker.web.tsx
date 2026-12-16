@@ -162,7 +162,7 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
           onPress={() => { cancel(); onClear(); }}>{purpose === "menu" ? "Clear menu photo" : "Clear photo"}</Action>}
         {stillCamera && children}
       </ActionGroup>
-      {stillCamera && !hasPhoto && <Caption>JPEG, PNG, WebP, GIF or supported HEIC/HEIF · 10 MiB, 24 MP. Supported Motion Photos and animations open as one still. For Live Photos choose the still, not the MOV.</Caption>}
+      {stillCamera && !hasPhoto && <PhotoTips photo={photo} />}
       {reading && <Message>Preparing the photo on this device…</Message>}
       {hasPhoto && replacementError && <Message error>{replacementError}</Message>}
       {pasteNotice && (
@@ -181,6 +181,17 @@ export function PhotoPicker({ hasPhoto, disabled, purpose = "meal", children, on
       )}
     </>
   );
+}
+
+function PhotoTips({ photo }: { photo: string }) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <Action variant="nav" expanded={open} onPress={() => setOpen(!open)}>Photo formats · 10 MiB, 24 MP</Action>
+    {open && <>
+      <Caption>JPEG, PNG, WebP, GIF or supported HEIC/HEIF. Supported Motion Photos and animations open as one still. For Live Photos choose the still, not the MOV.</Caption>
+      <Caption>{`Take ${photo} opens a picker if capture isn’t available. Paste with Ctrl+V or Command+V outside a text field.`}</Caption>
+    </>}
+  </>;
 }
 
 function barcodeFormat(file: File): Format | undefined {

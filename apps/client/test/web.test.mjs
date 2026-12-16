@@ -192,6 +192,134 @@ test("the mounted Account shows the private GitHub approval, cancel, connect, an
   assert.deepEqual(outside, []);
 });
 
+test("Describe and opt-in floating chat keep keyboard focus visible without losing the meal", { timeout: 60_000 }, async (t) => {
+  const target = process.env.W0_URL ? new URL(process.env.W0_URL) : undefined;
+  const mount = resolveBaseUrl(target?.pathname ?? process.env.BASE_URL);
+  const prefix = mount === "/" ? "" : mount;
+  const base = (target?.origin ?? await serveExport(t, prefix)) + prefix;
+  const browser = await launchTestBrowser(t, process.env.W0_BROWSER ?? process.env.CHROMIUM_PATH);
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, timezoneId: "UTC" });
+  page.setDefaultTimeout(7000);
+  await page.clock.setFixedTime(new Date("2026-12-15T19:15:00Z"));
+  const unexpected = [];
+  const api = `${base}/api/v1/`;
+  const replies = new Map([
+    ["auth/session", { authenticated: true, available: true, timeZone: "UTC", csrfToken: "focus-fixture" }],
+    ["diary", { diaryDate: "2026-12-15", timeZone: "UTC", meals: [], mealCount: 0, nextCursor: null,
+      totals: { kcalMilli: 0, carbsMg: 0, proteinMg: 0, fatMg: 0 } }],
+    ["meals", { meals: [], nextCursor: null }], ["drafts", { drafts: [], nextCursor: null }],
+    ["inference/azure-chat", { code: "ready", deployment: "fixture-chat", guidance: "Synthetic operator deployment." }],
+  ]);
+  await page.route("**/*", (route) => {
+    const request = route.request(), url = request.url();
+    if (request.method() === "GET" && url.startsWith(`${base}/`)) {
+      if (!url.startsWith(api)) return route.continue();
+      const json = replies.get(url.slice(api.length).split("?")[0]);
+      if (json) return route.fulfill({ json });
+    }
+    unexpected.push(`${request.method()} ${url}`);
+    return route.abort();
+  });
+  const main = page.getByRole("main");
+  const button = name => main.getByRole("button", { name, exact: true });
+  const composer = main.getByRole("textbox", { name: "Meal message" });
+  const mealName = main.getByLabel("Meal name", { exact: true });
+  const floating = main.getByRole("region", { name: "Floating meal chat" });
+  const focused = page.locator(":focus");
+  async function tabIntoEditor() {
+    await composer.and(focused).waitFor();
+    for (let n = 1; n <= 30; ++n) {
+      await page.keyboard.press("Tab");
+      // Date and time fields take different numbers of Tabs in Chromium and WebKit.
+      const state = await page.evaluate(async () => {
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+        const el = document.activeElement, r = el.getBoundingClientRect();
+        const front = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        const pane = document.querySelector(".meal-window.floating");
+        return { name: el.getAttribute("aria-label") || el.textContent, visible: el.contains(front),
+          covered: !!pane && !pane.contains(el) && pane.contains(front) };
+      });
+      assert.ok(!state.covered, `Tab ${n}: ${state.name} is behind floating chat`);
+      if (state.name === "Manual") {
+        await assertVisibleFocus(button("Manual"));
+        assert.ok(state.visible, "the keyboard-focused item control is in view and receives pointer events");
+        return;
+      }
+    }
+    assert.fail("Tab must leave the conversation and reach the manual item editor");
+  }
+
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto(`${base}/?diary=1`);
+    await main.getByRole("link", { name: "Describe", exact: true }).press("Enter");
+    await composer.and(focused).waitFor();
+    await button("Float chat").waitFor();
+    assert.equal(await floating.count(), 0, "Describe opens inline");
+    await screenshot(page, `describe-docked-${colorScheme}.png`);
+    await tabIntoEditor();
+  }
+  await mealName.fill("Test lunch");
+  await button("Calculate nutrition").press("Enter");
+  const log = main.getByRole("log");
+  await log.getByText("Calculate nutrition", { exact: true }).waitFor();
+  await button("Chat model · Local · Ollama").click();
+  await button("Azure OpenAI").click();
+  const selected = main.getByRole("button", { name: /Chat model · Azure OpenAI.*fixture-chat/ });
+  await selected.click();
+  await composer.fill("Two bean tacos");
+  const input = await composer.elementHandle(), transcript = await log.elementHandle();
+  const cancel = async () => {
+    await button("Send").press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Send once to Azure OpenAI?" });
+    await dialog.getByText(/Two bean tacos.*operator pays/).waitFor();
+    await dialog.getByRole("button", { name: "Cancel" }).press("Enter");
+  };
+  await button("Float chat").press("Enter");
+  await floating.waitFor();
+  await cancel();
+  assert.ok(await floating.isVisible(), "a confirmation dialog above the window is not a covered diary control");
+  await mealName.click({ position: { x: 10, y: 20 } });
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.ok(await floating.isVisible(), "clicking an exposed part of a field does not move it under the pointer");
+  await composer.focus();
+  await tabIntoEditor();
+  await screenshot(page, "chat-revealed-focus.png");
+  await button("Float chat").waitFor();
+  assert.ok(await composer.evaluate((el, old) => el === old, input) && await log.evaluate((el, old) => el === old, transcript));
+  assert.equal(await composer.inputValue(), "Two bean tacos");
+  assert.equal(await mealName.inputValue(), "Test lunch");
+  await log.getByText("Calculate nutrition", { exact: true }).waitFor();
+  await selected.waitFor();
+  await cancel();
+  await button("Close chat").click();
+  await button("Describe meal in chat").and(focused).press("Enter");
+  await floating.waitFor();
+  await composer.and(focused).waitFor();
+
+  for (const [width, height, colorScheme] of [[320, 760, "light"], [390, 844, "dark"]]) {
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ colorScheme });
+    await page.goto(`${base}/add-meal?diary=1&entry=photo`);
+    const tips = main.getByRole("button", { name: /Photo formats/ });
+    await tips.press("Enter");
+    await main.getByText(/HEIC\/HEIF.*Motion Photos.*Live Photos/).waitFor();
+    await main.getByText(/Ctrl\+V or Command\+V/).waitFor();
+    await tips.press("Enter");
+    await screenshot(page, `photo-${width}.png`);
+    await button("Chat about this meal").press("Enter");
+    await composer.and(focused).waitFor();
+    await assertVisibleFocus(composer);
+    const c = await composer.boundingBox(), send = await button("Send").boundingBox();
+    assert.ok(c.y >= 0 && send.y + send.height <= height, "both the fresh composer and Send are in view");
+    await assertNoOverflow(page);
+    await screenshot(page, `chat-${width}.png`);
+    await page.keyboard.press("Tab");
+    await button("Calculate nutrition").and(focused).waitFor();
+  }
+  assert.deepEqual(unexpected, [], "no meal changes, model requests or unhandled fixture traffic");
+});
+
 test("the exported guest notebook is responsive, keyboard-accessible, and read-only", { timeout: 60_000 }, async (t) => {
   const target = process.env.W0_URL ? new URL(process.env.W0_URL) : undefined;
   const baseUrl = resolveBaseUrl(target?.pathname ?? process.env.BASE_URL);

@@ -85,7 +85,6 @@ export function DiaryEditor({ startingDraft, timeZone, range, initialDate, initi
   const [mode, setMode] = useState<IntakeMode>(initialEntry === "chat" ? "chat" :
     initialEntry === "manual" || startingDraft?.correction || !supportsPhoto ? "manual" : "photo");
   const [chatLaunch, setChatLaunch] = useState(0);
-  useEffect(() => { if (initialEntry === "chat") setChatLaunch(1); }, [initialEntry]);
   const [intakeNotice, setIntakeNotice] = useState<{ error: boolean; message: string }>();
   const [metadataOpen, setMetadataOpen] = useState(Boolean(startingDraft?.document.metadata));
   const [requestedVenue, setRequestedVenue] = useState<PublicVenueRefV1>();

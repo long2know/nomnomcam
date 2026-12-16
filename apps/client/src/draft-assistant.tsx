@@ -92,18 +92,19 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
   }, [tool]);
 
   useEffect(() => {
+    const fresh = previousTool.current !== "chat" && !inference.conversation.length && !reviewing && !inference.working;
     if (tool !== "chat") focusChat.current = null;
     else if (launch !== previousLaunch.current) focusChat.current = "composer";
-    else if (previousTool.current !== "chat") focusChat.current ??= "intro";
+    else if (previousTool.current !== "chat") focusChat.current ??= fresh ? "composer" : "intro";
     previousLaunch.current = launch;
     previousTool.current = tool;
     if (tool === "chat" && !locked && !inference.working && focusChat.current) {
       const target = focusChat.current;
       focusChat.current = null;
-      if (target === "composer" && composer.current) focusInView(composer.current, "center");
+      if (target === "composer" && composer.current) focusInView(composer.current, fresh && wide ? "nearest" : "center");
       else focusInView(toolIntro.current);
     }
-  }, [tool, launch, locked, reviewing, inference.working, inference.notice]);
+  }, [tool, launch, locked, reviewing, inference.working, inference.notice, inference.conversation.length, wide]);
 
   const beginReplacement = () => {
     onPhotoChange();
@@ -184,7 +185,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
               }}>Close chat</Action>
             </View>}
           </View>
-          {tool === "chat" && <Caption>Private to this tab · Not logged · Choose your source and model in Chat model.</Caption>}
+          {tool === "chat" && <Caption>Private to this tab · Not logged</Caption>}
         </View>
       )}
       <View style={[tool === "chat" ? styles.chatBench : styles.bench, splitPhotoStart && styles.split, floating && styles.floatingBench]}>
@@ -199,8 +200,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
                   <View style={styles.copy}>
                     {photo && <View role="status"><Heading level={3}>{reviewing === "photo" ? "Photo ready to review" : photoAnswer ? "Original photo" : "Photo selected"}</Heading></View>}
                     <Caption>{control.hosted ? `Choosing a photo doesn’t upload it. Approving analysis sends one sanitized image to ${control.source === "azure-openai" ? "Microsoft Azure" : "GitHub"}. Chat doesn’t send the image.`
-                      : "The photo and its review stay in this tab while you edit. Analyze sends the photo to the local model without keeping it. Chat doesn’t send the image."}</Caption>
-                    {!photo && <Caption>Take photo opens a picker if capture isn’t available. Paste with Ctrl+V or Command+V outside a text field.</Caption>}
+                      : "Photo and review stay in this tab. Analyze sends the photo to the local model without keeping it. Chat doesn’t send the image."}</Caption>
                   </View>
                   {photoError && <Message error>{photoError}</Message>}
                 </View>
@@ -557,9 +557,9 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
           {detailedContext && current.document && <DraftNutritionSummary document={current.document} title={current.title} info={currentInfo}
             testID="chat-draft-totals" readOnly={current.source === "original-photo"} />}
           {!conversation.length && <View style={styles.welcome}>
-            <Heading level={3}>{current.document?.items.length ? "What would you like to check?" : "Start with what’s on your plate"}</Heading>
-            <Caption>{current.document?.items.length ? "Try “How many calories?” or tell me which food looks wrong." :
-              "Describe everything you ate, with any amounts, restaurant and locality you want to share. Review the foods before applying them."}</Caption>
+            <Heading level={3}>{current.document?.items.length ? "What would you like to check?" : "What’s on your plate?"}</Heading>
+            <Caption>{current.document?.items.length ? "Ask about calories or tell me which food looks wrong." :
+              "Include portions if you know them. Restaurant and town are optional."}</Caption>
           </View>}
           {conversation.map((entry) => <Fragment key={entry.id}>
             <MealChatMessage entry={entry} canChoose={!!activeLookup && entry.speaker === "assistant" && entry.nutrition === activeLookup.details}
@@ -587,10 +587,10 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
             <Action onPress={request} disabled={controlsLocked || !message.trim() ||
               correctionsDisabled && !isMealBreakdownRequest(message)}>Send</Action>
           </View>
-          {Platform.OS === "web" && <Caption>Enter to send · Shift+Enter for a new line</Caption>}
+          {Platform.OS === "web" && <Caption>Enter: send · Shift+Enter: new line</Caption>}
           {originalOnly && !rows.length && <Caption>The original photo is read-only. Describe a fresh meal here without sending the image. Analyze the photo again or add and save a food for a new estimate instead.</Caption>}
           {needsSave ? <Caption>Save your manual edits to an unlogged draft before asking for a correction. Send offers you that choice; Cancel leaves them untouched.</Caption>
-            : !draft && <Caption>Sending a description starts an unlogged draft with your meal name and time. Nothing is logged.</Caption>}
+            : !draft && <Caption>Send starts an unlogged draft with your meal name and time. Review foods before applying.</Caption>}
           {correctionBlock && <Caption>{correctionBlock}</Caption>}
         </View>
       </View>

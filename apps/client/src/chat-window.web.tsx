@@ -29,6 +29,7 @@ export function ChatWindow({ active, launch, children }: ChatWindowProps) {
   const [box, setBox] = useState<Box | null>(null);
   const surface = useRef<HTMLDivElement>(null);
   const raised = useRef(launch);
+  const revealAfterDock = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     if (!active) return;
     const visual = window.visualViewport;
@@ -50,6 +51,35 @@ export function ChatWindow({ active, launch, children }: ChatWindowProps) {
   }, [active, launch]);
   const eligible = active && view.width >= 900 && view.height >= 600;
   const floating = eligible && box !== null;
+  useLayoutEffect(() => {
+    if (!floating) {
+      // Docking puts the conversation back in the page flow, moving the focused field.
+      const target = revealAfterDock.current;
+      revealAfterDock.current = null;
+      if (target && target === document.activeElement) target.scrollIntoView({ block: "center", inline: "nearest" });
+      return;
+    }
+    const panel = surface.current;
+    const notebook = panel?.closest<HTMLElement>("#notebook-viewport");
+    if (!panel || !notebook) return;
+    let frame = 0;
+    const reveal = ({ target }: FocusEvent) => {
+      cancelAnimationFrame(frame);
+      // A pointer press on an exposed part of a text field also matches :focus-visible.
+      if (!(target instanceof HTMLElement) || target.matches(":active") || panel.contains(target) || target.contains(panel) ||
+          target.closest('dialog,[role="dialog"],[role="alertdialog"],[aria-modal="true"]')) return;
+      // Measure after the browser's own Tab scroll, not while the user moves or resizes chat.
+      frame = requestAnimationFrame(() => {
+        if (target !== document.activeElement || !target.matches(":focus-visible")) return;
+        const field = target.getBoundingClientRect(), overlay = panel.getBoundingClientRect();
+        if (field.left >= overlay.right || field.right <= overlay.left || field.top >= overlay.bottom || field.bottom <= overlay.top) return;
+        revealAfterDock.current = target;
+        setBox(null);
+      });
+    };
+    notebook.addEventListener("focusin", reveal);
+    return () => { notebook.removeEventListener("focusin", reveal); cancelAnimationFrame(frame); };
+  }, [floating]);
   // Pointer moves update only the frame and handles, not the live transcript/editor.
   const content = useMemo(() => children(floating, eligible ? <WindowButtons /> : null), [children, eligible, floating]);
   const reset = () => setBox(initial(view));
