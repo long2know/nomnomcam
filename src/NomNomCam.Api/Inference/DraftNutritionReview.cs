@@ -10,11 +10,13 @@ internal sealed record DraftNutritionReviewInputV1(int BaseRevision,
     [DisallowNull] [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ChatSourceProposal? SourceProposal = null!,
     [DisallowNull] [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DraftNutritionChoiceV1[]? Choices = null!);
 internal sealed record DraftNutritionChoiceV1(string ItemId, string FoodId, int FoodVersion,
-    [DisallowNull] [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Portion? Portion = null!);
+    [DisallowNull] [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Portion? Portion = null!,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool UseEstimatedPortion = false);
 internal sealed record DraftNutritionReviewV1(int BaseRevision, DiaryDocument Preview, DiaryDocumentInput? Document,
     string? ProposalToken, NutritionFields? KnownSubtotal, int UnresolvedCount, DraftNutritionResolutionV1[] Resolutions);
 internal sealed record DraftNutritionResolutionV1(string ItemId, string Status, string Note, string? SuggestedFoodId,
-    DraftNutritionCandidateV1[] Candidates);
+    DraftNutritionCandidateV1[] Candidates,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool CanEstimatePortion = false);
 internal sealed record DraftNutritionCandidateV1(FoodSnapshot Food, Portion StandardPortion, Nutrition StandardNutrition);
 
 internal static partial class InferenceEndpoints
@@ -48,7 +50,7 @@ internal static class DraftNutritionReview
         {
             if (choice is null || !Guid.TryParseExact(choice.ItemId, "D", out _) ||
                 choice.FoodId is not { Length: > 0 and <= 64 } || choice.FoodVersion < 1 ||
-                choice.Portion is { } portion && (!EditScoping.ValidQuantity(portion.Quantity) ||
+                choice.Portion is { } portion && (choice.UseEstimatedPortion || !EditScoping.ValidQuantity(portion.Quantity) ||
                     portion.Unit is not { Length: > 0 and <= 32 }) ||
                 !choices.TryAdd(choice.ItemId, choice))
                 throw InvalidChoice();
@@ -81,18 +83,22 @@ internal static class DraftNutritionReview
             else if (item.Food is not null)
                 selected = candidates.FirstOrDefault(food => food.FoodId == item.Food.FoodId && food.Version == item.Food.Version);
 
-            var amount = choice?.Portion ?? item.Portion;
+            var offered = selected is not null && selected == match?.Preferred && CanEstimatePortion(item, selected);
+            var assume = choice?.UseEstimatedPortion == true;
+            if (assume && !offered)
+                throw InvalidChoice();
+            var amount = assume ? StandardPortion(selected!) : choice?.Portion ?? item.Portion;
             var useReference = selected is not null && Supports(selected, amount) &&
                 (choice is not null || input.Choices is null && item.Food is null && hypothesis is null);
             if (useReference && selected is not null &&
                 (item.Food?.FoodId != selected.FoodId || item.Food.Version != selected.Version || amount != item.Portion))
             {
                 items[index] = ProposalPlanner.Link(items[index] with { Portion = amount }, selected);
-                estimates.Add(index, EstimateFields.Name);
+                estimates.Add(index, assume ? EstimateFields.Name | EstimateFields.Portion : EstimateFields.Name);
                 // Subsequent choices are validated against the new signed preview, not its ancestor.
                 candidates = MealReferenceCatalog.Match(selected.Name, selected.Preparation).Candidates;
             }
-            resolutions[index] = Resolution(item, selected, candidates, amount, useReference);
+            resolutions[index] = Resolution(item, selected, candidates, amount, useReference, offered && !useReference);
         }
         if (choices.Count != 0)
             throw InvalidChoice();
@@ -116,8 +122,23 @@ internal static class DraftNutritionReview
             included.Count(n => !Complete(n)), resolutions);
     }
 
+    internal static DraftNutritionResolutionV1? ReplacementSuggestion(DiaryItem item)
+    {
+        if (!item.Included || item.Food is not null || item.Nutrition.HasKnownValue() ||
+            References(item) is not { Preferred: { } preferred } match || Supports(preferred, item.Portion))
+            return null;
+        return Resolution(item, preferred, match.Candidates, item.Portion, false, CanEstimatePortion(item, preferred));
+    }
+
+    // A 100 g comparison is not evidence for a typical serving. Never substitute a serving
+    // for a compatible amount, a manual pin, a tentative identity or existing nutrition.
+    private static bool CanEstimatePortion(DiaryItem item, FoodSnapshot food) =>
+        item.Included && item.Food is null && !item.Nutrition.HasKnownValue() && !item.Origins.Portion.Pinned &&
+        !item.Origins.Name.Pinned && ProposalPlanner.SuggestedIdentity(item) is null &&
+        !Supports(food, item.Portion) && StandardPortion(food).Unit != "g";
+
     private static DraftNutritionResolutionV1 Resolution(DiaryItem item, FoodSnapshot? selected, FoodSnapshot[] choices,
-        Portion amount, bool useReference)
+        Portion amount, bool useReference, bool canEstimatePortion)
     {
         var estimate = selected?.FoodId switch
         {
@@ -133,10 +154,10 @@ internal static class DraftNutritionReview
                 $"Rough nutrition from {estimateSource} for this portion, not a verified food match." : selected is not null ? estimate :
                 item.Food is null ? "Calculated from the entered nutrition." : "Calculated from the linked food and its documented portion.") :
             item.ManualPerUnit?.HasKnownValue() == true ? ("partial", "Some nutrition was entered manually. Fill the missing fields in the editor.") :
-            selected is not null && !Supports(selected, amount) ? ("needsPortion", $"{estimate} Enter the amount eaten in grams or a listed serving unit. The reference serving is not counted.") :
+            selected is not null && !Supports(selected, amount) ? ("needsPortion", $"{estimate} The reference serving is not counted. This is not verified restaurant nutrition.") :
             choices.Length > 0 ? ("chooseReference", "Confirm which reference matches this food and how it was prepared.") :
             ("unmatched", "No reliable reference for this food and preparation. Identify the food, enter label nutrition, or exclude it.");
-        return new(item.Id, status, note, selected?.FoodId, choices.Select(Candidate).ToArray());
+        return new(item.Id, status, note, selected?.FoodId, choices.Select(Candidate).ToArray(), canEstimatePortion);
     }
 
     private static DraftNutritionCandidateV1 Candidate(FoodSnapshot food)

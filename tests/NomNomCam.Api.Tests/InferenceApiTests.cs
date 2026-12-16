@@ -489,6 +489,8 @@ public sealed partial class InferenceApiTests
         [
             new(revision, "0.5", measuredContext),
             new(revision, "half a cup", new(SelectedItemId: riceId)),
+            new(revision, "Actually, half a cup.", new(SelectedItemId: riceId)),
+            new(revision, "It was half a cup", new(SelectedItemId: riceId)),
             new(revision, "Set rice to half a cup."),
             new(revision, $"It was half a cup of {Text(rice, "name").ToUpperInvariant()}.")
         ];

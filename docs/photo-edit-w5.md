@@ -103,13 +103,21 @@ another entrée, guess an amount or save the change.
    subtotal. Compare the suggested
    sources and documented servings, enter the amount actually eaten, and
    choose **Use reference in preview**. A standard tablespoon shown for
-   comparison is not an assumption about what you ate.
+   comparison is not an assumption about what you ate. Ask about a single
+   food to see its source and any available estimate ranges too.
+   If you identify an unmeasured sauce (“That sauce is ranch”), the replacement
+   can offer a serving right away. For example, regular USDA ranch is about
+   **64.5 kcal for 1 tbsp (15 g)**, not verified restaurant nutrition.
+   Choose **Use estimated** to preview that assumption, **Change amount** to
+   enter your own (2 tbsp gives 129 kcal), or **Leave unknown**. A compatible
+   amount stays in place. These choices don’t call a model or log the meal.
    **Review original photo** returns to the original estimates.
 4. Describe one correction at a time in your own words, for example: “It was
    two serving spoons of rice, not a cup.” When Chat asks for a measurement
-   for a named row, you can reply “half a cup” or use the quantity and unit
-   controls. The prefilled amount comes from the current preview or saved
-   draft, not a conversion.
+   for a named row, check **Adjusting** next to the message field. You can
+   reply “half a cup”, “Actually, half a cup” or “It was half a cup”, or use
+   the quantity and unit controls. The prefilled amount comes from the current
+   preview or saved draft, not a conversion.
    If a note is ambiguous, **Choose action or food** lets you identify the row
    and change explicitly. Corrections can build on a pending photo review or
    the latest working Chat preview without saving intermediate steps. When

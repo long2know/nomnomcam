@@ -48,7 +48,13 @@ public sealed partial class InferenceApiTests
 
         var correction = await JsonAsync(Chat(browser, path,
             new ChatInput(1, "The white sipping sauce is actually ranch.", SourceProposal: Source(photo))));
-        var review = Review(await Calculate(Source(correction)));
+        var suggestion = correction.GetProperty("portionSuggestion");
+        Assert.Equal(id, Text(suggestion, "itemId"));
+        Assert.True(suggestion.GetProperty("canEstimatePortion").GetBoolean());
+        var checkedCorrection = await Calculate(Source(correction));
+        Assert.True(JsonElement.DeepEquals(suggestion, checkedCorrection.GetProperty("resolutions")[2]));
+        Assert.True(JsonElement.DeepEquals(correction.GetProperty("preview"), checkedCorrection.GetProperty("preview")));
+        var review = Review(checkedCorrection);
         var unresolved = review.Resolutions[2];
         Assert.Equal(("needsPortion", "fdc-173592"), (unresolved.Status, unresolved.SuggestedFoodId));
         Assert.Contains("Generic regular ranch", unresolved.Note);
@@ -71,12 +77,23 @@ public sealed partial class InferenceApiTests
         Assert.Null(alternateOnly.Document);
         Assert.Equal(Rice180, alternateOnly.KnownSubtotal);
 
+        var estimated = await Calculate(Source(correction), new(id, "fdc-173592", 1, UseEstimatedPortion: true));
+        CheckConsumed(estimated, "fdc-173592", 15000, new(64500, 885, 198, 6675), new(298500, 51645, 5040, 7179));
+        var assumed = Review(estimated).Preview.Items[2];
+        Assert.Equal(new Portion(1, "tbsp"), assumed.Portion);
+        Assert.Equal(FieldOrigin.Estimated, assumed.Origins.Portion);
+        Assert.Equal("catalog", assumed.Origins.KcalMilli.Kind);
+        Assert.Null(assumed.EstimateBasis);
+        Assert.Equal(2, fake.Generations);
         var chatMeasured = await JsonAsync(Chat(browser, path, new ChatInput(1, "Set this item to 2 tbsp.",
             new(SelectedItemId: id), Source(correction))));
         Assert.Equal("fdc-173592", Text(Row(chatMeasured.GetProperty("preview"), 2).GetProperty("food"), "foodId"));
         Assert.Equal(new NutritionFields(363000, 52530, 5238, 13854), Totals(chatMeasured.GetProperty("preview")));
         var staged = await Calculate(Source(correction), new(id, "fdc-173592", 1, new(2, "tbsp")));
         CheckConsumed(staged, "fdc-173592", 30000, new(129000, 1770, 396, 13350), new(363000, 52530, 5238, 13854));
+        Assert.True(Review(staged).Preview.Items[2].Origins.Portion.Pinned);
+        var revised = await Calculate(Source(estimated), new(id, "fdc-173592", 1, new(2, "tbsp")));
+        Assert.True(JsonElement.DeepEquals(staged.GetProperty("preview"), revised.GetProperty("preview")));
         var checkedAgain = Review(await Calculate(Source(staged)));
         Assert.Null(checkedAgain.Document);
         Assert.Equal("known", checkedAgain.Resolutions[2].Status);
@@ -118,6 +135,74 @@ public sealed partial class InferenceApiTests
     }
 
     [Fact]
+    public async Task NutritionReviewEstimatesOnlyTheOfferedServingOnTheOwnedSignedReplacement()
+    {
+        using var site = new IdentityTestSite();
+        var fake = new FakeProvider
+        {
+            Photo = (_, _, _) => Task.FromResult(PhotoOf(new PhotoComponent("White sauce", "unknown", "plate", "component", new(1, "portion")))),
+            Meal = (_, _, _) => Task.FromResult(Meaning("replaceFood", "sauce", "ranch"))
+        };
+        using var app = site.StartWith(Services(fake), Config);
+        using var alice = IdentityTestSite.Browser(app);
+        using var bob = IdentityTestSite.Browser(app);
+        await SignInAsync(alice, site.Mail, Alice);
+        await SignInAsync(bob, site.Mail, Bob);
+        var draft = await CreateDraftAsync(alice, Lunch);
+        var path = PathFor(draft);
+        var other = PathFor(await CreateDraftAsync(bob, Lunch));
+        var image = Encode(16, 16, SKEncodedImageFormat.Jpeg);
+        var photo = await JsonAsync(Photo(alice, path, image));
+        var edit = await JsonAsync(MealTurnRequest(alice, path, "That sauce is ranch.", Source(photo)));
+        var row = Row(edit.GetProperty("preview"), 3);
+        var id = Text(row, "id");
+        Assert.Equal("ranch", Text(row, "name"));
+        Assert.False(Nutrients(row, "nutrition").HasKnownValue());
+        var offer = edit.GetProperty("portionSuggestion").Deserialize<DraftNutritionResolutionV1>(ProposalContracts.StrictJson)!;
+        Assert.True(offer.CanEstimatePortion);
+        Assert.Equal((id, "fdc-173592"), (offer.ItemId, offer.SuggestedFoodId));
+        var choice = new DraftNutritionChoiceV1(id, "fdc-173592", 1, UseEstimatedPortion: true);
+        var request = new DraftNutritionReviewInputV1(1, Source(edit), [choice]);
+        var estimated = await JsonAsync(Post(request));
+        var source = Source(estimated);
+        var shown = estimated.GetProperty("preview");
+        var ranch = Row(shown, 3);
+        Assert.Equal(id, Text(ranch, "id"));
+        Assert.Equal(64500, Nutrients(ranch, "nutrition").KcalMilli);
+        Assert.Equal(FieldOrigin.Estimated, Review(estimated).Preview.Items[3].Origins.Portion);
+        for (var i = 0; i < 3; ++i)
+            Assert.Equal(Row(draft.GetProperty("document"), i).GetRawText(), Row(shown, i).GetRawText());
+        Assert.NotEqual(Text(edit, "proposalToken"), source.ProposalToken);
+        foreach (var bad in new[] { choice with { Portion = new(1, "tbsp") }, choice with { FoodId = "fdc-173591" },
+            choice with { FoodVersion = 2 }, choice with { ItemId = Text(Row(shown, 2), "id") } })
+            await ProblemAsync(Post(request with { Choices = [bad] }), HttpStatusCode.UnprocessableEntity, "invalid_nutrition_choice");
+        foreach (var malformed in new object?[] { null, 1, "true", new { quantity = 1, unit = "tbsp" } })
+            await ProblemAsync(Post(new { baseRevision = 1, sourceProposal = Source(edit), choices = new[] {
+                new { itemId = id, foodId = "fdc-173592", foodVersion = 1, useEstimatedPortion = malformed } } }),
+                HttpStatusCode.BadRequest, "invalid_request");
+        foreach (var basis in new[] { Source(photo), source })
+            await ProblemAsync(Post(request with { SourceProposal = basis }), HttpStatusCode.UnprocessableEntity, "invalid_nutrition_choice");
+        await ProblemAsync(bob.SendAsync(HttpMethod.Post, other + "/nutrition-review", request),
+            HttpStatusCode.UnprocessableEntity, "invalid_proposal_token");
+        await ProblemAsync(Compare(alice, path, image, Source(photo), source), HttpStatusCode.UnprocessableEntity, "invalid_proposal_token");
+        foreach (var mixed in new[] { source with { ProposalToken = Text(edit, "proposalToken") },
+            Source(edit) with { ProposalToken = source.ProposalToken } })
+        {
+            await ProblemAsync(Post(request with { SourceProposal = mixed }), HttpStatusCode.UnprocessableEntity, "invalid_proposal_token");
+            await ProblemAsync(alice.SendAsync(HttpMethod.Patch, path, new { expectedRevision = 1, mixed.Document, mixed.ProposalToken }),
+                HttpStatusCode.UnprocessableEntity, "invalid_proposal_token");
+        }
+        Assert.Equal(draft.GetRawText(), (await JsonAsync(alice.SendAsync(HttpMethod.Get, path))).GetRawText());
+        Assert.Equal(shown.GetRawText(), (await Apply(alice, path, estimated)).GetProperty("document").GetRawText());
+        await ProblemAsync(Post(request), HttpStatusCode.Conflict, "draft_revision_conflict");
+        Assert.Equal(2, fake.Generations);
+        await AssertNoMeal(alice);
+        await AssertNoMeal(bob);
+
+        Task<HttpResponseMessage> Post(object body) => alice.SendAsync(HttpMethod.Post, path + "/nutrition-review", body);
+    }
+
+    [Fact]
     public async Task NutritionReviewUsesTheNamedPreparationAndOnlyProposesGenericIngredientsOrPreparedFoodsAtSupportedAmounts()
     {
         using var site = new IdentityTestSite();
@@ -155,6 +240,8 @@ public sealed partial class InferenceApiTests
         {
             var response = await JsonAsync(Chat(browser, path, new ChatInput(1, $"Replace white dipping sauce with {replacement}.")));
             var corrected = Row(response.GetProperty("preview"), 0);
+            Assert.False(response.TryGetProperty("portionSuggestion", out _));
+            Assert.Equal(new Portion(30, "g"), corrected.GetProperty("portion").Deserialize<Portion>(ProposalContracts.StrictJson));
             Assert.Equal(expectedId, Text(corrected.GetProperty("food"), "foodId"));
             Assert.Equal(kcal, corrected.GetProperty("nutrition").GetProperty("kcalMilli").GetInt64());
         }
@@ -233,7 +320,9 @@ public sealed partial class InferenceApiTests
         var meal = Lunch with { Items =
         [
             new(true, new(30, "g"), Name: "Ranch"), MeasuredRice,
-            new(true, new(1, "g"), Name: "Ranch", ManualPerUnit: new(0)), new(false, new(1, "tbsp"), Name: "Ranch")
+            new(true, new(1, "g"), Name: "Ranch", ManualPerUnit: new(0)), new(false, new(1, "tbsp"), Name: "Ranch"),
+            new(true, new(1, "scoop"), Name: "Ranch"), new(false, new(1, "portion"), Name: "Ranch"),
+            new(true, new(1, "portion"), Name: "Ranch", ManualPerUnit: new(0))
         ] };
         var draft = await CreateDraftAsync(alice, meal);
         var path = PathFor(draft) + "/nutrition-review";
@@ -265,6 +354,10 @@ public sealed partial class InferenceApiTests
             HttpStatusCode.UnprocessableEntity, "invalid_proposal_token");
         var id = Text(Row(draft.GetProperty("document"), 0), "id");
         var choice = new DraftNutritionChoiceV1(id, "fdc-173592", 1);
+        foreach (var row in draft.GetProperty("document").GetProperty("items").EnumerateArray())
+            await ProblemAsync(Post(alice, new { baseRevision = 1, choices = new[] {
+                choice with { ItemId = Text(row, "id"), UseEstimatedPortion = true } } }),
+                HttpStatusCode.UnprocessableEntity, "invalid_nutrition_choice");
         DraftNutritionChoiceV1[][] invalid =
         [
             [choice with { FoodId = "fdc-169065" }], [choice with { FoodId = "fdc-2500691" }], [choice with { FoodVersion = 2 }],

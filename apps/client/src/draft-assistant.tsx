@@ -8,8 +8,8 @@ import { DraftNutritionSummary, draftSummaryReadout } from "./draft-nutrition";
 import { ChoiceField } from "./choice-field";
 import { ConfirmationDialog } from "./confirmation-dialog";
 import type { HistoryRange } from "./diary-routes";
-import { isMealBreakdownRequest, isNutritionLookupRequest, mealSnapshot } from "./draft-chat";
-import { inferenceGuidance, isProposal, nutritionChanges, type answersForDraft, type ChatRequest, type DraftInference, type InferenceTool, type NutritionChoice } from "./draft-inference";
+import { isMealBreakdownRequest, isNutritionLookupRequest, isPortionReply, mealSnapshot, portionReplyTarget } from "./draft-chat";
+import { inferenceGuidance, isProposal, type answersForDraft, type ChatRequest, type DraftInference, type InferenceTool, type NutritionChoice } from "./draft-inference";
 import { decimalValue, Field } from "./fields";
 import type { ItemFields } from "./draft-editor-state";
 import type { DiaryDraftV1, DraftChatContextV1, InferenceQuestionV1, MealMetadataV1, PublicVenueRefV1 } from "./generated/types.gen";
@@ -278,9 +278,6 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
 }
 
 type Intent = NonNullable<DraftChatContextV1["intent"]>;
-// Only a bare or pronoun-based amount inherits a target. The server interprets the amount and unit.
-const portionReply = /^(?:\d{1,5}(?:\.\d{1,3})?|\d{1,3}\/\d{1,3}|half|one|two|three)\s+(?:an?\s+)?(?:g|grams?|cups?|cup_cooked|tablespoons?|tbsp(?:_cooked)?|teaspoons?|tsp|pieces?|portions?)\.?$/i;
-const portionReference = /^(?:actually[,\s]+)?make (?:it|that) /i;
 const choices: { value: Intent | "auto"; label: string }[] = [
   { value: "auto", label: "Auto (from message)" },
   { value: "setPortion", label: "Change portion" }, { value: "replaceFood", label: "Replace food" },
@@ -315,7 +312,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
   const styles = useStyles();
   const [advanced, setAdvanced] = useState(false);
   const [sideRail, setSideRail] = useState(false);
-  const [selectedId, setSelectedId] = useState<string>();
+  const [selection, setSelection] = useState<{ draftId: string; revision: number; id: string }>();
   const [intent, setIntent] = useState<Intent>();
   const message = inference.composerText;
   const unsent = useRef(message);
@@ -339,7 +336,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
     setSelectedId(undefined); setIntent(undefined); setSubmittedBasis(undefined); setSaveOffer(undefined);
   }, [message]);
   useEffect(() => {
-    setSelectedId(undefined); setIntent(undefined); setAdvanced(false); setSubmittedBasis(undefined); setSaveOffer(undefined);
+    setSelection(undefined); setIntent(undefined); setAdvanced(false); setSubmittedBasis(undefined); setSaveOffer(undefined);
   }, [draft?.draftId, draft?.revision, dirty, blocked]);
   useEffect(() => {
     if (!visible) setSaveOffer(undefined);
@@ -357,9 +354,19 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
     : blocked === "meal" ? "Open the current meal before asking for a correction."
       : submittedBasis && submittedBasis.basis !== basis ? "The preview changed. Edit your message for the new preview before sending it again."
         : undefined;
-  const selected = rows.find((row) => row.id === selectedId);
+  const currentDraft = dirty || blocked || needsSave ? undefined : draft;
+  const selected = currentDraft && selection?.draftId === currentDraft.draftId && selection.revision === currentDraft.revision
+    ? rows.find((row) => row.id === selection.id) : undefined;
   const portionQuestion = question?.code === "need_portion" ? question : undefined;
-  const target = rows.find((row) => row.id === portionQuestion?.itemId);
+  // A new topic ends implicit scope without discarding the signed review. Local breakdowns don't.
+  const lastTurn = inference.conversation.findLast(entry => entry.speaker === "assistant" &&
+    (entry.question || entry.proposed || entry.answerItemId !== undefined));
+  const prior = portionReplyTarget(currentDraft, answers);
+  const followUp = lastTurn?.speaker === "assistant" && (lastTurn.question || lastTurn.proposed || lastTurn.answerItemId === prior?.id)
+    ? prior : undefined;
+  const target = portionQuestion ? followUp : undefined;
+  const adjusting = !intent || intent === "setPortion" ? selected ?? followUp : undefined;
+  const cue = adjusting && (!message.trim() || isPortionReply(message)) ? `Adjusting ${adjusting.name}` : undefined;
   const measure = !!portionQuestion?.units?.length && (target || portionQuestion.itemId === null && intent === "addItem");
   const controlsLocked = fieldsLocked || !!inference.working;
   const correctionsDisabled = controlsLocked || !!correctionBlock || modelUnavailable;
@@ -375,6 +382,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
       setSubmittedBasis({ basis });
       composer.current?.focus();
       void inference.chat(prepare, request, display, basis).then((answered) => {
+        if (answered) setSelection(undefined);
         if (answered && unsent.current === sentText) {
           updateMessage("");
           setSubmittedBasis(undefined);
@@ -385,8 +393,9 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
   const lookup = inference.lookup;
   const activeLookup = !dirty && !blocked && draft && lookup && lookup.draftId === draft.draftId &&
     lookup.revision === draft.revision && lookup.basis === basis ? lookup : undefined;
+  const suggestion = !activeLookup && currentDraft && answers.chat?.kind === "edit" ? answers.chat.reply.portionSuggestion : undefined;
   const calculate = (text: string, fromComposer: boolean, choice?: NutritionChoice) => {
-    if (!visible || controlsLocked || submitting.current || choice && !activeLookup) return;
+    if (!visible || controlsLocked || submitting.current || choice && !activeLookup && suggestion?.itemId !== choice.itemId) return;
     if (!draft || dirty || blocked || current.source === "original-photo" || !choice && !current.document?.items.some(incomplete)) {
       if (inference.answerMeal(text, current) && fromComposer) { updateMessage(""); setSubmittedBasis(undefined); }
       return;
@@ -410,14 +419,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
       }
       return;
     }
-    const previousOperation = answers.chat?.kind === "edit" ? answers.chat.reply.proposal?.operations[0] : undefined;
-    const combined = answers.chat?.kind === "intake" && answers.chat.reply.proposal?.kind === "mealContext" ?
-      answers.chat.reply.proposal.portionReview : undefined;
-    const changed = answers.chat?.kind === "nutrition" ? nutritionChanges(answers.chat) : [];
-    const prevTarget = previousOperation?.kind === "setPortion" || previousOperation?.kind === "replaceFood" ?
-      previousOperation.itemId : combined?.status === "changed" ? combined.itemId : changed.length === 1 ? changed[0].id : undefined;
-    const followUpTarget = portionReply.test(text.replace(portionReference, "")) ? target?.id ?? prevTarget : undefined;
-    const selectedItemId = intent === "addItem" ? undefined : selected?.id ?? followUpTarget;
+    const selectedItemId = intent === "addItem" ? undefined : selected?.id ?? (isPortionReply(text) ? adjusting?.id : undefined);
     send({ message: text, ...(intent || selectedItemId ? { context: { intent, selectedItemId } } : {}) });
   };
   const keyboardSend = useEffectEvent(request);
@@ -495,7 +497,8 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
   const originalTurn = answers.chat?.kind === "intake" ? answers.chat.choices?.reported.preview : undefined;
   const reviewEntry = answers.chat && conversation.findLast((entry) => entry.speaker === "assistant" && entry.proposed &&
     (entry.snapshot?.document === answers.chat?.reply.preview || originalTurn && entry.snapshot?.document === originalTurn));
-  const review = answers.chat && reviewActions ? <ChatProposal answer={answers.chat} actions={reviewActions} expanded={!reviewEntry} /> : null;
+  const review = answers.chat && reviewActions ? <ChatProposal answer={answers.chat} actions={reviewActions} expanded={!reviewEntry}
+    onReference={suggestion ? (choice, text) => calculate(text, false, choice) : undefined} /> : null;
   const detailedContext = currentInfo && (!currentInfo.coveredCount || currentInfo.partial || currentInfo.ai > 0);
   const model = inference.models.forOperation("chat");
   const measuredControls = portionQuestion && measure && (
@@ -528,7 +531,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
         <TranscriptSnapshot latest={lastMessageId} log={log} follow={atBottom}>
         <ScrollView ref={log} role="log" aria-label="Recent meal conversation" tabIndex={0} keyboardShouldPersistTaps="handled"
           style={[styles.chatLog, floating ? styles.floatingLog :
-            { maxHeight: wide && Platform.OS === "web" ? height * 0.62 : Math.max(140, Math.min(460, height * (wide ? 0.5 : 0.42))) }]} contentContainerStyle={styles.thread}
+            { maxHeight: wide && Platform.OS === "web" ? height * 0.62 : Math.max(140, Math.min(460, height * (wide ? 0.5 : cue ? 0.35 : 0.42))) }]} contentContainerStyle={styles.thread}
           scrollEventThrottle={16}
           onScroll={({ nativeEvent: e }) => {
             const y = e.contentOffset.y;
@@ -562,6 +565,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
           {notice && <Message error={notice.error}>{notice.text}</Message>}
           {notice?.error && submittedBasis && !correctionBlock && message.trim() &&
             <Caption>Your message is still here. Send again when you’re ready.</Caption>}
+          {cue && <View role="status" aria-live="polite"><Caption>{cue}</Caption></View>}
           <Field label="Meal message" inputRef={composer} maxLength={600} editable={!fieldsLocked} multiline numberOfLines={1} autoGrow
             placeholder={rows.length ? "Ask about this meal…" : "What did you eat?"} enterKeyHint="send" submitBehavior={Platform.OS === "web" ? undefined : "submit"}
             onSubmitEditing={Platform.OS === "web" ? undefined : request}
@@ -586,7 +590,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
             if (advanced) {
               if (intent || selected) inference.clearChatQuestion();
               setIntent(undefined);
-              setSelectedId(undefined);
+              setSelection(undefined);
             }
             setAdvanced(!advanced);
           }}>Choose action or food</Action>
@@ -598,19 +602,19 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
               onChange={(value) => {
                 if (value !== (intent ?? "auto")) inference.clearChatQuestion();
                 setIntent(value === "auto" ? undefined : value);
-                if (value === "addItem") setSelectedId(undefined);
+                if (value === "addItem") setSelection(undefined);
               }} />
           </View>
           {intent !== "addItem" && (
             <View style={[styles.stack, wide && !sideRail && styles.left]}>
               <ChoiceField label={basis ? "Preview food" : "Saved food"} value={selected?.id} placeholder="Choose a food"
-                disabled={correctionsDisabled || !rows.length}
+                disabled={correctionsDisabled || !currentDraft || !rows.length}
                 options={rows.map((row, index) => ({
                   value: row.id, label: `${index + 1}. ${row.name}${row.included ? "" : " · excluded"}`,
                 }))}
                 onChange={(id) => {
-                  if (id !== selectedId) inference.clearChatQuestion();
-                  setSelectedId(id);
+                  if (id !== selected?.id) inference.clearChatQuestion();
+                  setSelection(currentDraft && id ? { draftId: currentDraft.draftId, revision: currentDraft.revision, id } : undefined);
                 }} />
               {selected && <Caption>{basis ? "Preview" : "Saved"} portion: {formatPortion(selected.portion.quantity, selected.portion.unit)}</Caption>}
             </View>
