@@ -184,6 +184,7 @@ test("Add Meal menu photo and ranked typed search review an unlogged reference",
   assert.deepEqual(posts().map(({ path }) => path), [menuPath, menuPath, "/drafts"]);
   await page.goto(`${base}/add-meal?diary=1&draft=${draftId}`);
   await field("Meal name").waitFor();
+  await button(`Edit item: ${saved.items[1].name}`, added).click();
   assert.equal(await field("Quantity", added).inputValue(), "125");
   assert.equal(await menuPreview.count(), 0);
   assert.deepEqual(await page.evaluate(async () => [

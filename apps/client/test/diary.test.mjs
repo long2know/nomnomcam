@@ -101,6 +101,7 @@ test("the private browser diary drafts, logs, corrects and deletes against the r
   await main.getByTestId("draft-totals").getByText("Unknown", { exact: true }).waitFor();
   await page.waitForURL((url) => url.searchParams.get("draft") === incomplete.draftId);
   await page.reload();
+  await button("Edit item: Olive dressing").press("Enter");
   await field("Food name").waitFor();
   await assertAppearance(page, "Dark", "dark");
   await assertReadable(field("Food name"), "dark");
@@ -476,6 +477,12 @@ test("everyday diary uses full server days, repeats without logging and copies o
   const confirmed = { title, diaryDate: initial, eatenAtUtc, entryTimeZone: timeZone, totals, knownSubtotal,
     metadata: { locality: "Private place", description: "Private description" }, assumptions: ["Private note"], questions: ["Private reply"],
     items: [item("Egg", knownSubtotal), item("Tea", { ...totals, kcalMilli: 0 }), item("Excluded sauce", knownSubtotal, false), unmeasured] };
+  const rice = item("Jasmine rice", knownSubtotal);
+  rice.portion = { quantity: 0.5, unit: "cup_cooked" };
+  rice.manualPerUnit = null;
+  for (const key of ["portion", "kcalMilli", "carbsMg", "proteinMg"]) rice.origins[key] = { kind: "estimated", pinned: false };
+  const saved = { draftId: randomUUID(), revision: 2, correction: null, expiresAtUtc: "2026-03-15T12:00:00Z",
+    document: { ...confirmed, title: "Rice for lunch", items: [rice, confirmed.items[2]] } };
   const empty = { mealCount: 0, totals: { kcalMilli: 0, carbsMg: 0, proteinMg: 0, fatMg: 0 }, meals: [], nextCursor: null };
   const full = { mealCount: 21, meals: [summary], nextCursor: "next-page", totals: { ...totals, kcalMilli: 520500 },
     knownSubtotal: { ...knownSubtotal, kcalMilli: 520500 } };
@@ -518,7 +525,9 @@ test("everyday diary uses full server days, repeats without logging and copies o
       if (endpoint === `/meals/${mealId}`) return route.fulfill({ json: { mealId, version, document: confirmed } });
       if (endpoint === `/meals/${mealId}/similar`) return route.fulfill({ json: { meals: [] } });
       if (draft && endpoint === `/drafts/${draft.draftId}`) return route.fulfill({ json: draft });
-      if (endpoint === "/drafts") return route.fulfill({ json: { drafts: [] } });
+      if (endpoint === `/drafts/${saved.draftId}`) return route.fulfill({ json: saved });
+      if (endpoint === "/drafts") return route.fulfill({ json: { drafts: [{ draftId: saved.draftId, title: saved.document.title,
+        diaryDate: saved.document.diaryDate, expiresAtUtc: saved.expiresAtUtc, isCorrection: false }] } });
     } else {
       writes.push([endpoint, request.method(), request.postDataJSON()]);
       const repeat = endpoint === `/meals/${mealId}/repeat-draft`;
@@ -605,10 +614,63 @@ test("everyday diary uses full server days, repeats without logging and copies o
   await egg.getByText("1 portion · Included", { exact: true }).waitFor();
   await sauce.getByText("1 portion · Excluded", { exact: true }).waitFor();
   assert.equal(writes.length, 1, "expanding and adjusting a repeat never auto-saves or logs it");
+
+  const noOverflow = async () => assert.ok(await main.evaluate(element =>
+    element.scrollWidth <= element.clientWidth && document.documentElement.scrollWidth <= window.innerWidth));
+  const first = main.getByTestId("draft-item-1"), second = main.getByTestId("draft-item-2");
+  const checkResume = async () => {
+    await first.waitFor();
+    const controls = main.getByRole("group", { name: "Add items to this draft" });
+    const [food, last, tools] = await Promise.all([first, second, controls].map(locator => locator.boundingBox()));
+    assert.ok(food.y >= 0 && food.y + food.height <= last.y && last.y + last.height <= Math.min(tools.y, page.viewportSize().height),
+      `saved foods must be on screen before capture tools, got rows ${food.y}–${last.y + last.height}, tools ${tools.y}`);
+    const heading = await main.getByRole("heading", { name: saved.document.title, exact: true }).boundingBox();
+    assert.ok(heading.y >= 0 && heading.y < food.y);
+    await first.getByText("Estimated 0.5 cup cooked · Included", { exact: true }).waitFor();
+    await first.getByText("AI estimate", { exact: true }).waitFor();
+    await second.getByRole("heading", { name: "Excluded sauce" }).waitFor();
+    await second.getByText("1 portion · Excluded", { exact: true }).waitFor();
+    assert.equal(await button("Edit item: Jasmine rice").getAttribute("aria-expanded"), "false");
+    assert.equal(await field("Meal photo file").count() + await field("Meal message").count(), 0);
+    assert.equal(await field("Eaten date").inputValue(), initial);
+    assert.equal(await field("Eaten time").inputValue(), "08:30");
+    assert.ok(await button("Log meal").isEnabled());
+    await noOverflow();
+  };
+  for (const [width, height] of [[320, 760], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await nav("Today").click();
+    const expiry = main.getByRole("group", { name: "Saved drafts" }).getByText(/Expires/);
+    assert.ok(await expiry.evaluate(el => el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight)),
+      "the saved day and expiry fit together on a phone");
+    await link(`Resume unlogged meal: ${saved.document.title}`).press("Enter");
+    await checkResume();
+    await button("Edit item: Jasmine rice").click();
+    assert.equal(await field("Quantity").inputValue(), "0.5");
+    await field("Quantity").fill("1");
+    await button("Exclude item").click();
+    await button("Close item: Jasmine rice").click();
+    await first.getByText("1 cup cooked · Excluded", { exact: true }).waitFor();
+    await page.reload();
+    await checkResume();
+    await visual(page, browser.browserType().name(), `resume-${width}`);
+  }
+  await page.goto(`${root}/add-meal?diary=1&draft=${saved.draftId}&entry=photo`);
+  await checkResume();
+  assert.equal(writes.length, 1, "resuming, editing and reloading do not save, call a model or log");
+  await button("Meal photo").click();
+  await field("Meal photo file").waitFor({ state: "attached" });
+  await button("Chat about this meal").click();
+  await field("Meal message").and(page.locator(":focus")).waitFor();
+
   await page.goto(`${root}/add-meal?diary=1&draft=${draft.draftId}&date=${initial}&entry=chat`);
   assert.equal(await field("Eaten date").inputValue(), tomorrow, "a saved draft takes precedence over the link date");
   assert.equal(await field("Meal message").count(), 0);
-  assert.equal(await egg.getByLabel("Food name").inputValue(), "Egg", "ordinary saved drafts stay editable without repeat intent");
+  await editEgg.click();
+  assert.equal(await egg.getByLabel("Food name").inputValue(), "Egg");
+  await page.goto(`${root}/add-meal?diary=1&draft=${draft.draftId}&entry=manual`);
+  assert.equal(await egg.getByLabel("Food name").inputValue(), "Egg", "an explicit manual link opens the full editor");
+  assert.equal(await button("Manual entry").getAttribute("aria-pressed"), "true");
 
   await nav("Today").click();
   await button("Yesterday").click();
@@ -649,8 +711,6 @@ test("everyday diary uses full server days, repeats without logging and copies o
   await historyDay.getByText("Protein: 0 g known", { exact: true }).waitFor();
   await historyDay.getByText("Incomplete: Protein, Fat", { exact: true }).waitFor();
   await historyDay.getByText(/8:30\s*AM · America\/Los_Angeles/).waitFor();
-  const noOverflow = async () => assert.ok(await main.evaluate(element =>
-    element.scrollWidth <= element.clientWidth && document.documentElement.scrollWidth <= window.innerWidth));
   await noOverflow();
   await visual(page, browser.browserType().name(), "history-partial");
   await link("View this day").click();
