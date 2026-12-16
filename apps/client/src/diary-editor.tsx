@@ -44,16 +44,18 @@ function rejectedConfirmation(error: unknown) {
   ].includes(error.code);
 }
 
-const modes = [
+const starts = [
   { value: "photo", text: "Meal photo" },
+  { value: "chat", text: "Chat", label: "Chat about this meal" },
+  { value: "manual", text: "Manual entry" },
+] as const;
+const tools = [
   { value: "menu", text: "Menu photo or text" },
   { value: "barcode", text: "Barcode" },
   { value: "recipe", text: "Recipe" },
   { value: "restaurant", text: "Restaurant" },
-  { value: "manual", text: "Manual entry" },
-  { value: "chat", text: "Chat", label: "Chat about this meal" },
 ] as const;
-type IntakeMode = (typeof modes)[number]["value"];
+type IntakeMode = (typeof starts | typeof tools)[number]["value"];
 
 export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = false }: {
   startingDraft?: DiaryDraftV1; timeZone: string; range: HistoryRange; manualFirst?: boolean;
@@ -284,8 +286,8 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
   };
 
   const manualActions = mode === "manual" && <ActionGroup>
-    <Action ref={launcher} disabled={intakeDisabled} onPress={() => { chooseMode("chat"); setChatLaunch(n => n + 1); }}>Describe meal in chat</Action>
-    <Action variant="secondary" disabled={locked || fields.items.length >= 100}
+    <Action ref={launcher} variant="secondary" disabled={intakeDisabled} onPress={() => { chooseMode("chat"); setChatLaunch(n => n + 1); }}>Describe meal in chat</Action>
+    <Action disabled={locked || fields.items.length >= 100}
       onPress={() => change({ ...fields, items: [...fields.items, newDiaryItem()] })}>Add item</Action>
   </ActionGroup>;
   return (
@@ -293,13 +295,22 @@ export function DiaryEditor({ startingDraft, timeZone, range, manualFirst = fals
       description={intent && !photoRejected ? "Waiting for acknowledgement from the diary." :
         correction ? "The confirmed meal won’t change until you save the correction." : "Only Log meal adds this draft to your diary."}>
       <View style={styles.lookup}>
-        <View role="group" accessibilityLabel="Add items to this draft">
-          <ActionGroup>
-            {modes.filter(({ value }) => !(value === "photo" && !supportsPhoto || value === "barcode" && !supportsBarcode)).map((option) => (
-              <Action key={option.value} variant="secondary" selected={mode === option.value} disabled={intakeDisabled}
-                label={"label" in option ? option.label : undefined} onPress={() => chooseMode(option.value)}>{option.text}</Action>
+        <View role="group" accessibilityLabel="Add items to this draft" style={!narrow && styles.wideModes}>
+          <View style={!narrow && styles.wideStarts}>
+            <ActionGroup segmented>
+              {starts.filter(({ value }) => value !== "photo" || supportsPhoto).map((option) => (
+                <Action key={option.value} variant="mode" symbol={option.value} selected={mode === option.value} disabled={intakeDisabled}
+                  label={"label" in option ? option.label : undefined} onPress={() => chooseMode(option.value)}>{option.text}</Action>
+              ))}
+            </ActionGroup>
+          </View>
+          <View style={[styles.tools, !narrow && styles.wideTools]}>
+            {tools.filter(({ value }) => value !== "barcode" || supportsBarcode).map(({ value, text }) => (
+              <View key={value} style={value === "menu" && styles.menuTool}>
+                <Action variant="tool" selected={mode === value} disabled={intakeDisabled} onPress={() => chooseMode(value)}>{text}</Action>
+              </View>
             ))}
-          </ActionGroup>
+          </View>
         </View>
         {narrow && manualActions}
         {intakeNotice && <Message error={intakeNotice.error}>{intakeNotice.message}</Message>}
@@ -543,4 +554,12 @@ function utcOffset(date: Date, timeZone: string) {
     .formatToParts(date).find(({ type }) => type === "timeZoneName")?.value ?? "";
 }
 
-const styles = StyleSheet.create({ lookup: { gap: space.m }, editorIntro: { gap: space.xs } });
+const styles = StyleSheet.create({
+  lookup: { gap: space.m },
+  editorIntro: { gap: space.xs },
+  wideModes: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space.xl },
+  wideStarts: { width: 384 },
+  tools: { flexDirection: "row", justifyContent: "space-between", gap: space.xs },
+  wideTools: { gap: space.l },
+  menuTool: { flexShrink: 1 },
+});

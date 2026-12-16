@@ -157,10 +157,12 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
         }}>Cancel request</Action>}
     </View>);
 
+  const splitPhotoStart = wide && tool === "photo" && !photo && !workflowOpen && !reviewing;
   const renderWorkspace = (floating: boolean, windowControls: ReactNode) => (
     <View ref={workspace} testID="draft-tools" style={[tool ? styles.workspace : styles.hidden, floating && styles.floatingWorkspace]}>
       {tool && (
-        <View ref={toolIntro} tabIndex={-1} aria-labelledby={toolTitle} style={[styles.intro, wide && !floating && styles.introWide]}>
+        <View ref={toolIntro} tabIndex={-1} aria-labelledby={toolTitle}
+          style={[styles.intro, tool === "photo" && styles.photoIntro, wide && !floating && styles.introWide]}>
           {tool === "photo" && <Kicker>{`Optional · ${control.selection ? selectionLabel(control.selection) : "Choose a photo model"}`}</Kicker>}
           <View style={styles.header}>
             <Heading level={2} id={toolTitle}>{tool === "chat" ? "Meal chat" : "Add from a photo"}</Heading>
@@ -176,22 +178,24 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
           {tool === "chat" && <Caption>Private to this tab · Not logged · Choose your source and model in Chat model.</Caption>}
         </View>
       )}
-      <View style={[tool === "chat" ? styles.chatBench : styles.bench, floating && styles.floatingBench]}>
+      <View style={[tool === "chat" ? styles.chatBench : styles.bench, splitPhotoStart && styles.split, floating && styles.floatingBench]}>
           {tool === "photo" && (
-            <View style={[styles.photoLayout, wide && !!photo && styles.photoLayoutWide]}>
-              <View style={[styles.stack, wide && !!photo && styles.left]}>
-                <PhotoPicker hasPhoto={!!photo} disabled={switchingDisabled || photoInChat}
-                  onClear={() => setAttachment(null)} onReplacing={() => setAttachment(null, undefined, true)} onChoose={setAttachment}>
-                  <Action variant="nav" disabled={locked || photoInChat} onPress={closePhoto}>Close photo</Action>
-                </PhotoPicker>
-                <View style={styles.copy}>
-                  {photo && <View role="status"><Heading level={3}>{reviewing === "photo" ? "Photo ready to review" : photoAnswer ? "Original photo" : "Photo selected"}</Heading></View>}
-                  <Caption>{control.hosted ? `Choosing a photo doesn’t upload it. Approving analysis sends one sanitized image to ${control.source === "azure-openai" ? "Microsoft Azure" : "GitHub"}. Chat doesn’t send the image.`
-                    : "The photo and its review stay in this tab while you edit. Analyze sends the photo to the local model without keeping it. Chat doesn’t send the image."}</Caption>
-                  {!photo && <Caption>Take photo opens a picker if capture isn’t available. Paste with Ctrl+V or Command+V outside a text field.</Caption>}
+            <View style={[styles.photoLayout, splitPhotoStart && styles.left, wide && !!photo && styles.photoLayoutWide]}>
+              <View style={[styles.stack, wide && !!photo && styles.left, splitPhotoStart && styles.commands]}>
+                <View style={[styles.stack, splitPhotoStart && styles.capture]}>
+                  <PhotoPicker hasPhoto={!!photo} disabled={switchingDisabled || photoInChat}
+                    onClear={() => setAttachment(null)} onReplacing={() => setAttachment(null, undefined, true)} onChoose={setAttachment}>
+                    <Action variant="nav" disabled={locked || photoInChat} onPress={closePhoto}>Close photo</Action>
+                  </PhotoPicker>
+                  <View style={styles.copy}>
+                    {photo && <View role="status"><Heading level={3}>{reviewing === "photo" ? "Photo ready to review" : photoAnswer ? "Original photo" : "Photo selected"}</Heading></View>}
+                    <Caption>{control.hosted ? `Choosing a photo doesn’t upload it. Approving analysis sends one sanitized image to ${control.source === "azure-openai" ? "Microsoft Azure" : "GitHub"}. Chat doesn’t send the image.`
+                      : "The photo and its review stay in this tab while you edit. Analyze sends the photo to the local model without keeping it. Chat doesn’t send the image."}</Caption>
+                    {!photo && <Caption>Take photo opens a picker if capture isn’t available. Paste with Ctrl+V or Command+V outside a text field.</Caption>}
+                  </View>
+                  {photoError && <Message error>{photoError}</Message>}
                 </View>
-                {photoError && <Message error>{photoError}</Message>}
-                {!workflowOpen && reviewing !== "photo" && <ModelSettings key="photo" control={control} disabled={switchingDisabled} />}
+                {!workflowOpen && reviewing !== "photo" && <View style={styles.command}><ModelSettings key="photo" control={control} disabled={switchingDisabled} /></View>}
                 {reviewing === "chat" && <Message>Return to Chat to apply or dismiss the edit review before analyzing another photo.</Message>}
                 {photoInChat && <Caption>Clearing or replacing this photo would discard its pending Chat edit.</Caption>}
                 {photo && <PhotoMatches key={photo.previewUrl} photo={photo} range={range} disabled={disabled || !!reviewing} />}
@@ -239,7 +243,7 @@ export function DraftAssistant({ inference, draft, range, answers, reviewing, di
             visible={tool === "chat"} modelUnavailable={status?.available === false || !control.ready} fieldsLocked={locked}
             dirty={dirty} blocked={blocked} wide={wide} floating={floating} inference={inference} composer={composer} reviewActions={reviewActions} activity={activity} />
           {tool && (
-            <View style={styles.stack}>
+            <View style={[styles.stack, splitPhotoStart && styles.startTools, tool === "chat" && wide && !floating && styles.commands]}>
           <VenueChooser key={JSON.stringify([photo?.previewUrl, draft?.draftId])}
             document={workingDocument} metadata={venueMetadata} revision={draft?.revision} nearbyPoint={photo?.nearbyPoint}
             reviewing={!!basis} requestedVenueId={requestedVenueId} disabled={disabled} onChoose={onChooseVenue} canPreview={!!draft && !dirty}
@@ -517,7 +521,7 @@ function ChatEditor({ draft, answers, visible, modelUnavailable, fieldsLocked, d
       {answers.photo && !answers.chat &&
         <Caption>{`Using ${inference.reviews.selected ? "estimate B" : "estimate A"} · ${replyLabel(answers.photo.selection, answers.photo.reply)} · Not applied`}</Caption>}
       <View style={[styles.stack, sideRail && styles.chatWide, floating && styles.grow]}>
-      <View style={[styles.conversationPanel, sideRail && styles.chatMain, floating && styles.grow]}>
+      <View style={[styles.conversationPanel, !conversation.length && styles.freshChat, sideRail && styles.chatMain, floating && styles.grow]}>
         <TranscriptSnapshot latest={lastMessageId} log={log} follow={atBottom}>
         <ScrollView ref={log} role="log" aria-label="Recent meal conversation" tabIndex={0} keyboardShouldPersistTaps="handled"
           style={[styles.chatLog, floating ? styles.floatingLog :
@@ -666,10 +670,15 @@ function MeasuredPortion({ question, disabled, submitDisabled, wide, onSubmit }:
 const useStyles = createThemedStyles((color) => StyleSheet.create({
   workspace: { borderWidth: 1, borderColor: color.subtleStroke, borderRadius: radius.large, backgroundColor: color.neutralBackground1 },
   floatingWorkspace: { flex: 1, minHeight: 0, borderWidth: 0 },
-  intro: { minWidth: 0, flexShrink: 1, gap: space.xs, padding: space.l },
-  introWide: { padding: space.xl },
-  bench: { gap: space.l, padding: space.l, borderTopWidth: 1, borderColor: color.subtleStroke,
+  intro: { minWidth: 0, flexShrink: 1, gap: space.xs, padding: space.m },
+  photoIntro: { backgroundColor: color.apricotBackground, borderTopLeftRadius: radius.large, borderTopRightRadius: radius.large },
+  introWide: { paddingHorizontal: space.xl, paddingVertical: space.l },
+  bench: { gap: space.l, padding: space.l,
     borderBottomLeftRadius: radius.large, borderBottomRightRadius: radius.large },
+  startTools: { flex: 2, alignSelf: "stretch", borderLeftWidth: 1, borderColor: color.subtleStroke, paddingLeft: space.l },
+  commands: { flexDirection: "row", alignItems: "flex-start", flexWrap: "wrap" },
+  command: { maxWidth: "100%", minWidth: 0 },
+  capture: { width: "100%" },
   chatBench: { gap: space.m, paddingHorizontal: space.m, paddingBottom: space.m },
   floatingBench: { flex: 1, minHeight: 0, ...(Platform.OS === "web" && { overflowX: "hidden", overflowY: "auto" }) },
   grow: { flexGrow: 1 },
@@ -700,9 +709,10 @@ const useStyles = createThemedStyles((color) => StyleSheet.create({
   context: { flexDirection: "row", flexWrap: "wrap", gap: space.s, alignItems: "baseline" },
   contextTitle: { fontWeight: "600", fontSize: 14, color: color.neutralForeground1 },
   conversationPanel: { minWidth: 0, backgroundColor: color.paper, borderColor: color.subtleStroke, borderWidth: 1, borderRadius: radius.large },
+  freshChat: { backgroundColor: color.brandBackground2 },
   chatLog: { minHeight: 88, flexGrow: 0 },
   thread: { gap: space.l, padding: space.m },
-  welcome: { gap: space.s, paddingVertical: space.m },
+  welcome: { gap: space.xs },
   composer: { gap: space.s, padding: space.m, backgroundColor: color.neutralBackground1, borderTopColor: color.subtleStroke,
     borderTopWidth: 1, borderBottomLeftRadius: radius.large, borderBottomRightRadius: radius.large },
   toolbar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: space.s },

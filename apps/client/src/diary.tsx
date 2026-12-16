@@ -79,22 +79,23 @@ export function DiaryNotice({ kind, detail, action }: { kind: "empty" | "unavail
 }
 
 const useStyles = createThemedStyles((color) => StyleSheet.create({
-  summary: { gap: space.l },
+  summary: { gap: space.s },
   energy: {
-    fontSize: 36,
+    fontSize: 40,
     lineHeight: 44,
-    letterSpacing: -1,
-    fontWeight: "600",
-    color: color.neutralForeground1,
+    letterSpacing: -1.2,
+    fontWeight: "700",
+    color: color.clay,
     fontVariant: ["tabular-nums"],
   },
-  energyUnit: { fontSize: 16, lineHeight: 24, letterSpacing: 0, color: color.neutralForeground2 },
+  energyUnit: { fontSize: 16, lineHeight: 24, letterSpacing: 0, color: color.clay },
   macroGrid: {
     flexDirection: "row",
-    gap: space.s,
-    paddingTop: space.m,
-    borderTopWidth: 1,
-    borderTopColor: color.subtleStroke,
+    gap: space.xs,
+    padding: 10,
+    marginHorizontal: -space.xs,
+    borderRadius: 10,
+    backgroundColor: color.brandBackground2,
   },
   macroRows: { flexDirection: "column" },
   macro: { flex: 1, minWidth: 0 },
@@ -102,11 +103,12 @@ const useStyles = createThemedStyles((color) => StyleSheet.create({
   macroValue: {
     fontSize: 16,
     lineHeight: 24,
-    fontWeight: "600",
+    fontWeight: "700",
     fontVariant: ["tabular-nums"],
-    color: color.neutralForeground1,
+    color: color.brandForeground,
   },
   mealRow: {
+    minWidth: 0,
     gap: space.xs,
     paddingTop: space.m,
     marginTop: space.xs,
@@ -114,6 +116,6 @@ const useStyles = createThemedStyles((color) => StyleSheet.create({
     borderTopColor: color.subtleStroke,
   },
   linkedRow: { paddingTop: space.xs, paddingBottom: space.m, marginTop: 0 },
-  rowNutrition: { flexDirection: "row", flexWrap: "wrap", columnGap: space.l, rowGap: space.xs },
-  rowAmount: { color: color.neutralForeground2, fontSize: 14, lineHeight: 20, fontVariant: ["tabular-nums"] },
+  rowNutrition: { flexDirection: "row", flexWrap: "wrap", maxWidth: 760, columnGap: space.s, rowGap: 2, paddingTop: space.xs },
+  rowAmount: { flexBasis: 124, flexGrow: 1, color: color.neutralForeground1, fontSize: 14, lineHeight: 20, fontVariant: ["tabular-nums"] },
 }));

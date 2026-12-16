@@ -1,12 +1,11 @@
-import type { CSSProperties } from "react";
-import { createThemedStyles } from "./appearance";
+import { usePalette } from "./appearance";
 import type { DateTimeFieldProps } from "./date-time-field";
 import { FieldLayout } from "./fields";
-import { radius, space } from "./tokens";
+import { webField } from "./tokens";
 import "./date-time-field.css";
 
 export function DateTimeField({ kind, label, value, onChange, disabled }: DateTimeFieldProps) {
-  const inputStyle = useInputStyle();
+  const color = usePalette();
   return (
     <FieldLayout label={label}>
       {({ inputId, labelId }) => (
@@ -17,7 +16,7 @@ export function DateTimeField({ kind, label, value, onChange, disabled }: DateTi
           autoComplete="off"
           disabled={disabled}
           className="nomnomcam-date-time"
-          style={inputStyle}
+          style={{ ...webField(color, disabled), fontVariantNumeric: "tabular-nums" }}
           value={value}
           onChange={(event) => onChange(event.currentTarget.value)}
         />
@@ -25,18 +24,3 @@ export function DateTimeField({ kind, label, value, onChange, disabled }: DateTi
     </FieldLayout>
   );
 }
-
-const useInputStyle = createThemedStyles((color): CSSProperties => ({
-  boxSizing: "border-box",
-  width: "100%",
-  minWidth: 0,
-  minHeight: 44,
-  padding: `${space.s}px ${space.m}px`,
-  border: `2px solid ${color.fieldStroke}`,
-  borderRadius: radius.medium,
-  backgroundColor: color.neutralBackground1,
-  color: color.neutralForeground1,
-  outlineColor: color.focusStroke,
-  font: "16px/24px system-ui, sans-serif",
-  fontVariantNumeric: "tabular-nums",
-}));
